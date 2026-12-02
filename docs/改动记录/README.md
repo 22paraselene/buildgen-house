@@ -1,5 +1,12 @@
 # 改动记录
 
+- 2026-12-03 · 临时物清理与 main 推送（t695）：状态=已完成。只清理无引用临时物、不改代码/设计/AGENTS、不跑 Gradle/test。
+  清理：`mod/build/tmp/` 删除 14 个无引用文件，共 33291 bytes——9 个日志（`build-check.log`、`probe.log`、`t637-build.log`、`t637-test.log`、`t653-suites.log`、`t684-merge-build.log`、`test-all.log`、`test-int.log`、`test-int2.log`）与 5 个探针脚本（`t676_ledger.py`、`t676_main.py`、`t676_tests.py`、`t676_tests2.py`、`t676_tests3.py`）；保留 `mod/build/tmp/README.md`。
+  Worktree：移除已合并且干净的 `.paihuo-worktrees/t685-csg-04b740`（分支 `paihuo/t685-csg` 保留）；保留 `.paihuo-worktrees/t680-csg-fddbba`（`paihuo/t693 @ 9027d91` 未合并 main）。不删分支、不动未合并 worktree。
+  保留：`mods/buildgen-1.0.0.jar`（271149 bytes）、`mod/build/libs/buildgen-1.0.0.jar`、`.git`、源码/测试/设计、Gradle wrapper；实例 `logs/` 与空 `mod/logs/` 未动。
+  Push：直连 GitHub，清空 `http.proxy`/`https.proxy` 与代理环境变量，`-c credential.helper=wincred`，未走 127.0.0.1:7897、未 force、未打印 token；`1ec7d72..284c31a main -> main`，exit 0。本条目提交后再推一次以把账带到远端。
+  未验证：未跑 Gradle/test、未启动客户端；t693 worktree 仍未合并。
+
 - 2026-12-03 · 文档收口：CSG 唯一墙/外壳路径（t694）：状态=已完成。目标：把主方案改成当前事实，蒸馏历史账，不碰代码、不跑 Gradle/test。
   变更文件（5）：`设计/住宅详细施工流程方案.md`（638→216 行，v2：当前参数、已实现/目标、`RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder.wallCells → HouseBlockPlanner`、删除旧墙公式章节、S1 完成/S2/S3 不默认、楼梯只并 LIVING、入户门提前、角点不动、檐口 1 格、屋顶问题待办）；`设计/房间生长顺序对照.md`（57 行，S1/S2/S3 状态与唯一路径）；`AGENTS.md`（36 行，当前范围/唯一路径/S2/S3/屋顶/风格/构建测试约束）；`docs/CSG替换评估.md`（头部补“决策已完成：S1 已落地（t690/t691）”，原口径标为历史）；本文件。
   结果：README 由 214 行/57 条蒸馏为 30 行/9 条；最近关键批次保留下方，t610–t678 压成一段里程碑；未删除任何 commit 事实。

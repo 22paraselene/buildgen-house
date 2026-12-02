@@ -43,7 +43,7 @@ final class TestPlans {
 
     static GroundFloorPlan spiral(long seed) {
         return GroundFloorPlanner.plan(
-                seed, program(2, HouseSize.MEDIUM), BIG_SITE, StairKind.SPIRAL, 8);
+                seed, program(2, HouseSize.MEDIUM), BIG_SITE, StairKind.SPIRAL, 10);
     }
 
     static StairFlight flight(GroundFloorPlan ground) {

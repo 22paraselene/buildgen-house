@@ -54,10 +54,10 @@ class StairGeometryTest {
         StairReservation stair = ground.stair().orElseThrow();
 
         assertEquals(StairKind.SPIRAL, flight.kind());
-        // Eight half treads wind four blocks around the newel; the last block
-        // up onto the landing strip is the slab, so the storey rise is five.
-        assertEquals(8, stair.treadCount());
-        assertEquals(8, flight.treads().size());
+        // Eight half treads wind four blocks around the newel; the last two
+        // fill the lower and upper halves of the upper slab row, so the rise is five.
+        assertEquals(10, stair.treadCount());
+        assertEquals(10, flight.treads().size());
         assertEquals(5, flight.floorRise());
         assertEquals(1, flight.centerColumn().size());
         assertEquals(8, flight.openingCells().size());

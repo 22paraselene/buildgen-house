@@ -391,8 +391,12 @@ class HouseBlockPlannerTest {
         assertEquals(TreadHalf.BOTTOM, first.half());
         assertEquals(lowerY + 1, first.blockY(), "first half-slab sits above the lower floor");
         assertEquals(TreadHalf.TOP, last.half());
-        assertEquals(upperY - 1, last.blockY(),
-                "the last half-slab rises one block below the upper slab; the slab is the top step");
+        assertEquals(upperY, last.blockY(),
+                "the last half-slab closes the upper half of the slab row, flush with the 2F floor");
+        StairTread beforeLast = two.flight().tread(two.flight().treads().size() - 2);
+        assertEquals(TreadHalf.BOTTOM, beforeLast.half());
+        assertEquals(upperY, beforeLast.blockY(),
+                "the other half of the slab row closes the lower step");
 
         List<BlockIntent> slabs = owner(two.intents(), "stair.tread");
         for (BlockIntent slab : slabs) {
@@ -915,23 +919,29 @@ class HouseBlockPlannerTest {
 
     /**
      * Same user seed, both stair kinds: every storey is five rows, so both
-     * flights rise five blocks and leave four clear rows; the spiral uses eight
-     * half treads and the strip floor is its last step.
+     * flights rise five blocks and leave four clear rows; the spiral winds ten
+     * half treads so its top step is flush with the 2F floor.
      */
     @Test
     void userSeedLeavesFourClearRowsForBothStairKinds() {
         for (StairKind kind : StairKind.values()) {
             GroundFloorPlan ground = GroundFloorPlanner.plan(
                     -5001817493828578269L, TestPlans.program(2, HouseSize.MEDIUM),
-                    TestPlans.BIG_SITE, kind, kind == StairKind.SPIRAL ? 8 : 5);
+                    TestPlans.BIG_SITE, kind, kind == StairKind.SPIRAL ? 10 : 5);
             StairFlight flight = StairFlightPlanner.plan(ground);
             assertEquals(5, flight.upperY() - ground.floor().floorY(),
                     kind + " must rise exactly one five-row storey");
             assertEquals(4, flight.clearHeight(),
                     kind + " must leave four clear rows under the upper slab");
             if (kind == StairKind.SPIRAL) {
-                assertEquals(8, flight.treads().size(),
-                        "the spiral winds eight half treads and the strip is the last step");
+                assertEquals(10, flight.treads().size(),
+                        "the spiral winds ten half treads and closes the 2F slab row");
+                assertEquals(flight.upperY(), flight.treads().get(8).blockY(),
+                        "the ninth tread closes the lower half of the 2F slab row");
+                assertEquals(TreadHalf.BOTTOM, flight.treads().get(8).half());
+                assertEquals(flight.upperY(), flight.treads().get(9).blockY(),
+                        "the tenth tread closes the upper half of the 2F slab row");
+                assertEquals(TreadHalf.TOP, flight.treads().get(9).half());
             }
         }
     }

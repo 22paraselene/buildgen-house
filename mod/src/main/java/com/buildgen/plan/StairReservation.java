@@ -168,9 +168,9 @@ public record StairReservation(
         if (turn.isEmpty()) {
             throw new IllegalArgumentException("spiral stair room needs a turn direction");
         }
-        if (treadCount != 8) {
+        if (treadCount != 10) {
             throw new IllegalArgumentException(
-                    "spiral stair room winds eight half treads: " + treadCount);
+                    "spiral stair room winds ten half treads: " + treadCount);
         }
         RectInt well = StairFlightPlanner.spiralWell(cells);
         if (well == null) {

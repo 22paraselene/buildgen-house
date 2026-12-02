@@ -188,7 +188,8 @@ class GroundFloorPlannerTest {
         assertEquals(StairKind.SPIRAL, stair.kind());
         assertEquals(14, stair.cells().size(),
                 "spiral stair room is the eight-cell well ring plus the six-cell landing strip");
-        assertEquals(8, stair.treadCount(), "the wind is eight half treads");
+        assertEquals(10, stair.treadCount(),
+                "ten half treads: eight wind the well and two close the upper slab row");
     }
 
     @Test

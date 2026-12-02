@@ -39,9 +39,9 @@ public final class StairFlightPlanner {
         if (reservation.kind() == StairKind.STRAIGHT) {
             return treads;
         }
-        // Eight half treads rise four blocks; a six-row storey adds one full
-        // straight step, and the last block up onto the landing is the slab.
-        return (treads + 1) / 2 + 1;
+        // Ten half treads rise five blocks: eight wind around the well, the
+        // last two close the lower and upper halves of the upper slab row.
+        return treads / 2;
     }
 
     /** Plans the segment for an already committed ground floor plan. */
@@ -148,10 +148,10 @@ public final class StairFlightPlanner {
     }
 
     /**
-     * Spiral flight: eight half treads wind one full turn around the 3x3 well,
-     * so the exit comes back to the side the entry is on. A six-row storey adds
-     * one full straight tread on the landing strip, which closes the last block
-     * between the top half tread and the upper slab.
+     * Spiral flight: ten half treads wind around the 3x3 well and come back to
+     * the side the entry is on. Eight of them rise the four clear rows; the
+     * last two sit in the upper slab row, closing its lower and upper halves so
+     * the top tread is flush with the 2F floor.
      */
     public static StairFlight spiral(
             StairReservation reservation, int lowerY, TurnDirection turn) {
@@ -178,8 +178,9 @@ public final class StairFlightPlanner {
         int entryIndex = middleRingIndex(stripSide);
         int sign = turn == TurnDirection.CLOCKWISE ? 1 : -1;
 
-        List<StairTread> treads = new ArrayList<>(RING_SIZE);
-        for (int i = 0; i < RING_SIZE; i++) {
+        int treadCount = reservation.treadCount();
+        List<StairTread> treads = new ArrayList<>(treadCount);
+        for (int i = 0; i < treadCount; i++) {
             int index = Math.floorMod(entryIndex + sign * i, RING_SIZE);
             int nextIndex = Math.floorMod(entryIndex + sign * (i + 1), RING_SIZE);
             RectInt current = ring.get(index);

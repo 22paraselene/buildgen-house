@@ -152,10 +152,10 @@ public final class GroundFloorPlanner {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(site, "site");
         if (forcedTreadCountOrNull != null
-                && forcedTreadCountOrNull != 5 && forcedTreadCountOrNull != 8) {
+                && forcedTreadCountOrNull != 5 && forcedTreadCountOrNull != 10) {
             throw new PlanValidationException(
                     "ground_floor",
-                    "forced tread count must be 5 for a straight run or 8 for a spiral: "
+                    "forced tread count must be 5 for a straight run or 10 for a spiral: "
                             + forcedTreadCountOrNull);
         }
         if (site.isEmpty()) {
@@ -864,9 +864,9 @@ public final class GroundFloorPlanner {
             return List.of(forcedTreadCountOrNull);
         }
         if (kind == StairKind.SPIRAL) {
-            // Eight half treads rise four blocks; the strip floor is the fifth
-            // and final step up onto the storey, so no ninth tread is needed.
-            return List.of(8);
+            // Ten half treads rise five blocks: eight wind around the well, the
+            // last two close the lower and upper halves of the upper slab row.
+            return List.of(10);
         }
         // One bottom stair per block: the tread count is the storey height.
         return List.of(storeyHeight);

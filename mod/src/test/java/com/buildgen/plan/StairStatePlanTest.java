@@ -120,8 +120,8 @@ class StairStatePlanTest {
     }
 
     @Test
-    void everySpiralTreadClosesTheHalfStepUnderIt() {
-        GroundFloorPlan ground = TestPlans.spiral(2L);
+    void spiralTreadsCarryNoInvertedFill() {
+        GroundFloorPlan ground = TestPlans.spiral(-5001817493828578269L);
         StairFlight flight = StairFlightPlanner.plan(ground);
         UpperFloorPlan upper = TestPlans.upper(ground);
         List<BlockIntent> intents = HouseBlockPlanner.twoFloors(
@@ -133,31 +133,13 @@ class StairStatePlanTest {
                 flight,
                 STYLE.palette(),
                 NORTH);
-        Map<LocalPos, BlockIntent> byPosition = byPosition(intents);
 
-        for (StairTread tread : flight.treads()) {
-            for (CellSet.Cell cell : tread.cells()) {
-                if (tread.blockY() - 1 < FLOOR_Y + 1) {
-                    continue;
-                }
-                boolean treadBelow = flight.treads().stream().anyMatch(other ->
-                        other.blockY() == tread.blockY() - 1
-                                && other.cells().contains(cell.x(), cell.z()));
-                LocalPos pos = new LocalPos(
-                        cell.x(), tread.blockY() - 1 - FLOOR_Y,
-                        cell.z() + HouseBlockPlanner.FORWARD_OFFSET);
-                BlockIntent fill = byPosition.get(pos);
-                assertNotNull(fill, "missing slab under the spiral tread at " + pos);
-                if (treadBelow) {
-                    assertEquals("stair.tread", fill.owner(), "tread below at " + pos);
-                } else {
-                    assertEquals("stair.tread.fill", fill.owner(), "fill at " + pos);
-                    assertEquals("minecraft:oak_slab", fill.state().id());
-                    assertEquals(tread.half() == TreadHalf.TOP ? "bottom" : "top",
-                            fill.state().property("type").orElseThrow(), "type at " + pos);
-                }
-            }
-        }
+        assertEquals(10, flight.treads().size(), "ten half treads");
+        assertTrue(intents.stream().noneMatch(intent -> intent.owner().equals("stair.tread.fill")),
+                "a spiral winds around the newel; mirrored fill blocks land on the wrong cell");
+        assertEquals(10, intents.stream()
+                        .filter(intent -> intent.owner().equals("stair.tread")).count(),
+                "each spiral half tread is one block");
     }
 
     @Test

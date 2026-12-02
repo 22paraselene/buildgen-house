@@ -525,16 +525,17 @@ public final class HouseBlockPlanner {
                     ? BlockSpec.stair(palette.stairs().id(), facing,
                             tread.half() == TreadHalf.TOP)
                     : BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
-            // The fill under a step faces back the other way: two stair blocks with
-            // opposite facings and opposite halves close the ◢◤ edge, while the
-            // same facing would stack ◢◥ and leave an open face behind.
+            // Only the straight flight pairs each step with an inverted block:
+            // opposite facing and top half close the ◢◤ edge. A spiral winds
+            // around the newel, where a mirrored block lands on the wrong cell,
+            // so its half treads stay single blocks.
             BlockSpec fill = stairBlock
                     ? BlockSpec.stair(palette.stairs().id(), facing.getOpposite(), true)
-                    : BlockSpec.slab(palette.slab().id(), tread.half() != TreadHalf.TOP);
+                    : null;
             for (CellSet.Cell cell : tread.cells()) {
                 out.add(intent(cell.x(), tread.blockY(), cell.z(), state,
                         "stair.tread", STAIR_TREAD_PRIORITY, floorY));
-                if (tread.blockY() - 1 >= floorY + 1
+                if (fill != null && tread.blockY() - 1 >= floorY + 1
                         && !occupied(flight.treads(), cell.x(), cell.z(), tread.blockY() - 1)) {
                     out.add(intent(cell.x(), tread.blockY() - 1, cell.z(), fill,
                             "stair.tread.fill", STAIR_TREAD_PRIORITY, floorY));

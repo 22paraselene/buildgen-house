@@ -50,7 +50,7 @@ public record StairFlight(
 
         int expectedRise = kind == StairKind.STRAIGHT
                 ? treads.size()
-                : (treads.size() + 1) / 2 + 1;
+                : treads.size() / 2;
         if (upperY != lowerY + expectedRise) {
             throw new IllegalArgumentException(
                     kind + " stair must rise " + expectedRise + " blocks"
@@ -60,9 +60,9 @@ public record StairFlight(
             throw new IllegalArgumentException(
                     "straight stair must have 5 treads, got " + treads.size());
         }
-        if (kind == StairKind.SPIRAL && treads.size() != 8) {
+        if (kind == StairKind.SPIRAL && treads.size() != 10) {
             throw new IllegalArgumentException(
-                    "spiral stair winds eight half treads, got " + treads.size());
+                    "spiral stair winds ten half treads, got " + treads.size());
         }
         if (entryLanding.isEmpty() || !entryLanding.isConnected()) {
             throw new IllegalArgumentException(
@@ -114,8 +114,9 @@ public record StairFlight(
         }
         for (int i = 0; i < treads.size(); i++) {
             // Half-slab spirals start one row above the lower floor: a BOTTOM slab
-            // at lowerY+1 has its walkable surface at lowerY+1.5, and the last TOP
-            // slab at upperY reaches surface upperY+1, flush with the upper slab.
+            // at lowerY+1 has its walkable surface at lowerY+1.5. The last two
+            // treads sit in the upper slab row: the BOTTOM one closes its lower
+            // half and the TOP one is flush with the 2F floor.
             int expectedY = kind == StairKind.STRAIGHT ? lowerY + 1 + i : lowerY + 1 + i / 2;
             if (treads.get(i).blockY() != expectedY) {
                 throw new IllegalArgumentException(

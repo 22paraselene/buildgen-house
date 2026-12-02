@@ -4,6 +4,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.plan.FloorPlan;
 import com.buildgen.plan.GroundFloorPlan;
+import com.buildgen.plan.UpperFloorPlan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -20,21 +21,35 @@ import java.util.Objects;
  * already built solid and adds the same cells to the air volume. A hole must
  * lie fully inside the solid, must not overlap net air, and must stay between
  * the floor and ceiling rows.</p>
+ *
+ * <p>{@link #withSlabOpening(CsgOpening)} is the stair/atrium path: it may
+ * consume the floor or ceiling row, because a shaft joins two storeys there.
+ * It is deliberately a separate method so a door or window can never cut a
+ * slab by accident.</p>
  */
 public final class CsgBuilding {
     private final int floorY;
     private final List<CsgRoomSolid> rooms;
+    private final List<CsgBox> extraSolidBoxes;
+    private final List<CsgBox> extraAirBoxes;
     private final List<CsgOpening> openings;
+    private final List<CsgOpening> slabOpenings;
     private final CsgVolume solid;
     private final CsgVolume air;
 
     private CsgBuilding(
             int floorY,
             List<CsgRoomSolid> rooms,
-            List<CsgOpening> openings) {
+            List<CsgBox> extraSolidBoxes,
+            List<CsgBox> extraAirBoxes,
+            List<CsgOpening> openings,
+            List<CsgOpening> slabOpenings) {
         this.floorY = floorY;
         this.rooms = rooms;
+        this.extraSolidBoxes = extraSolidBoxes;
+        this.extraAirBoxes = extraAirBoxes;
         this.openings = openings;
+        this.slabOpenings = slabOpenings;
 
         int ceilingY = ceilingYOf(floorY);
         CsgVolume.Builder solidBuilder = CsgVolume.builder();
@@ -47,12 +62,22 @@ public final class CsgBuilding {
                 airBuilder.add(box);
             }
         }
+        for (CsgBox box : extraSolidBoxes) {
+            solidBuilder.add(box);
+        }
+        for (CsgBox box : extraAirBoxes) {
+            airBuilder.add(box);
+        }
         CsgVolume solidUnion = solidBuilder.build();
         CsgVolume airUnion = airBuilder.build();
 
         CsgVolume.Builder openingBuilder = CsgVolume.builder();
         for (CsgOpening opening : openings) {
             checkOpening(opening, floorY, ceilingY, solidUnion, airUnion);
+            openingBuilder.add(opening.volume());
+        }
+        for (CsgOpening opening : slabOpenings) {
+            checkSlabOpening(opening, floorY, ceilingY, solidUnion, airUnion);
             openingBuilder.add(opening.volume());
         }
         CsgVolume openingVolume = openingBuilder.build();
@@ -72,7 +97,45 @@ public final class CsgBuilding {
         for (var room : floor.rooms()) {
             rooms.add(CsgRoomSolid.of(room, floor.floorY()));
         }
-        return new CsgBuilding(floor.floorY(), List.copyOf(rooms), List.of());
+        return new CsgBuilding(
+                floor.floorY(), List.copyOf(rooms), List.of(), List.of(), List.of(), List.of());
+    }
+
+    /**
+     * Builds a 2F body from the upper room plan plus the stair core.
+     *
+     * <p>The core envelope is solid on every row, and the core clear cells are
+     * air except the spiral center column. The exit landing stays solid on the
+     * floor row because it is walked on; it is air on the clear rows above.</p>
+     */
+    public static CsgBuilding ofUpper(UpperFloorPlan upper) {
+        Objects.requireNonNull(upper, "upper");
+        List<CsgRoomSolid> rooms = new ArrayList<>();
+        for (var room : upper.rooms().rooms()) {
+            rooms.add(CsgRoomSolid.of(room, upper.floorY()));
+        }
+
+        int ceilingY = ceilingYOf(upper.floorY());
+        int airTop = upper.floorY() + CsgRoomSolid.CLEAR_HEIGHT + 1;
+        CellSet extraSolid = upper.structuralCells()
+                .difference(upper.rooms().structuralCells());
+        CellSet extraAir = upper.stairCoreCells().difference(upper.centerColumn());
+        List<CsgBox> extraSolidBoxes = new ArrayList<>();
+        for (RectInt run : extraSolid.rectangles()) {
+            extraSolidBoxes.add(new CsgBox(
+                    run.x0(), run.x1(), upper.floorY(), ceilingY + 1,
+                    run.z0(), run.z1()));
+        }
+        List<CsgBox> extraAirBoxes = new ArrayList<>();
+        for (RectInt run : extraAir.rectangles()) {
+            extraAirBoxes.add(new CsgBox(
+                    run.x0(), run.x1(), upper.floorY() + 1, airTop,
+                    run.z0(), run.z1()));
+        }
+        return new CsgBuilding(
+                upper.floorY(), List.copyOf(rooms),
+                List.copyOf(extraSolidBoxes), List.copyOf(extraAirBoxes),
+                List.of(), List.of());
     }
 
     private static void checkOpening(
@@ -104,6 +167,39 @@ public final class CsgBuilding {
         }
     }
 
+    private static void checkSlabOpening(
+            CsgOpening opening,
+            int floorY,
+            int ceilingY,
+            CsgVolume solid,
+            CsgVolume air) {
+        if (opening.kind() != CsgOpening.Kind.STAIRWELL
+                && opening.kind() != CsgOpening.Kind.VOID) {
+            throw new IllegalArgumentException(
+                    "a slab opening must be STAIRWELL or VOID, got " + opening.kind());
+        }
+        CsgBox box = opening.volume();
+        if (box.y0() < floorY || box.y1() > ceilingY + 1) {
+            throw new IllegalArgumentException(
+                    "slab opening " + opening.kind() + " " + box
+                            + " lies outside the storey " + floorY + ".." + ceilingY);
+        }
+        if (box.y0() > floorY && box.y1() < ceilingY + 1) {
+            throw new IllegalArgumentException(
+                    "slab opening " + opening.kind() + " " + box
+                            + " must include the floor row " + floorY
+                            + " or the ceiling row " + ceilingY);
+        }
+        CsgVolume hole = CsgVolume.of(box);
+        CsgVolume outside = hole.subtract(solid.union(air));
+        if (!outside.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "slab opening " + opening.kind() + " at " + box
+                            + " is not inside the storey body: " + outside.size()
+                            + " cell(s) outside");
+        }
+    }
+
     private static int ceilingYOf(int floorY) {
         return floorY + CsgRoomSolid.FLOOR_RISE;
     }
@@ -112,7 +208,21 @@ public final class CsgBuilding {
         Objects.requireNonNull(opening, "opening");
         List<CsgOpening> next = new ArrayList<>(openings);
         next.add(opening);
-        return new CsgBuilding(floorY, rooms, List.copyOf(next));
+        return new CsgBuilding(
+                floorY, rooms, extraSolidBoxes, extraAirBoxes, List.copyOf(next), slabOpenings);
+    }
+
+    /**
+     * Cuts a stairwell or atrium through the slab rows. Call once per
+     * {@code CellSet.rectangles()} run of the opening: a carved opening is not
+     * one box, and filling its bounding box would remove solid corners.
+     */
+    public CsgBuilding withSlabOpening(CsgOpening opening) {
+        Objects.requireNonNull(opening, "opening");
+        List<CsgOpening> next = new ArrayList<>(slabOpenings);
+        next.add(opening);
+        return new CsgBuilding(
+                floorY, rooms, extraSolidBoxes, extraAirBoxes, openings, List.copyOf(next));
     }
 
     public int floorY() {
@@ -129,6 +239,10 @@ public final class CsgBuilding {
 
     public List<CsgOpening> openings() {
         return openings;
+    }
+
+    public List<CsgOpening> slabOpenings() {
+        return slabOpenings;
     }
 
     public CsgVolume solid() {

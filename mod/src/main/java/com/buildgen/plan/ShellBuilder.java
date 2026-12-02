@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.OutlineExtractor;
@@ -17,9 +18,11 @@ import java.util.TreeSet;
  *
  * <p>The shell is a complement, not a second room layout:
  * {@code structural = floor.structuralCells()},
- * {@code wall = structural - floor - shaft}, and
- * {@code openOutdoor = site - structural}. The stair is a normal room, so its
- * clear cells are floor cells; only an upper storey carries a stair shaft.</p>
+ * {@code wall = CSG wall columns ∩ structural - shaft}, and
+ * {@code openOutdoor = site - structural}. Free corner posts are CSG solid cells
+ * outside the structural envelope, so they stay planner-owned post intents
+ * rather than {@code wallCells}. The stair is a normal room, so its clear cells
+ * are floor cells; only an upper storey carries a stair shaft.</p>
  *
  * <p>Every check fails with {@link PlanValidationException}; there is no
  * partially built shell. The package-private overload exists so negative tests
@@ -56,7 +59,11 @@ public final class ShellBuilder {
         requireInside(roomStructural, site, "room structural cells");
         requireInside(entryLanding, site, "entry landing");
         CellSet structural = roomStructural;
-        CellSet wall = structural.difference(floorCells).difference(shaft);
+        // CSG wall columns include free-standing corner posts outside the room
+        // envelope. Those posts are carried by the block planner, not by
+        // wallCells: intersecting with the structural envelope keeps the
+        // floor/wall/shaft partition and every WallInfo on the envelope.
+        CellSet wall = CsgShellPlan.wallColumns(floor).intersection(structural).difference(shaft);
         CellSet openOutdoor = site.difference(structural);
 
         requireDisjoint(floorCells, shaft, "floor cells", "stair shaft");
@@ -229,7 +236,7 @@ public final class ShellBuilder {
         CellSet exitFloors = upper.exitLanding().union(upper.exitApproach());
         CellSet floorCells = upper.floorCells();
         CellSet shaft = upper.stairCoreCells().difference(upper.exitLanding());
-        CellSet wall = structural.difference(floorCells).difference(shaft);
+        CellSet wall = CsgShellPlan.wallColumns(upper).intersection(structural).difference(shaft);
         CellSet openOutdoor = site.difference(structural);
 
         requireInside(structural, site, "upper structural cells");

@@ -5,6 +5,7 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.plan.BlockIntent;
 import com.buildgen.plan.Door;
 import com.buildgen.plan.DoorPlan;
+import com.buildgen.plan.FloorPlan;
 import com.buildgen.plan.GroundFloorPlan;
 import com.buildgen.plan.Passage;
 import com.buildgen.plan.RoomPlan;
@@ -22,8 +23,10 @@ import java.util.Objects;
  * <p>This class never changes a plan. It reads room envelopes, the stair core and
  * the production door/passage data, then assembles the same CSG bodies the
  * prototype uses. The comparison helpers expose wall-column differences so the
- * report can separate a lost wall from an added corner post; nothing here feeds
- * back into {@code ShellBuilder}, {@code HouseBlockPlanner} or {@code DoorPlanner}.</p>
+ * report can separate a lost wall from an added corner post. S1b makes the
+ * production {@code ShellBuilder} and stair-post carry consume
+ * {@link #wallColumns} and {@link #stairCornerPosts}; nothing here writes a plan
+ * or a block intent.</p>
  *
  * <p>Opening sources are named so a diff can be traced: {@code door:ENTRY},
  * {@code door:ROOM}, {@code passage}, {@code window}, {@code stair}, and
@@ -203,6 +206,27 @@ public final class CsgShellPlan {
         return stairRoom.cornerPostCells()
                 .difference(upperPlan.floorCells())
                 .difference(stairOpen);
+    }
+
+    /**
+     * The CSG wall columns of one storey: solid columns at the clear rows, after
+     * both slabs are carved. Corner-post columns are included; the shell keeps
+     * them out of {@code wallCells} because they lie outside the structural
+     * envelope.
+     */
+    public static CellSet wallColumns(FloorPlan floor) {
+        Objects.requireNonNull(floor, "floor");
+        return CsgBuilding.of(floor).wallColumns();
+    }
+
+    /**
+     * Upper-storey counterpart. The stair core's solid band is added by
+     * {@link CsgBuilding#ofUpper(UpperFloorPlan)}; the caller still subtracts the
+     * shaft to match the shell partition.
+     */
+    public static CellSet wallColumns(UpperFloorPlan upper) {
+        Objects.requireNonNull(upper, "upper");
+        return CsgBuilding.ofUpper(upper).wallColumns();
     }
 
     public static WallDiff compare(CsgBuilding building, CellSet expected) {

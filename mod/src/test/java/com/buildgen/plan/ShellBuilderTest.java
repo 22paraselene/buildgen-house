@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.OutlineExtractor;
@@ -31,6 +32,12 @@ class ShellBuilderTest {
         assertEquals(shell.structuralCells(), shell.floorCells().union(shell.wallCells()));
         assertEquals(shell.site().difference(shell.structuralCells()), shell.openOutdoorCells());
         assertTrue(shell.floorCells().intersection(shell.wallCells()).isEmpty());
+        CellSet csgWall = CsgShellPlan.wallColumns(floor);
+        assertTrue(shell.wallCells().difference(csgWall).isEmpty(),
+                "every production wall cell must come from the CSG body");
+        assertTrue(csgWall.difference(shell.wallCells())
+                        .intersection(shell.structuralCells()).isEmpty(),
+                "no structural wall cell may be dropped by the shell filter");
 
         for (CellSet.Cell cell : shell.floorCells()) {
             for (Side side : Side.values()) {
@@ -85,6 +92,26 @@ class ShellBuilderTest {
         GroundFloorPlan other = GroundFloorPlanner.plan(
                 7L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
         assertNotEquals(ShellBuilder.build(plan), ShellBuilder.build(other));
+    }
+
+    @Test
+    void upperShellWallComesFromCsgAndLeavesStairPostsOutside() {
+        GroundFloorPlan ground = TestPlans.straight(12L, 5);
+        BuildingShell groundShell = ShellBuilder.build(ground);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        UpperFloorPlan upper = UpperFloorPlanner.plan(
+                ground, groundShell, ground.stair().orElseThrow(), flight);
+        BuildingShell shell = ShellBuilder.buildUpper(upper);
+        CellSet csgWall = CsgShellPlan.wallColumns(upper);
+
+        assertEquals(shell.structuralCells().difference(shell.floorCells())
+                        .difference(shell.shaftCells()),
+                shell.wallCells());
+        assertTrue(shell.wallCells().difference(csgWall).isEmpty(),
+                "every upper wall cell must come from the CSG body");
+        assertTrue(csgWall.difference(shell.wallCells())
+                        .intersection(shell.structuralCells()).isEmpty(),
+                "CSG cells the shell leaves out must be corner posts outside the envelope");
     }
 
     @Test

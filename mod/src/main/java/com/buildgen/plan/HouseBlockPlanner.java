@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -150,12 +151,7 @@ public final class HouseBlockPlanner {
         // one cell diagonally outside the upper structural ring, so they are not
         // part of the upper structure; carry them to the 2F roof anyway unless a
         // 2F floor or the stair void already owns the cell.
-        CellSet stairPosts = ground.floor().roomById("stair_room")
-                .map(RoomPlan::cornerPostCells)
-                .orElse(CellSet.of());
-        upperPosts = upperPosts.union(stairPosts
-                .difference(upperShell.floorCells())
-                .difference(stairOpen));
+        upperPosts = upperPosts.union(CsgShellPlan.stairCornerPosts(ground, upper, flight));
 
         CellSet lowerExposed = groundShell.structuralCells().difference(upperShell.structuralCells());
         // The deck follows the exposed ground projection and every eave cell,

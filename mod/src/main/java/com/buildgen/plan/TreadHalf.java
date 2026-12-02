@@ -6,7 +6,6 @@ package com.buildgen.plan;
  * block/material stage maps this to a real block state.
  */
 public enum TreadHalf {
-    FULL,
     TOP,
     BOTTOM
 }

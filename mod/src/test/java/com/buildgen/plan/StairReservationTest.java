@@ -67,7 +67,7 @@ class StairReservationTest {
 
     @Test
     void straightRoomRejectsMoreTreadsThanTheTallestStoreyAllows() {
-        StairReservation valid = TestPlans.straight(12L, 6).stair().orElseThrow();
+        StairReservation valid = TestPlans.straight(12L, 5).stair().orElseThrow();
         assertThrows(IllegalArgumentException.class, () -> new StairReservation(
                 StairKind.STRAIGHT,
                 valid.hostRoomId(),

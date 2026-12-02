@@ -13,10 +13,10 @@ import java.util.Optional;
  * lower-to-upper route without recomputing the flight.
  *
  * <p>The vertical rise follows the storey height. A straight flight has one
- * full tread (bottom stairs) per block, so its tread count equals the rise
- * (5..6). A half-tread spiral has two slabs per block, so its tread count is
- * twice the rise (10..12) and consecutive treads alternate bottom and top
- * slabs. Both land on the upper floor in one storey height.</p>
+ * full tread (bottom stairs) per block, so its tread count equals the five-row
+ * rise. A half-tread spiral has two slabs per block, so eight treads rise four
+ * blocks, and the landing strip floor is the final step onto the storey.
+ * Consecutive spiral treads alternate bottom and top slabs.</p>
  */
 public record StairFlight(
         StairKind kind,
@@ -56,14 +56,13 @@ public record StairFlight(
                     kind + " stair must rise " + expectedRise + " blocks"
                             + ": lowerY=" + lowerY + ", upperY=" + upperY);
         }
-        if (kind == StairKind.STRAIGHT && (treads.size() < 5 || treads.size() > 6)) {
+        if (kind == StairKind.STRAIGHT && treads.size() != 5) {
             throw new IllegalArgumentException(
-                    "straight stair must have 5..6 treads, got " + treads.size());
+                    "straight stair must have 5 treads, got " + treads.size());
         }
-        if (kind == StairKind.SPIRAL && treads.size() != 8 && treads.size() != 9) {
+        if (kind == StairKind.SPIRAL && treads.size() != 8) {
             throw new IllegalArgumentException(
-                    "spiral stair winds eight half treads plus one straight step, got "
-                            + treads.size());
+                    "spiral stair winds eight half treads, got " + treads.size());
         }
         if (entryLanding.isEmpty() || !entryLanding.isConnected()) {
             throw new IllegalArgumentException(
@@ -147,7 +146,7 @@ public record StairFlight(
                 if (tread.footprint().area() != 2 || tread.shape() != StairShape.STRAIGHT) {
                     throw new IllegalArgumentException("straight tread must be 1x2 with STRAIGHT shape");
                 }
-                if (tread.half() != TreadHalf.BOTTOM && tread.half() != TreadHalf.FULL) {
+                if (tread.half() != TreadHalf.BOTTOM) {
                     throw new IllegalArgumentException("straight tread needs a bottom surface");
                 }
             }
@@ -166,10 +165,9 @@ public record StairFlight(
                 throw new IllegalArgumentException(
                         "spiral stair needs exactly one center column cell");
             }
-            if (openingCells.size() != 8 && openingCells.size() != 9) {
+            if (openingCells.size() != 8) {
                 throw new IllegalArgumentException(
-                        "spiral opening covers the eight ring cells plus the straight step: "
-                                + openingCells.size());
+                        "spiral opening covers the eight ring cells: " + openingCells.size());
             }
             for (StairTread tread : treads) {
                 if (tread.footprint().area() != 1) {
@@ -177,9 +175,7 @@ public record StairFlight(
                 }
             }
             for (int i = 0; i < treads.size(); i++) {
-                TreadHalf expected = i < 8
-                        ? (i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP)
-                        : TreadHalf.FULL;
+                TreadHalf expected = i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP;
                 if (treads.get(i).half() != expected) {
                     throw new IllegalArgumentException(
                             "spiral tread " + i + " must be " + expected + ", got "

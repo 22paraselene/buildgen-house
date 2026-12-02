@@ -51,9 +51,8 @@ class RoomProgramPolicyTest {
             }
             assertEquals(4, program.required().size(),
                     "the stair is never a program room");
-            assertTrue(program.storeyHeight() == 5 || program.storeyHeight() == 6,
-                    "seed " + seed + " storey height " + program.storeyHeight()
-                            + " leaves the user's 5~6 rule");
+            assertEquals(RoomProgram.DEFAULT_STOREY_HEIGHT, program.storeyHeight(),
+                    "seed " + seed + " keeps the fixed five-row storey");
 
             boolean hasStorage = false;
             boolean hasExtraBedroom = false;
@@ -78,7 +77,7 @@ class RoomProgramPolicyTest {
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                 () -> new RoomProgram(base.targetFloors(), base.size(), 7,
                         base.required(), base.optional()));
-        assertTrue(failure.getMessage().contains("5..6"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("must be 5"), failure.getMessage());
     }
 
     @Test

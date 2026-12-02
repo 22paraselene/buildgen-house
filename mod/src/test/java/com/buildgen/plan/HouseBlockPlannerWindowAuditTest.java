@@ -102,8 +102,10 @@ class HouseBlockPlannerWindowAuditTest {
             BuildingShell upperShell = assembly.upperShell().orElseThrow();
             assembly.ground().floor().roomById("stair_room").ifPresent(stair ->
                     stair.cornerPostCells().forEach(corner -> {
-                        if (upperShell.structuralCells().contains(corner.x(), corner.z())
-                                && !upperShell.floorCells().contains(corner.x(), corner.z())
+                        // The stair room's outer corners stand diagonally outside
+                        // the upper structural ring, so they are not part of it;
+                        // they still carry their post to the 2F roof.
+                        if (!upperShell.floorCells().contains(corner.x(), corner.z())
                                 && !stairVoid.contains(corner.x(), corner.z())) {
                             upperCorners.add(key(corner.x(), corner.z()));
                         }

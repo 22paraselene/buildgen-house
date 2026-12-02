@@ -139,8 +139,8 @@ public final class GroundFloorPlanner {
 
     /**
      * Plans with an optional forced stair kind and tread count. A null value
-     * means the seed chooses it; a supplied tread count must be 5..6 (or 8..9
-     * for a spiral) and is used only for straight stairs, so tests can pin the
+     * means the seed chooses it; a supplied tread count must be 5 (or 8 for a
+     * spiral) and is used only for straight stairs, so tests can pin the
      * derived floor rise.
      */
     public static GroundFloorPlan plan(
@@ -152,11 +152,10 @@ public final class GroundFloorPlanner {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(site, "site");
         if (forcedTreadCountOrNull != null
-                && !((forcedTreadCountOrNull >= 5 && forcedTreadCountOrNull <= 6)
-                        || (forcedTreadCountOrNull >= 8 && forcedTreadCountOrNull <= 9))) {
+                && forcedTreadCountOrNull != 5 && forcedTreadCountOrNull != 8) {
             throw new PlanValidationException(
                     "ground_floor",
-                    "forced tread count must be 5..6 for a straight run or 8..9 for a spiral: "
+                    "forced tread count must be 5 for a straight run or 8 for a spiral: "
                             + forcedTreadCountOrNull);
         }
         if (site.isEmpty()) {
@@ -865,9 +864,9 @@ public final class GroundFloorPlanner {
             return List.of(forcedTreadCountOrNull);
         }
         if (kind == StairKind.SPIRAL) {
-            // Eight half treads rise four blocks; a six-row storey adds the
-            // straight step onto the landing strip.
-            return List.of(storeyHeight == 6 ? 9 : 8);
+            // Eight half treads rise four blocks; the strip floor is the fifth
+            // and final step up onto the storey, so no ninth tread is needed.
+            return List.of(8);
         }
         // One bottom stair per block: the tread count is the storey height.
         return List.of(storeyHeight);

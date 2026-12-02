@@ -27,7 +27,7 @@ import net.minecraft.core.Direction;
  * at a higher priority, so no doorway or window can leave a hollow frame. Roof
  * layers sit above the walls and never overwrite a wall row.</p>
  *
- * <p>Level heights follow the room program's storey height (5..6 rows), and the
+ * <p>Level heights follow the room program's storey height (five rows), and the
  * stair rise must equal it. Horizontal block states (stairs, doors, panes) are
  * authored in house-local directions and converted to world directions through
  * {@link Orientation}, so four player facings produce four correct rotations.</p>
@@ -145,14 +145,14 @@ public final class HouseBlockPlanner {
                 .union(flight.exitLanding());
         CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen);
         // The stair room is a ground room with no upper room above it, so its own
-        // outer corners would stop at the ground roof. Carry the ones that stand
-        // on the upper structure (and not in the stair void) up to the 2F roof so
-        // the exterior corner post runs from the 1F slab to the top.
+        // outer corners would stop at the ground roof. Its outer corners stand
+        // one cell diagonally outside the upper structural ring, so they are not
+        // part of the upper structure; carry them to the 2F roof anyway unless a
+        // 2F floor or the stair void already owns the cell.
         CellSet stairPosts = ground.floor().roomById("stair_room")
                 .map(RoomPlan::cornerPostCells)
                 .orElse(CellSet.of());
         upperPosts = upperPosts.union(stairPosts
-                .intersection(upperShell.structuralCells())
                 .difference(upperShell.floorCells())
                 .difference(stairOpen));
 
@@ -519,8 +519,7 @@ public final class HouseBlockPlanner {
         for (StairTread tread : flight.treads()) {
             // The straight step onto the spiral landing strip is a real stair
             // block; the half treads of the wind use half slabs.
-            boolean stairBlock = flight.kind() == StairKind.STRAIGHT
-                    || tread.half() == TreadHalf.FULL;
+            boolean stairBlock = flight.kind() == StairKind.STRAIGHT;
             Direction facing = orientation.toWorldDirection(tread.facing().facing());
             BlockSpec state = stairBlock
                     ? BlockSpec.stair(palette.stairs().id(), facing,

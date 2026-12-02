@@ -9,9 +9,9 @@ import java.util.Set;
  * Immutable room program for one house attempt. Required/optional order is the
  * placement order; a required type must appear at least once.
  *
- * <p>A storey is five or six rows including its floor slab, which leaves four
- * or five clear rows: taller storeys are not generated because the user's rule
- * counts the slab row inside the storey.</p>
+ * <p>A storey is five rows including its floor slab, which leaves four clear
+ * rows above it. The slab counts inside the storey, so no taller storey is
+ * generated.</p>
  */
 public record RoomProgram(
         int targetFloors,
@@ -34,8 +34,9 @@ public record RoomProgram(
         if (targetFloors < 1 || targetFloors > 3) {
             throw new IllegalArgumentException("targetFloors must be 1..3: " + targetFloors);
         }
-        if (storeyHeight < 5 || storeyHeight > 6) {
-            throw new IllegalArgumentException("storeyHeight must be 5..6: " + storeyHeight);
+        if (storeyHeight != DEFAULT_STOREY_HEIGHT) {
+            throw new IllegalArgumentException(
+                    "storeyHeight must be " + DEFAULT_STOREY_HEIGHT + ": " + storeyHeight);
         }
         Objects.requireNonNull(size, "size");
         required = List.copyOf(Objects.requireNonNull(required, "required"));

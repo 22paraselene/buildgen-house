@@ -145,7 +145,7 @@ class GroundFloorPlannerTest {
 
     @Test
     void treadCountDrivesRoomLengthAndRise() {
-        for (int treads = 5; treads <= 6; treads++) {
+        for (int treads : List.of(5)) {
             GroundFloorPlan plan = TestPlans.straight(12L, treads);
             StairReservation stair = plan.stair().orElseThrow();
             assertEquals(treads, stair.treadCount());
@@ -158,6 +158,8 @@ class GroundFloorPlannerTest {
             assertEquals(2, horizontal ? bounds.height() : bounds.width());
 
             StairFlight flight = StairFlightPlanner.plan(plan);
+            assertEquals(4, flight.clearHeight(),
+                    "a five-row storey leaves four clear rows for the straight flight");
             assertEquals(4, flight.entryLanding().size(),
                     "the entry landing is two cells deep across the full width");
             assertEquals(4, flight.exitLanding().size(),

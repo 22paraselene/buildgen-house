@@ -130,7 +130,6 @@ class HouseBlockPlannerTest {
         Set<Long> keys = new HashSet<>();
         ground.floor().roomById("stair_room").ifPresent(stair ->
                 keys.addAll(planCells(stair.cornerPostCells()
-                        .intersection(upperShell.structuralCells())
                         .difference(upperShell.floorCells())
                         .difference(stairVoid))));
         return keys;
@@ -178,6 +177,11 @@ class HouseBlockPlannerTest {
             expected.removeAll(level == 0 ? doorColumns(two.doors()) : Set.of());
             if (level == 1) {
                 expected.removeAll(stairVoidColumns(two.ground()));
+                CellSet stairVoid = stairVoidCells(two.ground());
+                two.ground().floor().roomById("stair_room").ifPresent(stair ->
+                        expected.addAll(planCells(stair.cornerPostCells()
+                                .difference(two.upperShell().floorCells())
+                                .difference(stairVoid))));
             }
             assertEquals(expected, placed,
                     (level == 0 ? "1F" : "2F") + " posts are the usable planned corners");
@@ -249,7 +253,6 @@ class HouseBlockPlannerTest {
             CellSet stairVoid = stairVoidCells(two.ground());
             two.ground().floor().roomById("stair_room").ifPresent(stair ->
                     upperCorners.addAll(planCells(stair.cornerPostCells()
-                            .intersection(two.upperShell().structuralCells())
                             .difference(two.upperShell().floorCells())
                             .difference(stairVoid))));
             assertEquals(upperCorners, upperPosts,
@@ -873,6 +876,64 @@ class HouseBlockPlannerTest {
             best = Math.min(best, Math.max(dx, dz));
         }
         return best;
+    }
+
+    /**
+     * The user's in-game seed: the stair room is a ground-only annex, so its
+     * outer corner posts have to run through the second storey to the roof.
+     * Every storey is five rows including its slab, four of them clear.
+     */
+    @Test
+    void userSeedCarriesStairRoomPostsToTheUpperRoof() {
+        HouseGenerator.HouseAssembly two = HouseGenerator.assemble(
+                new GenerationContext("residential", "plains", -5001817493828578269L,
+                        new GridPos(0, FLOOR_Y, 0), Direction.NORTH, new PlainsStyleProfile()));
+        assertEquals(RoomProgram.DEFAULT_STOREY_HEIGHT, two.ground().program().storeyHeight());
+        assertTrue(two.flight().isPresent(), "the user seed must plan a two-storey house");
+        StairFlight flight = two.flight().orElseThrow();
+        assertEquals(4, flight.clearHeight(), "both stair kinds leave four clear rows");
+        assertEquals(two.ground().floor().floorY() + RoomProgram.DEFAULT_STOREY_HEIGHT,
+                flight.upperY(), "the flight lands on the next storey slab");
+
+        RoomPlan stair = two.ground().floor().roomById("stair_room").orElseThrow();
+        Set<Long> upperPosts = planColumnsOf(two.plan().localIntents(), "corner.post.upper");
+        Set<Long> upperFloor = planCells(two.upperShell().orElseThrow().floorCells());
+        Set<Long> stairVoid = planCells(stairVoidCells(two.ground()));
+        int carried = 0;
+        for (CellSet.Cell corner : stair.cornerPostCells()) {
+            long column = key(corner.x(), corner.z());
+            if (upperFloor.contains(column) || stairVoid.contains(column)) {
+                continue;
+            }
+            assertTrue(upperPosts.contains(column),
+                    "stair corner " + corner.x() + "," + corner.z()
+                            + " must continue through the 2F to the roof");
+            carried++;
+        }
+        assertTrue(carried > 0, "the stair room has exterior corners to carry");
+    }
+
+    /**
+     * Same user seed, both stair kinds: every storey is five rows, so both
+     * flights rise five blocks and leave four clear rows; the spiral uses eight
+     * half treads and the strip floor is its last step.
+     */
+    @Test
+    void userSeedLeavesFourClearRowsForBothStairKinds() {
+        for (StairKind kind : StairKind.values()) {
+            GroundFloorPlan ground = GroundFloorPlanner.plan(
+                    -5001817493828578269L, TestPlans.program(2, HouseSize.MEDIUM),
+                    TestPlans.BIG_SITE, kind, kind == StairKind.SPIRAL ? 8 : 5);
+            StairFlight flight = StairFlightPlanner.plan(ground);
+            assertEquals(5, flight.upperY() - ground.floor().floorY(),
+                    kind + " must rise exactly one five-row storey");
+            assertEquals(4, flight.clearHeight(),
+                    kind + " must leave four clear rows under the upper slab");
+            if (kind == StairKind.SPIRAL) {
+                assertEquals(8, flight.treads().size(),
+                        "the spiral winds eight half treads and the strip is the last step");
+            }
+        }
     }
 
     private record TwoStorey(

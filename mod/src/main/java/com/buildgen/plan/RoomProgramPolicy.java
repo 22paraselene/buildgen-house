@@ -18,14 +18,13 @@ public final class RoomProgramPolicy {
         long floorsSeed = SeedResolver.derive(rootSeed, "program.floors");
         long sizeSeed = SeedResolver.derive(rootSeed, "program.size");
         long optionalSeed = SeedResolver.derive(rootSeed, "program.optional");
-        long storeySeed = SeedResolver.derive(rootSeed, "program.storey");
 
         int floorsRoll = (int) Math.floorMod(floorsSeed, 100L);
         int targetFloors = floorsRoll < 50 ? 1 : floorsRoll < 90 ? 2 : 3;
 
-        // Five or six rows per storey including the floor slab; clear height is
-        // one row less, so a storey is never taller than the user's 5~6 rule.
-        int storeyHeight = 5 + (int) Math.floorMod(storeySeed, 2L);
+        // Every storey is five rows including the floor slab, leaving four clear
+        // rows; the slab counts inside the storey.
+        int storeyHeight = RoomProgram.DEFAULT_STOREY_HEIGHT;
 
         HouseSize size = Math.floorMod(sizeSeed, 100L) < 55
                 ? HouseSize.SMALL

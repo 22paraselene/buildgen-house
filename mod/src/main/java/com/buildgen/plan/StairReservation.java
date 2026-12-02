@@ -18,7 +18,7 @@ import net.minecraft.core.Direction;
  *
  * <p>A straight stair room is {@code 2 x (treads+4)} or its transpose: two cells
  * of standing room at each opening plus one tread per row, with the tread count
- * equal to the storey height (5..6) so one block per tread covers the rise. A
+ * equal to the storey height (5) so one block per tread covers the rise. A
  * spiral stair room is a 3x3 ring around the newel plus a 2x3 landing strip, with
  * eight half treads and, on a six-row storey, one full straight tread. No tread
  * blocks are placed here; C1 turns this record into the flight.</p>
@@ -80,9 +80,9 @@ public record StairReservation(
         if (ascent.isEmpty()) {
             throw new IllegalArgumentException("straight stair room needs an ascent facing");
         }
-        if (treadCount < 5 || treadCount > 6) {
+        if (treadCount != 5) {
             throw new IllegalArgumentException(
-                    "straight stair room needs 5..6 treads: " + treadCount);
+                    "straight stair room needs 5 treads: " + treadCount);
         }
         RectInt bounds = cells.bounds().orElseThrow();
         int width = bounds.width();
@@ -168,9 +168,9 @@ public record StairReservation(
         if (turn.isEmpty()) {
             throw new IllegalArgumentException("spiral stair room needs a turn direction");
         }
-        if (treadCount != 8 && treadCount != 9) {
+        if (treadCount != 8) {
             throw new IllegalArgumentException(
-                    "spiral stair room winds eight half treads plus one straight step: " + treadCount);
+                    "spiral stair room winds eight half treads: " + treadCount);
         }
         RectInt well = StairFlightPlanner.spiralWell(cells);
         if (well == null) {

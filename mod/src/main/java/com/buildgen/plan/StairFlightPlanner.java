@@ -177,9 +177,8 @@ public final class StairFlightPlanner {
         List<RectInt> ring = spiralRing(well);
         int entryIndex = middleRingIndex(stripSide);
         int sign = turn == TurnDirection.CLOCKWISE ? 1 : -1;
-        int treadCount = reservation.treadCount();
 
-        List<StairTread> treads = new ArrayList<>(treadCount);
+        List<StairTread> treads = new ArrayList<>(RING_SIZE);
         for (int i = 0; i < RING_SIZE; i++) {
             int index = Math.floorMod(entryIndex + sign * i, RING_SIZE);
             int nextIndex = Math.floorMod(entryIndex + sign * (i + 1), RING_SIZE);
@@ -195,29 +194,13 @@ public final class StairFlightPlanner {
             TreadHalf half = i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP;
             treads.add(new StairTread(current, lowerY + 1 + i / 2, facing, shape, half));
         }
-        RectInt topRingCell = ring.get(Math.floorMod(entryIndex + sign * (RING_SIZE - 1), RING_SIZE));
-        RectInt extraCell = stripCellOutside(strip, well, edgeOutward(topRingCell, stripSide));
-        if (treadCount == RING_SIZE + 1) {
-            if (extraCell == null) {
-                throw new PlanValidationException("stair_flight",
-                        "spiral landing strip has no cell outside the top half tread");
-            }
-            treads.add(new StairTread(extraCell, lowerY + 5, Orientation.of(
-                    outwardDirection(stripSide)), StairShape.STRAIGHT, TreadHalf.FULL));
-        }
-
         CellSet.Builder opening = CellSet.builder();
         for (RectInt cell : ring) {
             opening.add(cell);
         }
-        if (extraCell != null && treadCount == RING_SIZE + 1) {
-            opening.add(extraCell);
-        }
         RectInt center = new RectInt(well.x0() + 1, well.x0() + 2, well.z0() + 1, well.z0() + 2);
         CellSet entryLanding = strip;
-        CellSet exitLanding = treadCount == RING_SIZE + 1
-                ? strip.difference(CellSet.of(extraCell))
-                : strip;
+        CellSet exitLanding = strip;
 
         return new StairFlight(
                 StairKind.SPIRAL,

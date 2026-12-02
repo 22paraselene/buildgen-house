@@ -213,6 +213,22 @@ public final class CsgBuilding {
     }
 
     /**
+     * Adds several side openings between the slab rows. The normalized opening
+     * set is built once; applying it as one batch keeps the constructor's
+     * single subtract pass instead of rebuilding the volume per opening.
+     */
+    public CsgBuilding withOpenings(List<CsgOpening> batch) {
+        Objects.requireNonNull(batch, "batch");
+        if (batch.isEmpty()) {
+            return this;
+        }
+        List<CsgOpening> next = new ArrayList<>(openings);
+        next.addAll(batch);
+        return new CsgBuilding(
+                floorY, rooms, extraSolidBoxes, extraAirBoxes, List.copyOf(next), slabOpenings);
+    }
+
+    /**
      * Cuts a stairwell or atrium through the slab rows. Call once per
      * {@code CellSet.rectangles()} run of the opening: a carved opening is not
      * one box, and filling its bounding box would remove solid corners.
@@ -223,6 +239,38 @@ public final class CsgBuilding {
         next.add(opening);
         return new CsgBuilding(
                 floorY, rooms, extraSolidBoxes, extraAirBoxes, openings, List.copyOf(next));
+    }
+
+    public CsgBuilding withSlabOpenings(List<CsgOpening> batch) {
+        Objects.requireNonNull(batch, "batch");
+        if (batch.isEmpty()) {
+            return this;
+        }
+        List<CsgOpening> next = new ArrayList<>(slabOpenings);
+        next.addAll(batch);
+        return new CsgBuilding(
+                floorY, rooms, extraSolidBoxes, extraAirBoxes, openings, List.copyOf(next));
+    }
+
+    /**
+     * Adds solid columns that the room plans do not carry: the upper stair core
+     * band and the carried 1F stair corner posts. Each column is solid from the
+     * floor row through the ceiling row, so a post added to both storeys is
+     * continuous. A column already covered by a room box is unioned, not
+     * duplicated.
+     */
+    public CsgBuilding withExtraSolid(CellSet columns) {
+        Objects.requireNonNull(columns, "columns");
+        if (columns.isEmpty()) {
+            return this;
+        }
+        List<CsgBox> next = new ArrayList<>(extraSolidBoxes);
+        for (RectInt run : columns.rectangles()) {
+            next.add(new CsgBox(
+                    run.x0(), run.x1(), floorY, ceilingY() + 1, run.z0(), run.z1()));
+        }
+        return new CsgBuilding(
+                floorY, rooms, List.copyOf(next), extraAirBoxes, openings, slabOpenings);
     }
 
     public int floorY() {

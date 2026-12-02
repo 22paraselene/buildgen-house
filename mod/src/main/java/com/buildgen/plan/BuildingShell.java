@@ -1,0 +1,76 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.CellSet;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Immutable B2 view of one storey's building envelope.
+ *
+ * <p>Partition: {@code structuralCells} is exactly the union of
+ * {@code floorCells}, {@code wallCells} and {@code shaftCells}; the three are
+ * pairwise disjoint. Walls are a complement, never carved out of rooms.
+ * {@code openOutdoorCells} is the part of the site outside the structure.
+ * {@code site} must contain every other CellSet.</p>
+ *
+ * <p>{@link #entryWallCell()} uses
+ * {@code floorY} as their Y; this stage is planar. An upper storey has no
+ * entrance door, so it carries {@link #NO_ENTRY_WALL} instead of inventing a
+ * wall cell; {@link #hasEntryWall()} tells the two cases apart.</p>
+ */
+public record BuildingShell(
+        CellSet site,
+        CellSet structuralCells,
+        CellSet floorCells,
+        CellSet shaftCells,
+        CellSet wallCells,
+        CellSet openOutdoorCells,
+        CellSet exteriorWallCells,
+        CellSet interiorWallCells,
+        CellSet sharedWallCells,
+        CellSet shaftWallCells,
+        Map<GridPos, WallInfo> walls,
+        GridPos entryWallCell) {
+
+    /** Sentinel for a storey without an entrance door (the upper floor). */
+    public static final GridPos NO_ENTRY_WALL =
+            new GridPos(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+
+    public BuildingShell {
+        Objects.requireNonNull(site, "site");
+        Objects.requireNonNull(structuralCells, "structuralCells");
+        Objects.requireNonNull(floorCells, "floorCells");
+        Objects.requireNonNull(shaftCells, "shaftCells");
+        Objects.requireNonNull(wallCells, "wallCells");
+        Objects.requireNonNull(openOutdoorCells, "openOutdoorCells");
+        Objects.requireNonNull(exteriorWallCells, "exteriorWallCells");
+        Objects.requireNonNull(interiorWallCells, "interiorWallCells");
+        Objects.requireNonNull(sharedWallCells, "sharedWallCells");
+        Objects.requireNonNull(shaftWallCells, "shaftWallCells");
+        Objects.requireNonNull(walls, "walls");
+        Objects.requireNonNull(entryWallCell, "entryWallCell");
+        walls = Collections.unmodifiableMap(new LinkedHashMap<>(walls));
+    }
+
+    /** False for the upper storey, which has no door in an exterior wall. */
+    public boolean hasEntryWall() {
+        return !entryWallCell.equals(NO_ENTRY_WALL);
+    }
+
+    /** Wall record at {@code pos}, or empty when the cell is not a wall. */
+    public Optional<WallInfo> wallAt(GridPos pos) {
+        Objects.requireNonNull(pos, "pos");
+        return Optional.ofNullable(walls.get(pos));
+    }
+
+    /** Room ids touching the wall at {@code pos}; empty when it is not a wall. */
+    public Set<String> roomIdsAt(GridPos pos) {
+        Objects.requireNonNull(pos, "pos");
+        WallInfo info = walls.get(pos);
+        return info == null ? Set.of() : info.roomIds();
+    }
+}

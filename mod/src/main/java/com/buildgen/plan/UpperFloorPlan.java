@@ -1,0 +1,115 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.CellSet;
+import java.util.Objects;
+
+/**
+ * Room-based upper floor. Unlike the C1 slab placeholder this floor owns a real
+ * {@link FloorPlan} of rooms and a corridor, and adds the stair shell around the
+ * shaft. The structural projection is the rooms' wall envelopes union the stair
+ * core's one-cell envelope; it no longer copies the whole ground projection.
+ *
+ * <p>The constructor checks only local shape consistency. Cross-checks that
+ * need the flight, the ground shell and the ground plan (opening exactly under
+ * the treads, structural subset of the ground projection, three-floor
+ * rejection) belong to {@link MultiFloorPlan}.</p>
+ */
+public record UpperFloorPlan(
+        int level,
+        int floorY,
+        FloorPlan rooms,
+        CellSet stairCoreCells,
+        CellSet structuralCells,
+        CellSet floorCells,
+        CellSet stairShaftOpeningCells,
+        CellSet exitLanding,
+        CellSet exitApproach,
+        CellSet centerColumn) {
+
+    /** The only upper level this stage builds. */
+    public static final int LEVEL = 2;
+
+    public UpperFloorPlan {
+        Objects.requireNonNull(rooms, "rooms");
+        Objects.requireNonNull(stairCoreCells, "stairCoreCells");
+        Objects.requireNonNull(structuralCells, "structuralCells");
+        Objects.requireNonNull(floorCells, "floorCells");
+        Objects.requireNonNull(stairShaftOpeningCells, "stairShaftOpeningCells");
+        Objects.requireNonNull(exitLanding, "exitLanding");
+        Objects.requireNonNull(exitApproach, "exitApproach");
+        Objects.requireNonNull(centerColumn, "centerColumn");
+        if (level != LEVEL) {
+            throw new IllegalArgumentException("upper floor must be level " + LEVEL + ", got " + level);
+        }
+        if (floorY <= 0) {
+            throw new IllegalArgumentException("upper floor y must be positive: " + floorY);
+        }
+        if (rooms.level() != level || rooms.floorY() != floorY) {
+            throw new IllegalArgumentException("room plan level/y does not match the upper floor");
+        }
+        if (stairCoreCells.isEmpty()) {
+            throw new IllegalArgumentException("upper floor requires a stair core");
+        }
+        if (structuralCells.isEmpty()) {
+            throw new IllegalArgumentException("upper floor structural set must not be empty");
+        }
+        if (!structuralCells.equals(structuralCells.union(rooms.structuralCells()))) {
+            throw new IllegalArgumentException("upper structural set must contain the room envelopes");
+        }
+        if (!structuralCells.equals(structuralCells.union(stairCoreCells))) {
+            throw new IllegalArgumentException("upper structural set must contain the stair core");
+        }
+        if (!floorCells.difference(structuralCells).isEmpty()) {
+            throw new IllegalArgumentException("upper floor slab must stay inside the structural set");
+        }
+        if (!rooms.floorCells().difference(floorCells).isEmpty()) {
+            throw new IllegalArgumentException("upper floor slab must contain every room clear cell");
+        }
+        for (CellSet set : java.util.List.of(
+                stairShaftOpeningCells, exitLanding, exitApproach, centerColumn)) {
+            if (!set.difference(structuralCells).isEmpty()) {
+                throw new IllegalArgumentException("upper stair cells must stay inside the structural set");
+            }
+        }
+        if (!stairShaftOpeningCells.difference(stairCoreCells).isEmpty()) {
+            throw new IllegalArgumentException("stair opening must stay inside the stair core");
+        }
+        if (!centerColumn.intersection(floorCells).isEmpty()) {
+            throw new IllegalArgumentException("center column may not carry floor slab");
+        }
+        if (!exitLanding.difference(stairCoreCells).isEmpty()) {
+            throw new IllegalArgumentException("exit landing must stay inside the stair core");
+        }
+        if (!exitApproach.intersection(stairCoreCells).isEmpty()) {
+            throw new IllegalArgumentException("exit approach must stay outside the stair core");
+        }
+        if (exitLanding.isEmpty() || !exitLanding.isConnected()) {
+            throw new IllegalArgumentException("exit landing must be non-empty and connected: " + exitLanding);
+        }
+        if (!exitApproach.isEmpty() && !exitApproach.isConnected()) {
+            throw new IllegalArgumentException("exit approach must be connected: " + exitApproach);
+        }
+        if (!stairShaftOpeningCells.intersection(exitLanding).isEmpty()) {
+            throw new IllegalArgumentException("stair opening may not cover the exit landing");
+        }
+        CellSet treadOpenCells = stairShaftOpeningCells.union(centerColumn);
+        if (!floorCells.intersection(treadOpenCells).isEmpty()) {
+            throw new IllegalArgumentException("upper floor slab may not cover the stair opening or column");
+        }
+        if (!exitLanding.difference(floorCells).isEmpty()) {
+            throw new IllegalArgumentException("exit landing must be floored on the upper level");
+        }
+        if (!exitApproach.difference(floorCells).isEmpty()) {
+            throw new IllegalArgumentException("exit approach must be floored on the upper level");
+        }
+        if (!floorCells.intersection(stairCoreCells).equals(exitLanding)) {
+            throw new IllegalArgumentException("only the exit landing of the stair core may be floored");
+        }
+        if (!stairShaftOpeningCells.difference(rooms.protectedCells()).isEmpty()) {
+            throw new IllegalArgumentException("upper room plan must protect the open stair cells");
+        }
+        if (!rooms.floorCells().intersection(stairShaftOpeningCells).isEmpty()) {
+            throw new IllegalArgumentException("upper rooms may not cover the stair opening");
+        }
+    }
+}

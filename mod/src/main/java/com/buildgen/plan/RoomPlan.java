@@ -1,0 +1,142 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
+import com.buildgen.geom.Side;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * One room's clear interior cells. The one-cell wall band is derived from the
+ * room's envelope, so {@link #cells()} never contains wall cells.
+ *
+ * <p>{@link #envelopeCells()} dilates the clear cells by one 4-neighbour step:
+ * every clear cell plus its north/east/south/west neighbours. Diagonals are
+ * intentionally excluded; the wall band is a 4-connected complement, not a
+ * filled bounding box.</p>
+ *
+ * <p>{@code reservedCells} are cells the room must keep free for later
+ * fixtures or circulation; this stage only requires them to be a subset of
+ * the room's clear cells. {@code doorIds} is an immutable snapshot.</p>
+ *
+ * <p>{@code cornerPostCells} are the four corner cells of the room's own
+ * rectangle, written when the room is created. They are not derived from the
+ * outline later, and {@link #withCells(CellSet)} keeps the original four cells
+ * even when the room is carved into an L or T shape; a carved room can
+ * therefore list a corner cell that no longer belongs to its clear cells. That
+ * is intentional: a corner post marks where the planned rectangle corner is,
+ * and support for it is a separate concern.</p>
+ */
+public record RoomPlan(
+        String id,
+        RoomSpec spec,
+        boolean required,
+        CellSet cells,
+        CellSet reservedCells,
+        Set<String> doorIds,
+        CellSet cornerPostCells) {
+
+    public RoomPlan {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("id must not be blank");
+        }
+        Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(cells, "cells");
+        if (cells.isEmpty()) {
+            throw new IllegalArgumentException("cells must not be empty");
+        }
+        Objects.requireNonNull(reservedCells, "reservedCells");
+        if (!reservedCells.difference(cells).isEmpty()) {
+            throw new IllegalArgumentException("reservedCells must be a subset of cells");
+        }
+        doorIds = Collections.unmodifiableSet(new LinkedHashSet<>(Objects.requireNonNull(doorIds, "doorIds")));
+        Objects.requireNonNull(cornerPostCells, "cornerPostCells");
+    }
+
+    /**
+     * Creates a room and writes its four rectangle corner posts right away.
+     * This is the constructor room planners use; the corner cells come from the
+     * candidate rectangle as it exists at creation time.
+     */
+    public RoomPlan(
+            String id,
+            RoomSpec spec,
+            boolean required,
+            CellSet cells,
+            CellSet reservedCells,
+            Set<String> doorIds) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells));
+    }
+
+    public int area() {
+        return cells.size();
+    }
+
+    public Optional<RectInt> bounds() {
+        return cells.bounds();
+    }
+
+    /**
+     * Returns the clear cells plus every 4-neighbour cell. This is the room's
+     * one-cell wall envelope; it is recomputed from {@link #cells()} and never
+     * cached, so a plan remains immutable.
+     */
+    public CellSet envelopeCells() {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+            for (Side side : Side.values()) {
+                int x = cell.x() + side.dx();
+                int z = cell.z() + side.dz();
+                builder.add(new RectInt(x, x + 1, z, z + 1));
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Returns the four outer corner cells of the rectangle that bounds {@code cells}.
+     *
+     * <p>They are the diagonal cells just outside the rectangle:
+     * {@code (x0-1,z0-1)}, {@code (x1,z0-1)}, {@code (x0-1,z1)}, {@code (x1,z1)}.
+     * A corner post belongs on the outside edge where the two wall bands meet;
+     * the clear-corner cells are the indoor floor and must stay walkable. Two
+     * rooms sharing a wall can therefore share a post cell; the set deduplicates.
+     */
+    public static CellSet cornerCellsOf(CellSet cells) {
+        Objects.requireNonNull(cells, "cells");
+        RectInt bounds = cells.bounds()
+                .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
+        int x0 = bounds.x0() - 1;
+        int x1 = bounds.x1();
+        int z0 = bounds.z0() - 1;
+        int z1 = bounds.z1();
+        CellSet.Builder builder = CellSet.builder();
+        builder.add(new RectInt(x0, x0 + 1, z0, z0 + 1));
+        builder.add(new RectInt(x1, x1 + 1, z0, z0 + 1));
+        builder.add(new RectInt(x0, x0 + 1, z1, z1 + 1));
+        builder.add(new RectInt(x1, x1 + 1, z1, z1 + 1));
+        return builder.build();
+    }
+
+    /**
+     * Returns a copy with a different clear-cell set. The original corner-post
+     * cells are kept on purpose; a carve must not relocate a post.
+     */
+    public RoomPlan withCells(CellSet newCells) {
+        return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds, cornerPostCells);
+    }
+
+    /** Returns a copy whose corner posts are written from this rectangle. */
+    public RoomPlan withCornerPostsWritten() {
+        CellSet corners = cornerCellsOf(cells);
+        if (corners.equals(cornerPostCells)) {
+            return this;
+        }
+        return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
+                corners);
+    }
+}

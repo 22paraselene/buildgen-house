@@ -1,0 +1,39 @@
+# Gradle build output and local caches
+mod/build/
+mod/build/tmp/
+.gradle/
+mod/.gradle/
+
+# Mod runtime and CurseForge instance files (not MOD source)
+mods/
+logs/
+mod/logs/
+config/
+defaultconfigs/
+datapacks/
+downloads/
+resourcepacks/
+saves/
+shaderpacks/
+options.txt
+minecraftinstance.json
+usercache.json
+usernamecache.json
+.curseclient
+command_history.txt
+
+# Temporary evidence / local notes
+.t636-evidence/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Third-party reference code (read-only external reference)
+开发参考/另一个程序的代码参考/
+
+# OS files
+.DS_Store
+Thumbs.db

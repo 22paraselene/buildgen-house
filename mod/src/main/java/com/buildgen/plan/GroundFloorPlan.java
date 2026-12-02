@@ -1,0 +1,143 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.BoundaryEdge;
+import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Result of B1: one-floor clear-space layout plus the stair reservation. Walls,
+ * doors, treads and upper floors are not part of this record.
+ */
+public record GroundFloorPlan(
+        FloorPlan floor,
+        RoomProgram program,
+        int effectiveFloors,
+        Optional<StairReservation> stair,
+        CellSet entryLanding,
+        BoundaryEdge entranceAnchor,
+        long rootSeed) {
+
+    public GroundFloorPlan {
+        Objects.requireNonNull(floor, "floor");
+        Objects.requireNonNull(program, "program");
+        Objects.requireNonNull(stair, "stair");
+        Objects.requireNonNull(entryLanding, "entryLanding");
+        Objects.requireNonNull(entranceAnchor, "entranceAnchor");
+
+        if (effectiveFloors < 1 || effectiveFloors > 3) {
+            throw new IllegalArgumentException("effectiveFloors must be 1..3: " + effectiveFloors);
+        }
+        if (effectiveFloors > program.targetFloors()) {
+            throw new IllegalArgumentException(
+                    "effectiveFloors " + effectiveFloors
+                            + " exceeds targetFloors " + program.targetFloors());
+        }
+        if (stair.isEmpty() && effectiveFloors != 1) {
+            throw new IllegalArgumentException("without a stair reservation effectiveFloors must be 1");
+        }
+        if (stair.isPresent() && effectiveFloors < 2) {
+            throw new IllegalArgumentException("with a stair reservation effectiveFloors must be >= 2");
+        }
+
+        Map<RoomType, Integer> requiredCounts = new EnumMap<>(RoomType.class);
+        for (RoomRequest request : program.required()) {
+            requiredCounts.merge(request.type(), 1, Integer::sum);
+        }
+        Map<RoomType, Integer> roomCounts = new EnumMap<>(RoomType.class);
+        for (RoomPlan room : floor.rooms()) {
+            roomCounts.merge(room.spec().type(), 1, Integer::sum);
+        }
+        for (Map.Entry<RoomType, Integer> entry : requiredCounts.entrySet()) {
+            if (roomCounts.getOrDefault(entry.getKey(), 0) < entry.getValue()) {
+                throw new IllegalArgumentException(
+                        "required room type missing from floor: " + entry.getKey());
+            }
+        }
+
+        if (entryLanding.isEmpty()) {
+            throw new IllegalArgumentException("entryLanding must not be empty");
+        }
+        if (!entryLanding.isConnected()) {
+            throw new IllegalArgumentException("entryLanding must be 4-neighbour connected");
+        }
+        if (!entryLanding.difference(floor.allowedFootprint()).isEmpty()) {
+            throw new IllegalArgumentException("entryLanding must stay inside the floor footprint");
+        }
+        if (!entryLanding.intersection(floor.structuralCells()).isEmpty()) {
+            throw new IllegalArgumentException("entryLanding must not overlap rooms");
+        }
+        int dx = entranceAnchor.side().dx();
+        int dz = entranceAnchor.side().dz();
+        int doorWallX = entranceAnchor.x() + dx;
+        int doorWallZ = entranceAnchor.z() + dz;
+        int landingStartX = entranceAnchor.x() + 2 * dx;
+        int landingStartZ = entranceAnchor.z() + 2 * dz;
+        if (!entryLanding.contains(landingStartX, landingStartZ)) {
+            throw new IllegalArgumentException(
+                    "entryLanding must contain the anchor's second outside cell");
+        }
+        if (entryLanding.contains(doorWallX, doorWallZ)) {
+            throw new IllegalArgumentException(
+                    "entryLanding must not cover the entrance wall cell");
+        }
+        if (!floor.wallCells().contains(doorWallX, doorWallZ)) {
+            throw new IllegalArgumentException(
+                    "entrance wall cell must be a wall cell, not floor");
+        }
+        CellSet doorWall = CellSet.of(
+                new RectInt(doorWallX, doorWallX + 1, doorWallZ, doorWallZ + 1));
+        if (entryLanding.sharedEdges(doorWall).isEmpty()) {
+            throw new IllegalArgumentException(
+                    "entryLanding must share an edge with the entrance wall cell");
+        }
+        boolean anchorCellInRoom = false;
+        for (RoomPlan room : floor.rooms()) {
+            if (room.cells().contains(entranceAnchor.x(), entranceAnchor.z())) {
+                anchorCellInRoom = true;
+                break;
+            }
+        }
+        if (!anchorCellInRoom) {
+            throw new IllegalArgumentException("entranceAnchor cell must be inside a room");
+        }
+
+        if (stair.isPresent()) {
+            StairReservation reservation = stair.get();
+            RoomPlan host = floor.roomById(reservation.hostRoomId()).orElseThrow(
+                    () -> new IllegalArgumentException(
+                            "stair host room not found: " + reservation.hostRoomId()));
+            if (!reservation.cells().difference(host.cells()).isEmpty()) {
+                throw new IllegalArgumentException(
+                        "stair sub-region must lie inside the host room clear cells");
+            }
+            if (!reservation.cells().intersection(entryLanding).isEmpty()) {
+                throw new IllegalArgumentException("stair sub-region must not overlap the entry landing");
+            }
+            // No interior wall or door between the sub-region and its host: the
+            // stair edge and the cell behind it are both floor of the host.
+            BoundaryEdge entry = reservation.entryDoorEdge();
+            if (!floor.floorCells().contains(entry.x(), entry.z())
+                    || !floor.floorCells().contains(
+                            entry.x() + entry.side().dx(), entry.z() + entry.side().dz())) {
+                throw new IllegalArgumentException(
+                        "stair entry edge must be open host floor, not a wall");
+            }
+            BoundaryEdge upper = reservation.upperDoorEdge();
+            if (!floor.floorCells().contains(upper.x(), upper.z())) {
+                throw new IllegalArgumentException(
+                        "stair upper edge must be open host floor, not a wall");
+            }
+            int upperDx = upper.side().dx();
+            int upperDz = upper.side().dz();
+            if (!floor.structuralCells().contains(
+                    upper.x() + upperDx, upper.z() + upperDz)) {
+                throw new IllegalArgumentException(
+                        "upper stair edge must open onto a ground structural cell");
+            }
+        }
+    }
+}

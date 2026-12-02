@@ -64,11 +64,14 @@ class HouseGeneratorTest {
 
         Map<LocalPos, BlockIntent> byPosition = byPosition(plan);
         int roofY = RoomProgramPolicy.choose(0L).storeyHeight();
-        for (BlockIntent intent : plan.localIntents()) {
-            if (intent.owner().startsWith("roof")) {
-                assertEquals(roofY, intent.pos().y(), "temporary roof is a flat layer");
-            }
-        }
+        assertTrue(plan.localIntents().stream()
+                        .filter(intent -> intent.owner().startsWith("roof"))
+                        .allMatch(intent -> intent.pos().y() >= roofY),
+                "a pitched roof starts on the wall top and only climbs above it");
+        assertTrue(plan.localIntents().stream()
+                        .filter(intent -> intent.owner().startsWith("roof"))
+                        .anyMatch(intent -> intent.state().property("facing").isPresent()),
+                "the pitched roof is carried by stairs with an explicit facing");
         for (BlockIntent intent : plan.localIntents()) {
             if (intent.owner().equals("floor.ground") || intent.owner().equals("wall")) {
                 assertTrue(hasRoofAbove(byPosition, intent.pos()),
@@ -156,7 +159,8 @@ class HouseGeneratorTest {
         }
         for (BlockIntent intent : plan.localIntents()) {
             if (intent.owner().startsWith("roof.upper")) {
-                assertEquals(upperY + storey, intent.pos().y());
+                assertTrue(intent.pos().y() >= upperY + storey,
+                        "the 2F pitch starts on the wall top at " + intent.pos());
             }
         }
     }

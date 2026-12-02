@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.MaterialPalette;
@@ -20,7 +21,7 @@ import net.minecraft.core.Direction;
 /**
  * Turns validated plan geometry into local {@link BlockIntent}s: foundation,
  * floor slabs, walls, corner posts, windows, doors, stair treads and the
- * temporary flat roof.
+ * pitched top roof.
  *
  * <p>Two invariants drive the priorities: every wall cell of every row is laid
  * first, then openings (doors, windows) overwrite exactly the cells they occupy
@@ -88,8 +89,8 @@ public final class HouseBlockPlanner {
                 stairCells(ground),
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
-        addLayer(out, roofCells(shell.structuralCells(), posts), roofY, palette.roof(),
-                "roof", ROOF_PRIORITY, floorY);
+        addPitchedRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
+                orientation, "roof");
         return List.copyOf(out);
     }
 
@@ -220,9 +221,8 @@ public final class HouseBlockPlanner {
         addWindows(out, upperShell, upperDoorWalls, Set.of(), upper.stairCoreCells(),
                 keys(upperPosts), upperY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "upper", upper.rooms().rooms().size());
-        addLayer(out, roofCells(upperShell.structuralCells(), upperPosts), roofY,
-                palette.roof(), "roof.upper",
-                ROOF_PRIORITY, floorY);
+        addPitchedRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
+                palette, orientation, "roof.upper");
         return List.copyOf(out);
     }
 
@@ -328,10 +328,77 @@ public final class HouseBlockPlanner {
         return "(" + first.x() + ", " + first.z() + ")";
     }
 
-    private static CellSet roofCells(CellSet structural, CellSet posts) {
-        // Only posts that reach this roof level may own a cap: a 1F-only post column
-        // would otherwise get a single roof block at roof height with nothing below it.
-        return dilate8(structural).union(posts);
+    /**
+     * Pitched roof over one top storey. The projection is scanned in lines
+     * perpendicular to its longer side, so the ridge runs along that side. A
+     * contiguous run inside a line is one gable: its two end cells sit on the eave
+     * row and the surface climbs one row per cell toward the run centre. Concave
+     * projections break into several runs, so a notch gets a lower roof instead of
+     * being bridged by the bounding box.
+     *
+     * <p>Solid roof blocks fill the volume from {@code roofY} up to each surface;
+     * the surface is a stair facing up the slope, and the run centre is capped by a
+     * full roof block as the ridge. Stairs carry explicit facing/half/shape and the
+     * ridge block is the plain roof state, so nothing depends on neighbour-driven
+     * defaults.</p>
+     */
+    private static void addPitchedRoof(
+            List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
+            MaterialPalette palette, Orientation orientation, String owner) {
+        CellSet field = dilate8(structural).union(posts);
+        RectInt bounds = field.bounds().orElseThrow(
+                () -> new IllegalArgumentException("a roof needs a structural cell"));
+        boolean slopeAlongZ = bounds.width() >= bounds.height();
+        Map<Integer, List<Integer>> lines = new HashMap<>();
+        for (CellSet.Cell cell : field) {
+            int line = slopeAlongZ ? cell.x() : cell.z();
+            int along = slopeAlongZ ? cell.z() : cell.x();
+            lines.computeIfAbsent(line, ignored -> new ArrayList<>()).add(along);
+        }
+        for (Map.Entry<Integer, List<Integer>> entry : lines.entrySet()) {
+            List<Integer> positions = entry.getValue();
+            positions.sort(null);
+            for (int start = 0; start < positions.size(); ) {
+                int end = start;
+                while (end + 1 < positions.size()
+                        && positions.get(end + 1) == positions.get(end) + 1) {
+                    end++;
+                }
+                addRoofRun(out, positions, start, end, entry.getKey(), slopeAlongZ,
+                        roofY, floorY, palette, orientation, owner);
+                start = end + 1;
+            }
+        }
+    }
+
+    private static void addRoofRun(
+            List<BlockIntent> out, List<Integer> positions, int start, int end, int line,
+            boolean slopeAlongZ, int roofY, int floorY, MaterialPalette palette,
+            Orientation orientation, String owner) {
+        int low = positions.get(start);
+        int high = positions.get(end);
+        int centre = (low + high) / 2;
+        int ridge = (high - low) / 2;
+        for (int i = start; i <= end; i++) {
+            int along = positions.get(i);
+            int x = slopeAlongZ ? line : along;
+            int z = slopeAlongZ ? along : line;
+            int rise = Math.min(along - low, high - along);
+            for (int y = roofY; y < roofY + rise; y++) {
+                out.add(intent(x, y, z, palette.roof(), owner, ROOF_PRIORITY, floorY));
+            }
+            BlockSpec surface;
+            if (rise == ridge) {
+                surface = palette.roof();
+            } else {
+                Direction facing = slopeAlongZ
+                        ? (along < centre ? Direction.SOUTH : Direction.NORTH)
+                        : (along < centre ? Direction.EAST : Direction.WEST);
+                surface = BlockSpec.stair(palette.roofStairs().id(),
+                        orientation.toWorldDirection(facing), false);
+            }
+            out.add(intent(x, roofY + rise, z, surface, owner, ROOF_PRIORITY, floorY));
+        }
     }
 
     /** Eight-neighbour dilation; a roof eave must cover diagonal corners too. */

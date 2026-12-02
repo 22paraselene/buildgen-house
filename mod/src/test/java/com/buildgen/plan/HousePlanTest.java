@@ -66,6 +66,7 @@ class HousePlanTest {
                 BlockSpec.of("minecraft:birch_log"),
                 BlockSpec.of("minecraft:copper_block"),
                 BlockSpec.of("minecraft:stone_stairs"),
+                BlockSpec.of("minecraft:stone_slab"),
                 BlockSpec.of("minecraft:tinted_glass"),
                 BlockSpec.of("minecraft:oak_door"),
                 BlockSpec.of("minecraft:birch_stairs"),
@@ -83,7 +84,8 @@ class HousePlanTest {
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().startsWith("roof"))
                 .allMatch(intent -> intent.state().id().equals(palette.roof().id())
-                        || intent.state().id().equals(palette.roofStairs().id())));
+                        || intent.state().id().equals(palette.roofStairs().id())
+                        || intent.state().id().equals(palette.roofSlab().id())));
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("stair.tread"))
                 .allMatch(intent -> intent.state().id().equals(palette.stairs().id())

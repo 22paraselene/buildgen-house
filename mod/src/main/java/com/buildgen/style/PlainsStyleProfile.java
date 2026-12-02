@@ -13,6 +13,7 @@ public final class PlainsStyleProfile implements StyleProfile {
             BlockSpec.of("minecraft:oak_log"),
             BlockSpec.of("minecraft:spruce_planks"),
             BlockSpec.of("minecraft:spruce_stairs"),
+            BlockSpec.of("minecraft:spruce_slab"),
             BlockSpec.of("minecraft:glass"),
             BlockSpec.of("minecraft:oak_door"),
             BlockSpec.of("minecraft:oak_stairs"),

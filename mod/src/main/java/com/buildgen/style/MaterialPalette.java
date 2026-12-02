@@ -11,6 +11,7 @@ public record MaterialPalette(
         BlockSpec cornerPost,
         BlockSpec roof,
         BlockSpec roofStairs,
+        BlockSpec roofSlab,
         BlockSpec glass,
         BlockSpec door,
         BlockSpec stairs,
@@ -22,6 +23,7 @@ public record MaterialPalette(
         Objects.requireNonNull(cornerPost, "cornerPost");
         Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(roofStairs, "roofStairs");
+        Objects.requireNonNull(roofSlab, "roofSlab");
         Objects.requireNonNull(glass, "glass");
         Objects.requireNonNull(door, "door");
         Objects.requireNonNull(stairs, "stairs");

@@ -91,8 +91,24 @@ class HouseBlockPlannerWindowAuditTest {
         int upperY = assembly.upper().map(UpperFloorPlan::floorY).orElse(groundRoofY);
 
         Set<Long> groundCorners = cornersOf(assembly.ground().floor());
-        Set<Long> upperCorners = assembly.upper()
-                .map(plan -> cornersOf(plan.rooms())).orElse(Set.of());
+        Set<Long> upperCorners = new HashSet<>(assembly.upper()
+                .map(plan -> cornersOf(plan.rooms())).orElse(Set.of()));
+        if (assembly.flight().isPresent() && assembly.upperShell().isPresent()) {
+            StairFlight flight = assembly.flight().orElseThrow();
+            CellSet stairVoid = flight.openingCells()
+                    .union(flight.centerColumn())
+                    .union(flight.entryLanding())
+                    .union(flight.exitLanding());
+            BuildingShell upperShell = assembly.upperShell().orElseThrow();
+            assembly.ground().floor().roomById("stair_room").ifPresent(stair ->
+                    stair.cornerPostCells().forEach(corner -> {
+                        if (upperShell.structuralCells().contains(corner.x(), corner.z())
+                                && !upperShell.floorCells().contains(corner.x(), corner.z())
+                                && !stairVoid.contains(corner.x(), corner.z())) {
+                            upperCorners.add(key(corner.x(), corner.z()));
+                        }
+                    }));
+        }
 
         for (Column column : house.columnMap().values()) {
             if (column.groundTopY != null) {

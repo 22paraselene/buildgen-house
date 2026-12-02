@@ -94,10 +94,10 @@ public final class StairFlightPlanner {
         int width = bounds.width();
         int height = bounds.height();
         int treadsCount = reservation.treadCount();
-        if (!((width == treadsCount + 2 && height == 2)
-                || (width == 2 && height == treadsCount + 2))) {
+        if (!((width == treadsCount + 4 && height == 2)
+                || (width == 2 && height == treadsCount + 4))) {
             throw new PlanValidationException("stair_flight",
-                    "straight stair room must be 2x" + (treadsCount + 2)
+                    "straight stair room must be 2x" + (treadsCount + 4)
                             + " or transposed: " + bounds);
         }
         boolean horizontal = width > height;
@@ -108,23 +108,28 @@ public final class StairFlightPlanner {
         int run = entryEnd == (horizontal ? bounds.x0() : bounds.z0()) ? 1 : -1;
         Orientation ascent = orientationAlong(horizontal, run);
 
+        // Two cells of standing room at each opening: the first cell hugs the
+        // living edge, the second is where the player steps onto the flight.
+        int landingLow = Math.min(entryEnd, entryEnd + run);
+        int landingHigh = Math.max(entryEnd, entryEnd + run) + 1;
         RectInt landing0 = horizontal
-                ? new RectInt(entryEnd, entryEnd + 1, bounds.z0(), bounds.z1())
-                : new RectInt(bounds.x0(), bounds.x1(), entryEnd, entryEnd + 1);
+                ? new RectInt(landingLow, landingHigh, bounds.z0(), bounds.z1())
+                : new RectInt(bounds.x0(), bounds.x1(), landingLow, landingHigh);
         List<StairTread> treads = new ArrayList<>(treadsCount);
         for (int i = 0; i < treadsCount; i++) {
+            int column = entryEnd + run * (i + 2);
             RectInt footprint = horizontal
-                    ? new RectInt(entryEnd + run * (i + 1), entryEnd + run * (i + 1) + 1,
-                            bounds.z0(), bounds.z1())
-                    : new RectInt(bounds.x0(), bounds.x1(),
-                            entryEnd + run * (i + 1), entryEnd + run * (i + 1) + 1);
+                    ? new RectInt(column, column + 1, bounds.z0(), bounds.z1())
+                    : new RectInt(bounds.x0(), bounds.x1(), column, column + 1);
             treads.add(new StairTread(
                     footprint, lowerY + 1 + i, ascent, StairShape.STRAIGHT, TreadHalf.BOTTOM));
         }
-        int exitEnd = entryEnd + run * (treadsCount + 1);
+        int exitNext = entryEnd + run * (treadsCount + 2);
+        int exitLow = Math.min(exitNext, exitNext + run);
+        int exitHigh = Math.max(exitNext, exitNext + run) + 1;
         RectInt landing1 = horizontal
-                ? new RectInt(exitEnd, exitEnd + 1, bounds.z0(), bounds.z1())
-                : new RectInt(bounds.x0(), bounds.x1(), exitEnd, exitEnd + 1);
+                ? new RectInt(exitLow, exitHigh, bounds.z0(), bounds.z1())
+                : new RectInt(bounds.x0(), bounds.x1(), exitLow, exitHigh);
 
         return new StairFlight(
                 StairKind.STRAIGHT,

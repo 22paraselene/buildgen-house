@@ -114,6 +114,28 @@ class HouseBlockPlannerTest {
                 .orElse(Set.of());
     }
 
+    private static CellSet stairVoidCells(GroundFloorPlan ground) {
+        return ground.stair()
+                .map(stair -> StairFlightPlanner.plan(ground))
+                .map(flight -> flight.openingCells()
+                        .union(flight.centerColumn())
+                        .union(flight.entryLanding())
+                        .union(flight.exitLanding()))
+                .orElse(CellSet.of());
+    }
+
+    /** The stair room has no upper room above it; its own corners reach the 2F roof. */
+    private static Set<Long> stairRoomUpperCorners(GroundFloorPlan ground, BuildingShell upperShell) {
+        CellSet stairVoid = stairVoidCells(ground);
+        Set<Long> keys = new HashSet<>();
+        ground.floor().roomById("stair_room").ifPresent(stair ->
+                keys.addAll(planCells(stair.cornerPostCells()
+                        .intersection(upperShell.structuralCells())
+                        .difference(upperShell.floorCells())
+                        .difference(stairVoid))));
+        return keys;
+    }
+
     private static Set<Long> usableCornerColumns(FloorPlan floor, Set<Long> blocked) {
         Set<Long> expected = outerCornerColumns(floor);
         expected.removeAll(planCells(floor.floorCells()));
@@ -224,6 +246,12 @@ class HouseBlockPlannerTest {
                     HouseBlockPlanner.plannedCornerPosts(two.upper().rooms()));
             upperCorners.removeAll(planCells(two.upper().rooms().floorCells()));
             upperCorners.removeAll(stairVoidColumns(two.ground()));
+            CellSet stairVoid = stairVoidCells(two.ground());
+            two.ground().floor().roomById("stair_room").ifPresent(stair ->
+                    upperCorners.addAll(planCells(stair.cornerPostCells()
+                            .intersection(two.upperShell().structuralCells())
+                            .difference(two.upperShell().floorCells())
+                            .difference(stairVoid))));
             assertEquals(upperCorners, upperPosts,
                     "2F posts are the 2F room's planned outer corners, not a supported subset");
 
@@ -447,6 +475,8 @@ class HouseBlockPlannerTest {
                 UpperFloorPlan upper = assembly.upper().orElseThrow();
                 Set<Long> upperCorners = usableCornerColumns(upper.rooms(),
                         stairVoidColumns(assembly.ground()));
+                upperCorners.addAll(stairRoomUpperCorners(assembly.ground(),
+                        assembly.upperShell().orElseThrow()));
                 Set<Long> upperPosts = planColumnsOf(assembly.plan().localIntents(),
                         "corner.post.upper");
                 assertEquals(upperCorners, upperPosts,
@@ -672,8 +702,10 @@ class HouseBlockPlannerTest {
             Set<Long> roof = planColumnsOf(assembly.plan().localIntents(), "roof.upper");
             assertFalse(roof.isEmpty(), "seed " + seed + " needs an upper roof");
 
+            Set<Long> upperPostColumns = planColumnsOf(assembly.plan().localIntents(),
+                    "corner.post.upper");
             for (CellSet.Cell post : groundPosts) {
-                if (upperPosts.contains(post.x(), post.z())) {
+                if (upperPostColumns.contains(key(post.x(), post.z()))) {
                     continue;
                 }
                 assertFalse(roof.contains(key(post.x(), post.z())) && !eave.contains(post.x(), post.z()),
@@ -766,6 +798,71 @@ class HouseBlockPlannerTest {
                         "shaft cell " + cell.x() + "," + cell.z() + " has no upper slab");
             }
         }
+    }
+
+    @Test
+    void aStoreyKeepsOneClearRowFewerThanItsHeight() {
+        for (long seed : new long[] {0L, 4L, 12L, 29L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+            int storey = assembly.ground().program().storeyHeight();
+            Map<Long, Map<Integer, BlockIntent>> columns = new HashMap<>();
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                long key = columnKey(intent.pos().right(), intent.pos().forward());
+                Map<Integer, BlockIntent> rows = columns.computeIfAbsent(key, k -> new HashMap<>());
+                BlockIntent previous = rows.get(intent.pos().y());
+                if (previous == null || previous.priority() <= intent.priority()) {
+                    rows.put(intent.pos().y(), intent);
+                }
+            }
+            int checked = 0;
+            for (CellSet.Cell cell : assembly.ground().floor().roomById("living")
+                    .orElseThrow().cells()) {
+                Map<Integer, BlockIntent> rows = columns.get(columnKey(
+                        cell.x(), cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
+                if (rows == null) {
+                    continue;
+                }
+                for (Map.Entry<Integer, BlockIntent> slab : rows.entrySet()) {
+                    if (!slab.getValue().owner().equals("floor.ground")
+                            && !slab.getValue().owner().equals("floor.upper")) {
+                        continue;
+                    }
+                    int slabY = slab.getKey();
+                    int expected = slabY + storey;
+                    BlockIntent above = rows.get(expected);
+                    assertNotNull(above, "storey height " + storey + " needs a ceiling "
+                            + storey + " rows above its floor at seed " + seed
+                            + " column " + cell.x() + "," + cell.z());
+                    assertTrue(isCeiling(above.owner()),
+                            "row " + expected + " above the floor is " + above.owner()
+                                    + ", not a ceiling, at seed " + seed
+                                    + " column " + cell.x() + "," + cell.z());
+                    for (int y = slabY + 1; y < expected; y++) {
+                        BlockIntent row = rows.get(y);
+                        assertTrue(row == null
+                                        || (!row.owner().startsWith("roof")
+                                        && !row.owner().startsWith("floor.upper")),
+                                "storey height " + storey + " leaves a slab at row " + y
+                                        + " inside its clear height at seed " + seed
+                                        + " column " + cell.x() + "," + cell.z());
+                    }
+                    checked++;
+                }
+            }
+            assertTrue(checked > 0, "seed " + seed + " exposes no covered living column");
+        }
+    }
+
+    private static boolean isCeiling(String owner) {
+        return owner.startsWith("roof") || owner.startsWith("floor.upper")
+                || owner.startsWith("wall") || owner.startsWith("window")
+                || owner.startsWith("door") || owner.startsWith("corner.post.upper");
+    }
+
+    private static long columnKey(int right, int forward) {
+        return ((long) right << 32) ^ (forward & 0xffffffffL);
     }
 
     private static int minChebyshev(int x, int z, Set<Long> keys) {

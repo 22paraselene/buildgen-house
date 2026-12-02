@@ -153,8 +153,16 @@ class GroundFloorPlannerTest {
 
             RectInt bounds = stair.cells().bounds().orElseThrow();
             boolean horizontal = bounds.width() > bounds.height();
-            assertEquals(treads + 2, horizontal ? bounds.width() : bounds.height());
+            assertEquals(treads + 4, horizontal ? bounds.width() : bounds.height(),
+                    "a straight stair room carries two standing cells at each end");
             assertEquals(2, horizontal ? bounds.height() : bounds.width());
+
+            StairFlight flight = StairFlightPlanner.plan(plan);
+            assertEquals(4, flight.entryLanding().size(),
+                    "the entry landing is two cells deep across the full width");
+            assertEquals(4, flight.exitLanding().size(),
+                    "the exit landing is two cells deep across the full width");
+            assertEquals(2 * treads, flight.openingCells().size());
         }
     }
 
@@ -286,6 +294,15 @@ class GroundFloorPlannerTest {
 
         var shell = ShellBuilder.build(plan);
         for (RoomPlan room : rooms) {
+            if (!room.openRoomIds().isEmpty()) {
+                // An open room is entered through its wall-free shared edge, so it
+                // has no door-capable wall of its own; only the host must exist.
+                for (String host : room.openRoomIds()) {
+                    assertTrue(rooms.stream().anyMatch(other -> other.id().equals(host)),
+                            room.id() + " is open to missing room " + host);
+                }
+                continue;
+            }
             boolean doorWall = shell.walls().values().stream().anyMatch(info ->
                     info.roomIds().size() == 2 && info.roomIds().contains(room.id())
                             && !info.exterior() && !info.entryDoorWall());

@@ -10,16 +10,17 @@ import java.util.Optional;
 import net.minecraft.core.Direction;
 
 /**
- * Stair room carried by B1. The stair room is a normal room: its clear cells
- * are the walkable stair-room interior, including both landings and the tread
- * cells. Both straight doors share one long side; a spiral flight may leave
- * through any outer side of its exit ring cell because half-tread spirals wind
- * more than one turn.
+ * Stair sub-region carried by B1. The stair room is a room of its own, open to
+ * the living room across a wall-free shared edge: its clear cells never overlap
+ * the host's, and both openings are open edges rather than doors. Both straight
+ * openings share one long side; a spiral flight leaves through its landing strip
+ * on the side the entry is on, because eight half treads wind one full turn.
  *
- * <p>A straight stair room is {@code 2 x (treads+2)} or its transpose; the
- * tread count equals the storey height (5..6), so one block per tread covers
- * the rise. A spiral stair room is a 3x3 ring with {@code 2 * storey} treads of
- * half a block each, so the rise still equals the storey height. No tread
+ * <p>A straight stair room is {@code 2 x (treads+4)} or its transpose: two cells
+ * of standing room at each opening plus one tread per row, with the tread count
+ * equal to the storey height (5..6) so one block per tread covers the rise. A
+ * spiral stair room is a 3x3 ring around the newel plus a 2x3 landing strip, with
+ * eight half treads and, on a six-row storey, one full straight tread. No tread
  * blocks are placed here; C1 turns this record into the flight.</p>
  */
 public record StairReservation(
@@ -86,10 +87,10 @@ public record StairReservation(
         RectInt bounds = cells.bounds().orElseThrow();
         int width = bounds.width();
         int height = bounds.height();
-        if (!((width == treadCount + 2 && height == 2)
-                || (width == 2 && height == treadCount + 2))) {
+        if (!((width == treadCount + 4 && height == 2)
+                || (width == 2 && height == treadCount + 4))) {
             throw new IllegalArgumentException(
-                    "straight stair room must be 2x" + (treadCount + 2)
+                    "straight stair room must be 2x" + (treadCount + 4)
                             + " or its transpose: " + bounds);
         }
         if (cells.size() != width * height) {

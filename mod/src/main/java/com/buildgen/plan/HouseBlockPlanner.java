@@ -144,6 +144,17 @@ public final class HouseBlockPlanner {
                 .union(flight.entryLanding())
                 .union(flight.exitLanding());
         CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen);
+        // The stair room is a ground room with no upper room above it, so its own
+        // outer corners would stop at the ground roof. Carry the ones that stand
+        // on the upper structure (and not in the stair void) up to the 2F roof so
+        // the exterior corner post runs from the 1F slab to the top.
+        CellSet stairPosts = ground.floor().roomById("stair_room")
+                .map(RoomPlan::cornerPostCells)
+                .orElse(CellSet.of());
+        upperPosts = upperPosts.union(stairPosts
+                .intersection(upperShell.structuralCells())
+                .difference(upperShell.floorCells())
+                .difference(stairOpen));
 
         CellSet lowerExposed = groundShell.structuralCells().difference(upperShell.structuralCells());
         // The deck follows the exposed ground projection and every eave cell,
@@ -515,8 +526,11 @@ public final class HouseBlockPlanner {
                     ? BlockSpec.stair(palette.stairs().id(), facing,
                             tread.half() == TreadHalf.TOP)
                     : BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
+            // The fill under a step faces back the other way: two stair blocks with
+            // opposite facings and opposite halves close the ◢◤ edge, while the
+            // same facing would stack ◢◥ and leave an open face behind.
             BlockSpec fill = stairBlock
-                    ? BlockSpec.stair(palette.stairs().id(), facing, true)
+                    ? BlockSpec.stair(palette.stairs().id(), facing.getOpposite(), true)
                     : BlockSpec.slab(palette.slab().id(), tread.half() != TreadHalf.TOP);
             for (CellSet.Cell cell : tread.cells()) {
                 out.add(intent(cell.x(), tread.blockY(), cell.z(), state,

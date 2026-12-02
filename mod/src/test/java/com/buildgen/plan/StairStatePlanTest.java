@@ -107,7 +107,11 @@ class StairStatePlanTest {
                     BlockSpec state = fill.state();
                     assertEquals("minecraft:oak_stairs", state.id());
                     assertEquals("top", state.property("half").orElseThrow(), "half at " + pos);
-                    assertEquals(NORTH.toWorldDirection(tread.facing().facing()).getSerializedName(),
+                    // The fill faces back the other way so the pair closes the
+                    // ◢◤ edge; the same facing would stack ◢◥ and leave the
+                    // back of the step open.
+                    assertEquals(NORTH.toWorldDirection(tread.facing().facing().getOpposite())
+                                    .getSerializedName(),
                             state.property("facing").orElseThrow(), "facing at " + pos);
                     assertEquals("straight", state.property("shape").orElseThrow(), "shape at " + pos);
                 }

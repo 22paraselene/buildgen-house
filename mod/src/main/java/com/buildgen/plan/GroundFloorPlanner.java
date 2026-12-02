@@ -919,7 +919,9 @@ public final class GroundFloorPlanner {
      * open into living across the shared edge.
      */
     private static List<RectInt> straightRoomRects(RectInt living, int treads, Side side) {
-        int run = treads + 2;
+        // Two cells of standing room at each end plus the treads: a one-cell
+        // landing leaves no space to step off the flight without hitting the wall.
+        int run = treads + 4;
         List<RectInt> rects = new ArrayList<>();
         switch (side) {
             case NORTH -> {
@@ -1022,7 +1024,7 @@ public final class GroundFloorPlanner {
                 : new int[] {rect.z0(), rect.z1() - 1};
         for (int entryEnd : ends) {
             int run = entryEnd == (horizontal ? rect.x0() : rect.z0()) ? 1 : -1;
-            int exitEnd = entryEnd + run * (treads + 1);
+            int exitEnd = entryEnd + run * (treads + 3);
             if (exitEnd < (horizontal ? rect.x0() : rect.z0())
                     || exitEnd > (horizontal ? rect.x1() - 1 : rect.z1() - 1)) {
                 continue;
@@ -1759,9 +1761,9 @@ public final class GroundFloorPlanner {
     }
 
     /**
-     * Required wall span for a straight stair: the room is {@code treads+2}
-     * long and needs one host cell beyond the entry end, otherwise the stair
-     * entry wall would be an exterior wall.
+     * Required wall span for a straight stair: the room is {@code treads+4}
+     * long (a two-cell landing at each end) and needs one host cell beyond each
+     * opening, otherwise a stair entry would face an exterior wall.
      */
     private static int straightRunSpan(
             RoomProgram program, StairKind forcedKindOrNull, Integer forcedTreadCountOrNull) {
@@ -1771,7 +1773,7 @@ public final class GroundFloorPlanner {
         int treads = forcedTreadCountOrNull != null
                 ? forcedTreadCountOrNull
                 : program.storeyHeight();
-        return treads + 3;
+        return treads + 4;
     }
 
     private static boolean isRectangular(CellSet cells) {

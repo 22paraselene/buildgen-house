@@ -12,6 +12,7 @@ package com.buildgen.csg;
 public record CsgOpening(Kind kind, CsgBox volume) {
     public enum Kind {
         DOOR,
+        PASSAGE,
         WINDOW,
         STAIRWELL,
         VOID
@@ -29,6 +30,16 @@ public record CsgOpening(Kind kind, CsgBox volume) {
     /** A one-cell-wide, two-row door hole standing on the floor row. */
     public static CsgOpening door(int x, int z, int floorY) {
         return new CsgOpening(Kind.DOOR,
+                new CsgBox(x, x + 1, floorY + 1, floorY + 3, z, z + 1));
+    }
+
+    /**
+     * An open passage between two rooms: the same two-row hole as a door, but a
+     * separate kind so the comparison can tell a real door leaf from a cased
+     * opening.
+     */
+    public static CsgOpening passage(int x, int z, int floorY) {
+        return new CsgOpening(Kind.PASSAGE,
                 new CsgBox(x, x + 1, floorY + 1, floorY + 3, z, z + 1));
     }
 

@@ -23,8 +23,9 @@ public final class RoomProgramPolicy {
         int floorsRoll = (int) Math.floorMod(floorsSeed, 100L);
         int targetFloors = floorsRoll < 50 ? 1 : floorsRoll < 90 ? 2 : 3;
 
-        // Five, six or seven rows per storey; clear height is one row less.
-        int storeyHeight = 5 + (int) Math.floorMod(storeySeed, 3L);
+        // Five or six rows per storey including the floor slab; clear height is
+        // one row less, so a storey is never taller than the user's 5~6 rule.
+        int storeyHeight = 5 + (int) Math.floorMod(storeySeed, 2L);
 
         HouseSize size = Math.floorMod(sizeSeed, 100L) < 55
                 ? HouseSize.SMALL

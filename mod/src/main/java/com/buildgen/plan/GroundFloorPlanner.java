@@ -134,8 +134,9 @@ public final class GroundFloorPlanner {
 
     /**
      * Plans with an optional forced stair kind and tread count. A null value
-     * means the seed chooses it; a supplied tread count must be 5..7 and is used
-     * only for straight stairs, so tests can pin the derived floor rise.
+     * means the seed chooses it; a supplied tread count must be 5..6 (or 10..12
+     * for a spiral) and is used only for straight stairs, so tests can pin the
+     * derived floor rise.
      */
     public static GroundFloorPlan plan(
             long rootSeed,
@@ -146,12 +147,12 @@ public final class GroundFloorPlanner {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(site, "site");
         if (forcedTreadCountOrNull != null
-                && (forcedTreadCountOrNull < 5
-                        || forcedTreadCountOrNull > 14
-                        || (forcedTreadCountOrNull > 7 && forcedTreadCountOrNull % 2 != 0))) {
+                && !((forcedTreadCountOrNull >= 5 && forcedTreadCountOrNull <= 6)
+                        || (forcedTreadCountOrNull >= 10 && forcedTreadCountOrNull <= 12
+                                && forcedTreadCountOrNull % 2 == 0))) {
             throw new PlanValidationException(
                     "ground_floor",
-                    "forced tread count must be 5..7 for a straight run or 10..14 even for a spiral: "
+                    "forced tread count must be 5..6 for a straight run or 10..12 even for a spiral: "
                             + forcedTreadCountOrNull);
         }
         if (site.isEmpty()) {

@@ -17,7 +17,7 @@ import net.minecraft.core.Direction;
  * more than one turn.
  *
  * <p>A straight stair room is {@code 2 x (treads+2)} or its transpose; the
- * tread count equals the storey height (5..7), so one block per tread covers
+ * tread count equals the storey height (5..6), so one block per tread covers
  * the rise. A spiral stair room is a 3x3 ring with {@code 2 * storey} treads of
  * half a block each, so the rise still equals the storey height. No tread
  * blocks are placed here; C1 turns this record into the flight.</p>
@@ -79,9 +79,9 @@ public record StairReservation(
         if (ascent.isEmpty()) {
             throw new IllegalArgumentException("straight stair room needs an ascent facing");
         }
-        if (treadCount < 5 || treadCount > 7) {
+        if (treadCount < 5 || treadCount > 6) {
             throw new IllegalArgumentException(
-                    "straight stair room needs 5..7 treads: " + treadCount);
+                    "straight stair room needs 5..6 treads: " + treadCount);
         }
         RectInt bounds = cells.bounds().orElseThrow();
         int width = bounds.width();
@@ -167,9 +167,9 @@ public record StairReservation(
         if (turn.isEmpty()) {
             throw new IllegalArgumentException("spiral stair room needs a turn direction");
         }
-        if (treadCount < 10 || treadCount > 14 || treadCount % 2 != 0) {
+        if (treadCount < 10 || treadCount > 12 || treadCount % 2 != 0) {
             throw new IllegalArgumentException(
-                    "spiral stair room needs 2*storey (10..14, even) treads: " + treadCount);
+                    "spiral stair room needs 2*storey (10..12, even) treads: " + treadCount);
         }
         RectInt bounds = cells.bounds().orElseThrow();
         if (bounds.width() != 3 || bounds.height() != 3) {

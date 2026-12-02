@@ -133,7 +133,7 @@ class GroundFloorPlannerTest {
 
     @Test
     void treadCountDrivesRoomLengthAndRise() {
-        for (int treads = 5; treads <= 7; treads++) {
+        for (int treads = 5; treads <= 6; treads++) {
             GroundFloorPlan plan = TestPlans.straight(12L, treads);
             StairReservation stair = plan.stair().orElseThrow();
             assertEquals(treads, stair.treadCount());

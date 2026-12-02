@@ -27,7 +27,7 @@ import net.minecraft.core.Direction;
  * at a higher priority, so no doorway or window can leave a hollow frame. Roof
  * layers sit above the walls and never overwrite a wall row.</p>
  *
- * <p>Level heights follow the room program's storey height (5..7 rows), and the
+ * <p>Level heights follow the room program's storey height (5..6 rows), and the
  * stair rise must equal it. Horizontal block states (stairs, doors, panes) are
  * authored in house-local directions and converted to world directions through
  * {@link Orientation}, so four player facings produce four correct rotations.</p>
@@ -146,14 +146,13 @@ public final class HouseBlockPlanner {
         CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen);
 
         CellSet lowerExposed = groundShell.structuralCells().difference(upperShell.structuralCells());
-        // The deck follows the exposed ground projection, but it must never take the
-        // cell where a supported upper post starts: that block has to stay the top
-        // of the ground column, otherwise the upper post would restart one block
-        // higher and look like it floats on the roof.
+        // The deck follows the exposed ground projection and every eave cell,
+        // including the cells over ground posts: a post that stops one row short
+        // of the deck reads as a floating column top, and the deck cell above it
+        // is exactly the cap that makes the column end under a cover. Only the
+        // upper shell is cut out, so the deck never overwrites upper floor.
         CellSet lowerRoof = ShellBuilder.dilate(lowerExposed)
-                .difference(upperShell.structuralCells())
-                .difference(groundPosts)
-                .difference(upperPosts);
+                .difference(upperShell.structuralCells());
 
         // D1 supported overhang: the upper shell may sit one cell outside the
         // ground ring. Each such cell gets an outdoor column and a beam under the

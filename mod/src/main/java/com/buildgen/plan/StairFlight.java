@@ -14,8 +14,8 @@ import java.util.Optional;
  *
  * <p>The vertical rise follows the storey height. A straight flight has one
  * full tread (bottom stairs) per block, so its tread count equals the rise
- * (5..7). A half-tread spiral has two slabs per block, so its tread count is
- * twice the rise (10..14) and consecutive treads alternate bottom and top
+ * (5..6). A half-tread spiral has two slabs per block, so its tread count is
+ * twice the rise (10..12) and consecutive treads alternate bottom and top
  * slabs. Both land on the upper floor in one storey height.</p>
  */
 public record StairFlight(
@@ -54,14 +54,14 @@ public record StairFlight(
                     kind + " stair must rise " + expectedRise + " blocks"
                             + ": lowerY=" + lowerY + ", upperY=" + upperY);
         }
-        if (kind == StairKind.STRAIGHT && (treads.size() < 5 || treads.size() > 7)) {
+        if (kind == StairKind.STRAIGHT && (treads.size() < 5 || treads.size() > 6)) {
             throw new IllegalArgumentException(
-                    "straight stair must have 5..7 treads, got " + treads.size());
+                    "straight stair must have 5..6 treads, got " + treads.size());
         }
         if (kind == StairKind.SPIRAL
-                && (treads.size() < 10 || treads.size() > 14 || treads.size() % 2 != 0)) {
+                && (treads.size() < 10 || treads.size() > 12 || treads.size() % 2 != 0)) {
             throw new IllegalArgumentException(
-                    "spiral stair must have 10..14 even treads, got " + treads.size());
+                    "spiral stair must have 10..12 even treads, got " + treads.size());
         }
         if (entryLanding.isEmpty() || !entryLanding.isConnected()) {
             throw new IllegalArgumentException(

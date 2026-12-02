@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class StairReservationTest {
     @Test
-    void validStraightRoomNeedsFiveToSevenTreadsAndMirroredDoors() {
+    void validStraightRoomNeedsFiveToSixTreadsAndMirroredDoors() {
         StairReservation stair = TestPlans.straight(12L, 5).stair().orElseThrow();
         assertEquals(StairKind.STRAIGHT, stair.kind());
         assertEquals(5, stair.treadCount());
@@ -66,8 +66,8 @@ class StairReservationTest {
     }
 
     @Test
-    void straightRoomRejectsMoreThanSevenTreads() {
-        StairReservation valid = TestPlans.straight(12L, 7).stair().orElseThrow();
+    void straightRoomRejectsMoreTreadsThanTheTallestStoreyAllows() {
+        StairReservation valid = TestPlans.straight(12L, 6).stair().orElseThrow();
         assertThrows(IllegalArgumentException.class, () -> new StairReservation(
                 StairKind.STRAIGHT,
                 valid.hostRoomId(),

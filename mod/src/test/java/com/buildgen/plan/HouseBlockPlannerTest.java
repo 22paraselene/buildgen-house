@@ -468,6 +468,126 @@ class HouseBlockPlannerTest {
         }
     }
 
+    /** Column key -> row -> owner set, in plan space with storey-relative y. */
+    private static Map<Long, Map<Integer, Set<String>>> ownersByColumn(List<BlockIntent> intents) {
+        Map<Long, Map<Integer, Set<String>>> owners = new HashMap<>();
+        for (BlockIntent intent : intents) {
+            long column = key(intent.pos().right(),
+                    intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+            owners.computeIfAbsent(column, ignored -> new HashMap<>())
+                    .computeIfAbsent(intent.pos().y(), ignored -> new HashSet<>())
+                    .add(intent.owner());
+        }
+        return owners;
+    }
+
+    @Test
+    void cornerPostColumnsRunFromTheirFloorToTheirSlabWithoutGaps() {
+        for (StairKind kind : StairKind.values()) {
+            TwoStorey two = twoStorey(kind);
+            int floorY = two.ground().floor().floorY();
+            int relUpper = two.flight().upperY() - floorY;
+            int relRoof = relUpper + two.ground().program().storeyHeight();
+            Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(two.intents());
+            int groundColumns = 0;
+            int upperColumns = 0;
+            for (Map.Entry<Long, Map<Integer, Set<String>>> entry : owners.entrySet()) {
+                Map<Integer, Set<String>> rows = entry.getValue();
+                boolean ground = rows.values().stream()
+                        .anyMatch(found -> found.contains("corner.post"));
+                boolean upper = rows.values().stream()
+                        .anyMatch(found -> found.contains("corner.post.upper"));
+                if (ground) {
+                    groundColumns++;
+                }
+                if (upper) {
+                    upperColumns++;
+                }
+                for (int y = 0; y < relUpper; y++) {
+                    assertEquals(ground, rows.getOrDefault(y, Set.of()).contains("corner.post"),
+                            kind + " 1F post has a gap at "
+                                    + xOf(entry.getKey()) + "," + (y + floorY) + ","
+                                    + zOf(entry.getKey()));
+                }
+                for (int y = relUpper; y < relRoof; y++) {
+                    assertEquals(upper,
+                            rows.getOrDefault(y, Set.of()).contains("corner.post.upper"),
+                            kind + " 2F post has a gap at "
+                                    + xOf(entry.getKey()) + "," + (y + floorY) + ","
+                                    + zOf(entry.getKey()));
+                }
+            }
+            assertTrue(groundColumns > 0, kind + " needs 1F corner posts");
+            assertTrue(upperColumns > 0, kind + " needs 2F corner posts");
+        }
+    }
+
+    @Test
+    void theTemporaryRoofAndSlabHaveNoHolesBesideTheStairWell() {
+        for (long seed : new long[] {4L, 12L, 29L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
+                            new PlainsStyleProfile()));
+            UpperFloorPlan upper = assembly.upper().orElseThrow();
+            BuildingShell upperShell = assembly.upperShell().orElseThrow();
+            StairFlight flight = assembly.flight().orElseThrow();
+            GroundFloorPlan ground = assembly.ground();
+            int floorY = ground.floor().floorY();
+            int relUpper = upper.floorY() - floorY;
+            int relRoof = relUpper + ground.program().storeyHeight();
+            Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(
+                    assembly.plan().localIntents());
+
+            // The slab row only opens over the stair treads, the newel and the
+            // landings; every other structural cell is a floor, wall, post or infill.
+            List<String> slabHoles = new ArrayList<>();
+            for (CellSet.Cell cell : upperShell.structuralCells()) {
+                if (owners.getOrDefault(key(cell.x(), cell.z()), Map.of())
+                        .containsKey(relUpper)) {
+                    continue;
+                }
+                boolean stairMouth = flight.openingCells().contains(cell.x(), cell.z())
+                        || flight.centerColumn().contains(cell.x(), cell.z())
+                        || flight.entryLanding().contains(cell.x(), cell.z());
+                if (!stairMouth) {
+                    slabHoles.add(cell.x() + "," + cell.z());
+                }
+            }
+            assertTrue(slabHoles.isEmpty(),
+                    "seed " + seed + " upper slab has holes at " + slabHoles);
+
+            // The flat roof covers the whole upper structure, so no room can
+            // stand under an open sky and no eave cell is missing.
+            List<String> roofHoles = new ArrayList<>();
+            for (CellSet.Cell cell : upperShell.structuralCells()) {
+                if (!owners.getOrDefault(key(cell.x(), cell.z()), Map.of())
+                        .containsKey(relRoof)) {
+                    roofHoles.add(cell.x() + "," + cell.z());
+                }
+            }
+            assertTrue(roofHoles.isEmpty(),
+                    "seed " + seed + " roof has holes over " + roofHoles);
+
+            // The lower deck follows the exposed projection including the top
+            // cells of 1F-only posts: a post that stops below the deck row
+            // without a cover is exactly the floating column top users report.
+            CellSet deck = ShellBuilder.dilate(
+                            assembly.groundShell().structuralCells()
+                                    .difference(upperShell.structuralCells()))
+                    .difference(upperShell.structuralCells());
+            List<String> deckHoles = new ArrayList<>();
+            for (CellSet.Cell cell : deck) {
+                if (!owners.getOrDefault(key(cell.x(), cell.z()), Map.of())
+                        .containsKey(relUpper)) {
+                    deckHoles.add(cell.x() + "," + cell.z());
+                }
+            }
+            assertTrue(deckHoles.isEmpty(),
+                    "seed " + seed + " lower deck has holes at " + deckHoles);
+        }
+    }
+
     private static Set<Long> outerCornersOf(RectInt bounds) {
         return Set.of(key(bounds.x0() - 1, bounds.z0() - 1),
                 key(bounds.x1(), bounds.z0() - 1),

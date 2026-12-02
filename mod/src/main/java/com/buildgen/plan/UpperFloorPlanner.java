@@ -6,6 +6,7 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,11 +14,14 @@ import java.util.Set;
 
 /**
  * Builds the room-based upper storey inside the ground floor's structural
- * projection. The stair exit landing is a slab over the ground stair
- * sub-region; the corridor starts on the first cell beyond it, so the stair
- * opens into the corridor with no wall or door between. The stair core is a
- * protected stairwell, not a room. Bedroom and bathroom attach to the corridor
- * through real shared wall bands. No doors are cut here.
+ * projection plus the supported one-cell overhang from {@link UpperSupport}.
+ * The stair exit landing is a slab over the ground stair sub-region; the
+ * corridor starts on the first cell beyond it, so the stair opens into the
+ * corridor with no wall or door between. The stair core is a protected
+ * stairwell, not a room. Bedroom, bathroom, study, storage and a second
+ * bedroom attach to the corridor through real shared wall bands; optional
+ * rooms prefer the overhang cells. Every room carries its four corner posts in
+ * its plan, so the block planner only has to union them. No doors are cut here.
  *
  * <p>Candidates are generated in a fixed coordinate order and rotated by the
  * fixed {@code floor.2} sub-seed, so the same root seed always yields the same
@@ -29,7 +33,12 @@ public final class UpperFloorPlanner {
     private static final String CORRIDOR_ID = "upper_corridor";
     private static final String BEDROOM_ID = "upper_bedroom";
     private static final String BATHROOM_ID = "upper_bathroom";
+    private static final String STUDY_ID = "upper_study";
+    private static final String STORAGE_ID = "upper_storage";
+    private static final String SECOND_BEDROOM_ID = "upper_bedroom_2";
     private static final RoomSpec CORRIDOR_SPEC = new RoomSpec(RoomType.CORRIDOR, 1, 1);
+    /** Corridor plus bedroom plus bathroom variants that are grown with extras. */
+    private static final int FITTED_VARIANTS = 4;
 
     private UpperFloorPlanner() {
     }
@@ -64,8 +73,8 @@ public final class UpperFloorPlanner {
         Objects.requireNonNull(reservation, "reservation");
         Objects.requireNonNull(flight, "flight");
 
-        CellSet allowed = groundShell.structuralCells()
-                .union(UpperSupport.overhangCells(ground, groundShell));
+        CellSet overhang = UpperSupport.overhangCells(ground, groundShell);
+        CellSet allowed = groundShell.structuralCells().union(overhang);
         CellSet core = reservation.cells();
         CellSet exitLanding = flight.exitLanding();
         CellSet protectedCells = core.difference(exitLanding);
@@ -89,7 +98,6 @@ public final class UpperFloorPlanner {
 
         List<RectInt> corridorRects = corridorRects(corridorX, corridorZ);
         corridorRects = rotate(corridorRects, random.nextInt(corridorRects.size()));
-        FloorPlan withCorridor = null;
         RoomSpec bedroomSpec = GroundFloorSizing.spec(RoomType.BEDROOM, ground.program().size());
         RoomDimensions bedroomTarget =
                 GroundFloorSizing.target(RoomType.BEDROOM, ground.program().size());
@@ -97,6 +105,7 @@ public final class UpperFloorPlanner {
         RoomDimensions bathroomTarget =
                 GroundFloorSizing.target(RoomType.BATHROOM, ground.program().size());
         long roomSeed = random.nextLong();
+        List<FloorPlan> fitted = new ArrayList<>();
         for (RectInt rect : corridorRects) {
             CellSet cells = CellSet.of(rect);
             if (!cells.contains(corridorX, corridorZ)
@@ -113,29 +122,47 @@ public final class UpperFloorPlanner {
             // The bedroom and the bathroom interact: a bedroom that accepts may
             // leave no legal bathroom, so every bedroom variant is tried before
             // the hall candidate is abandoned.
-            List<FloorPlan> dbgBedrooms = privatePlans(base, BEDROOM_ID, RoomType.BEDROOM,
-                    bedroomTarget, bedroomSpec, roomSeed, 12);
-            for (FloorPlan withBedroom : dbgBedrooms) {
-                List<FloorPlan> dbgBathPlans = privatePlans(withBedroom, BATHROOM_ID, RoomType.BATHROOM,
-                        bathroomTarget, bathroomSpec, roomSeed ^ 0x9E3779B97F4A7C15L, 12);
-                for (FloorPlan attempt : dbgBathPlans) {
-                    if (attempt.floorCells().contains(corridorX, corridorZ)) {
-                        withCorridor = attempt;
+            for (FloorPlan withBedroom : privatePlans(base, BEDROOM_ID, RoomType.BEDROOM,
+                    bedroomTarget, bedroomSpec, roomSeed, 12, null)) {
+                for (FloorPlan attempt : privatePlans(withBedroom, BATHROOM_ID, RoomType.BATHROOM,
+                        bathroomTarget, bathroomSpec, roomSeed ^ 0x9E3779B97F4A7C15L, 12, null)) {
+                    if (!attempt.floorCells().contains(corridorX, corridorZ)) {
+                        continue;
+                    }
+                    fitted.add(attempt);
+                    if (fitted.size() >= FITTED_VARIANTS) {
                         break;
                     }
                 }
-                if (withCorridor != null) {
+                if (fitted.size() >= FITTED_VARIANTS) {
                     break;
                 }
             }
-            if (withCorridor != null) {
+            if (fitted.size() >= FITTED_VARIANTS) {
                 break;
             }
         }
-        if (withCorridor == null) {
+        if (fitted.isEmpty()) {
             throw fail("no corridor plus bedroom and bathroom fit the ground projection");
         }
-        FloorPlan floor = withCorridor;
+        // Extra rooms are optional per variant, and a variant that hosts more of
+        // them wins; the overhang count breaks ties so the allowed one-cell
+        // extension is used before the interior is filled.
+        FloorPlan floor = null;
+        int bestRooms = -1;
+        int bestOverhang = -1;
+        long extraSeed = random.nextLong();
+        for (FloorPlan variant : fitted) {
+            FloorPlan grown = addExtraRooms(variant, ground.program().size(), overhang, extraSeed);
+            int rooms = grown.rooms().size();
+            int usedOverhang = grown.floorCells().intersection(overhang).size();
+            if (floor == null || rooms > bestRooms
+                    || (rooms == bestRooms && usedOverhang > bestOverhang)) {
+                floor = grown;
+                bestRooms = rooms;
+                bestOverhang = usedOverhang;
+            }
+        }
 
         CellSet structural = floor.structuralCells().union(ShellBuilder.dilate(core));
         return new UpperFloorPlan(
@@ -174,7 +201,8 @@ public final class UpperFloorPlanner {
             RoomDimensions target,
             RoomSpec spec,
             long seed,
-            int limit) {
+            int limit,
+            CellSet prefer) {
         List<int[]> sizes = new ArrayList<>();
         sizes.add(new int[] {target.width(), target.height()});
         if (target.width() != target.height()) {
@@ -194,6 +222,10 @@ public final class UpperFloorPlanner {
             return plans;
         }
         candidates = rotate(candidates, new StableRandom(seed).nextInt(candidates.size()));
+        if (prefer != null) {
+            candidates.sort(Comparator.comparingInt(
+                    (RectInt rect) -> -CellSet.of(rect).intersection(prefer).size()));
+        }
 
         for (RectInt rect : candidates) {
             CellSet cells = CellSet.of(rect);
@@ -227,6 +259,37 @@ public final class UpperFloorPlanner {
             }
         }
         return plans;
+    }
+
+    private record ExtraRoom(String id, RoomType type) {
+    }
+
+    /**
+     * Grows the optional upper rooms after the required corridor, bedroom and
+     * bathroom. Each extra room keeps a wall band to the corridor so the block
+     * planner can cut one door for it; capacity is best effort because a small
+     * projection may host none of them. The overhang is preferred over the
+     * interior so the supported one-cell extension is used first.
+     */
+    private static FloorPlan addExtraRooms(
+            FloorPlan floor, HouseSize size, CellSet overhang, long seed) {
+        List<ExtraRoom> extras = List.of(
+                new ExtraRoom(STUDY_ID, RoomType.STUDY),
+                new ExtraRoom(STORAGE_ID, RoomType.STORAGE),
+                new ExtraRoom(SECOND_BEDROOM_ID, RoomType.BEDROOM));
+        FloorPlan plan = floor;
+        long extraSeed = seed;
+        for (ExtraRoom extra : extras) {
+            List<FloorPlan> plans = privatePlans(plan, extra.id(), extra.type(),
+                    GroundFloorSizing.target(extra.type(), size),
+                    GroundFloorSizing.spec(extra.type(), size),
+                    extraSeed, 1, overhang);
+            if (!plans.isEmpty()) {
+                plan = plans.get(0);
+            }
+            extraSeed = Long.rotateLeft(extraSeed, 21) ^ 0x9E3779B97F4A7C15L;
+        }
+        return plan;
     }
 
     private static boolean sharesWall(FloorPlan floor, String first, String second) {

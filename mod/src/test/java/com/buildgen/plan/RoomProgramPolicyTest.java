@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -50,6 +51,9 @@ class RoomProgramPolicyTest {
             }
             assertEquals(4, program.required().size(),
                     "the stair is never a program room");
+            assertTrue(program.storeyHeight() == 5 || program.storeyHeight() == 6,
+                    "seed " + seed + " storey height " + program.storeyHeight()
+                            + " leaves the user's 5~6 rule");
 
             boolean hasStorage = false;
             boolean hasExtraBedroom = false;
@@ -66,6 +70,15 @@ class RoomProgramPolicyTest {
         }
         assertTrue(threeFloors < oneFloor);
         assertTrue(threeFloors < twoFloors);
+    }
+
+    @Test
+    void aSevenRowStoreyIsRejected() {
+        RoomProgram base = RoomProgramPolicy.choose(0L);
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> new RoomProgram(base.targetFloors(), base.size(), 7,
+                        base.required(), base.optional()));
+        assertTrue(failure.getMessage().contains("5..6"), failure.getMessage());
     }
 
     @Test

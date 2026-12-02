@@ -6,9 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
+import com.buildgen.style.PlainsStyleProfile;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 class UpperFloorPlannerTest {
@@ -92,6 +98,48 @@ class UpperFloorPlannerTest {
         assertEquals(first.rooms().structuralCells(), again.rooms().structuralCells());
         assertEquals(first.floorCells(), again.floorCells());
         assertEquals(first.structuralCells(), again.structuralCells());
+    }
+
+    @Test
+    void upperFloorGrowsOptionalRoomsWithTheirOwnCorners() {
+        for (long seed : new long[] {4L, 12L, 29L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH,
+                            new PlainsStyleProfile()));
+            UpperFloorPlan upper = assembly.upper().orElseThrow();
+            BuildingShell shell = assembly.upperShell().orElseThrow();
+            List<RoomPlan> rooms = upper.rooms().rooms();
+            Set<String> ids = rooms.stream().map(RoomPlan::id).collect(Collectors.toSet());
+            assertTrue(rooms.size() >= 4,
+                    "seed " + seed + " only planned " + rooms.size() + " upper rooms");
+            assertTrue(ids.stream().anyMatch(id -> id.equals("upper_study")
+                            || id.equals("upper_storage") || id.equals("upper_bedroom_2")),
+                    "seed " + seed + " planned no optional upper room: " + ids);
+
+            RoomPlan corridor = upper.rooms().roomById("upper_corridor").orElseThrow();
+            for (RoomPlan room : rooms) {
+                assertEquals(4, room.cornerPostCells().size(),
+                        room.id() + " must write the four corners of its rectangle");
+                RectInt bounds = room.bounds().orElseThrow();
+                assertTrue(bounds.width() > 1 && bounds.height() > 1,
+                        room.id() + " must not be a one-cell-wide room");
+                assertTrue(room.cells().difference(upper.floorCells()).isEmpty(),
+                        room.id() + " clear cells are upper floor cells");
+                if (room.id().equals("upper_corridor")) {
+                    continue;
+                }
+                // The optional rooms attach through a real one-cell wall band, so
+                // the hall keeps its own cells and a door can be cut in the wall.
+                assertTrue(ShellBuilder.dilate(room.cells()).intersection(corridor.cells())
+                                .isEmpty(),
+                        room.id() + " touches the corridor instead of keeping a wall band");
+                boolean sharedWall = shell.walls().values().stream()
+                        .anyMatch(info -> !info.exterior() && info.roomIds().contains(room.id())
+                                && info.roomIds().contains("upper_corridor"));
+                assertTrue(sharedWall, room.id() + " has no door-capable wall to the corridor");
+            }
+        }
     }
 
     @Test

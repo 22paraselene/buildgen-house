@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 
 class StairGeometryTest {
     @Test
-    void straightFlightsRiseOneBlockPerTreadFromFiveToSeven() {
-        for (int treads = 5; treads <= 7; treads++) {
+    void straightFlightsRiseOneBlockPerTreadFromFiveToSix() {
+        for (int treads = 5; treads <= 6; treads++) {
             GroundFloorPlan ground = TestPlans.straight(12L, treads);
             StairFlight flight = TestPlans.flight(ground);
             int lowerY = ground.floor().floorY();
@@ -78,7 +78,7 @@ class StairGeometryTest {
 
     @Test
     void everyTreadSitsInsideTheStairRoom() {
-        for (int treads = 5; treads <= 7; treads++) {
+        for (int treads = 5; treads <= 6; treads++) {
             GroundFloorPlan ground = TestPlans.straight(12L, treads);
             StairFlight flight = TestPlans.flight(ground);
             CellSet room = ground.stair().orElseThrow().cells();

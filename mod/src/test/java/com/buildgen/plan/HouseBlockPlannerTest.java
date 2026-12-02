@@ -360,8 +360,8 @@ class HouseBlockPlannerTest {
         assertEquals(TreadHalf.BOTTOM, first.half());
         assertEquals(lowerY + 1, first.blockY(), "first half-slab sits above the lower floor");
         assertEquals(TreadHalf.TOP, last.half());
-        assertEquals(upperY, last.blockY(),
-                "last half-slab sits on the upper-floor row so its top face is the upper slab");
+        assertEquals(upperY - 1, last.blockY(),
+                "the last half-slab rises one block below the upper slab; the slab is the top step");
 
         List<BlockIntent> slabs = owner(two.intents(), "stair.tread");
         for (BlockIntent slab : slabs) {

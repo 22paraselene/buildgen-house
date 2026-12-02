@@ -45,6 +45,11 @@ import net.minecraft.core.Direction;
  * and the door stage does not need its temporary stair-wall exception.</p>
  */
 public final class GroundFloorPlanner {
+
+    /** The stair room id; it is open to the living room on the shared edge. */
+    private static final String STAIR_ROOM_ID = "stair_room";
+    /** The stair room is circulation space, not a sized room of the program. */
+    private static final RoomSpec STAIR_ROOM_SPEC = new RoomSpec(RoomType.CORRIDOR, 1, 1);
     /** B1 placeholder height; the block/material stage will supply the real one. */
     private static final int FLOOR_Y = 64;
     /**
@@ -134,7 +139,7 @@ public final class GroundFloorPlanner {
 
     /**
      * Plans with an optional forced stair kind and tread count. A null value
-     * means the seed chooses it; a supplied tread count must be 5..6 (or 10..12
+     * means the seed chooses it; a supplied tread count must be 5..6 (or 8..9
      * for a spiral) and is used only for straight stairs, so tests can pin the
      * derived floor rise.
      */
@@ -148,11 +153,10 @@ public final class GroundFloorPlanner {
         Objects.requireNonNull(site, "site");
         if (forcedTreadCountOrNull != null
                 && !((forcedTreadCountOrNull >= 5 && forcedTreadCountOrNull <= 6)
-                        || (forcedTreadCountOrNull >= 10 && forcedTreadCountOrNull <= 12
-                                && forcedTreadCountOrNull % 2 == 0))) {
+                        || (forcedTreadCountOrNull >= 8 && forcedTreadCountOrNull <= 9))) {
             throw new PlanValidationException(
                     "ground_floor",
-                    "forced tread count must be 5..6 for a straight run or 10..12 even for a spiral: "
+                    "forced tread count must be 5..6 for a straight run or 8..9 for a spiral: "
                             + forcedTreadCountOrNull);
         }
         if (site.isEmpty()) {
@@ -247,17 +251,7 @@ public final class GroundFloorPlanner {
                 floor = placement.floor();
                 stair = Optional.of(placement.reservation());
                 effectiveFloors = 2;
-                stairGuard = placement.reservation().cells();
-                RoomPlan host = floor.roomById(placement.reservation().hostRoomId())
-                        .orElseThrow(() -> new AttemptFailed("stair host room missing"));
-                floor = floor.replaceRoom(new RoomPlan(
-                        host.id(),
-                        host.spec(),
-                        host.required(),
-                        host.cells(),
-                        host.reservedCells().union(stairGuard),
-                        host.doorIds(),
-                        host.cornerPostCells()));
+                stairGuard = placement.stairCells();
             } else if (!relaxed) {
                 throw new AttemptFailed("stair room could not be placed");
             }
@@ -871,7 +865,9 @@ public final class GroundFloorPlanner {
             return List.of(forcedTreadCountOrNull);
         }
         if (kind == StairKind.SPIRAL) {
-            return List.of(2 * storeyHeight);
+            // Eight half treads rise four blocks; a six-row storey adds the
+            // straight step onto the landing strip.
+            return List.of(storeyHeight == 6 ? 9 : 8);
         }
         // One bottom stair per block: the tread count is the storey height.
         return List.of(storeyHeight);
@@ -884,30 +880,31 @@ public final class GroundFloorPlanner {
             StairKind kind,
             int treads,
             long rootSeed) {
-        int width = kind == StairKind.STRAIGHT ? treads + 2 : 3;
-        int height = kind == StairKind.STRAIGHT ? 2 : 3;
-        Optional<RoomPlan> living = floor.roomById("living");
-        if (living.isEmpty()) {
+        RoomPlan host = floor.roomById("living").orElse(null);
+        if (host == null) {
             return null;
         }
-        RoomPlan host = living.get();
         RectInt bounds = host.bounds().orElseThrow();
-        // The stair is merged into the host room: its cells are host clear
-        // cells, and every edge of the stair opens into the host instead of a
-        // wall. One cell of host is kept around the stair so the ring always
-        // has living cells on all four sides.
-        for (int z = bounds.z0() + 1; z + height <= bounds.z1() - 1; z++) {
-            for (int x = bounds.x0(); x + width <= bounds.x1(); x++) {
-                RectInt rect = new RectInt(x, x + width, z, z + height);
+        for (Side side : Side.values()) {
+            List<RectInt> rects = kind == StairKind.STRAIGHT
+                    ? straightRoomRects(bounds, treads, side)
+                    : spiralRoomRects(bounds, side);
+            for (RectInt rect : rects) {
                 CellSet cells = kind == StairKind.STRAIGHT
                         ? CellSet.of(rect)
-                        : roomRing(rect);
-                if (!cells.difference(host.cells()).isEmpty()) {
+                        : spiralRoomCells(rect, side);
+                // The stair room sits outside the host clear cells: the two
+                // rooms share an edge but no cell.
+                if (!cells.intersection(host.cells()).isEmpty()
+                        || !cells.difference(site).isEmpty()
+                        || !ShellBuilder.dilate(cells).difference(site).isEmpty()
+                        || !cells.intersection(floor.protectedCells()).isEmpty()
+                        || !ShellBuilder.dilate(cells).intersection(floor.protectedCells()).isEmpty()) {
                     continue;
                 }
                 StairPlacement placement = kind == StairKind.STRAIGHT
-                        ? tryStraightStairRoom(floor, cells, rect, host, treads)
-                        : trySpiralStairRoom(floor, cells, rect, host, rootSeed, treads);
+                        ? tryStraightStairRoom(floor, cells, rect, host, side, treads)
+                        : trySpiralStairRoom(floor, cells, rect, host, side, rootSeed, treads);
                 if (placement != null) {
                     return placement;
                 }
@@ -916,60 +913,145 @@ public final class GroundFloorPlanner {
         return null;
     }
 
+    /**
+     * Straight stair rooms outside one side of the living room. The room's long
+     * side lies on the living wall line, so the entry and the upper exit both
+     * open into living across the shared edge.
+     */
+    private static List<RectInt> straightRoomRects(RectInt living, int treads, Side side) {
+        int run = treads + 2;
+        List<RectInt> rects = new ArrayList<>();
+        switch (side) {
+            case NORTH -> {
+                int z1 = living.z0();
+                for (int x = living.x0(); x + run <= living.x1(); x++) {
+                    rects.add(new RectInt(x, x + run, z1 - 2, z1));
+                }
+            }
+            case SOUTH -> {
+                int z0 = living.z1();
+                for (int x = living.x0(); x + run <= living.x1(); x++) {
+                    rects.add(new RectInt(x, x + run, z0, z0 + 2));
+                }
+            }
+            case WEST -> {
+                int x1 = living.x0();
+                for (int z = living.z0(); z + run <= living.z1(); z++) {
+                    rects.add(new RectInt(x1 - 2, x1, z, z + run));
+                }
+            }
+            case EAST -> {
+                int x0 = living.x1();
+                for (int z = living.z0(); z + run <= living.z1(); z++) {
+                    rects.add(new RectInt(x0, x0 + 2, z, z + run));
+                }
+            }
+        }
+        return rects;
+    }
+
+    /**
+     * Spiral stair rooms outside one side of the living room: a 3x3 well plus a
+     * 2x3 landing strip against the living wall line, so the entry and the upper
+     * exit share one side and both open into living.
+     */
+    private static List<RectInt> spiralRoomRects(RectInt living, Side side) {
+        List<RectInt> rects = new ArrayList<>();
+        switch (side) {
+            case NORTH -> {
+                int z1 = living.z0();
+                for (int x = living.x0(); x + 3 <= living.x1(); x++) {
+                    rects.add(new RectInt(x, x + 3, z1 - 5, z1));
+                }
+            }
+            case SOUTH -> {
+                int z0 = living.z1();
+                for (int x = living.x0(); x + 3 <= living.x1(); x++) {
+                    rects.add(new RectInt(x, x + 3, z0, z0 + 5));
+                }
+            }
+            case WEST -> {
+                int x1 = living.x0();
+                for (int z = living.z0(); z + 3 <= living.z1(); z++) {
+                    rects.add(new RectInt(x1 - 5, x1, z, z + 3));
+                }
+            }
+            case EAST -> {
+                int x0 = living.x1();
+                for (int z = living.z0(); z + 3 <= living.z1(); z++) {
+                    rects.add(new RectInt(x0, x0 + 5, z, z + 3));
+                }
+            }
+        }
+        return rects;
+    }
+
+    /**
+     * The well ring plus the landing strip: the well centre stays out of the
+     * clear cells because it is the newel column.
+     */
+    private static CellSet spiralRoomCells(RectInt rect, Side side) {
+        RectInt well = switch (side) {
+            case NORTH -> new RectInt(rect.x0(), rect.x1(), rect.z0(), rect.z0() + 3);
+            case SOUTH -> new RectInt(rect.x0(), rect.x1(), rect.z1() - 3, rect.z1());
+            case WEST -> new RectInt(rect.x0(), rect.x0() + 3, rect.z0(), rect.z1());
+            case EAST -> new RectInt(rect.x1() - 3, rect.x1(), rect.z0(), rect.z1());
+        };
+        CellSet ring = StairFlightPlanner.ringOf(well);
+        // The well centre is the newel column, never a clear cell.
+        CellSet newel = CellSet.of(new RectInt(
+                well.x0() + 1, well.x0() + 2, well.z0() + 1, well.z0() + 2));
+        CellSet strip = CellSet.of(rect).difference(ring).difference(newel);
+        return ring.union(strip);
+    }
+
     private static StairPlacement tryStraightStairRoom(
             FloorPlan floor,
             CellSet cells,
             RectInt rect,
             RoomPlan host,
+            Side placeSide,
             int treads) {
+        Side doorSide = placeSide.opposite();
         boolean horizontal = rect.width() > rect.height();
-        Side[] doorSides = horizontal
-                ? new Side[] {Side.NORTH, Side.SOUTH}
-                : new Side[] {Side.EAST, Side.WEST};
-        int x0 = rect.x0();
-        int x1 = rect.x1();
-        int z0 = rect.z0();
-        int z1 = rect.z1();
-        for (Side side : doorSides) {
-            int doorDepth = horizontal
-                    ? (side == Side.NORTH ? z0 : z1 - 1)
-                    : (side == Side.WEST ? x0 : x1 - 1);
-            int[] ends = horizontal
-                    ? new int[] {x0, x1 - 1}
-                    : new int[] {z0, z1 - 1};
-            for (int entryEnd : ends) {
-                int run = entryEnd == (horizontal ? x0 : z0) ? 1 : -1;
-                int exitEnd = entryEnd + run * (treads + 1);
-                if (exitEnd < (horizontal ? x0 : z0)
-                        || exitEnd > (horizontal ? x1 - 1 : z1 - 1)) {
-                    continue;
-                }
-                BoundaryEdge entry = horizontal
-                        ? new BoundaryEdge(entryEnd, doorDepth, side)
-                        : new BoundaryEdge(doorDepth, entryEnd, side);
-                BoundaryEdge upper = horizontal
-                        ? new BoundaryEdge(exitEnd, doorDepth, side)
-                        : new BoundaryEdge(doorDepth, exitEnd, side);
-                if (!insideHost(host, cells, entry, 1)
-                        || !insideHost(host, cells, upper, 2)) {
-                    continue;
-                }
-                StairReservation reservation;
-                try {
-                    reservation = new StairReservation(
-                            StairKind.STRAIGHT,
-                            host.id(),
-                            cells,
-                            entry,
-                            upper,
-                            Optional.empty(),
-                            Optional.of(orientationAlong(horizontal, run)),
-                            treads);
-                } catch (IllegalArgumentException ignored) {
-                    continue;
-                }
-                return new StairPlacement(floor, reservation);
+        int doorDepth = horizontal
+                ? (doorSide == Side.NORTH ? rect.z0() : rect.z1() - 1)
+                : (doorSide == Side.WEST ? rect.x0() : rect.x1() - 1);
+        int[] ends = horizontal
+                ? new int[] {rect.x0(), rect.x1() - 1}
+                : new int[] {rect.z0(), rect.z1() - 1};
+        for (int entryEnd : ends) {
+            int run = entryEnd == (horizontal ? rect.x0() : rect.z0()) ? 1 : -1;
+            int exitEnd = entryEnd + run * (treads + 1);
+            if (exitEnd < (horizontal ? rect.x0() : rect.z0())
+                    || exitEnd > (horizontal ? rect.x1() - 1 : rect.z1() - 1)) {
+                continue;
             }
+            BoundaryEdge entry = horizontal
+                    ? new BoundaryEdge(entryEnd, doorDepth, doorSide)
+                    : new BoundaryEdge(doorDepth, entryEnd, doorSide);
+            BoundaryEdge upper = horizontal
+                    ? new BoundaryEdge(exitEnd, doorDepth, doorSide)
+                    : new BoundaryEdge(doorDepth, exitEnd, doorSide);
+            if (!insideHost(host, cells, entry, 1)
+                    || !insideHost(host, cells, upper, 1)) {
+                continue;
+            }
+            StairReservation reservation;
+            try {
+                reservation = new StairReservation(
+                        StairKind.STRAIGHT,
+                        host.id(),
+                        cells,
+                        entry,
+                        upper,
+                        Optional.empty(),
+                        Optional.of(orientationAlong(horizontal, run)),
+                        treads);
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            return commitStairRoom(floor, reservation, cells);
         }
         return null;
     }
@@ -979,57 +1061,78 @@ public final class GroundFloorPlanner {
             CellSet cells,
             RectInt rect,
             RoomPlan host,
+            Side placeSide,
             long rootSeed,
             int treads) {
-        List<RectInt> ring = StairFlightPlanner.spiralRing(rect);
-        TurnDirection turn = StairFlightPlanner.turnFromSeed(rootSeed);
-        for (Side side : Side.values()) {
-            for (int i = 0; i < ring.size(); i++) {
-                RectInt entryCell = ring.get(i);
-                if (!outerSide(rect, entryCell.x0(), entryCell.z0(), side)) {
-                    continue;
-                }
-                BoundaryEdge entry = new BoundaryEdge(entryCell.x0(), entryCell.z0(), side);
-                if (!insideHost(host, cells, entry, 1)) {
-                    continue;
-                }
-                int exitIndex = StairFlightPlanner.spiralExitIndex(i, turn, treads);
-                RectInt exitCell = ring.get(exitIndex);
-                for (Side exitSide : Side.values()) {
-                    if (!outerSide(rect, exitCell.x0(), exitCell.z0(), exitSide)) {
-                        continue;
-                    }
-                    BoundaryEdge upper =
-                            new BoundaryEdge(exitCell.x0(), exitCell.z0(), exitSide);
-                    if (!insideHost(host, cells, upper, 2)) {
-                        continue;
-                    }
-                    StairReservation reservation;
-                    try {
-                        reservation = new StairReservation(
-                                StairKind.SPIRAL,
-                                host.id(),
-                                cells,
-                                entry,
-                                upper,
-                                Optional.of(turn),
-                                Optional.empty(),
-                                treads);
-                    } catch (IllegalArgumentException ignored) {
-                        continue;
-                    }
-                    return new StairPlacement(floor, reservation);
-                }
+        Side doorSide = placeSide.opposite();
+        CellSet ring = StairFlightPlanner.ringOf(switch (placeSide) {
+            case NORTH -> new RectInt(rect.x0(), rect.x1(), rect.z0(), rect.z0() + 3);
+            case SOUTH -> new RectInt(rect.x0(), rect.x1(), rect.z1() - 3, rect.z1());
+            case WEST -> new RectInt(rect.x0(), rect.x0() + 3, rect.z0(), rect.z1());
+            case EAST -> new RectInt(rect.x1() - 3, rect.x1(), rect.z0(), rect.z1());
+        });
+        CellSet strip = cells.difference(ring);
+        List<BoundaryEdge> edges = new ArrayList<>(3);
+        for (CellSet.Cell cell : strip) {
+            if (StairFlightPlanner.stripRow(doorSide, rect, cell.x(), cell.z())) {
+                edges.add(new BoundaryEdge(cell.x(), cell.z(), doorSide));
             }
         }
-        return null;
+        if (edges.size() < 2) {
+            return null;
+        }
+        edges.sort(Comparator.comparingInt(edge -> edge.x() * 31 + edge.z()));
+        BoundaryEdge entry = edges.get(0);
+        BoundaryEdge upper = edges.get(edges.size() - 1);
+        if (!insideHost(host, cells, entry, 1) || !insideHost(host, cells, upper, 1)) {
+            return null;
+        }
+        TurnDirection turn = StairFlightPlanner.turnFromSeed(rootSeed);
+        StairReservation reservation;
+        try {
+            reservation = new StairReservation(
+                    StairKind.SPIRAL,
+                    host.id(),
+                    cells,
+                    entry,
+                    upper,
+                    Optional.of(turn),
+                    Optional.empty(),
+                    treads);
+        } catch (IllegalArgumentException rejected) {
+            return null;
+        }
+        return commitStairRoom(floor, reservation, cells);
     }
 
     /**
-     * True when the edge is an open stair edge whose {@code depth} cells
-     * outward are all host clear cells. The upper edge needs two: the exit
-     * landing plus the first upper corridor cell.
+     * Commits the stair as its own room open to the host on the shared edge: no
+     * wall and no door sit between them, and the host keeps every clear cell.
      */
+    private static StairPlacement commitStairRoom(
+            FloorPlan floor, StairReservation reservation, CellSet cells) {
+        RoomPlan stairRoom = new RoomPlan(
+                STAIR_ROOM_ID,
+                STAIR_ROOM_SPEC,
+                false,
+                cells,
+                CellSet.of(),
+                Set.of(),
+                CellSet.of(),
+                Set.of(reservation.hostRoomId()));
+        CommitResult result = RoomCommitter.tryCommit(
+                floor,
+                stairRoom,
+                null,
+                new RoomCommitter.Limits(1, Integer.MAX_VALUE, 1, 100, 0));
+        if (!result.accepted()) {
+            return null;
+        }
+        return new StairPlacement(result.plan(), reservation, cells);
+    }
+
+    /** True when the edge is an open stair edge whose {@code depth} cells
+     * outward are all host clear cells. */
     private static boolean insideHost(
             RoomPlan host, CellSet stairCells, BoundaryEdge edge, int depth) {
         int dx = edge.side().dx();
@@ -1469,7 +1572,9 @@ public final class GroundFloorPlanner {
             RoomPlan a = floor.rooms().get(i);
             for (int j = i + 1; j < floor.rooms().size(); j++) {
                 RoomPlan b = floor.rooms().get(j);
-                if (!doorWalls(floor, a, b).isEmpty()) {
+                if (!doorWalls(floor, a, b).isEmpty()
+                        || a.openRoomIds().contains(b.id())
+                        || b.openRoomIds().contains(a.id())) {
                     adjacency.get(a.id()).add(b.id());
                     adjacency.get(b.id()).add(a.id());
                 }
@@ -1506,10 +1611,20 @@ public final class GroundFloorPlanner {
         if (!livingFrontWallIsUsable(floor)) {
             throw new AttemptFailed("the entrance front wall is shorter than three cells");
         }
-        if (stair.isPresent()
-                && !stair.get().cells().difference(floor.roomById("living")
-                        .orElseThrow().cells()).isEmpty()) {
-            throw new AttemptFailed("stair cells must stay inside the living room");
+        if (stair.isPresent()) {
+            StairReservation reservation = stair.get();
+            RoomPlan livingRoom = floor.roomById("living").orElseThrow(
+                    () -> new AttemptFailed("no living room"));
+            RoomPlan stairRoom = floor.roomById(STAIR_ROOM_ID).orElseThrow(
+                    () -> new AttemptFailed("stair room is missing from the floor"));
+            if (!reservation.cells().difference(stairRoom.cells()).isEmpty()) {
+                throw new AttemptFailed("stair sub-region must lie inside the stair room");
+            }
+            if (!stairRoom.openRoomIds().contains(livingRoom.id())
+                    || !livingRoom.openRoomIds().contains(stairRoom.id())) {
+                throw new AttemptFailed(
+                        "stair room must share an open edge with the living room");
+            }
         }
         for (RoomPlan other : floor.rooms()) {
             if (!other.id().equals(root) && other.area() > livingFloorRoom.area()) {
@@ -1912,7 +2027,8 @@ public final class GroundFloorPlanner {
     private record Candidate(CellSet cells, RectInt rect, String hostId, int score) {
     }
 
-    private record StairPlacement(FloorPlan floor, StairReservation reservation) {
+    private record StairPlacement(
+            FloorPlan floor, StairReservation reservation, CellSet stairCells) {
     }
 
     private record RoomPair(RoomPlan a, RoomPlan b) {

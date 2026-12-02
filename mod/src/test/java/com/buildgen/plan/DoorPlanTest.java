@@ -70,6 +70,7 @@ class DoorPlanTest {
                 () -> new DoorPlan(
                         List.of(),
                         List.of(),
+                        Map.of(),
                         Set.of("entry_hall"),
                         Map.of("entry_hall", 0),
                         Map.of("entry_hall", RoomType.ENTRY_HALL),
@@ -86,6 +87,7 @@ class DoorPlanTest {
                 () -> new DoorPlan(
                         List.of(entry),
                         List.of(),
+                        Map.of(),
                         Set.of("entry_hall"),
                         Map.of("entry_hall", 0),
                         Map.of("entry_hall", RoomType.ENTRY_HALL),

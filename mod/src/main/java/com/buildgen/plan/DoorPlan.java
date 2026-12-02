@@ -33,6 +33,7 @@ import java.util.TreeSet;
 public record DoorPlan(
         List<Door> doors,
         List<Passage> passages,
+        Map<String, String> openRooms,
         Set<String> reachableRoomIds,
         Map<String, Integer> roomDegrees,
         Map<String, RoomType> roomTypes,
@@ -46,6 +47,7 @@ public record DoorPlan(
     public DoorPlan {
         Objects.requireNonNull(doors, "doors");
         Objects.requireNonNull(passages, "passages");
+        Objects.requireNonNull(openRooms, "openRooms");
         Objects.requireNonNull(reachableRoomIds, "reachableRoomIds");
         Objects.requireNonNull(roomDegrees, "roomDegrees");
         Objects.requireNonNull(roomTypes, "roomTypes");
@@ -57,6 +59,7 @@ public record DoorPlan(
         Objects.requireNonNull(shell, "shell");
 
         doors = List.copyOf(doors);
+        openRooms = Collections.unmodifiableMap(new TreeMap<>(openRooms));
         passages = passages.stream()
                 .sorted(Comparator.comparingInt((Passage passage) -> passage.wallCell().x())
                         .thenComparingInt(passage -> passage.wallCell().y())
@@ -73,9 +76,25 @@ public record DoorPlan(
         }
         Set<String> knownRooms = new TreeSet<>(publicRoomIds);
         knownRooms.addAll(privateRoomIds);
+        if (!Collections.disjoint(openRooms.keySet(), publicRoomIds)
+                || !Collections.disjoint(openRooms.keySet(), privateRoomIds)) {
+            throw new IllegalArgumentException("an open room cannot be public or private");
+        }
+        for (Map.Entry<String, String> open : openRooms.entrySet()) {
+            if (!knownRooms.contains(open.getValue())) {
+                throw new IllegalArgumentException(
+                        "open room " + open.getKey() + " points at unknown host "
+                                + open.getValue());
+            }
+            if (openRooms.containsKey(open.getValue())) {
+                throw new IllegalArgumentException(
+                        "an open room cannot host another open room: " + open.getValue());
+            }
+        }
+        knownRooms.addAll(openRooms.keySet());
         if (!knownRooms.equals(roomTypes.keySet())) {
             throw new IllegalArgumentException(
-                    "roomTypes keys do not match the public/private room sets");
+                    "roomTypes keys do not match the known room sets");
         }
 
         Set<GridPos> seenDoorWalls = new HashSet<>();
@@ -138,9 +157,17 @@ public record DoorPlan(
             }
         }
 
+        for (Passage passage : passages) {
+            if (openRooms.containsKey(passage.roomA())
+                    || openRooms.containsKey(passage.roomB())) {
+                throw new IllegalArgumentException(
+                        "a passage cannot open into an open room: " + passage.wallCell());
+            }
+        }
+
         validatePassages(shell, roomTypes, passages, entryWallCell);
 
-        Map<String, Set<String>> adjacency = adjacencyOf(doors, passages);
+        Map<String, Set<String>> adjacency = adjacencyOf(doors, passages, openRooms);
         Set<String> derivedReachable = reachableFrom(entry.roomA(), adjacency);
         if (!derivedReachable.equals(reachableRoomIds)) {
             throw new IllegalArgumentException(
@@ -159,6 +186,10 @@ public record DoorPlan(
         for (Passage passage : passages) {
             expectedDegrees.merge(passage.roomA(), 1, Integer::sum);
             expectedDegrees.merge(passage.roomB(), 1, Integer::sum);
+        }
+        for (Map.Entry<String, String> open : openRooms.entrySet()) {
+            expectedDegrees.merge(open.getKey(), 1, Integer::sum);
+            expectedDegrees.merge(open.getValue(), 1, Integer::sum);
         }
         if (!expectedDegrees.equals(roomDegrees)) {
             throw new IllegalArgumentException(
@@ -243,7 +274,7 @@ public record DoorPlan(
 
     /** Room-to-room adjacency through ROOM doors and passages. */
     public Map<String, Set<String>> roomAdjacency() {
-        return immutableAdjacency(adjacencyOf(doors, passages));
+        return immutableAdjacency(adjacencyOf(doors, passages, openRooms));
     }
 
     /** The passage at a wall cell, if any. */
@@ -289,7 +320,9 @@ public record DoorPlan(
     }
 
     private static Map<String, Set<String>> adjacencyOf(
-            List<Door> doors, List<Passage> passages) {
+            List<Door> doors,
+            List<Passage> passages,
+            Map<String, String> openRooms) {
         Map<String, Set<String>> adjacency = new TreeMap<>();
         for (Door door : doors) {
             if (door.kind() != DoorKind.ROOM) {
@@ -299,6 +332,9 @@ public record DoorPlan(
         }
         for (Passage passage : passages) {
             connect(adjacency, passage.roomA(), passage.roomB());
+        }
+        for (Map.Entry<String, String> open : openRooms.entrySet()) {
+            connect(adjacency, open.getKey(), open.getValue());
         }
         return adjacency;
     }

@@ -167,34 +167,51 @@ public record StairReservation(
         if (turn.isEmpty()) {
             throw new IllegalArgumentException("spiral stair room needs a turn direction");
         }
-        if (treadCount < 10 || treadCount > 12 || treadCount % 2 != 0) {
+        if (treadCount != 8 && treadCount != 9) {
             throw new IllegalArgumentException(
-                    "spiral stair room needs 2*storey (10..12, even) treads: " + treadCount);
+                    "spiral stair room winds eight half treads plus one straight step: " + treadCount);
         }
-        RectInt bounds = cells.bounds().orElseThrow();
-        if (bounds.width() != 3 || bounds.height() != 3) {
-            throw new IllegalArgumentException("spiral stair room must be 3x3: " + bounds);
-        }
-        List<RectInt> ring = StairFlightPlanner.spiralRing(bounds);
-        CellSet ringCells = CellSet.builder().build();
-        for (RectInt cell : ring) {
-            ringCells = ringCells.union(CellSet.of(cell));
-        }
-        if (!cells.equals(ringCells)) {
-            throw new IllegalArgumentException("spiral stair room must be the eight-cell ring");
-        }
-        int entryIndex = StairFlightPlanner.spiralEntryIndex(bounds, entry);
-        if (entryIndex < 0) {
-            throw new IllegalArgumentException("spiral entry door is not on the ring: " + entry);
-        }
-        int exitIndex = StairFlightPlanner.spiralExitIndex(entryIndex, turn.get(), treadCount);
-        RectInt exitCell = ring.get(exitIndex);
-        if (upper.x() != exitCell.x0() || upper.z() != exitCell.z0()) {
+        RectInt well = StairFlightPlanner.spiralWell(cells);
+        if (well == null) {
             throw new IllegalArgumentException(
-                    "spiral upper door must sit on the computed exit ring cell: " + upper);
+                    "spiral stair room must be a 3x3 well with a 2x3 landing strip: "
+                            + cells.bounds());
         }
-        requireOuterSide(bounds, entry, "spiral entry");
-        requireOuterSide(bounds, exitCell, upper.side(), "spiral exit");
+        CellSet ring = StairFlightPlanner.ringOf(well);
+        CellSet strip = cells.difference(ring);
+        Side stripSide = StairFlightPlanner.spiralStripSide(well, cells);
+        if (stripSide == null) {
+            throw new IllegalArgumentException(
+                    "spiral landing strip must sit on a single side of the well: " + cells.bounds());
+        }
+        if (entry.side() != stripSide || upper.side() != stripSide) {
+            throw new IllegalArgumentException(
+                    "spiral entry and upper doors share the landing side " + stripSide
+                            + ": " + entry + " / " + upper);
+        }
+        requireOuterLandingCell(strip, well, entry, stripSide, "spiral entry");
+        requireOuterLandingCell(strip, well, upper, stripSide, "spiral exit");
+    }
+
+    /** Both spiral edges leave the room through the outer row of the landing strip. */
+    private static void requireOuterLandingCell(
+            CellSet strip, RectInt well, BoundaryEdge edge, Side side, String label) {
+        if (!strip.contains(edge.x(), edge.z())) {
+            throw new IllegalArgumentException(label + " must sit on the landing strip: " + edge);
+        }
+        // The landing strip is two rows deep; its outer row is the row of the
+        // strip bounds that faces the host room.
+        RectInt landing = strip.bounds().orElseThrow(
+                () -> new IllegalArgumentException(label + " has no landing strip: " + edge));
+        boolean outer = switch (side) {
+            case NORTH -> edge.z() == landing.z0();
+            case SOUTH -> edge.z() == landing.z1() - 1;
+            case WEST -> edge.x() == landing.x0();
+            case EAST -> edge.x() == landing.x1() - 1;
+        };
+        if (!outer) {
+            throw new IllegalArgumentException(label + " must sit on the outer landing row: " + edge);
+        }
     }
 
     private static void requireOuterSide(RectInt bounds, BoundaryEdge edge, String label) {

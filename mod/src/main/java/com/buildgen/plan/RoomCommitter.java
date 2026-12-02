@@ -227,7 +227,13 @@ public final class RoomCommitter {
 
         List<RoomPlan> nextRooms = new ArrayList<>(floor.rooms().size() + 1);
         for (RoomPlan room : floor.rooms()) {
-            nextRooms.add(trimmed.getOrDefault(room.id(), room));
+            RoomPlan next = trimmed.getOrDefault(room.id(), room);
+            if (openIds.contains(room.id())) {
+                // Both sides must declare the open edge; the floor rejects a
+                // one-sided declaration.
+                next = next.withOpenRoom(candidate.id());
+            }
+            nextRooms.add(next);
         }
         // The four corner posts of the room rectangle are written at commit time.
         // They stay put when a later commit carves the room; no post is relocated.

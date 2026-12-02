@@ -154,6 +154,22 @@ public record RoomPlan(
                 cornerPostCells, openRoomIds);
     }
 
+    /**
+     * Returns a copy that is open to {@code otherId}: the shared edge carries no
+     * wall and no door. The other room must declare this room in turn; a
+     * {@link FloorPlan} rejects a one-sided open edge.
+     */
+    public RoomPlan withOpenRoom(String otherId) {
+        Objects.requireNonNull(otherId, "otherId");
+        if (openRoomIds.contains(otherId)) {
+            return this;
+        }
+        Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
+        next.add(otherId);
+        return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
+                cornerPostCells, next);
+    }
+
     /** Returns a copy whose corner posts are written from this rectangle. */
     public RoomPlan withCornerPostsWritten() {
         CellSet corners = cornerCellsOf(cells);

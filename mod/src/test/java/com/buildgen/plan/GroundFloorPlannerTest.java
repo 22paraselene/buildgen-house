@@ -22,21 +22,33 @@ class GroundFloorPlannerTest {
             RoomType.LIVING, RoomType.KITCHEN, RoomType.DINING);
 
     @Test
-    void stairSubRegionIsPartOfTheLivingRoom() {
+    void stairRoomIsSeparateAndOpenToTheLivingRoom() {
         GroundFloorPlan plan = TestPlans.straight(12L, 5);
         assertEquals(2, plan.effectiveFloors());
         StairReservation stair = plan.stair().orElseThrow();
         RoomPlan living = plan.floor().roomById(stair.hostRoomId()).orElseThrow();
+        RoomPlan stairRoom = plan.floor().roomById("stair_room").orElseThrow();
         assertEquals("living", living.id());
-        assertTrue(living.cells().difference(stair.cells()).size()
-                        <= living.cells().size() - stair.cells().size(),
-                "the stair cells are inside the living room clear cells");
-        assertTrue(living.cells().contains(stair.cells().bounds().orElseThrow().x0(),
-                        stair.cells().bounds().orElseThrow().z0()),
-                "the stair sub-region starts inside the living room");
-        assertTrue(plan.floor().rooms().stream()
-                        .noneMatch(room -> room.id().equals("stair_room")),
-                "the stair does not own a room record");
+        assertTrue(stair.cells().difference(stairRoom.cells()).isEmpty(),
+                "the stair sub-region lies inside the stair room clear cells");
+        assertTrue(stairRoom.cells().intersection(living.cells()).isEmpty(),
+                "the stair room keeps its own clear cells beside living");
+        assertTrue(living.openRoomIds().contains(stairRoom.id())
+                        && stairRoom.openRoomIds().contains(living.id()),
+                "the two rooms declare the wall-free open edge on both sides");
+        int shared = 0;
+        for (CellSet.Cell cell : stairRoom.cells()) {
+            for (Side side : Side.values()) {
+                int x = cell.x() + side.dx();
+                int z = cell.z() + side.dz();
+                if (living.cells().contains(x, z)) {
+                    shared++;
+                    assertTrue(plan.floor().floorCells().contains(x, z),
+                            "the open edge carries no wall between the rooms");
+                }
+            }
+        }
+        assertTrue(shared > 0, "the stair room must touch the living room");
 
         // No interior wall or door between the stair and its host: the entry
         // edge and the cell behind it are both living floor.
@@ -164,8 +176,9 @@ class GroundFloorPlannerTest {
         GroundFloorPlan spiral = TestPlans.spiral(2L);
         StairReservation stair = spiral.stair().orElseThrow();
         assertEquals(StairKind.SPIRAL, stair.kind());
-        assertEquals(8, stair.cells().size(), "spiral stair sub-region is the eight-cell ring");
-        assertEquals(10, stair.treadCount());
+        assertEquals(14, stair.cells().size(),
+                "spiral stair room is the eight-cell well ring plus the six-cell landing strip");
+        assertEquals(8, stair.treadCount(), "the wind is eight half treads");
     }
 
     @Test
@@ -242,9 +255,9 @@ class GroundFloorPlannerTest {
                 "the same seed must reproduce the same room cell sets");
 
         assertEquals(
-                List.of("living", "kitchen", "bedroom_1", "bathroom"),
+                List.of("living", "stair_room", "kitchen", "bedroom_1", "bathroom"),
                 plan.floor().rooms().stream().map(RoomPlan::id).toList(),
-                "the stair is placed into the living room before the other rooms");
+                "the stair room is placed at the living edge before the other rooms");
 
         RoomPlan living = plan.floor().roomById("living").orElseThrow();
         RectInt livingBounds = living.bounds().orElseThrow();
@@ -263,6 +276,9 @@ class GroundFloorPlannerTest {
             for (int j = i + 1; j < rooms.size(); j++) {
                 RoomPlan a = rooms.get(i);
                 RoomPlan b = rooms.get(j);
+                if (a.openRoomIds().contains(b.id()) || b.openRoomIds().contains(a.id())) {
+                    continue;
+                }
                 assertTrue(a.cells().intersection(ring(b.cells())).isEmpty(),
                         a.id() + " touches " + b.id() + " without a wall");
             }
@@ -287,7 +303,7 @@ class GroundFloorPlannerTest {
                         entry.x() + entry.side().dx(), entry.z() + entry.side().dz()),
                 "no wall cell sits right behind the stair entry edge");
         for (RoomPlan other : rooms) {
-            if (other.id().equals(stair.hostRoomId())) {
+            if (other.id().equals(stair.hostRoomId()) || other.id().equals("stair_room")) {
                 continue;
             }
             assertTrue(other.cells().intersection(stair.cells()).isEmpty(),

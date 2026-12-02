@@ -110,9 +110,21 @@ public record GroundFloorPlan(
             RoomPlan host = floor.roomById(reservation.hostRoomId()).orElseThrow(
                     () -> new IllegalArgumentException(
                             "stair host room not found: " + reservation.hostRoomId()));
-            if (!reservation.cells().difference(host.cells()).isEmpty()) {
+            RoomPlan stairRoom = floor.roomById("stair_room").orElseThrow(
+                    () -> new IllegalArgumentException(
+                            "stair room is missing from the floor"));
+            if (!reservation.cells().difference(stairRoom.cells()).isEmpty()) {
                 throw new IllegalArgumentException(
-                        "stair sub-region must lie inside the host room clear cells");
+                        "stair sub-region must lie inside the stair room clear cells");
+            }
+            if (!stairRoom.openRoomIds().contains(host.id())
+                    || !host.openRoomIds().contains(stairRoom.id())) {
+                throw new IllegalArgumentException(
+                        "stair room and its host must be open to each other");
+            }
+            if (!reservation.cells().intersection(host.cells()).isEmpty()) {
+                throw new IllegalArgumentException(
+                        "stair room must not overlap the host room clear cells");
             }
             if (!reservation.cells().intersection(entryLanding).isEmpty()) {
                 throw new IllegalArgumentException("stair sub-region must not overlap the entry landing");

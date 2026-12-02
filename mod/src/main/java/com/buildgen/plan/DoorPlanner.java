@@ -89,6 +89,34 @@ public final class DoorPlanner {
             for (CellSet.Cell cell : room.cells()) {
                 owners.put(cell, room.id());
             }
+        }
+
+        // A room that is open to a host shares a wall-free edge with it: it is
+        // part of the host's circulation, not a node of its own in the door
+        // tree. One side must be the public host; the other is an annex.
+        Map<String, String> openRooms = new TreeMap<>();
+        for (RoomPlan room : rooms) {
+            for (String otherId : room.openRoomIds()) {
+                RoomPlan other = roomsById.get(otherId);
+                if (other == null) {
+                    throw fail("open edge of room '" + room.id()
+                            + "' points at unknown room '" + otherId + "'");
+                }
+                boolean otherIsHost = PUBLIC_TYPES.contains(other.spec().type());
+                boolean selfIsHost = PUBLIC_TYPES.contains(room.spec().type());
+                if (otherIsHost == selfIsHost) {
+                    throw fail("an open edge needs exactly one public host: "
+                            + room.id() + " / " + otherId);
+                }
+                openRooms.put(otherIsHost ? room.id() : other.id(),
+                        otherIsHost ? other.id() : room.id());
+            }
+        }
+        Set<String> annexRooms = openRooms.keySet();
+        for (RoomPlan room : rooms) {
+            if (annexRooms.contains(room.id())) {
+                continue;
+            }
             if (PUBLIC_TYPES.contains(room.spec().type())) {
                 publicRooms.add(room.id());
             } else {
@@ -145,11 +173,26 @@ public final class DoorPlanner {
                 throw fail("stair host room '" + reservation.hostRoomId()
                         + "' does not exist on the floor");
             }
-            if (!reservation.cells().difference(host.cells()).isEmpty()) {
-                throw fail("stair sub-region must lie inside host room '" + host.id() + "'");
-            }
             if (privateRooms.contains(host.id())) {
                 throw fail("stair host room '" + host.id() + "' is private");
+            }
+            String stairRoomId = null;
+            for (Map.Entry<String, String> open : openRooms.entrySet()) {
+                if (open.getValue().equals(host.id())) {
+                    stairRoomId = open.getKey();
+                    break;
+                }
+            }
+            if (stairRoomId == null) {
+                throw fail("the stair room must be open to host room '" + host.id() + "'");
+            }
+            RoomPlan stairRoom = roomsById.get(stairRoomId);
+            if (!reservation.cells().difference(stairRoom.cells()).isEmpty()) {
+                throw fail("stair sub-region must lie inside the open stair room '"
+                        + stairRoomId + "'");
+            }
+            if (!reservation.cells().intersection(host.cells()).isEmpty()) {
+                throw fail("the stair room must not overlap host room clear cells");
             }
         }
 
@@ -159,6 +202,9 @@ public final class DoorPlanner {
                 continue;
             }
             if (!allowedWall(floor, shell, stair, info)) {
+                continue;
+            }
+            if (!Collections.disjoint(info.roomIds(), openRooms.keySet())) {
                 continue;
             }
             DoorCandidate candidate = orient(info, owners);
@@ -260,9 +306,10 @@ public final class DoorPlanner {
             throw fail("private rooms are not all connected to a public root: " + missing);
         }
 
-        if (roomDoors.size() != rooms.size() - 1) {
+        if (roomDoors.size() + openRooms.size() != rooms.size() - 1) {
             throw fail("room door/passage graph must be a tree: expected "
-                    + (rooms.size() - 1) + " room edges, got " + roomDoors.size());
+                    + (rooms.size() - 1) + " room edges, got "
+                    + (roomDoors.size() + openRooms.size()));
         }
 
         roomDoors.sort(Comparator
@@ -291,6 +338,9 @@ public final class DoorPlanner {
         for (Passage passage : passages) {
             connect(roomAdjacency, passage.roomA(), passage.roomB());
         }
+        for (Map.Entry<String, String> open : openRooms.entrySet()) {
+            connect(roomAdjacency, open.getKey(), open.getValue());
+        }
         Set<String> reachable = reachableFrom(entryRoomId, roomAdjacency);
         if (!reachable.containsAll(roomsById.keySet())) {
             Set<String> missing = new TreeSet<>(roomsById.keySet());
@@ -310,12 +360,17 @@ public final class DoorPlanner {
             degrees.merge(passage.roomA(), 1, Integer::sum);
             degrees.merge(passage.roomB(), 1, Integer::sum);
         }
+        for (Map.Entry<String, String> open : openRooms.entrySet()) {
+            degrees.merge(open.getKey(), 1, Integer::sum);
+            degrees.merge(open.getValue(), 1, Integer::sum);
+        }
 
         CellSet doorWalls = cellsOf(doors.stream().map(Door::wallCell).toList());
         CellSet doorHeads = cellsOf(doors.stream().map(Door::headCell).toList());
         return new DoorPlan(
                 doors,
                 passages,
+                openRooms,
                 reachable,
                 degrees,
                 roomTypes,

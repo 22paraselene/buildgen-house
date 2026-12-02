@@ -48,7 +48,9 @@ public record StairFlight(
         Objects.requireNonNull(treads, "treads");
         Objects.requireNonNull(upperDoorEdge, "upperDoorEdge");
 
-        int expectedRise = kind == StairKind.STRAIGHT ? treads.size() : treads.size() / 2;
+        int expectedRise = kind == StairKind.STRAIGHT
+                ? treads.size()
+                : (treads.size() + 1) / 2 + 1;
         if (upperY != lowerY + expectedRise) {
             throw new IllegalArgumentException(
                     kind + " stair must rise " + expectedRise + " blocks"
@@ -58,10 +60,10 @@ public record StairFlight(
             throw new IllegalArgumentException(
                     "straight stair must have 5..6 treads, got " + treads.size());
         }
-        if (kind == StairKind.SPIRAL
-                && (treads.size() < 10 || treads.size() > 12 || treads.size() % 2 != 0)) {
+        if (kind == StairKind.SPIRAL && treads.size() != 8 && treads.size() != 9) {
             throw new IllegalArgumentException(
-                    "spiral stair must have 10..12 even treads, got " + treads.size());
+                    "spiral stair winds eight half treads plus one straight step, got "
+                            + treads.size());
         }
         if (entryLanding.isEmpty() || !entryLanding.isConnected()) {
             throw new IllegalArgumentException(
@@ -164,11 +166,10 @@ public record StairFlight(
                 throw new IllegalArgumentException(
                         "spiral stair needs exactly one center column cell");
             }
-            if (entryLanding.size() != 1 || exitLanding.size() != 1) {
-                throw new IllegalArgumentException("spiral stair landings must be single cells");
-            }
-            if (openingCells.size() != 7) {
-                throw new IllegalArgumentException("spiral opening covers seven of eight ring cells");
+            if (openingCells.size() != 8 && openingCells.size() != 9) {
+                throw new IllegalArgumentException(
+                        "spiral opening covers the eight ring cells plus the straight step: "
+                                + openingCells.size());
             }
             for (StairTread tread : treads) {
                 if (tread.footprint().area() != 1) {
@@ -176,7 +177,9 @@ public record StairFlight(
                 }
             }
             for (int i = 0; i < treads.size(); i++) {
-                TreadHalf expected = i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP;
+                TreadHalf expected = i < 8
+                        ? (i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP)
+                        : TreadHalf.FULL;
                 if (treads.get(i).half() != expected) {
                     throw new IllegalArgumentException(
                             "spiral tread " + i + " must be " + expected + ", got "

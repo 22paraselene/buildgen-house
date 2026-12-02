@@ -57,8 +57,8 @@ class DoorPlannerTest {
         DoorPlan doors = DoorPlanner.plan(ground);
 
         assertEquals(ground.floor().rooms().size(),
-                doors.doors().size() + doors.passages().size(),
-                "door plus passage edges form the tree without a stair edge");
+                doors.doors().size() + doors.passages().size() + doors.openRooms().size(),
+                "door, passage and open-room edges form the tree without a stair edge");
         assertEquals(1, doors.doors().stream()
                 .filter(door -> door.kind() == DoorKind.ENTRY).count());
         assertTrue(doors.roomTypes().containsKey(stair.hostRoomId()));
@@ -149,8 +149,9 @@ class DoorPlannerTest {
                         "seed " + seed + ": no floor on the child side of " + door);
             }
             assertEquals(floor.rooms().size(),
-                    1 + roomDoors + assembly.doors().passages().size(),
-                    "seed " + seed + ": entry plus door/passage edges must span every room");
+                    1 + roomDoors + assembly.doors().passages().size()
+                            + assembly.doors().openRooms().size(),
+                    "seed " + seed + ": entry plus door/passage/open edges must span every room");
         }
     }
 

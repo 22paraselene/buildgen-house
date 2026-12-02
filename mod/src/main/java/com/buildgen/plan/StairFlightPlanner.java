@@ -36,7 +36,12 @@ public final class StairFlightPlanner {
     /** Floor-to-floor rise derived from the stair's tread count. */
     public static int floorRise(StairReservation reservation) {
         int treads = treadCount(reservation);
-        return reservation.kind() == StairKind.STRAIGHT ? treads : treads / 2;
+        if (reservation.kind() == StairKind.STRAIGHT) {
+            return treads;
+        }
+        // Eight half treads rise four blocks; a six-row storey adds one full
+        // straight step, and the last block up onto the landing is the slab.
+        return (treads + 1) / 2 + 1;
     }
 
     /** Plans the segment for an already committed ground floor plan. */
@@ -137,7 +142,12 @@ public final class StairFlightPlanner {
                 reservation.upperDoorEdge());
     }
 
-    /** 3x3 spiral flight; half-slabs alternate bottom and top while winding out. */
+    /**
+     * Spiral flight: eight half treads wind one full turn around the 3x3 well,
+     * so the exit comes back to the side the entry is on. A six-row storey adds
+     * one full straight tread on the landing strip, which closes the last block
+     * between the top half tread and the upper slab.
+     */
     public static StairFlight spiral(
             StairReservation reservation, int lowerY, TurnDirection turn) {
         Objects.requireNonNull(reservation, "reservation");
@@ -146,59 +156,71 @@ public final class StairFlightPlanner {
             throw new PlanValidationException("stair_flight",
                     "spiral planner got kind " + reservation.kind());
         }
-        RectInt bounds = reservation.cells().bounds()
-                .orElseThrow(() -> new PlanValidationException(
-                        "stair_flight", "spiral stair room is empty"));
-        if (bounds.width() != 3 || bounds.height() != 3) {
+        RectInt well = spiralWell(reservation.cells());
+        if (well == null) {
             throw new PlanValidationException("stair_flight",
-                    "spiral stair room must be 3x3: " + bounds);
+                    "spiral stair room must be a 3x3 well with a 2x3 landing strip: "
+                            + reservation.cells().bounds());
         }
-        List<RectInt> ring = spiralRing(bounds);
-        int entryIndex = spiralEntryIndex(bounds, reservation.entryDoorEdge());
-        if (entryIndex < 0) {
+        CellSet ringCells = ringOf(well);
+        CellSet strip = reservation.cells().difference(ringCells);
+        Side stripSide = spiralStripSide(well, reservation.cells());
+        if (stripSide == null) {
             throw new PlanValidationException("stair_flight",
-                    "spiral entry door is not on the ring: " + reservation.entryDoorEdge());
+                    "spiral landing strip must sit on a single side of the well");
         }
+        List<RectInt> ring = spiralRing(well);
+        int entryIndex = middleRingIndex(stripSide);
         int sign = turn == TurnDirection.CLOCKWISE ? 1 : -1;
-        int start = Math.floorMod(entryIndex + sign, RING_SIZE);
         int treadCount = reservation.treadCount();
-        int exitIndex = spiralExitIndex(entryIndex, turn, treadCount);
 
         List<StairTread> treads = new ArrayList<>(treadCount);
-        for (int i = 0; i < treadCount; i++) {
-            int index = Math.floorMod(start + sign * i, RING_SIZE);
-            int nextIndex = Math.floorMod(start + sign * (i + 1), RING_SIZE);
+        for (int i = 0; i < RING_SIZE; i++) {
+            int index = Math.floorMod(entryIndex + sign * i, RING_SIZE);
+            int nextIndex = Math.floorMod(entryIndex + sign * (i + 1), RING_SIZE);
             RectInt current = ring.get(index);
             RectInt next = ring.get(nextIndex);
             Orientation facing = orientationAlong(
                     next.x0() - current.x0(), next.z0() - current.z0());
-            boolean corner = current.x0() != bounds.x0() + 1
-                    && current.z0() != bounds.z0() + 1;
+            boolean corner = current.x0() != well.x0() + 1
+                    && current.z0() != well.z0() + 1;
             StairShape shape = corner
                     ? (turn == TurnDirection.CLOCKWISE ? StairShape.INNER : StairShape.OUTER)
                     : StairShape.STRAIGHT;
             TreadHalf half = i % 2 == 0 ? TreadHalf.BOTTOM : TreadHalf.TOP;
-            treads.add(new StairTread(
-                    current, lowerY + 1 + i / 2, facing, shape, half));
+            treads.add(new StairTread(current, lowerY + 1 + i / 2, facing, shape, half));
+        }
+        RectInt topRingCell = ring.get(Math.floorMod(entryIndex + sign * (RING_SIZE - 1), RING_SIZE));
+        RectInt extraCell = stripCellOutside(strip, well, edgeOutward(topRingCell, stripSide));
+        if (treadCount == RING_SIZE + 1) {
+            if (extraCell == null) {
+                throw new PlanValidationException("stair_flight",
+                        "spiral landing strip has no cell outside the top half tread");
+            }
+            treads.add(new StairTread(extraCell, lowerY + 5, Orientation.of(
+                    outwardDirection(stripSide)), StairShape.STRAIGHT, TreadHalf.FULL));
         }
 
         CellSet.Builder opening = CellSet.builder();
-        for (int i = 0; i < RING_SIZE; i++) {
-            if (i != exitIndex) {
-                opening.add(ring.get(i));
-            }
+        for (RectInt cell : ring) {
+            opening.add(cell);
         }
-        RectInt exit = ring.get(exitIndex);
-        RectInt center = new RectInt(bounds.x0() + 1, bounds.x0() + 2,
-                bounds.z0() + 1, bounds.z0() + 2);
+        if (extraCell != null && treadCount == RING_SIZE + 1) {
+            opening.add(extraCell);
+        }
+        RectInt center = new RectInt(well.x0() + 1, well.x0() + 2, well.z0() + 1, well.z0() + 2);
+        CellSet entryLanding = strip;
+        CellSet exitLanding = treadCount == RING_SIZE + 1
+                ? strip.difference(CellSet.of(extraCell))
+                : strip;
 
         return new StairFlight(
                 StairKind.SPIRAL,
                 reservation.hostRoomId(),
                 lowerY,
                 lowerY + floorRise(reservation),
-                CellSet.of(ring.get(entryIndex)),
-                CellSet.of(exit),
+                entryLanding,
+                exitLanding,
                 CellSet.of(),
                 opening.build(),
                 CellSet.of(center),
@@ -206,6 +228,124 @@ public final class StairFlightPlanner {
                 java.util.Optional.empty(),
                 treads,
                 reservation.upperDoorEdge());
+    }
+
+    /** The 3x3 well of a spiral room, or null when the cells are not one. */
+    public static RectInt spiralWell(CellSet cells) {
+        RectInt bounds = cells.bounds().orElse(null);
+        if (bounds == null) {
+            return null;
+        }
+        List<RectInt> candidates = new ArrayList<>(2);
+        if (bounds.width() == 3 && bounds.height() == 5) {
+            candidates.add(new RectInt(bounds.x0(), bounds.x0() + 3,
+                    bounds.z0() + 2, bounds.z0() + 5));
+            candidates.add(new RectInt(bounds.x0(), bounds.x0() + 3,
+                    bounds.z0(), bounds.z0() + 3));
+        } else if (bounds.width() == 5 && bounds.height() == 3) {
+            candidates.add(new RectInt(bounds.x0() + 2, bounds.x0() + 5,
+                    bounds.z0(), bounds.z0() + 3));
+            candidates.add(new RectInt(bounds.x0(), bounds.x0() + 3,
+                    bounds.z0(), bounds.z0() + 3));
+        }
+        for (RectInt well : candidates) {
+            CellSet ring = ringOf(well);
+            boolean full = true;
+            for (CellSet.Cell cell : ring) {
+                if (!cells.contains(cell.x(), cell.z())) {
+                    full = false;
+                    break;
+                }
+            }
+            if (!full) {
+                continue;
+            }
+            if (cells.contains(well.x0() + 1, well.z0() + 1)) {
+                continue;
+            }
+            CellSet rest = cells.difference(ring);
+            if (rest.size() == 6 && rest.bounds().isPresent()) {
+                return well;
+            }
+        }
+        return null;
+    }
+
+    /** The eight ring cells of a 3x3 well. */
+    public static CellSet ringOf(RectInt well) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RectInt cell : spiralRing(well)) {
+            builder.add(cell);
+        }
+        return builder.build();
+    }
+
+    /** Side of the well the landing strip sits on, or null when it is not one side. */
+    public static Side spiralStripSide(RectInt well, CellSet cells) {
+        CellSet strip = cells.difference(ringOf(well));
+        RectInt stripBounds = strip.bounds().orElse(null);
+        if (stripBounds == null) {
+            return null;
+        }
+        if (stripBounds.z1() <= well.z0()) {
+            return Side.NORTH;
+        }
+        if (stripBounds.z0() >= well.z1()) {
+            return Side.SOUTH;
+        }
+        if (stripBounds.x1() <= well.x0()) {
+            return Side.WEST;
+        }
+        if (stripBounds.x0() >= well.x1()) {
+            return Side.EAST;
+        }
+        return null;
+    }
+
+    /** Ring index of the middle cell on one side of the well. */
+    /** True when the cell lies on the outer row of {@code rect} on {@code side}. */
+    public static boolean stripRow(Side side, RectInt rect, int x, int z) {
+        return switch (side) {
+            case NORTH -> z == rect.z0();
+            case SOUTH -> z == rect.z1() - 1;
+            case WEST -> x == rect.x0();
+            case EAST -> x == rect.x1() - 1;
+        };
+    }
+
+    private static int middleRingIndex(Side side) {
+        return switch (side) {
+            case NORTH -> 0;
+            case EAST -> 2;
+            case SOUTH -> 4;
+            case WEST -> 6;
+        };
+    }
+
+    private static RectInt stripCellOutside(CellSet strip, RectInt well, RectInt wanted) {
+        if (wanted == null) {
+            return null;
+        }
+        for (CellSet.Cell cell : strip) {
+            if (cell.x() == wanted.x0() && cell.z() == wanted.z0()) {
+                return new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1);
+            }
+        }
+        return null;
+    }
+
+    private static RectInt edgeOutward(RectInt cell, Side side) {
+        return new RectInt(cell.x0() + side.dx(), cell.x0() + side.dx() + 1,
+                cell.z0() + side.dz(), cell.z0() + side.dz() + 1);
+    }
+
+    private static Direction outwardDirection(Side side) {
+        return switch (side) {
+            case NORTH -> Direction.NORTH;
+            case SOUTH -> Direction.SOUTH;
+            case EAST -> Direction.EAST;
+            case WEST -> Direction.WEST;
+        };
     }
 
     /** Ring cells in the fixed N, NE, E, SE, S, SW, W, NW order. */
@@ -235,12 +375,6 @@ public final class StairFlightPlanner {
             }
         }
         return -1;
-    }
-
-    /** Exit ring index; the exit cell shares an outer side with the entry cell. */
-    public static int spiralExitIndex(int entryIndex, TurnDirection turn, int treads) {
-        int sign = turn == TurnDirection.CLOCKWISE ? 1 : -1;
-        return Math.floorMod(entryIndex + sign * (treads + 1), RING_SIZE);
     }
 
     private static Orientation orientationAlong(boolean horizontal, int run) {

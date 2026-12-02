@@ -29,8 +29,8 @@ class PassageTest {
         assertEquals("living", hostRoomId);
         assertEquals(plan.roomTypes().size(), plan.reachableRoomIds().size());
         assertEquals(ground.floor().rooms().size(),
-                plan.doors().size() + plan.passages().size(),
-                "the stair adds no room edge");
+                plan.doors().size() + plan.passages().size() + plan.openRooms().size(),
+                "the open stair edge is the only extra room edge");
         assertTrue(plan.passageAt(new GridPos(
                 stair.entryDoorEdge().x() + stair.entryDoorEdge().side().dx(),
                 ground.floor().floorY(),
@@ -114,8 +114,8 @@ class PassageTest {
         DoorPlan other = DoorPlanner.plan(TestPlans.straight(26L, 5));
         assertNotEquals(first, other);
         assertEquals(first.roomTypes().size(),
-                first.doors().size() + first.passages().size(),
-                "the stair adds no room edge to the door tree");
+                first.doors().size() + first.passages().size() + first.openRooms().size(),
+                "the open stair edge is the only extra edge in the door tree");
     }
 
     private static Fixture corridorFixture() {

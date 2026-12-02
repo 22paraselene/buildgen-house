@@ -82,7 +82,7 @@ class StairReservationTest {
     @Test
     void spiralRoomNeedsTwoTreadsPerStoreyAndItsComputedExit() {
         StairReservation valid = TestPlans.spiral(2L).stair().orElseThrow();
-        assertEquals(10, valid.treadCount());
+        assertEquals(8, valid.treadCount());
         assertThrows(IllegalArgumentException.class, () -> new StairReservation(
                 StairKind.SPIRAL,
                 valid.hostRoomId(),

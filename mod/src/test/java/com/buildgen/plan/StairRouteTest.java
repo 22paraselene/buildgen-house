@@ -81,11 +81,11 @@ class StairRouteTest {
         for (int i = 1; i < route.path().size(); i++) {
             GridPos previous = route.path().get(i - 1);
             GridPos current = route.path().get(i);
-            int horizontal = Math.abs(current.x() - previous.x())
-                    + Math.abs(current.z() - previous.z());
-            int vertical = current.y() - previous.y();
-            assertTrue(horizontal <= 1 && Math.abs(vertical) <= 1
-                            && horizontal + Math.abs(vertical) >= 1,
+            int dx = Math.abs(current.x() - previous.x());
+            int dz = Math.abs(current.z() - previous.z());
+            int vertical = Math.abs(current.y() - previous.y());
+            assertTrue(dx <= 1 && dz <= 1 && vertical <= 1
+                            && dx + dz + vertical >= 1,
                     "illegal route step " + previous + " -> " + current);
         }
     }

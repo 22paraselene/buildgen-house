@@ -54,18 +54,20 @@ class StairGeometryTest {
         StairReservation stair = ground.stair().orElseThrow();
 
         assertEquals(StairKind.SPIRAL, flight.kind());
-        assertEquals(10, stair.treadCount());
-        assertEquals(10, flight.treads().size());
+        // Eight half treads wind four blocks around the newel; the last block
+        // up onto the landing strip is the slab, so the storey rise is five.
+        assertEquals(8, stair.treadCount());
+        assertEquals(8, flight.treads().size());
         assertEquals(5, flight.floorRise());
         assertEquals(1, flight.centerColumn().size());
-        assertEquals(7, flight.openingCells().size());
-        assertEquals(1, flight.entryLanding().size());
-        assertEquals(1, flight.exitLanding().size());
-        assertEquals(8, stair.cells().size());
+        assertEquals(8, flight.openingCells().size());
+        assertEquals(6, flight.entryLanding().size());
+        assertEquals(6, flight.exitLanding().size());
+        assertEquals(14, stair.cells().size());
         assertEquals(ground.floor().floorY() + 5, flight.upperY());
         RectInt bounds = stair.cells().bounds().orElseThrow();
-        assertEquals(3, bounds.width());
-        assertEquals(3, bounds.height());
+        assertEquals(3, Math.min(bounds.width(), bounds.height()));
+        assertEquals(5, Math.max(bounds.width(), bounds.height()));
         for (int i = 0; i < flight.treads().size(); i++) {
             StairTread tread = flight.tread(i);
             assertEquals(ground.floor().floorY() + 1 + i / 2, tread.blockY(),

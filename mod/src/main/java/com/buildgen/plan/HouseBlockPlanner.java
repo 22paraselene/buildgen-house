@@ -506,21 +506,18 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, StairFlight flight, MaterialPalette palette, int floorY,
             Orientation orientation) {
         for (StairTread tread : flight.treads()) {
-            BlockSpec state;
-            if (flight.kind() == StairKind.STRAIGHT) {
-                Direction facing = orientation.toWorldDirection(tread.facing().facing());
-                state = BlockSpec.stair(palette.stairs().id(), facing,
-                        tread.half() == TreadHalf.TOP);
-            } else {
-                state = BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
-            }
-            BlockSpec fill;
-            if (flight.kind() == StairKind.STRAIGHT) {
-                fill = BlockSpec.stair(palette.stairs().id(),
-                        orientation.toWorldDirection(tread.facing().facing()), true);
-            } else {
-                fill = BlockSpec.slab(palette.slab().id(), tread.half() != TreadHalf.TOP);
-            }
+            // The straight step onto the spiral landing strip is a real stair
+            // block; the half treads of the wind use half slabs.
+            boolean stairBlock = flight.kind() == StairKind.STRAIGHT
+                    || tread.half() == TreadHalf.FULL;
+            Direction facing = orientation.toWorldDirection(tread.facing().facing());
+            BlockSpec state = stairBlock
+                    ? BlockSpec.stair(palette.stairs().id(), facing,
+                            tread.half() == TreadHalf.TOP)
+                    : BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
+            BlockSpec fill = stairBlock
+                    ? BlockSpec.stair(palette.stairs().id(), facing, true)
+                    : BlockSpec.slab(palette.slab().id(), tread.half() != TreadHalf.TOP);
             for (CellSet.Cell cell : tread.cells()) {
                 out.add(intent(cell.x(), tread.blockY(), cell.z(), state,
                         "stair.tread", STAIR_TREAD_PRIORITY, floorY));

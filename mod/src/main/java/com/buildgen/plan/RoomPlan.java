@@ -37,7 +37,8 @@ public record RoomPlan(
         CellSet cells,
         CellSet reservedCells,
         Set<String> doorIds,
-        CellSet cornerPostCells) {
+        CellSet cornerPostCells,
+        Set<String> openRoomIds) {
 
     public RoomPlan {
         if (id == null || id.isBlank()) {
@@ -54,6 +55,11 @@ public record RoomPlan(
         }
         doorIds = Collections.unmodifiableSet(new LinkedHashSet<>(Objects.requireNonNull(doorIds, "doorIds")));
         Objects.requireNonNull(cornerPostCells, "cornerPostCells");
+        openRoomIds = Collections.unmodifiableSet(
+                new LinkedHashSet<>(Objects.requireNonNull(openRoomIds, "openRoomIds")));
+        if (openRoomIds.contains(id)) {
+            throw new IllegalArgumentException("a room cannot be open to itself: " + id);
+        }
     }
 
     /**
@@ -68,7 +74,24 @@ public record RoomPlan(
             CellSet cells,
             CellSet reservedCells,
             Set<String> doorIds) {
-        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells));
+        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells), Set.of());
+    }
+
+    /**
+     * Creates a room whose wall band is omitted on the shared edge with
+     * {@code openRoomIds}: the two rooms stay separate {@link RoomPlan}s but
+     * touch cell-for-cell, so no wall cell exists between them. The open edge
+     * carries no door; the door tree counts only the host room.
+     */
+    public RoomPlan(
+            String id,
+            RoomSpec spec,
+            boolean required,
+            CellSet cells,
+            CellSet reservedCells,
+            Set<String> doorIds,
+            CellSet cornerPostCells) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells, Set.of());
     }
 
     public int area() {
@@ -127,7 +150,8 @@ public record RoomPlan(
      * cells are kept on purpose; a carve must not relocate a post.
      */
     public RoomPlan withCells(CellSet newCells) {
-        return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds, cornerPostCells);
+        return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
+                cornerPostCells, openRoomIds);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -137,6 +161,6 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners);
+                corners, openRoomIds);
     }
 }

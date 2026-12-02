@@ -166,10 +166,20 @@ public final class RoomCommitter {
         }
 
         CellSet band = ring(candidate.cells());
+        Set<String> openIds = candidate.openRoomIds();
         Map<String, RoomPlan> trimmed = new LinkedHashMap<>();
         long totalFloorBefore = floor.floorCells().size();
         for (RoomPlan room : floor.rooms()) {
             CellSet taken = candidate.cells().intersection(room.cells());
+            if (openIds.contains(room.id())) {
+                // An open neighbour shares an edge with no wall band, so the
+                // candidate's own ring may touch it. It must not take cells.
+                if (!taken.isEmpty()) {
+                    return reject(floor, CommitFailure.VICTIM_RESERVED_LOST,
+                            "open neighbour " + room.id() + " loses clear cells", taken);
+                }
+                continue;
+            }
             CellSet bandLost = band.intersection(room.cells());
             CellSet lost = taken.union(bandLost);
             if (lost.isEmpty()) {
@@ -231,8 +241,22 @@ public final class RoomCommitter {
         }
 
         List<RoomPlan> otherRooms = nextRooms.subList(0, nextRooms.size() - 1);
+        if (!openIds.isEmpty()) {
+            for (String openId : openIds) {
+                RoomPlan openRoom = floor.roomById(openId).orElse(null);
+                if (openRoom == null) {
+                    return reject(floor, CommitFailure.NO_ENVELOPE_ADJACENCY,
+                            "open neighbour " + openId + " does not exist", empty());
+                }
+                if (band.intersection(openRoom.cells()).isEmpty()) {
+                    return reject(floor, CommitFailure.NO_ENVELOPE_ADJACENCY,
+                            "open neighbour " + openId + " shares no clear-cell edge", empty());
+                }
+            }
+        }
         int sharedWalls = countDoorWalls(candidate, envelope, otherRooms, floor.protectedCells());
-        if (!floor.rooms().isEmpty() && sharedWalls < limits.minSharedWalls()) {
+        int neededWalls = openIds.isEmpty() ? limits.minSharedWalls() : 0;
+        if (!floor.rooms().isEmpty() && sharedWalls < neededWalls) {
             return reject(floor, CommitFailure.NO_SHARED_WALL,
                     "candidate shares " + sharedWalls + " door-capable wall cells, needs "
                             + limits.minSharedWalls(),

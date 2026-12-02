@@ -83,6 +83,80 @@ class StairStatePlanTest {
     }
 
     @Test
+    void everyStraightTreadCarriesItsInvertedCounterpartBelow() {
+        long seed = 4L;
+        HousePlan plan = HouseGenerator.generate(context(seed));
+        assertEquals(2, plan.floors());
+        RoomProgram program = RoomProgramPolicy.choose(seed);
+        GroundFloorPlan ground =
+                GroundFloorPlanner.plan(seed, program, HouseGenerator.SITE, StairKind.STRAIGHT);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        Map<LocalPos, BlockIntent> byPosition = byPosition(plan.localIntents());
+
+        for (StairTread tread : flight.treads()) {
+            for (int x = tread.footprint().x0(); x < tread.footprint().x1(); x++) {
+                for (int z = tread.footprint().z0(); z < tread.footprint().z1(); z++) {
+                    if (tread.blockY() - 1 < FLOOR_Y + 1) {
+                        continue;
+                    }
+                    LocalPos pos = new LocalPos(
+                            x, tread.blockY() - 1 - FLOOR_Y, z + HouseBlockPlanner.FORWARD_OFFSET);
+                    BlockIntent fill = byPosition.get(pos);
+                    assertNotNull(fill, "missing inverted tread block at " + pos);
+                    assertEquals("stair.tread.fill", fill.owner());
+                    BlockSpec state = fill.state();
+                    assertEquals("minecraft:oak_stairs", state.id());
+                    assertEquals("top", state.property("half").orElseThrow(), "half at " + pos);
+                    assertEquals(NORTH.toWorldDirection(tread.facing().facing()).getSerializedName(),
+                            state.property("facing").orElseThrow(), "facing at " + pos);
+                    assertEquals("straight", state.property("shape").orElseThrow(), "shape at " + pos);
+                }
+            }
+        }
+    }
+
+    @Test
+    void everySpiralTreadClosesTheHalfStepUnderIt() {
+        GroundFloorPlan ground = TestPlans.spiral(2L);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        UpperFloorPlan upper = TestPlans.upper(ground);
+        List<BlockIntent> intents = HouseBlockPlanner.twoFloors(
+                ground,
+                ShellBuilder.build(ground),
+                DoorPlanner.plan(ground),
+                upper,
+                ShellBuilder.buildUpper(upper),
+                flight,
+                STYLE.palette(),
+                NORTH);
+        Map<LocalPos, BlockIntent> byPosition = byPosition(intents);
+
+        for (StairTread tread : flight.treads()) {
+            for (CellSet.Cell cell : tread.cells()) {
+                if (tread.blockY() - 1 < FLOOR_Y + 1) {
+                    continue;
+                }
+                boolean treadBelow = flight.treads().stream().anyMatch(other ->
+                        other.blockY() == tread.blockY() - 1
+                                && other.cells().contains(cell.x(), cell.z()));
+                LocalPos pos = new LocalPos(
+                        cell.x(), tread.blockY() - 1 - FLOOR_Y,
+                        cell.z() + HouseBlockPlanner.FORWARD_OFFSET);
+                BlockIntent fill = byPosition.get(pos);
+                assertNotNull(fill, "missing slab under the spiral tread at " + pos);
+                if (treadBelow) {
+                    assertEquals("stair.tread", fill.owner(), "tread below at " + pos);
+                } else {
+                    assertEquals("stair.tread.fill", fill.owner(), "fill at " + pos);
+                    assertEquals("minecraft:oak_slab", fill.state().id());
+                    assertEquals(tread.half() == TreadHalf.TOP ? "bottom" : "top",
+                            fill.state().property("type").orElseThrow(), "type at " + pos);
+                }
+            }
+        }
+    }
+
+    @Test
     void spiralTreadsAreHalfSlabsAlternatingTopAndBottom() {
         GroundFloorPlan ground = TestPlans.spiral(2L);
         StairFlight flight = StairFlightPlanner.plan(ground);

@@ -1,9 +1,12 @@
 package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -68,6 +71,28 @@ public final class FloorPlan {
                 }
             }
         }
+        Map<String, RoomPlan> byId = new HashMap<>();
+        for (RoomPlan room : roomList) {
+            byId.put(room.id(), room);
+        }
+        for (RoomPlan room : roomList) {
+            for (String openId : room.openRoomIds()) {
+                RoomPlan openRoom = byId.get(openId);
+                if (openRoom == null) {
+                    throw new IllegalArgumentException("room " + room.id()
+                            + " is open to unknown room " + openId);
+                }
+                if (!openRoom.openRoomIds().contains(room.id())) {
+                    throw new IllegalArgumentException("open edge must be declared on both rooms: "
+                            + room.id() + " -> " + openId);
+                }
+                CellSet band = ringOf(room.cells());
+                if (band.intersection(openRoom.cells()).isEmpty()) {
+                    throw new IllegalArgumentException("open rooms " + room.id() + " and "
+                            + openId + " do not share a clear-cell edge");
+                }
+            }
+        }
         CellSet structural = unionEnvelopes(roomList);
         requireInside(structural, allowedFootprint, "structuralCells");
         for (RoomPlan room : roomList) {
@@ -91,6 +116,25 @@ public final class FloorPlan {
                     label + " must stay inside allowedFootprint: " + outside.size()
                             + " cell(s) outside, first " + outside.iterator().next());
         }
+    }
+
+    /**
+     * Returns the one-cell 4-neighbour ring around {@code cells} (never the
+     * cells themselves). Two rooms that are open to each other must touch along
+     * this ring, which is also why no wall cell exists between them.
+     */
+    static CellSet ringOf(CellSet cells) {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (com.buildgen.geom.Side side : com.buildgen.geom.Side.values()) {
+                int x = cell.x() + side.dx();
+                int z = cell.z() + side.dz();
+                if (!cells.contains(x, z)) {
+                    builder.add(new RectInt(x, x + 1, z, z + 1));
+                }
+            }
+        }
+        return builder.build();
     }
 
     private static CellSet unionEnvelopes(List<RoomPlan> rooms) {

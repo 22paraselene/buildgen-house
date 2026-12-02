@@ -514,9 +514,21 @@ public final class HouseBlockPlanner {
             } else {
                 state = BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
             }
+            BlockSpec fill;
+            if (flight.kind() == StairKind.STRAIGHT) {
+                fill = BlockSpec.stair(palette.stairs().id(),
+                        orientation.toWorldDirection(tread.facing().facing()), true);
+            } else {
+                fill = BlockSpec.slab(palette.slab().id(), tread.half() != TreadHalf.TOP);
+            }
             for (CellSet.Cell cell : tread.cells()) {
                 out.add(intent(cell.x(), tread.blockY(), cell.z(), state,
                         "stair.tread", STAIR_TREAD_PRIORITY, floorY));
+                if (tread.blockY() - 1 >= floorY + 1
+                        && !occupied(flight.treads(), cell.x(), cell.z(), tread.blockY() - 1)) {
+                    out.add(intent(cell.x(), tread.blockY() - 1, cell.z(), fill,
+                            "stair.tread.fill", STAIR_TREAD_PRIORITY, floorY));
+                }
             }
         }
         for (CellSet.Cell cell : flight.centerColumn()) {
@@ -525,6 +537,16 @@ public final class HouseBlockPlanner {
                         "stair.column", STAIR_COLUMN_PRIORITY, floorY));
             }
         }
+    }
+
+    /** True when another tread already owns the same cell at that height. */
+    private static boolean occupied(List<StairTread> treads, int x, int z, int y) {
+        for (StairTread other : treads) {
+            if (other.blockY() == y && other.cells().contains(x, z)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

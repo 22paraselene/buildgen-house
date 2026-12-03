@@ -64,6 +64,16 @@ class RoofGeneratorTest {
                 "the notch must stay open");
         assertEquals(2, plan.pieces().size(), "main plus one accepted wing");
         assertTrue(plan.pieces().stream().anyMatch(piece -> piece.role() == RoofPlan.PieceRole.WING));
+        RoofPlan.RoofCell wingTop = plan.cellAt(1, 13).orElseThrow();
+        assertEquals(66, wingTop.y());
+        RoofPlan.RoofCell wingProtrusion = plan.protrusionAt(1, 14).orElseThrow();
+        assertEquals(66, wingProtrusion.y(), "the wing top tile keeps the wing ridge height");
+        assertEquals(Direction.SOUTH, wingProtrusion.facing(),
+                "the wing top tile points out of its own gable");
+        assertEquals(wingTop.y(), wingProtrusion.y(),
+                "the wing protrusion is supported by the wing ridge tile");
+        assertTrue(plan.protrusionAt(1, 5).isEmpty(),
+                "the wing end inside the main roof must not receive a gable protrusion");
         assertTrue(plan.coverageHoles().isEmpty());
         for (CellSet.Cell cell : l) {
             assertTrue(plan.covers(cell.x(), cell.z()));

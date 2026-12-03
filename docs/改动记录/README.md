@@ -1,5 +1,9 @@
 # 改动记录
 
+- 2026-12-04 · t723 合并入库并部署推送（t724/t725）：状态=已完成。
+  目标：t724 把 `paihuo/t723-3` 合入 main；t725 把合并后的 jar 装进实例、收口本账并 push main。
+  结果：合并提交 7acfacf（`--no-ff`，无冲突；父 d281b95 + 53e6444；合并树与 53e6444 一致，`git diff` 为空）。合并后 `com.buildgen.plan.*` 23 suites / 168 tests 0 fail，`build -x test` 成功，未跑全量。部署 `mods/buildgen-1.0.0.jar` = 295470 bytes、sha256 `937832e867740acc64a98bb9ca7251e9bac96ce7b4eaa21e0db891b2b3f022e1`，与 `mod/build/libs/buildgen-1.0.0.jar` `cmp` 逐字节一致；已有 `mods/buildgen-1.0.0.t710-current.jar`（290180 bytes，t710）按约不覆盖，被替换的 293753 字节 jar 未另存（对应代码在 d281b95，可重建）。t723 条目记的 295477/`9cb9…` 与合并树上重建的 295470/`9378…` 不同（差 7 字节，测试同为 168 通过），本账以实际部署件为准。本账提交后 push main。未实机。
+
 - 2026-12-04 · 屋顶最后 3+1 项：山墙檐圈、窗高/状态、谷点朝向、层叠檐（t723）：状态=已完成。
   目标：只修屋顶——删除山墙端额外环绕 EAVE；山墙窗下移并在放置后刷新玻璃板连接状态；VALLEY 楼梯按两侧最终高度选朝向；暴露的叠合屋檐补出各自层，但不得恢复山墙环绕圈。
   范围：`RoofGenerator`、`HouseBlockPlanner`、`HousePlacer`、`RoofPlan` 及对应测试；不动房间/角点/拼接/门图/楼梯主体。

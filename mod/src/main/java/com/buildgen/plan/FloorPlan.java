@@ -93,8 +93,9 @@ public final class FloorPlan {
                 }
             }
         }
-        CellSet structural = unionEnvelopes(roomList);
-        requireInside(structural, allowedFootprint, "structuralCells");
+        // Clear cells are checked against allowedFootprint above. The wall band is
+        // deliberately allowed one cell outside: a room at the site edge still needs
+        // its outer wall, and rejecting it makes edge bites impossible.
         for (RoomPlan room : roomList) {
             if (!room.cells().intersection(protectedCells).isEmpty()) {
                 throw new IllegalArgumentException(

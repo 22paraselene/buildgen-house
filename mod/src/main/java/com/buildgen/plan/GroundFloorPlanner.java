@@ -603,9 +603,8 @@ public final class GroundFloorPlanner {
                         continue;
                     }
                     CellSet envelope = envelopeOf(cells);
-                    if (!envelope.difference(floor.allowedFootprint()).isEmpty()) {
-                        continue;
-                    }
+                    // The clear cells stay inside; the wall band may overhang the
+                    // site while the planner is still searching.
                     if (!cells.intersection(floor.protectedCells()).isEmpty()
                             || !envelope.intersection(floor.protectedCells()).isEmpty()) {
                         continue;
@@ -1229,6 +1228,16 @@ public final class GroundFloorPlanner {
                 pairs.add(new RoomPair(carvable.get(i), carvable.get(j)));
             }
         }
+        // Living may be the victim of a carve even though it is never a host:
+        // losing a side strip is the only way a single-root living room becomes
+        // L/T shaped without adding an artificial void.
+        floor.roomById("living").ifPresent(living -> {
+            for (RoomPlan room : carvable) {
+                if (!room.id().equals(living.id())) {
+                    pairs.add(new RoomPair(room, living));
+                }
+            }
+        });
         random.shuffle(pairs);
         for (RoomPair pair : pairs) {
             CellSet wall = wallCellsBetween(floor, pair.a(), pair.b());

@@ -561,6 +561,58 @@ class HouseBlockPlannerTest {
     }
 
     @Test
+    void roofStairsAtPieceJunctionsStayConnectedWithoutOpposedSeams() {
+        HousePlan plan = HouseGenerator.generate(new GenerationContext(
+                "residential", "plains", 12L, new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
+                new PlainsStyleProfile()));
+        Map<LocalPos, BlockIntent> roofs = new HashMap<>();
+        for (BlockIntent intent : plan.localIntents()) {
+            if (intent.owner().startsWith("roof")) {
+                roofs.put(intent.pos(), intent);
+            }
+        }
+        List<String> problems = new ArrayList<>();
+        for (Map.Entry<LocalPos, BlockIntent> entry : roofs.entrySet()) {
+            LocalPos pos = entry.getKey();
+            BlockIntent intent = entry.getValue();
+            if (intent.state().property("half").isEmpty()) {
+                continue;
+            }
+            boolean supported = false;
+            String facing = intent.state().property("facing").orElse("");
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                LocalPos neighbour = new LocalPos(pos.right() + side.getStepX(), pos.y(),
+                        pos.forward() + side.getStepZ());
+                BlockIntent other = roofs.get(neighbour);
+                if (other == null) {
+                    continue;
+                }
+                if (other.pos().y() >= pos.y() && other.pos().y() <= pos.y() + 1) {
+                    supported = true;
+                }
+                if (other.pos().y() == pos.y()
+                        && other.state().property("half").isPresent()
+                        && opposite(facing, other.state().property("facing").orElse(""))) {
+                    problems.add("opposed seam at " + pos.right() + "," + pos.y() + ","
+                            + pos.forward());
+                }
+            }
+            if (!supported) {
+                problems.add("unsupported roof stair at " + pos.right() + "," + pos.y() + ","
+                        + pos.forward());
+            }
+        }
+        assertTrue(problems.isEmpty(), "roof junction is not continuous: " + problems);
+    }
+
+    private static boolean opposite(String first, String second) {
+        return (first.equals("north") && second.equals("south"))
+                || (first.equals("south") && second.equals("north"))
+                || (first.equals("east") && second.equals("west"))
+                || (first.equals("west") && second.equals("east"));
+    }
+
+    @Test
     void thePitchedRoofAndSlabCoverTheUpperStorey() {
         for (long seed : new long[] {4L, 12L, 29L}) {
             HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
@@ -1031,6 +1083,17 @@ class HouseBlockPlannerTest {
                         "the valley must be a stair, not a full cube");
                 assertNotNull(cell.facing(), "the valley needs a real slope facing");
                 valleyFacings.add(cell.facing());
+            }
+        }
+        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
+                : plan.extraCells().entrySet()) {
+            for (RoofPlan.RoofCell cell : entry.getValue()) {
+                String key = entry.getKey().x() + ":" + cell.y() + ":" + entry.getKey().z();
+                BlockIntent intent = placed.get(key);
+                assertNotNull(intent, "missing layered roof intent at " + key);
+                assertTrue(intent.state().property("half").isPresent()
+                                || intent.state().property("type").isPresent(),
+                        "layered roof cell " + key + " must be a stair or slab");
             }
         }
         assertTrue(ridges > 0, "the top roof always has a ridge");

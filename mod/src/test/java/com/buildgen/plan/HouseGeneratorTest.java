@@ -184,9 +184,13 @@ class HouseGeneratorTest {
                 LocalPos below = new LocalPos(intent.pos().right(), intent.pos().y() - 1, intent.pos().forward());
                 LocalPos above = new LocalPos(intent.pos().right(), intent.pos().y() + 2, intent.pos().forward());
                 BlockIntent sill = byPosition.get(below);
-                assertTrue(sill != null && sill.owner().equals("wall"), "door needs a wall sill at " + below);
+                assertTrue(sill != null && (sill.owner().equals("wall")
+                                || sill.owner().startsWith("corner.post")),
+                        "door needs a solid sill at " + below);
                 BlockIntent lintel = byPosition.get(above);
-                assertTrue(lintel != null && lintel.owner().equals("wall"), "door needs a wall lintel at " + above);
+                assertTrue(lintel != null && (lintel.owner().equals("wall")
+                                || lintel.owner().startsWith("corner.post")),
+                        "door needs a solid lintel at " + above);
             }
             if (intent.owner().equals("window")) {
                 BlockIntent wall = byPosition.get(intent.pos());

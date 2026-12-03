@@ -95,7 +95,7 @@ class RoomCommitterTest {
         RoomPlan livingAfter = result.plan().roomById("living").orElseThrow();
         RoomPlan storageAfter = result.plan().roomById("storage").orElseThrow();
         assertEquals(25, living.area());
-        assertEquals(17, livingAfter.area());
+        assertEquals(16, livingAfter.area());
         assertEquals(9, storageAfter.area());
         assertTrue(livingAfter.cells().isConnected());
         assertFalse(isRectangular(livingAfter.cells()),
@@ -104,7 +104,7 @@ class RoomCommitterTest {
                 result.plan().wallCells());
         // Every lost living cell is either the new floor or a wall cell.
         CellSet lost = living.cells().difference(livingAfter.cells());
-        assertEquals(lost.size(), 8);
+        assertEquals(lost.size(), 9);
         assertTrue(lost.difference(result.plan().floorCells().union(result.plan().wallCells()))
                 .isEmpty());
         // The two rooms' clear cells never touch; a one-cell wall is between them.
@@ -207,16 +207,16 @@ class RoomCommitterTest {
     }
 
     @Test
-    void candidateEnvelopeOutsideSiteIsRejected() {
+    void candidateWallBandOutsideSiteIsAllowed() {
         FloorPlan base = emptyFloor(new RectInt(0, 5, 0, 5));
         RoomPlan entry = room("entry", RoomType.ENTRY_HALL, 3, 3, new RectInt(0, 3, 0, 3));
 
-        CommitResult result = RoomCommitter.tryCommit(base, entry, null);
+        CommitResult result = RoomCommitter.tryCommit(
+                base, entry, new BoundaryEdge(2, 1, Side.EAST));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.STRUCTURAL_OUTSIDE_SITE, result.failure());
-        assertSame(base, result.plan());
-        assertTrue(result.blockingCells().contains(-1, 0));
+        assertTrue(result.accepted(), () -> result.failure() + ": " + result.detail());
+        assertTrue(result.plan().structuralCells().contains(-1, 0));
+        assertTrue(result.plan().floorCells().contains(0, 0));
     }
 
     @Test

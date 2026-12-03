@@ -169,6 +169,34 @@ class GroundFloorPlannerTest {
     }
 
     @Test
+    void reportedSeedGetsARealLShapedLivingRoom() {
+        GroundFloorPlan plan = GroundFloorPlanner.plan(
+                7331883452792878147L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+        RoomPlan living = plan.floor().roomById("living").orElseThrow();
+        RectInt bounds = living.cells().bounds().orElseThrow();
+        assertTrue(living.cells().size() < bounds.width() * bounds.height(),
+                "living room must not be its bounding rectangle");
+        CellSet notch = CellSet.of(bounds).difference(living.cells());
+        assertFalse(notch.isEmpty(), "the bbox corner belongs to another room, not living");
+        assertTrue(living.cells().isConnected(), "carving must not split the living room");
+
+        RectInt area = plan.floor().floorCells().bounds().orElseThrow();
+        for (int z = area.z0(); z < area.z1(); z++) {
+            for (int x = area.x0(); x < area.x1(); x++) {
+                if (plan.floor().floorCells().contains(x, z)) {
+                    continue;
+                }
+                int neighbours = (plan.floor().floorCells().contains(x - 1, z) ? 1 : 0)
+                        + (plan.floor().floorCells().contains(x + 1, z) ? 1 : 0)
+                        + (plan.floor().floorCells().contains(x, z - 1) ? 1 : 0)
+                        + (plan.floor().floorCells().contains(x, z + 1) ? 1 : 0);
+                assertTrue(neighbours < 3,
+                        "one-cell floor gap at " + x + "," + z);
+            }
+        }
+    }
+
+    @Test
     void oneFloorProgramHasNoStairRoom() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
                 12L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);

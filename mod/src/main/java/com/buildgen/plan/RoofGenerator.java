@@ -368,7 +368,8 @@ public final class RoofGenerator {
                 RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
                         column.x() + side.getStepX(),
                         column.z() + side.getStepZ()));
-                if (neighbour != null && neighbour.y() > highest) {
+                if (neighbour != null && (neighbour.y() > highest
+                        || (neighbour.y() == highest && facing == null))) {
                     highest = neighbour.y();
                     facing = side;
                 }

@@ -122,7 +122,7 @@ public final class RoomCommitter {
 
         CellSet envelope = candidate.envelopeCells();
         CellSet envelopeOutside = envelope.difference(floor.allowedFootprint());
-        if (!envelopeOutside.isEmpty()) {
+        if (!floor.allowsOutsideEnvelope() && !envelopeOutside.isEmpty()) {
             return reject(floor, CommitFailure.STRUCTURAL_OUTSIDE_SITE,
                     "candidate wall envelope leaves allowedFootprint", envelopeOutside);
         }
@@ -279,7 +279,8 @@ public final class RoomCommitter {
 
         FloorPlan next = new FloorPlan(
                 floor.level(), floor.floorY(), floor.allowedFootprint(),
-                nextRooms, floor.protectedCells());
+                nextRooms, floor.protectedCells(),
+                floor.allowsOutsideEnvelope());
         return CommitResult.accepted(next,
                 "accepted room " + candidate.id() + " (floor " + totalFloorBefore + " -> "
                         + next.floorCells().size() + " cells)");

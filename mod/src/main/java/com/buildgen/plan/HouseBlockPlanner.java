@@ -91,7 +91,7 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         addTopRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
-                orientation, "roof", CellSet.of());
+                orientation, "roof", CellSet.of(), ground.rootSeed());
         return List.copyOf(out);
     }
 
@@ -219,7 +219,8 @@ public final class HouseBlockPlanner {
                 ground.rootSeed(), "upper", upper.rooms().rooms().size());
         addTopRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
                 palette, orientation, "roof.upper",
-                upper.stairShaftOpeningCells().union(upper.centerColumn()));
+                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                ground.rootSeed());
         return List.copyOf(out);
     }
 
@@ -335,14 +336,29 @@ public final class HouseBlockPlanner {
      */
     /** Package-visible plan so tests can check the exact production geometry. */
     static RoofPlan topRoofPlan(CellSet structural, CellSet posts, int roofY, CellSet atticHoles) {
-        return RoofGenerator.generate(structural.union(posts), roofY - 1, structural, atticHoles);
+        return topRoofPlan(structural, posts, roofY, atticHoles, 0L);
+    }
+
+    static RoofPlan topRoofPlan(
+            CellSet structural, CellSet posts, int roofY, CellSet atticHoles,
+            long rootSeed) {
+        return RoofGenerator.generate(
+                structural.union(posts), roofY - 1, structural, atticHoles, rootSeed);
     }
 
     static void addTopRoof(
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner,
             CellSet atticHoles) {
-        RoofPlan plan = topRoofPlan(structural, posts, roofY, atticHoles);
+        addTopRoof(out, structural, posts, roofY, floorY, palette, orientation, owner,
+                atticHoles, 0L);
+    }
+
+    static void addTopRoof(
+            List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
+            MaterialPalette palette, Orientation orientation, String owner,
+            CellSet atticHoles, long rootSeed) {
+        RoofPlan plan = topRoofPlan(structural, posts, roofY, atticHoles, rootSeed);
         int atticY = plan.baseY();
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Floor first, roof surface second and gable wall last: a later put
@@ -360,8 +376,10 @@ public final class HouseBlockPlanner {
                 case SLOPE, EAVE, VALLEY ->
                         BlockSpec.stair(palette.roofStairs().id(),
                                 orientation.toWorldDirection(cell.facing()), false);
-                case RIDGE, RIDGE_OVERHANG, GABLE_OVERHANG -> ridgeEdgeState(
+                case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(
                         cell, palette, orientation);
+                case GABLE_OVERHANG -> BlockSpec.stair(palette.roofStairs().id(),
+                        orientation.toWorldDirection(cell.facing()), false);
                 case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
             };
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
@@ -370,8 +388,11 @@ public final class HouseBlockPlanner {
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
+                BlockSpec state = plan.isWindow(fill.column(), y)
+                        ? palette.glass()
+                        : palette.wall();
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
-                        palette.roof(), owner, ROOF_PRIORITY, floorY);
+                        state, owner, ROOF_PRIORITY, floorY);
                 cells.put(gable.pos(), gable);
             }
         }

@@ -2,8 +2,10 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,7 +40,7 @@ public final class RoofGenerator {
     }
 
     public static RoofPlan generate(CellSet footprint, int wallTopY) {
-        return generate(footprint, wallTopY, footprint, CellSet.of());
+        return generate(footprint, wallTopY, footprint, CellSet.of(), 0L);
     }
 
     /**
@@ -50,13 +52,24 @@ public final class RoofGenerator {
      */
     public static RoofPlan generate(
             CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles) {
+        return generate(footprint, wallTopY, atticArea, atticHoles, 0L);
+    }
+
+    /**
+     * @param rootSeed deterministic source for the per-gable window decision;
+     *                 the same seed and roof always produce the same windows
+     */
+    public static RoofPlan generate(
+            CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles,
+            long rootSeed) {
         Objects.requireNonNull(footprint, "footprint");
         Objects.requireNonNull(atticArea, "atticArea");
         Objects.requireNonNull(atticHoles, "atticHoles");
         int baseY = wallTopY + 1;
         if (footprint.isEmpty()) {
             return new RoofPlan(footprint, wallTopY, List.of(),
-                    Map.of(), CellSet.of(), CellSet.of(), CellSet.of(), List.of());
+                    Map.of(), CellSet.of(), CellSet.of(), CellSet.of(), List.of(),
+                    List.of());
         }
 
         CellSet clean = clean(footprint);
@@ -86,7 +99,7 @@ public final class RoofGenerator {
         if (!pieces.isEmpty()) {
             appendSmallPieces(footprint, pieces, baseY);
         }
-        return assemble(footprint, wallTopY, pieces, atticArea, atticHoles);
+        return assemble(footprint, clean, wallTopY, pieces, atticArea, atticHoles, rootSeed);
     }
 
     /**
@@ -128,8 +141,8 @@ public final class RoofGenerator {
     }
 
     private static RoofPlan assemble(
-            CellSet footprint, int wallTopY, List<RoofPlan.Piece> pieces,
-            CellSet atticArea, CellSet atticHoles) {
+            CellSet footprint, CellSet clean, int wallTopY, List<RoofPlan.Piece> pieces,
+            CellSet atticArea, CellSet atticHoles, long rootSeed) {
         int baseY = wallTopY + 1;
         TreeMap<RoofPlan.Column, List<RoofPlan.Piece>> contributions = new TreeMap<>();
         for (RoofPlan.Piece piece : pieces) {
@@ -174,25 +187,53 @@ public final class RoofGenerator {
                     best.slopeFacing(column.x(), column.z())));
         }
 
-        CellSet.Builder eaveBuilder = CellSet.builder();
-        for (CellSet.Cell cell : footprint) {
-            for (Direction side : SIDES) {
-                int x = cell.x() + side.getStepX();
-                int z = cell.z() + side.getStepZ();
-                RoofPlan.Column column = new RoofPlan.Column(x, z);
-                if (!footprint.contains(x, z) && !cells.containsKey(column)) {
-                    cells.put(column, new RoofPlan.RoofCell(wallTopY,
-                            RoofPlan.Role.EAVE, null, side.getOpposite()));
-                    eaveBuilder.add(new RectInt(x, x + 1, z, z + 1));
-                }
-            }
-        }
-
         CellSet.Builder overhangBuilder = CellSet.builder();
         for (RoofPlan.Piece piece : pieces) {
             addGableOverhang(piece, footprint, cells, overhangBuilder);
         }
         CellSet overhang = overhangBuilder.build();
+
+        // The outer contour is rebuilt from the footprint, not from whatever a
+        // piece happened to put outside it. An earlier piece may already have a
+        // higher cell on the ring; leaving it there is what breaks the eave line
+        // where two roofs overlap. Only the gable overhang is allowed to keep a
+        // surface height, because it is the roof edge itself.
+        CellSet.Builder eaveBuilder = CellSet.builder();
+        RectInt bounds = footprint.bounds().orElseThrow();
+        for (int x = bounds.x0() - EAVES; x <= bounds.x1(); x++) {
+            for (int z = bounds.z0() - EAVES; z <= bounds.z1(); z++) {
+                if (footprint.contains(x, z)) {
+                    continue;
+                }
+                boolean touches = false;
+                for (int dx = -EAVES; dx <= EAVES && !touches; dx++) {
+                    for (int dz = -EAVES; dz <= EAVES; dz++) {
+                        if ((dx != 0 || dz != 0) && footprint.contains(x + dx, z + dz)) {
+                            touches = true;
+                            break;
+                        }
+                    }
+                }
+                if (!touches) {
+                    continue;
+                }
+                // A cleaned notch is roof surface, not an outer eave; lowering
+                // it to the wall top would punch a hole through the slope.
+                if (clean.contains(x, z)) {
+                    continue;
+                }
+                RoofPlan.Column column = new RoofPlan.Column(x, z);
+                RoofPlan.RoofCell existing = cells.get(column);
+                if (existing != null
+                        && (existing.role() == RoofPlan.Role.GABLE_OVERHANG
+                        || existing.role() == RoofPlan.Role.RIDGE_OVERHANG)) {
+                    continue;
+                }
+                cells.put(column, new RoofPlan.RoofCell(wallTopY,
+                        RoofPlan.Role.EAVE, null, eaveFacing(x, z, footprint)));
+                eaveBuilder.add(new RectInt(x, x + 1, z, z + 1));
+            }
+        }
 
         CellSet.Builder flatBuilder = CellSet.builder();
         for (CellSet.Cell cell : footprint) {
@@ -209,9 +250,11 @@ public final class RoofGenerator {
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         List<RoofPlan.GableFill> gableFills = gableFills(footprint, cells, pieces, baseY);
 
+        List<RoofPlan.GableWindow> windows = gableWindows(
+                footprint, cells, pieces, baseY, rootSeed);
         return new RoofPlan(footprint, wallTopY, pieces, cells,
                 eaveBuilder.build().difference(overhang), flatBuilder.build(),
-                atticFloor, gableFills);
+                atticFloor, gableFills, windows);
     }
 
     /**
@@ -262,6 +305,106 @@ public final class RoofGenerator {
                 overhang.add(new RectInt(x, x + 1, z, z + 1));
             }
         }
+    }
+
+    /** Direction from an eave cell toward the roof it supports. */
+    private static Direction eaveFacing(int x, int z, CellSet footprint) {
+        if (footprint.contains(x, z + 1)) {
+            return Direction.SOUTH;
+        }
+        if (footprint.contains(x, z - 1)) {
+            return Direction.NORTH;
+        }
+        if (footprint.contains(x + 1, z)) {
+            return Direction.EAST;
+        }
+        if (footprint.contains(x - 1, z)) {
+            return Direction.WEST;
+        }
+        return Direction.NORTH;
+    }
+
+    /**
+     * Places at most one centred window on each exterior gable end. The
+     * decision and the parity are derived from the root seed and the end's
+     * coordinates, so a rebuild with the same seed is identical.
+     */
+    private static List<RoofPlan.GableWindow> gableWindows(
+            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces, int baseY, long rootSeed) {
+        List<RoofPlan.GableWindow> windows = new ArrayList<>();
+        HashSet<RoofPlan.Column> used = new HashSet<>();
+        for (RoofPlan.Piece piece : pieces) {
+            RectInt rect = piece.rect();
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int perp0 = alongX ? rect.z0() : rect.x0();
+            int perp1 = alongX ? rect.z1() : rect.x1();
+            for (int end = 0; end < 2; end++) {
+                boolean low = end == 0;
+                int fixed = alongX
+                        ? (low ? rect.x0() : rect.x1() - 1)
+                        : (low ? rect.z0() : rect.z1() - 1);
+                int outside = low ? fixed - 1 : fixed + 1;
+                boolean exterior = true;
+                for (int v = perp0; v < perp1; v++) {
+                    int ox = alongX ? outside : v;
+                    int oz = alongX ? v : outside;
+                    if (footprint.contains(ox, oz)) {
+                        exterior = false;
+                        break;
+                    }
+                }
+                if (!exterior) {
+                    continue;
+                }
+                List<RoofPlan.Column> face = new ArrayList<>();
+                for (int v = perp0; v < perp1; v++) {
+                    int fx = alongX ? fixed : v;
+                    int fz = alongX ? v : fixed;
+                    if (!footprint.contains(fx, fz)) {
+                        continue;
+                    }
+                    RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(fx, fz));
+                    if (surface == null || surface.y() <= baseY) {
+                        continue;
+                    }
+                    face.add(new RoofPlan.Column(fx, fz));
+                }
+                if (face.size() < 3) {
+                    continue;
+                }
+                int width = face.size() % 2 == 0 ? 2 : 1;
+                int start = (face.size() - width) / 2;
+                if (start < 1 || start + width > face.size() - 1) {
+                    continue;
+                }
+                int fromY = baseY + 2;
+                boolean fits = true;
+                for (int i = start; i < start + width; i++) {
+                    RoofPlan.RoofCell surface = cells.get(face.get(i));
+                    if (surface == null || surface.y() - 1 < fromY + 1) {
+                        fits = false;
+                        break;
+                    }
+                }
+                if (!fits) {
+                    continue;
+                }
+                List<RoofPlan.Column> windowCells = face.subList(start, start + width);
+                if (windowCells.stream().anyMatch(used::contains)) {
+                    continue;
+                }
+                long decision = SeedResolver.derive(rootSeed,
+                        "roof.gable.window." + piece.ridgeAxis() + "." + fixed
+                                + "." + perp0 + "." + perp1);
+                if (Long.remainderUnsigned(decision, 100L) >= 55L) {
+                    continue;
+                }
+                windows.add(new RoofPlan.GableWindow(windowCells, fromY, 2));
+                used.addAll(windowCells);
+            }
+        }
+        return windows;
     }
 
     /**

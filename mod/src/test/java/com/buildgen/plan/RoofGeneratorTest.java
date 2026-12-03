@@ -560,9 +560,9 @@ class RoofGeneratorTest {
         assertEquals("9ebf481a91a75f5a480eb82a0b1af14040ccd80afb29fdc0ba1f24eba6a51761",
                 sha(canonicalPieces(overlapPlan)),
                 "extra eave layers must not alter the wing pieces or domains");
-        assertEquals("88cb9536c633daafee5f26606a8ae48b46c23744bd67b01c7e50262c3f095aa3",
+        assertEquals("bc309b489f5bf0532dd1ef89dbe404de9b1e0b9020660171de9575ed99dc3f6b",
                 sha(canonicalTopCells(overlapPlan)),
-                "removing the gable-base ring is the only top-face change");
+                "flat border cells may become the upper slope's own eave");
         for (RoofPlan.Column column : overlapPlan.cells().keySet()) {
             assertTrue(overlapPlan.layersAt(column.x(), column.z()).contains(
                             overlapPlan.cells().get(column)),
@@ -610,6 +610,75 @@ class RoofGeneratorTest {
         for (CellSet.Cell cell : plan.flatEaveCells()) {
             assertEquals(RoofPlan.Role.EAVE,
                     plan.cellAt(cell.x(), cell.z()).orElseThrow().role());
+        }
+    }
+
+    @Test
+    void slopeAboveFlatKeepsItsOwnEaveAtTheFlatBorder() {
+        RoofPlan plan = plan(rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)));
+        RoofPlan.RoofCell eave = plan.cellAt(7, 1).orElseThrow();
+        assertEquals(RoofPlan.Role.EAVE, eave.role(),
+                "the main slope edge over flat must be its own eave");
+        assertTrue(plan.eaveCells().contains(7, 1));
+        assertFalse(plan.flatCovers().contains(7, 1),
+                "the flat border cell is replaced, not double-written");
+        assertEquals(RoofPlan.Role.SLOPE, plan.cellAt(7, 2).orElseThrow().role());
+        assertEquals(Direction.SOUTH, eave.facing(),
+                "the eave high side points at the main slope");
+        assertEquals(RoofPlan.Role.FLAT_COVER, plan.cellAt(7, 0).orElseThrow().role(),
+                "the flat roof under the slope remains");
+        assertEquals(Direction.SOUTH, plan.cellAt(7, -1).orElseThrow().facing(),
+                "the lower flat roof keeps its own inward eave");
+        assertTrue(plan.flatEaveCells().contains(7, -1));
+    }
+
+    @Test
+    void convexAndConcaveCornerEavesFaceTheHighestAdjacentRoof() {
+        List<CellSet> shapes = List.of(
+                rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)),
+                rect(0, 10, 0, 6).union(rect(0, 4, 6, 14)),
+                rect(0, 12, 0, 5).union(rect(4, 8, 5, 11)));
+        for (CellSet shape : shapes) {
+            RoofPlan plan = plan(shape);
+            List<BlockIntent> out = placedRoof(shape);
+            int corners = 0;
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                    : plan.cells().entrySet()) {
+                RoofPlan.Column column = entry.getKey();
+                RoofPlan.RoofCell eave = entry.getValue();
+                if (eave.role() != RoofPlan.Role.EAVE
+                        || plan.flatEaveCells().contains(column.x(), column.z())) {
+                    continue;
+                }
+                Direction highest = null;
+                int highestY = eave.y();
+                int sides = 0;
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    RoofPlan.RoofCell neighbour = plan.cellAt(
+                            column.x() + side.getStepX(),
+                            column.z() + side.getStepZ()).orElse(null);
+                    if (neighbour == null || neighbour.role() == RoofPlan.Role.EAVE) {
+                        continue;
+                    }
+                    sides++;
+                    if (neighbour.y() > highestY) {
+                        highestY = neighbour.y();
+                        highest = side;
+                    }
+                }
+                if (sides < 2 || highest == null) {
+                    continue;
+                }
+                corners++;
+                assertEquals(highest, eave.facing(),
+                        "eave " + column + " must face the highest corner slope");
+                BlockIntent intent = at(out, column.x(), eave.y() - WALL_TOP,
+                        column.z());
+                assertEquals("bottom", intent.state().property("half").orElse(""),
+                        "corner eave " + column + " must stay a bottom stair");
+            }
+            assertTrue(corners > 0,
+                    "fixture must exercise a multi-slope eave corner");
         }
     }
 

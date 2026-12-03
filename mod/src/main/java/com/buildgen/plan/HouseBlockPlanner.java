@@ -344,35 +344,37 @@ public final class HouseBlockPlanner {
             CellSet atticHoles) {
         RoofPlan plan = topRoofPlan(structural, posts, roofY, atticHoles);
         int atticY = plan.baseY();
+        Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
+        // Floor first, roof surface second and gable wall last: a later put
+        // replaces the same position, so a wall gable always closes the row and
+        // a roof tile always covers the attic slab where they coincide.
+        for (CellSet.Cell cell : plan.atticFloor()) {
+            BlockIntent floor = intent(cell.x(), atticY, cell.z(),
+                    BlockSpec.slab(palette.roofSlab().id(), false),
+                    owner + ".attic", ROOF_PRIORITY, floorY);
+            cells.put(floor.pos(), floor);
+        }
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
-            if (cell.y() == atticY && plan.atticFloor().contains(column.x(), column.z())) {
-                continue;
-            }
             BlockSpec state = switch (cell.role()) {
                 case SLOPE, EAVE, VALLEY, GABLE_OVERHANG ->
                         BlockSpec.stair(palette.roofStairs().id(),
                                 orientation.toWorldDirection(cell.facing()), false);
-                case RIDGE -> BlockSpec.slab(palette.roofSlab().id(), true);
+                case RIDGE -> BlockSpec.slab(palette.roofSlab().id(), false);
                 case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
             };
-            out.add(intent(column.x(), cell.y(), column.z(), state, owner, ROOF_PRIORITY, floorY));
+            BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
+                    owner, ROOF_PRIORITY, floorY);
+            cells.put(roof.pos(), roof);
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
-                if (y == atticY && plan.atticFloor().contains(
-                        fill.column().x(), fill.column().z())) {
-                    continue;
-                }
-                out.add(intent(fill.column().x(), y, fill.column().z(), palette.roof(),
-                        owner, ROOF_PRIORITY, floorY));
+                BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
+                        palette.roof(), owner, ROOF_PRIORITY, floorY);
+                cells.put(gable.pos(), gable);
             }
         }
-        for (CellSet.Cell cell : plan.atticFloor()) {
-            out.add(intent(cell.x(), atticY, cell.z(),
-                    BlockSpec.slab(palette.roofSlab().id(), false),
-                    owner + ".attic", ROOF_PRIORITY, floorY));
-        }
+        out.addAll(cells.values());
     }
 
     

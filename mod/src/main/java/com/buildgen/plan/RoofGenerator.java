@@ -193,19 +193,27 @@ public final class RoofGenerator {
                     ? (low ? rect.x0() : rect.x1() - 1)
                     : (low ? rect.z0() : rect.z1() - 1);
             int outside = low ? fixed - 1 : fixed + 1;
-            for (int v = perp0; v < perp1; v++) {
+            // The gable end also owns the perpendicular eave rows (one row past
+            // each rect side). Those rows must overhang too, otherwise the end
+            // face is one cell short at its outer corners.
+            for (int v = perp0 - EAVES; v < perp1 + EAVES; v++) {
                 int fixedX = alongX ? fixed : v;
                 int fixedZ = alongX ? v : fixed;
                 int x = alongX ? outside : v;
                 int z = alongX ? v : outside;
-                if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)) {
+                if (footprint.contains(x, z)) {
                     continue;
                 }
                 RoofPlan.RoofCell inside = cells.get(new RoofPlan.Column(fixedX, fixedZ));
-                if (inside == null || inside.y() < piece.baseY()) {
+                if (inside == null || inside.y() < piece.baseY() - 1) {
                     continue;
                 }
-                cells.put(new RoofPlan.Column(x, z), new RoofPlan.RoofCell(
+                RoofPlan.Column target = new RoofPlan.Column(x, z);
+                RoofPlan.RoofCell existing = cells.get(target);
+                if (existing != null && existing.role() != RoofPlan.Role.EAVE) {
+                    continue;
+                }
+                cells.put(target, new RoofPlan.RoofCell(
                         inside.y(), RoofPlan.Role.GABLE_OVERHANG,
                         inside.owner(), inside.facing()));
                 overhang.add(new RectInt(x, x + 1, z, z + 1));
@@ -215,9 +223,9 @@ public final class RoofGenerator {
 
     /**
      * Gable fill follows the final height field of every exterior end face, not
-     * only the fixed ends of the main piece. The outward neighbour must be
-     * outside the footprint; otherwise the end is an internal junction and the
-     * wing slope already closes it.
+     * only the fixed ends of the main piece. At an exterior end the fill follows
+     * the final surface; at an interior end it stops below the neighbouring
+     * roof cell, so the wall is closed without rising over another slope.
      */
     private static List<RoofPlan.GableFill> gableFills(
             CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
@@ -239,14 +247,26 @@ public final class RoofGenerator {
                     int fixedZ = alongX ? v : fixed;
                     int x = alongX ? outside : v;
                     int z = alongX ? v : outside;
-                    if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)) {
+                    if (!footprint.contains(fixedX, fixedZ)) {
                         continue;
                     }
                     RoofPlan.RoofCell surface = cells.get(
                             new RoofPlan.Column(fixedX, fixedZ));
-                    if (surface != null && surface.y() > baseY) {
-                        tops.merge(new RoofPlan.Column(fixedX, fixedZ),
-                                surface.y() - 1, Math::max);
+                    if (surface == null || surface.y() <= baseY) {
+                        continue;
+                    }
+                    int top = surface.y() - 1;
+                    if (footprint.contains(x, z)) {
+                        // Interior end: fill the wall hole but stop below the
+                        // neighbouring roof, never above or on its slope.
+                        RoofPlan.RoofCell other = cells.get(new RoofPlan.Column(x, z));
+                        if (other == null) {
+                            continue;
+                        }
+                        top = Math.min(top, other.y() - 1);
+                    }
+                    if (top >= baseY) {
+                        tops.merge(new RoofPlan.Column(fixedX, fixedZ), top, Math::max);
                     }
                 }
             }

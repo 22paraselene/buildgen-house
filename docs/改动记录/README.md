@@ -1,9 +1,13 @@
 # 改动记录
 
-- 2026-12-03 · 屋檐/层叠檐口/转角楼梯与山墙材质窗（t710）：状态=进行中。
+- 2026-12-03 · t710 合并入库并部署推送（t711/t712）：状态=已完成。
+  目标：t711 把 t710 合入 main；t712 把合并后构建的 jar 装进实例、收口本账并 push main。
+  结果：合并提交 c650003（无冲突）；合并后在 main 上重建，`RoofGeneratorTest` 18 + `HouseBlockPlannerTest` 22 = 40 tests 0 fail，`build -x test` 成功，未跑全量；jar `mod/build/libs/buildgen-1.0.0.jar` 290180 bytes，sha256 `dfb7fb9624b35531141e454f98d89abc45234df88bb3f57a09bc1b2f553ea8a6`；t712 把旧 t709 jar（285351 bytes，sha256 `3a3e89452bcb00b60ac7bf2a67685bfa70b391bcee290bb956549daf9340f5a9`）备份为 `mods/buildgen-1.0.0.t709.jar`，新 jar 覆盖 `mods/buildgen-1.0.0.jar` 后 bytes/sha 与 `cmp` 均与源一致；本账提交后 push main。未跑 Gradle、未重建 jar、未改代码、未实机。
+
+- 2026-12-03 · 屋檐/层叠檐口/转角楼梯与山墙材质窗（t710）：状态=已完成（t711 合并 c650003）。
   目标：只改屋顶几何与放置——奇宽 `GABLE_OVERHANG` 恢复坡面楼梯；层叠片外圈檐口连续；放置后刷新屋顶楼梯形状；山墙封口改用墙体材质；山墙端按 seed 开居中概率窗。
   范围：不动房间/拼接/门图/楼梯几何/上层/CSG；不跑全量、不实机。
-  结果：三张图均已目视（奇宽屋檐台阶、层叠檐口断口、内转角楼梯直形）。A 奇宽只让 `RIDGE`/`RIDGE_OVERHANG` 出下半砖，`GABLE_OVERHANG` 固定坡面楼梯。B 外轮廓按 footprint 重建 8 邻接一圈檐口，已有 `GABLE_OVERHANG`/`RIDGE_OVERHANG` 保留，其余高 cells 回落 `wallTopY`，clean 凹口不降。C `HousePlacer` 写入后按 y/x/z 对 owner 以 `roof` 开头的楼梯重算 `updateShape`，只改 shape。D 山墙封口改 `palette.wall()`。E `RoofPlan` 增 `windows`，按 root seed+端面派生 55% 概率，奇数宽 1 格/偶数 2 格，居中、`baseY+2` 起 2 格，放不下跳过，放置时换 `palette.glass()`；seed 0：9×9 窗 (0,4)、10×10 窗 (0,4)+(0,5)，同 seed 复现。验证 `RoofGeneratorTest` 18 + `HouseBlockPlannerTest` 22，共 40 tests 0 fail；`build -x test` 成功；jar 290187 bytes，sha256 `f5cc4b601d08e3810848cbe25e37df075416149acdcaf759e26ee76ff27519c0`。C 仅代码修复，内转角最终形状与整屋顶需实机确认。
+  结果：三张图均已目视（奇宽屋檐台阶、层叠檐口断口、内转角楼梯直形）。A 奇宽只让 `RIDGE`/`RIDGE_OVERHANG` 出下半砖，`GABLE_OVERHANG` 固定坡面楼梯。B 外轮廓按 footprint 重建 8 邻接一圈檐口，已有 `GABLE_OVERHANG`/`RIDGE_OVERHANG` 保留，其余高 cells 回落 `wallTopY`，clean 凹口不降。C `HousePlacer` 写入后按 y/x/z 对 owner 以 `roof` 开头的楼梯重算 `updateShape`，只改 shape。D 山墙封口改 `palette.wall()`。E `RoofPlan` 增 `windows`，按 root seed+端面派生 55% 概率，奇数宽 1 格/偶数 2 格，居中、`baseY+2` 起 2 格，放不下跳过，放置时换 `palette.glass()`；seed 0：9×9 窗 (0,4)、10×10 窗 (0,4)+(0,5)，同 seed 复现。验证 `RoofGeneratorTest` 18 + `HouseBlockPlannerTest` 22，共 40 tests 0 fail；`build -x test` 成功；jar 290187 bytes，sha256 `f5cc4b601d08e3810848cbe25e37df075416149acdcaf759e26ee76ff27519c0`。C 仅代码修复，内转角最终形状与整屋顶需实机确认。合并后重建 jar 290180 bytes，sha256 `dfb7fb9624b35531141e454f98d89abc45234df88bb3f57a09bc1b2f553ea8a6`，以 t712 部署为准。
 
 - 2026-12-03 · 部署 t707 jar 并推送 main（t708/t709）：状态=已完成。
   目标：t708 把 t707 屋顶修复合入 main；t709 把 t708 合并后构建的 jar 装进实例并推送 main。

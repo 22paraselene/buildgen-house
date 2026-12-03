@@ -1,5 +1,10 @@
 # 改动记录
 
+- 2026-12-04 · 屋檐转角朝向与平顶上层坡檐（t726）：状态=已完成。
+  目标：EAVE/FLAT_EAVE 楼梯按真实相邻高度场选朝向，凸角/凹角不再沿用固定边序；坡面片位于平顶之上时保留自己的檐线。
+  范围：`RoofGenerator` 的 eave 生成、`RoofPlan` 檐角色、`HouseBlockPlanner` 放置及对应测试；不动房间/门图/楼梯主体/CSG。
+  结果：根因是 eave 朝向按 SOUTH/NORTH/EAST/WEST 固定边序取第一个接触面，凸角不会比较高度；且平顶 cell 在 `addStackedEaves` 之后才生成，坡脚落在平顶边界时看不到下层可占用。现在平顶先写、层叠檐再补，檐口按最终高度场选最高的非 EAVE 邻格，平顶檐仍单独指向平顶；上层坡面在平顶边界保留自己的 EAVE/低层 extra。`com.buildgen.plan.*` 170 tests 0 失败；`build -x test` 成功；jar 296440 字节，sha256 `2687f3e66d1b8125c2acd1858398a264027bae15e1f67d06565dcc7db9c4087e`。实机朝向未目视。
+
 - 2026-12-04 · t723 合并入库并部署推送（t724/t725）：状态=已完成。
   目标：t724 把 `paihuo/t723-3` 合入 main；t725 把合并后的 jar 装进实例、收口本账并 push main。
   结果：合并提交 7acfacf（`--no-ff`，无冲突；父 d281b95 + 53e6444；合并树与 53e6444 一致，`git diff` 为空）。合并后 `com.buildgen.plan.*` 23 suites / 168 tests 0 fail，`build -x test` 成功，未跑全量。部署 `mods/buildgen-1.0.0.jar` = 295470 bytes、sha256 `937832e867740acc64a98bb9ca7251e9bac96ce7b4eaa21e0db891b2b3f022e1`，与 `mod/build/libs/buildgen-1.0.0.jar` `cmp` 逐字节一致；已有 `mods/buildgen-1.0.0.t710-current.jar`（290180 bytes，t710）按约不覆盖，被替换的 293753 字节 jar 未另存（对应代码在 d281b95，可重建）。t723 条目记的 295477/`9cb9…` 与合并树上重建的 295470/`9378…` 不同（差 7 字节，测试同为 168 通过），本账以实际部署件为准。本账提交后 push main。未实机。

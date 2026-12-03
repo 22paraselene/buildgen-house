@@ -171,6 +171,30 @@ class RoofGeneratorTest {
                 .findFirst().orElseThrow();
         assertEquals(65, fill.fromY());
         assertEquals(66, fill.toY());
+
+        for (int x : new int[] {-1, 5}) {
+            RoofPlan.RoofCell corner = plan.cellAt(x, -1).orElseThrow();
+            assertEquals(RoofPlan.Role.GABLE_OVERHANG, corner.role(),
+                    "the outermost eave row at the gable end must overhang at x=" + x);
+            assertEquals(64, corner.y(),
+                    "the corner keeps the eave row height at x=" + x);
+        }
+    }
+
+    @Test
+    void gableFillAtAnInteriorEndStopsBelowTheNeighbouringRoof() {
+        CellSet l = rect(0, 10, 0, 6).union(rect(0, 4, 6, 14));
+        RoofPlan plan = plan(l);
+        RoofPlan.GableFill fill = plan.gableFills().stream()
+                .filter(gable -> gable.column().equals(new RoofPlan.Column(1, 6)))
+                .findFirst().orElseThrow();
+        RoofPlan.RoofCell outside = plan.cellAt(1, 5).orElseThrow();
+        assertEquals(65, fill.fromY());
+        assertTrue(fill.toY() < outside.y(),
+                "an interior gable must stop below the roof it leans against");
+        for (RoofPlan.GableFill gable : plan.gableFills()) {
+            assertTrue(gable.toY() >= plan.baseY());
+        }
     }
 
     @Test
@@ -267,11 +291,14 @@ class RoofGeneratorTest {
                 assertTrue(first.cellAt(cell.x(), cell.z()).orElseThrow().y() >= first.baseY());
             }
             for (RoofPlan.Column column : columns) {
-                assertTrue(shape.contains(column.x(), column.z())
-                                || shape.contains(column.x() - 1, column.z())
-                                || shape.contains(column.x() + 1, column.z())
-                                || shape.contains(column.x(), column.z() - 1)
-                                || shape.contains(column.x(), column.z() + 1),
+                boolean inside = shape.contains(column.x(), column.z());
+                boolean eave = false;
+                for (int dx = -1; dx <= 1 && !eave; dx++) {
+                    for (int dz = -1; dz <= 1 && !eave; dz++) {
+                        eave = shape.contains(column.x() + dx, column.z() + dz);
+                    }
+                }
+                assertTrue(inside || eave,
                         "roof escapes the one-cell eave at " + column.x() + "," + column.z());
             }
             assertTrue(first.pieces().size() <= 3);
@@ -285,11 +312,18 @@ class RoofGeneratorTest {
         for (RoofPlan.Column column : plan.cells().keySet()) {
             assertNotNull(plan.cellAt(column.x(), column.z()));
             if (!l.contains(column.x(), column.z())) {
-                assertTrue(l.contains(column.x() - 1, column.z())
-                                || l.contains(column.x() + 1, column.z())
-                                || l.contains(column.x(), column.z() - 1)
-                                || l.contains(column.x(), column.z() + 1),
-                        "only eaves may leave the projection, found " + column.x() + "," + column.z());
+                boolean eave = false;
+                for (int dx = -1; dx <= 1 && !eave; dx++) {
+                    for (int dz = -1; dz <= 1 && !eave; dz++) {
+                        eave = l.contains(column.x() + dx, column.z() + dz);
+                    }
+                }
+                assertTrue(eave, "only one-cell eaves may leave the projection, found "
+                        + column.x() + "," + column.z());
+                RoofPlan.Role role = plan.cellAt(column.x(), column.z()).orElseThrow().role();
+                assertTrue(role == RoofPlan.Role.EAVE
+                                || role == RoofPlan.Role.GABLE_OVERHANG,
+                        "outside cells are eave or gable overhang, found " + role);
             }
         }
     }

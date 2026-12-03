@@ -1,5 +1,10 @@
 # 改动记录
 
+- 2026-12-03 · 屋顶第三轮修复（t704）：状态=已完成。
+  目标：只改屋顶，处理实机 4 条——阁楼地板不再顶替坡面/山墙、翼端贴主屋顶时山墙补到外侧坡面下沿、屋脊改下半砖、山墙端最外侧檐口行也补坡面外延。
+  范围：不动房间/拼接/门图/墙/楼梯/2F/下层露明坡；不跑全量、不实机。
+  结果：`HouseBlockPlanner.addTopRoof` 改为 attic→roof cells→gable fills 同格覆盖，最终只留屋顶/山墙；`RoofPlan.Role.RIDGE` 放下半砖；`RoofGenerator.gableFills` 对内部端补到外侧 roof cell 下沿，不高于邻坡；`addGableOverhang` 遍历含两侧檐口行，斜角也补 `GABLE_OVERHANG`。受影响 35 tests 全绿，`build` 200 tests 0 fail；jar `mod/build/libs/buildgen-1.0.0.jar` 284593 B，sha256 `88028a7b…9b8c36`。按交付约束只提交分支，不 push、不写主区 mods。
+
 - 2026-12-03 · 屋顶外观第二轮修复（t701）：状态=已完成。
   目标：只改顶层屋顶，处理实机 6 项反馈——阁楼地板连续、所有片端山墙补齐、谷线/脊线不用全方块、删除脊端外凸装饰、山墙端改为坡面外延 1 格。
   范围：不动房间/墙/门/楼梯/2F/下层露明坡；不跑全量、不实机。

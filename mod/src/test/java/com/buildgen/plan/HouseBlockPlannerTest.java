@@ -939,17 +939,47 @@ class HouseBlockPlannerTest {
                 .union(two.upper().centerColumn());
         CellSet expected = two.upperShell().structuralCells().difference(holes);
 
+        RoofPlan plan = upperRoofPlan(two);
+        int atticY = plan.baseY();
+        Set<Long> coveredByRoof = new HashSet<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
+            if (entry.getValue().y() == atticY) {
+                coveredByRoof.add(key(entry.getKey().x(), entry.getKey().z()));
+            }
+        }
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            if (fill.fromY() <= atticY && fill.toY() >= atticY) {
+                coveredByRoof.add(key(fill.column().x(), fill.column().z()));
+            }
+        }
+        Set<Long> atticExpected = new HashSet<>(columns(expected));
+        atticExpected.removeAll(coveredByRoof);
         List<BlockIntent> attic = owner(two.intents(), "roof.upper.attic");
         Set<Long> atticColumns = planColumnsOf(two.intents(), "roof.upper.attic");
         assertFalse(attic.isEmpty(), "the attic must get a real floor");
-        assertEquals(columns(expected), atticColumns,
-                "every covered 2F column needs exactly one attic floor cell");
+        assertEquals(atticExpected, atticColumns,
+                "the attic floor remains wherever no roof or gable closes the row");
         for (BlockIntent intent : attic) {
             assertEquals(roofY, intent.pos().y() + floorY,
                     "the attic floor must sit immediately above the wall top");
             assertEquals("bottom",
                     intent.state().property("type").orElse(""),
                     "the attic floor must be a slab, not a full block");
+        }
+        for (long column : coveredByRoof) {
+            int x = (int) (column >> 32);
+            int z = (int) column;
+            List<BlockIntent> atRow = new ArrayList<>();
+            for (BlockIntent intent : two.intents()) {
+                if (intent.pos().right() == x
+                        && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == z
+                        && intent.pos().y() + floorY == roofY) {
+                    atRow.add(intent);
+                }
+            }
+            assertEquals(1, atRow.size(), "one final block at attic row " + x + "," + z);
+            assertFalse(atRow.get(0).owner().endsWith(".attic"),
+                    "roof or gable must replace the attic slab at " + x + "," + z);
         }
         for (CellSet.Cell hole : holes) {
             assertFalse(atticColumns.contains(key(hole.x(), hole.z())),
@@ -982,18 +1012,13 @@ class HouseBlockPlannerTest {
             String key = column.x() + ":" + cell.y() + ":" + column.z();
             BlockIntent intent = placed.get(key);
             assertNotNull(intent, "missing roof intent at " + key);
-            if (cell.y() == plan.baseY()
-                    && plan.atticFloor().contains(column.x(), column.z())) {
-                assertEquals("bottom", intent.state().property("type").orElse(""));
-                continue;
-            }
             assertTrue(intent.state().property("half").isPresent()
                             || intent.state().property("type").isPresent(),
                     "roof cell " + key + " must be a stair or slab, not a full block");
             if (cell.role() == RoofPlan.Role.RIDGE) {
                 ridges++;
-                assertEquals("top", intent.state().property("type").orElse(""),
-                        "the ridge must be a top slab, not a full cube");
+                assertEquals("bottom", intent.state().property("type").orElse(""),
+                        "the ridge must be a bottom slab, not a full cube");
             }
             if (cell.role() == RoofPlan.Role.VALLEY) {
                 valleys++;

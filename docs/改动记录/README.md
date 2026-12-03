@@ -1,5 +1,9 @@
 # 改动记录
 
+- 2026-12-03 · 屋顶山墙缺口、屋脊奇偶与减少平顶（t707）：状态=已完成。
+  目标：只改屋顶——内端面山墙封到本端面最终坡面下沿；奇数宽屋脊/端部用下半砖、偶数宽用楼梯并按坡面朝向；追加小三角片减少大块平顶。
+  结果：`RoofGenerator.gableFills` 不再按低邻居压低内端面；`RoofPlan.Piece.ridgeWidth()` 提供奇偶，新增 `RIDGE_OVERHANG`，`HouseBlockPlanner` 按奇偶放脊/端部；主片/翼片后最多再追加 2 个小三角片，1 格残条仍用平顶兜底。`RoofGeneratorTest` 14 + `HouseBlockPlannerTest` 22，共 36 tests 0 fail；`build -x test` 通过。平顶前后（seed 0/12/29）：58→14、69→21、32→18，coverageHoles 均 0。未验证实机；jar `mod/build/libs/buildgen-1.0.0.jar` 285358 bytes，sha256 `3775e829b90d798fa9e3d46833fdff6ec31eea7accf19bf0fad66eeaecce9a3f`。
+
 - 2026-12-03 · 部署 t704 jar 并推送 main（t705/t706）：状态=已完成。
   目标：t705 把 t704 屋顶第三轮修复合入 main；t706 把 t704 的构建产物装进实例并推送 main。
   结果：合并提交 531d18b（无冲突，5 文件 +132/-46：`HouseBlockPlanner`、`RoofGenerator` 及其两个测试、本账），受影响 35 tests 全绿、`build` 200 tests 0 fail；从 worktree `.paihuo-worktrees/t680-csg-fddbba`（检出 `paihuo/t704-t704-4`）取 `mod/build/libs/buildgen-1.0.0.jar`（284593 bytes，sha256 `88028a7b3e05ac9726638f98c84f0e7805a9663ad813052bb8a5dab6cc9b8c36`），覆盖 `mods/buildgen-1.0.0.jar` 后 bytes/sha 与 `cmp` 均一致；本账随 t706 提交，push 到 origin/main。未跑 Gradle、未改代码、未动 t704 分支与 worktree。

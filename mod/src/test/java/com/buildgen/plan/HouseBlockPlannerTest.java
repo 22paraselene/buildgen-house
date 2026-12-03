@@ -1017,8 +1017,13 @@ class HouseBlockPlannerTest {
                     "roof cell " + key + " must be a stair or slab, not a full block");
             if (cell.role() == RoofPlan.Role.RIDGE) {
                 ridges++;
-                assertEquals("bottom", intent.state().property("type").orElse(""),
-                        "the ridge must be a bottom slab, not a full cube");
+                if (cell.owner() != null && cell.owner().ridgeWidth() == 1) {
+                    assertEquals("bottom", intent.state().property("type").orElse(""),
+                            "an odd ridge is a bottom slab, not a full cube");
+                } else {
+                    assertEquals("bottom", intent.state().property("half").orElse(""),
+                            "an even ridge keeps two stair columns");
+                }
             }
             if (cell.role() == RoofPlan.Role.VALLEY) {
                 valleys++;

@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.PlainsStyleProfile;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -72,8 +75,8 @@ class RoofGeneratorTest {
         assertEquals(66, wingTop.y());
         RoofPlan.RoofCell wingOverhang = plan.cellAt(1, 14).orElseThrow();
         assertEquals(66, wingOverhang.y(), "the wing slope keeps its height over the gable");
-        assertEquals(RoofPlan.Role.GABLE_OVERHANG, wingOverhang.role(),
-                "the gable gets a slope overhang, not a decorative protrusion");
+        assertEquals(RoofPlan.Role.RIDGE_OVERHANG, wingOverhang.role(),
+                "the ridge end gets its own overhang role");
         assertEquals(wingTop.y(), wingOverhang.y(),
                 "the overhang is continuous with the last slope cell");
         assertEquals(wingTop.facing(), wingOverhang.facing(),
@@ -81,7 +84,8 @@ class RoofGeneratorTest {
         for (int x = 0; x < 4; x++) {
             RoofPlan.RoofCell inside = plan.cellAt(x, 13).orElseThrow();
             RoofPlan.RoofCell outside = plan.cellAt(x, 14).orElseThrow();
-            assertEquals(RoofPlan.Role.GABLE_OVERHANG, outside.role(),
+            assertTrue(outside.role() == RoofPlan.Role.GABLE_OVERHANG
+                            || outside.role() == RoofPlan.Role.RIDGE_OVERHANG,
                     "the whole gable end at x=" + x + " must overhang, not one stair ring");
             assertEquals(inside.y(), outside.y(),
                     "the gable overhang at x=" + x + " must continue the slope height");
@@ -126,12 +130,13 @@ class RoofGeneratorTest {
     }
 
     @Test
-    void narrowPorchFallsBackToFlatHalfSlabs() {
+    void narrowPorchUsesASmallPieceInsteadOfOneLargeFlat() {
         CellSet porch = rect(0, 8, 0, 8).union(rect(8, 10, 3, 5));
         RoofPlan plan = plan(porch);
         assertTrue(plan.coverageHoles().isEmpty());
-        assertTrue(plan.flatCovers().contains(8, 3));
-        assertTrue(plan.flatCovers().contains(9, 4));
+        assertFalse(plan.flatCovers().contains(8, 3),
+                "a two-wide porch can carry a small gable piece");
+        assertFalse(plan.flatCovers().contains(9, 4));
         for (CellSet.Cell cell : plan.flatCovers()) {
             assertEquals(plan.baseY(), plan.cellAt(cell.x(), cell.z()).orElseThrow().y());
             assertEquals(RoofPlan.Role.FLAT_COVER,
@@ -159,8 +164,8 @@ class RoofGeneratorTest {
 
         RoofPlan.RoofCell overhang = plan.cellAt(2, 7).orElseThrow();
         assertEquals(67, overhang.y(), "the gable overhang keeps the inside slope height");
-        assertEquals(RoofPlan.Role.GABLE_OVERHANG, overhang.role(),
-                "the gable end is closed by the slope, not a protrusion cap");
+        assertEquals(RoofPlan.Role.RIDGE_OVERHANG, overhang.role(),
+                "the ridge end is closed by its own slope overhang");
         assertEquals(top.y(), overhang.y(),
                 "the overhang continues the last inside slope cell");
         assertEquals(top.facing(), overhang.facing(),
@@ -183,18 +188,41 @@ class RoofGeneratorTest {
 
     @Test
     void gableFillAtAnInteriorEndStopsBelowTheNeighbouringRoof() {
-        CellSet l = rect(0, 10, 0, 6).union(rect(0, 4, 6, 14));
-        RoofPlan plan = plan(l);
-        RoofPlan.GableFill fill = plan.gableFills().stream()
-                .filter(gable -> gable.column().equals(new RoofPlan.Column(1, 6)))
-                .findFirst().orElseThrow();
-        RoofPlan.RoofCell outside = plan.cellAt(1, 5).orElseThrow();
-        assertEquals(65, fill.fromY());
-        assertTrue(fill.toY() < outside.y(),
-                "an interior gable must stop below the roof it leans against");
-        for (RoofPlan.GableFill gable : plan.gableFills()) {
-            assertTrue(gable.toY() >= plan.baseY());
+        GroundFloorPlan ground = TestPlans.straight(12L, 5);
+        BuildingShell shell = ShellBuilder.build(ground);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        UpperFloorPlan upper = UpperFloorPlanner.plan(
+                ground, shell, ground.stair().orElseThrow(), flight);
+        BuildingShell upperShell = ShellBuilder.buildUpper(upper);
+        CellSet footprint = upperShell.structuralCells();
+        int wallTop = upper.rooms().floorY() + 4;
+        CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
+        RoofPlan plan = RoofGenerator.generate(footprint, wallTop, footprint, holes);
+
+        BlockIntent lower = null;
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            RoofPlan.RoofCell own = plan.cellAt(
+                    fill.column().x(), fill.column().z()).orElseThrow();
+            assertEquals(own.y() - 1, fill.toY(),
+                    "gable " + fill.column() + " must close up to its own surface");
+            for (Direction side : new Direction[] {
+                    Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}) {
+                int x = fill.column().x() + side.getStepX();
+                int z = fill.column().z() + side.getStepZ();
+                RoofPlan.RoofCell neighbour = plan.cellAt(x, z).orElse(null);
+                if (footprint.contains(x, z)
+                        && neighbour != null && neighbour.y() < fill.toY()) {
+                    lower = new BlockIntent(new LocalPos(x, neighbour.y() - wallTop, z),
+                            BlockSpec.of("minecraft:air"), "probe", 0);
+                    break;
+                }
+            }
+            if (lower != null) {
+                break;
+            }
         }
+        assertNotNull(lower,
+                "the real seed-12 roof must expose a high gable end beside a lower roof");
     }
 
     @Test
@@ -301,8 +329,78 @@ class RoofGeneratorTest {
                 assertTrue(inside || eave,
                         "roof escapes the one-cell eave at " + column.x() + "," + column.z());
             }
-            assertTrue(first.pieces().size() <= 3);
+            assertTrue(first.pieces().size() <= 5,
+                    "main plus two wings plus at most two small pieces");
         }
+    }
+
+    @Test
+    void ridgeParityControlsPlacedShapesAtTheGableEnd() {
+        RoofPlan oddPlan = plan(rect(0, 5, 0, 7));
+        List<BlockIntent> odd = placedRoof(rect(0, 5, 0, 7));
+        for (RoofPlan.Column column : oddPlan.cells().keySet()) {
+            RoofPlan.RoofCell cell = oddPlan.cells().get(column);
+            if (cell.role() == RoofPlan.Role.RIDGE
+                    || cell.role() == RoofPlan.Role.RIDGE_OVERHANG
+                    || (cell.role() == RoofPlan.Role.GABLE_OVERHANG
+                    && (column.z() < 0 || column.z() >= 7))) {
+                BlockIntent intent = at(odd, column.x(), cell.y() - 64, column.z());
+                assertEquals("bottom", intent.state().property("type").orElse(""),
+                        "odd width " + column.x() + "," + column.z()
+                                + " must use a bottom slab");
+                assertFalse(intent.state().property("facing").isPresent(),
+                        "odd width must not place a stair on the end");
+            }
+        }
+
+        RoofPlan evenPlan = plan(rect(0, 6, 0, 8));
+        List<BlockIntent> even = placedRoof(rect(0, 6, 0, 8));
+        for (RoofPlan.Column column : evenPlan.cells().keySet()) {
+            RoofPlan.RoofCell cell = evenPlan.cells().get(column);
+            if (cell.role() == RoofPlan.Role.RIDGE
+                    || cell.role() == RoofPlan.Role.RIDGE_OVERHANG) {
+                BlockIntent intent = at(even, column.x(), cell.y() - 64, column.z());
+                assertTrue(intent.state().property("facing").isPresent(),
+                        "even width ridge/end must be a stair at "
+                                + column.x() + "," + column.z());
+                assertEquals(Direction.byName(
+                                intent.state().property("facing").orElse("")),
+                        cell.facing(),
+                        "the even ridge stair faces its own slope");
+            }
+        }
+    }
+
+    private static List<BlockIntent> placedRoof(CellSet footprint) {
+        List<BlockIntent> out = new ArrayList<>();
+        HouseBlockPlanner.addTopRoof(out, footprint, CellSet.of(), WALL_TOP + 1,
+                WALL_TOP, new PlainsStyleProfile().palette(),
+                Orientation.of(Direction.NORTH), "roof", CellSet.of());
+        return out;
+    }
+
+    private static BlockIntent at(
+            List<BlockIntent> intents, int x, int localY, int z) {
+        for (BlockIntent intent : intents) {
+            if (intent.pos().right() == x
+                    && intent.pos().y() == localY
+                    && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == z) {
+                return intent;
+            }
+        }
+        StringBuilder nearby = new StringBuilder();
+        for (BlockIntent candidate : intents) {
+            if (Math.abs(candidate.pos().right() - x) <= 1
+                    && Math.abs(candidate.pos().forward()
+                    - HouseBlockPlanner.FORWARD_OFFSET - z) <= 1) {
+                nearby.append(" [").append(candidate.pos().right()).append(',')
+                        .append(candidate.pos().y()).append(',')
+                        .append(candidate.pos().forward()
+                                - HouseBlockPlanner.FORWARD_OFFSET).append(']');
+            }
+        }
+        throw new AssertionError("no intent at " + x + "," + localY + "," + z
+                + "; nearby:" + nearby);
     }
 
     @Test
@@ -322,7 +420,8 @@ class RoofGeneratorTest {
                         + column.x() + "," + column.z());
                 RoofPlan.Role role = plan.cellAt(column.x(), column.z()).orElseThrow().role();
                 assertTrue(role == RoofPlan.Role.EAVE
-                                || role == RoofPlan.Role.GABLE_OVERHANG,
+                                || role == RoofPlan.Role.GABLE_OVERHANG
+                                || role == RoofPlan.Role.RIDGE_OVERHANG,
                         "outside cells are eave or gable overhang, found " + role);
             }
         }

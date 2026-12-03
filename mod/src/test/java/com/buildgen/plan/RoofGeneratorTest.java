@@ -341,9 +341,7 @@ class RoofGeneratorTest {
         for (RoofPlan.Column column : oddPlan.cells().keySet()) {
             RoofPlan.RoofCell cell = oddPlan.cells().get(column);
             if (cell.role() == RoofPlan.Role.RIDGE
-                    || cell.role() == RoofPlan.Role.RIDGE_OVERHANG
-                    || (cell.role() == RoofPlan.Role.GABLE_OVERHANG
-                    && (column.z() < 0 || column.z() >= 7))) {
+                    || cell.role() == RoofPlan.Role.RIDGE_OVERHANG) {
                 BlockIntent intent = at(odd, column.x(), cell.y() - 64, column.z());
                 assertEquals("bottom", intent.state().property("type").orElse(""),
                         "odd width " + column.x() + "," + column.z()
@@ -372,11 +370,122 @@ class RoofGeneratorTest {
     }
 
     private static List<BlockIntent> placedRoof(CellSet footprint) {
+        return placedRoof(footprint, 0L);
+    }
+
+    private static List<BlockIntent> placedRoof(CellSet footprint, long seed) {
         List<BlockIntent> out = new ArrayList<>();
         HouseBlockPlanner.addTopRoof(out, footprint, CellSet.of(), WALL_TOP + 1,
                 WALL_TOP, new PlainsStyleProfile().palette(),
-                Orientation.of(Direction.NORTH), "roof", CellSet.of());
+                Orientation.of(Direction.NORTH), "roof", CellSet.of(), seed);
         return out;
+    }
+
+    @Test
+    void oddWidthGableOverhangIsStillASlopeStair() {
+        CellSet shape = rect(0, 5, 0, 7);
+        RoofPlan plan = plan(shape);
+        List<BlockIntent> placed = placedRoof(shape);
+        for (RoofPlan.Column column : plan.cells().keySet()) {
+            RoofPlan.RoofCell cell = plan.cells().get(column);
+            if (cell.role() != RoofPlan.Role.GABLE_OVERHANG) {
+                continue;
+            }
+            BlockIntent intent = at(placed, column.x(), cell.y() - WALL_TOP, column.z());
+            assertTrue(intent.state().property("facing").isPresent(),
+                    "gable overhang at " + column + " must stay a stair");
+            assertNotEquals("bottom", intent.state().property("type").orElse(""),
+                    "gable overhang must not inherit the odd ridge slab");
+        }
+    }
+
+    @Test
+    void overlappingPiecesKeepAContinuousOuterEave() {
+        CellSet shape = rect(0, 10, 0, 6).union(rect(6, 14, 2, 10));
+        RoofPlan plan = plan(shape);
+        Map<RoofPlan.Column, RoofPlan.RoofCell> outer = new HashMap<>();
+        for (CellSet.Cell cell : shape) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    int x = cell.x() + dx;
+                    int z = cell.z() + dz;
+                    if (!shape.contains(x, z)) {
+                        RoofPlan.Column column = new RoofPlan.Column(x, z);
+                        RoofPlan.RoofCell surface = plan.cellAt(x, z).orElseThrow(
+                                () -> new AssertionError("outer eave missing at " + column));
+                        outer.put(column, surface);
+                    }
+                }
+            }
+        }
+        assertFalse(outer.isEmpty());
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : outer.entrySet()) {
+            RoofPlan.RoofCell cell = entry.getValue();
+            assertTrue(cell.role() == RoofPlan.Role.EAVE
+                            || cell.role() == RoofPlan.Role.GABLE_OVERHANG
+                            || cell.role() == RoofPlan.Role.RIDGE_OVERHANG,
+                    "outer contour " + entry.getKey() + " has role " + cell.role());
+            if (cell.role() == RoofPlan.Role.EAVE) {
+                assertEquals(WALL_TOP, cell.y(),
+                        "outer eave " + entry.getKey() + " must stay on the wall top");
+            }
+        }
+    }
+
+    @Test
+    void gableFillUsesWallMaterialAndTheSurfaceKeepsRoofMaterial() {
+        CellSet shape = rect(0, 5, 0, 7);
+        RoofPlan plan = plan(shape);
+        List<BlockIntent> placed = placedRoof(shape);
+        MaterialPalette palette = new PlainsStyleProfile().palette();
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            for (int y = fill.fromY(); y <= fill.toY(); y++) {
+                BlockIntent intent = at(placed, fill.column().x(), y - WALL_TOP,
+                        fill.column().z());
+                assertEquals(palette.wall().id(), intent.state().id(),
+                        "gable fill " + fill.column() + " y=" + y + " must use wall material");
+            }
+        }
+        RoofPlan.RoofCell top = plan.cellAt(2, 6).orElseThrow();
+        assertEquals(palette.roofSlab().id(), at(placed, 2, top.y() - WALL_TOP, 6)
+                .state().id(), "ridge material stays roof slab");
+    }
+
+    @Test
+    void gableWindowsAreCentredAndRepeatableForTheSameSeed() {
+        CellSet oddShape = rect(0, 9, 0, 9);
+        long seed = 0L;
+        RoofPlan odd = RoofGenerator.generate(
+                oddShape, WALL_TOP, oddShape, CellSet.of(), seed);
+        assertEquals(2, odd.windows().size());
+        RoofPlan.GableWindow oddWindow = odd.windows().get(0);
+        assertEquals(1, oddWindow.cells().size(),
+                "an odd-width gable gets one centred window");
+        assertEquals(new RoofPlan.Column(0, 4), oddWindow.cells().get(0));
+        assertEquals(odd.baseY() + 2, oddWindow.fromY());
+        assertEquals(2, oddWindow.height());
+
+        CellSet evenShape = rect(0, 10, 0, 10);
+        RoofPlan even = RoofGenerator.generate(
+                evenShape, WALL_TOP, evenShape, CellSet.of(), seed);
+        assertEquals(2, even.windows().get(0).cells().size(),
+                "an even-width gable gets two centred window cells");
+        assertEquals(List.of(new RoofPlan.Column(0, 4), new RoofPlan.Column(0, 5)),
+                even.windows().get(0).cells());
+
+        RoofPlan repeat = RoofGenerator.generate(
+                oddShape, WALL_TOP, oddShape, CellSet.of(), seed);
+        assertEquals(odd.windows(), repeat.windows(), "same seed must repeat the window");
+
+        List<BlockIntent> placed = placedRoof(oddShape, seed);
+        MaterialPalette palette = new PlainsStyleProfile().palette();
+        for (RoofPlan.Column column : oddWindow.cells()) {
+            for (int y = oddWindow.fromY(); y < oddWindow.fromY() + oddWindow.height(); y++) {
+                assertEquals(palette.glass().id(),
+                        at(placed, column.x(), y - WALL_TOP, column.z()).state().id(),
+                        "window cell must use the existing glass material");
+            }
+        }
     }
 
     private static BlockIntent at(

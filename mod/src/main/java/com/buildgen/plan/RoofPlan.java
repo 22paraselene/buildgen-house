@@ -30,7 +30,8 @@ public record RoofPlan(
         CellSet eaveCells,
         CellSet flatCovers,
         CellSet atticFloor,
-        List<GableFill> gableFills) {
+        List<GableFill> gableFills,
+        List<GableWindow> windows) {
 
     public RoofPlan {
         if (wallTopY < -2048) {
@@ -39,6 +40,7 @@ public record RoofPlan(
         pieces = List.copyOf(pieces);
         cells = Collections.unmodifiableMap(new TreeMap<>(cells));
         gableFills = List.copyOf(gableFills);
+        windows = List.copyOf(windows);
     }
 
     public int baseY() {
@@ -52,6 +54,17 @@ public record RoofPlan(
     public boolean covers(int x, int z) {
         RoofCell cell = cells.get(new Column(x, z));
         return cell != null && cell.y() >= baseY();
+    }
+
+    /** Whether a gable-fill cell at this column and row is replaced by a window. */
+    public boolean isWindow(Column column, int y) {
+        for (GableWindow window : windows) {
+            if (window.fromY() <= y && y < window.fromY() + window.height()
+                    && window.cells().contains(column)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Original projection columns that have no legal roof at or above the base. */
@@ -70,6 +83,19 @@ public record RoofPlan(
         public GableFill {
             if (fromY > toY) {
                 throw new IllegalArgumentException("empty gable fill: " + fromY + ".." + toY);
+            }
+        }
+    }
+
+    /** A centred, deterministic window cut into one exterior gable end. */
+    public record GableWindow(List<Column> cells, int fromY, int height) {
+        public GableWindow {
+            cells = List.copyOf(cells);
+            if (cells.isEmpty()) {
+                throw new IllegalArgumentException("empty gable window");
+            }
+            if (fromY < -2048 || height < 1) {
+                throw new IllegalArgumentException("invalid gable window: " + fromY + "+" + height);
             }
         }
     }

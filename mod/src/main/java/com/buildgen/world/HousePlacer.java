@@ -4,6 +4,7 @@ import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.GridPos;
 import com.buildgen.plan.WorldIntent;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,11 +12,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
@@ -36,7 +39,8 @@ public final class HousePlacer {
         List<Resolved> resolved = new ArrayList<>(intents.size());
         try {
             for (WorldIntent intent : intents) {
-                resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state())));
+                resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
+                        intent.owner()));
             }
         } catch (RuntimeException e) {
             return PlacementResult.failed(0, 0, 0, "方块解析失败，未写入世界: " + e.getMessage());
@@ -54,6 +58,7 @@ public final class HousePlacer {
                 level.setBlock(block.pos(), block.state(), 3);
                 placed++;
             }
+            refreshRoofStairShapes(level, resolved);
         } catch (RuntimeException e) {
             int rolledBack = 0;
             int rollbackFailures = 0;
@@ -84,6 +89,37 @@ public final class HousePlacer {
 
     private static BlockPos toBlockPos(GridPos pos) {
         return new BlockPos(pos.x(), pos.y(), pos.z());
+    }
+
+    /**
+     * Stairs derive {@code shape} from their neighbours. A roof can place an
+     * inner corner before the blocks that make it an inner corner, so a second
+     * deterministic pass recomputes shape in place after every cell exists.
+     * Only shape is copied; block id, facing and half are untouched.
+     */
+    private static void refreshRoofStairShapes(ServerLevel level, List<Resolved> resolved) {
+        List<BlockPos> roofStairs = new ArrayList<>();
+        for (Resolved block : resolved) {
+            if (block.owner().startsWith("roof")
+                    && level.getBlockState(block.pos()).getBlock() instanceof StairBlock) {
+                roofStairs.add(block.pos());
+            }
+        }
+        roofStairs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                .thenComparingInt(pos -> pos.getX())
+                .thenComparingInt(pos -> pos.getZ()));
+        for (BlockPos pos : roofStairs) {
+            BlockState current = level.getBlockState(pos);
+            BlockState refreshed = current;
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                BlockPos neighbour = pos.relative(direction);
+                refreshed = refreshed.updateShape(direction,
+                        level.getBlockState(neighbour), level, pos, neighbour);
+            }
+            if (!refreshed.equals(current)) {
+                level.setBlock(pos, refreshed, 3);
+            }
+        }
     }
 
     /**
@@ -134,6 +170,6 @@ public final class HousePlacer {
         return (Property<T>) block.getStateDefinition().getProperty(name);
     }
 
-    private record Resolved(BlockPos pos, BlockState state) {
+    private record Resolved(BlockPos pos, BlockState state, String owner) {
     }
 }

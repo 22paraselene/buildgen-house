@@ -1,5 +1,8 @@
 # 改动记录
 
+- 2026-12-04 · 合并并部署 t726（t727）：状态=已完成。
+  结果：`paihuo/t726-t726`（0a89e4a）以 `--no-ff` 合入 main，merge commit 8d02e4c，无冲突；合并树与 0a89e4a 一致。合并后 `com.buildgen.plan.*` 23 suites / 170 tests 0 fail，`build -x test` 成功。备份原 `mods/buildgen-1.0.0.jar`（295470 bytes，sha256 `937832e867740acc64a98bb9ca7251e9bac96ce7b4eaa21e0db891b2b3f022e1`）为 `mods/buildgen-1.0.0.t723.jar`；部署 t726 的 296440 bytes、sha256 `2687f3e66d1b8125c2acd1858398a264027bae15e1f67d06565dcc7db9c4087e` jar。合并树上重建的 jar 为 296433 bytes、sha256 `9f03fdd4bd1e3cc72200414869c93d69447555780c234fd20aa3f6f90a4a567b`，与 t726 构建仅差 7 字节（源码树相同），按验收口径部署 296440 件。未实机。
+
 - 2026-12-04 · 屋檐转角朝向与平顶上层坡檐（t726）：状态=已完成。
   目标：EAVE/FLAT_EAVE 楼梯按真实相邻高度场选朝向，凸角/凹角不再沿用固定边序；坡面片位于平顶之上时保留自己的檐线。
   范围：`RoofGenerator` 的 eave 生成、`RoofPlan` 檐角色、`HouseBlockPlanner` 放置及对应测试；不动房间/门图/楼梯主体/CSG。

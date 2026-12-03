@@ -1,5 +1,13 @@
 # 改动记录
 
+- 2026-12-03 · 从 t710 基线重做屋顶：保交错、多层檐、平顶檐、玻璃窗（t718）：状态=已完成。
+  目标：只用 t710 基线，不恢复 t713 的翼片 domain 限制或平顶删檐；顶层屋顶几何保持不变。
+  范围：`RoofPlan` 增加额外低层 cell；`RoofGenerator` 只补低层檐口/山墙外延；`HouseBlockPlanner` 写多层、平顶檐楼梯与山墙玻璃板窗；不动房间/拼接/门图/楼梯几何/上层/CSG。
+  要改什么：几何不变量测试锁住 pieces 与顶层 cells；檐口按可生成 Y 层补 extraCells；平顶边界保留 EAVE 并用 `flatEaveCells` 标记；山墙窗改 `minecraft:glass_pane`。
+  影响面：`RoofGeneratorTest`、`HouseBlockPlannerTest`、`HousePlanTest` + `build -x test`。
+  状态：已完成
+  结果：pieces 与顶层 cells 的 SHA-256 与 t710 基线逐字节一致（重叠形 `9ebf48…`/`1471e1…`，交叉形 `243e92…`/`604f19…`）；同一 x/z 可同时得到高层 GABLE/RIDGE_OVERHANG 与低层 wall-top EAVE（如 `(-1,0)` y=65/64、`(-1,2)` y=67/64），`HouseBlockPlanner` 每层各写一次且无重复；平顶 2×2 的 12 个檐格全部标为平檐 EAVE（4 个内部平格），四边与凸角楼梯 half=bottom、朝向朝内，修复了通用 `eaveFacing` 在仅对角相接的凸角回退 NORTH 的外向错误，同时保留所有平顶檐；山墙窗改 `minecraft:glass_pane`，大面 `fromY=baseY`、小面 `baseY+1`，高度仍 2。`com.buildgen.plan.*` 168 tests 0 fail（RoofGeneratorTest 22、HouseBlockPlannerTest 24）；`build -x test` 成功；未跑全量、未实机、未改主实例 jar。jar `mod/build/libs/buildgen-1.0.0.jar` 293760 bytes，sha256 `363eebca4c2d7f3c6b3e83e627cc1c9f2c39de1e784934d258adfdaaadb8dcf8`。
+
 - 2026-12-03 · 回退 t713 并恢复 t710 可玩版本（t716）：状态=已完成。
   目标：t713 实机三项全坏（屋顶无法交错、屋檐未修好、平顶屋檐直接消失），先退回并恢复 t710 可玩 jar，不做新修复。
   结果：`git revert -m 1 035c044` 撤销 t713 的代码与账目，保留 t714/t715 的合并/部署/push 记录；`mods/buildgen-1.0.0.jar` 用 t710 备份恢复为 290180 bytes、sha256 `dfb7fb9624b35531141e454f98d89abc45234df88bb3f57a09bc1b2f553ea8a6`，与备份 `cmp` 逐字节一致，坏版 294294 留存为 `mods/buildgen-1.0.0.t713-bad.jar`；未跑 Gradle、未重建 jar、未实机。

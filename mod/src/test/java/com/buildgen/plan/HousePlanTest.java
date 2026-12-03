@@ -85,7 +85,9 @@ class HousePlanTest {
                 .filter(intent -> intent.owner().startsWith("roof"))
                 .allMatch(intent -> intent.state().id().equals(palette.roof().id())
                         || intent.state().id().equals(palette.roofStairs().id())
-                        || intent.state().id().equals(palette.roofSlab().id())));
+                        || intent.state().id().equals(palette.roofSlab().id())
+                        || intent.state().id().equals(palette.wall().id())
+                        || intent.state().id().equals("minecraft:glass_pane")));
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("stair.tread"))
                 .allMatch(intent -> intent.state().id().equals(palette.stairs().id())

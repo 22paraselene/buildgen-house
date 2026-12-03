@@ -53,6 +53,7 @@ public final class HouseBlockPlanner {
      */
     static final int FORWARD_OFFSET = 4;
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
+    static final String GABLE_WINDOW_BLOCK = "minecraft:glass_pane";
 
     private HouseBlockPlanner() {
     }
@@ -370,18 +371,19 @@ public final class HouseBlockPlanner {
                     owner + ".attic", ROOF_PRIORITY, floorY);
             cells.put(floor.pos(), floor);
         }
+        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
+                : plan.extraCells().entrySet()) {
+            for (RoofPlan.RoofCell cell : entry.getValue()) {
+                BlockSpec state = roofState(plan, entry.getKey(), cell,
+                        palette, orientation);
+                BlockIntent extra = intent(entry.getKey().x(), cell.y(),
+                        entry.getKey().z(), state, owner, ROOF_PRIORITY, floorY);
+                cells.put(extra.pos(), extra);
+            }
+        }
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
-            BlockSpec state = switch (cell.role()) {
-                case SLOPE, EAVE, VALLEY ->
-                        BlockSpec.stair(palette.roofStairs().id(),
-                                orientation.toWorldDirection(cell.facing()), false);
-                case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(
-                        cell, palette, orientation);
-                case GABLE_OVERHANG -> BlockSpec.stair(palette.roofStairs().id(),
-                        orientation.toWorldDirection(cell.facing()), false);
-                case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
-            };
+            BlockSpec state = roofState(plan, column, cell, palette, orientation);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
             cells.put(roof.pos(), roof);
@@ -389,7 +391,7 @@ public final class HouseBlockPlanner {
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
                 BlockSpec state = plan.isWindow(fill.column(), y)
-                        ? palette.glass()
+                        ? BlockSpec.of(GABLE_WINDOW_BLOCK)
                         : palette.wall();
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner, ROOF_PRIORITY, floorY);
@@ -397,6 +399,32 @@ public final class HouseBlockPlanner {
             }
         }
         out.addAll(cells.values());
+    }
+
+    private static BlockSpec roofState(
+            RoofPlan plan, RoofPlan.Column column, RoofPlan.RoofCell cell,
+            MaterialPalette palette, Orientation orientation) {
+        if (cell.role() == RoofPlan.Role.EAVE
+                && plan.flatEaveCells().contains(column.x(), column.z())) {
+            return BlockSpec.stair(palette.roofStairs().id(),
+                    orientation.toWorldDirection(flatEaveFacing(plan.footprint(),
+                            column.x(), column.z())), false);
+        }
+        return switch (cell.role()) {
+            case SLOPE, EAVE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
+                    palette.roofStairs().id(),
+                    orientation.toWorldDirection(cell.facing()), false);
+            case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation);
+            case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
+        };
+    }
+
+    /**
+     * The flat eave stair's high side must face the flat surface. The ring cell
+     * sits outside the footprint, so the first footprint neighbour is inward.
+     */
+    private static Direction flatEaveFacing(CellSet footprint, int x, int z) {
+        return RoofGenerator.flatEaveFacing(footprint, x, z);
     }
 
     /**

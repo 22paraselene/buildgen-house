@@ -27,7 +27,9 @@ public record RoofPlan(
         int wallTopY,
         List<Piece> pieces,
         Map<Column, RoofCell> cells,
+        Map<Column, List<RoofCell>> extraCells,
         CellSet eaveCells,
+        CellSet flatEaveCells,
         CellSet flatCovers,
         CellSet atticFloor,
         List<GableFill> gableFills,
@@ -39,8 +41,31 @@ public record RoofPlan(
         }
         pieces = List.copyOf(pieces);
         cells = Collections.unmodifiableMap(new TreeMap<>(cells));
+        TreeMap<Column, List<RoofCell>> copied = new TreeMap<>();
+        for (Map.Entry<Column, List<RoofCell>> entry : extraCells.entrySet()) {
+            copied.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        extraCells = Collections.unmodifiableMap(copied);
         gableFills = List.copyOf(gableFills);
         windows = List.copyOf(windows);
+    }
+
+    /**
+     * All roof layers at one column: the highest surface first, then visible
+     * lower eaves. {@link #cells} stays the authoritative top surface.
+     */
+    public List<RoofCell> layersAt(int x, int z) {
+        Column column = new Column(x, z);
+        List<RoofCell> layers = new java.util.ArrayList<>();
+        RoofCell surface = cells.get(column);
+        if (surface != null) {
+            layers.add(surface);
+        }
+        List<RoofCell> extra = extraCells.get(column);
+        if (extra != null) {
+            layers.addAll(extra);
+        }
+        return List.copyOf(layers);
     }
 
     public int baseY() {

@@ -156,8 +156,8 @@ public final class RoofGenerator {
         }
 
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> protrusions = new TreeMap<>();
-        if (!pieces.isEmpty()) {
-            addGableProtrusions(pieces.get(0), footprint, cells, protrusions);
+        for (RoofPlan.Piece piece : pieces) {
+            addGableProtrusions(piece, footprint, cells, protrusions);
         }
 
         return new RoofPlan(footprint, wallTopY, pieces, cells,
@@ -257,12 +257,12 @@ public final class RoofGenerator {
     }
 
     private static void addGableProtrusions(
-            RoofPlan.Piece main, CellSet footprint,
+            RoofPlan.Piece piece, CellSet footprint,
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
             Map<RoofPlan.Column, RoofPlan.RoofCell> protrusions) {
-        RectInt rect = main.rect();
-        boolean alongX = main.ridgeAxis() == RoofPlan.RidgeAxis.X;
-        int ridgeV = ridgeCoordinate(rect, main);
+        RectInt rect = piece.rect();
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        int ridgeV = ridgeCoordinate(rect, piece);
         for (int end = 0; end < 2; end++) {
             boolean low = end == 0;
             int fixed = alongX
@@ -274,16 +274,18 @@ public final class RoofGenerator {
             int x = alongX ? outside : ridgeV;
             int z = alongX ? ridgeV : outside;
             RoofPlan.Column column = new RoofPlan.Column(x, z);
-            RoofPlan.RoofCell existing = cells.get(column);
+            RoofPlan.RoofCell existing = cells.get(new RoofPlan.Column(fixedX, fixedZ));
             if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)
-                    || (existing != null && existing.y() == main.ridgeY())) {
+                    || existing == null || existing.owner() != piece
+                    || existing.y() != piece.ridgeY()
+                    || protrusions.containsKey(column)) {
                 continue;
             }
             Direction outward = alongX
                     ? (low ? Direction.WEST : Direction.EAST)
                     : (low ? Direction.NORTH : Direction.SOUTH);
-            protrusions.put(column, new RoofPlan.RoofCell(main.ridgeY(),
-                    RoofPlan.Role.GABLE_PROTRUSION, main, outward));
+            protrusions.put(column, new RoofPlan.RoofCell(piece.ridgeY(),
+                    RoofPlan.Role.GABLE_PROTRUSION, piece, outward));
         }
     }
 

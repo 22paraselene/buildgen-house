@@ -942,9 +942,11 @@ class HouseBlockPlannerTest {
         RoofPlan plan = upperRoofPlan(two);
         int atticY = plan.baseY();
         Set<Long> coveredByRoof = new HashSet<>();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
-            if (entry.getValue().y() == atticY) {
-                coveredByRoof.add(key(entry.getKey().x(), entry.getKey().z()));
+        for (RoofPlan.Column column : plan.cells().keySet()) {
+            boolean atAttic = plan.layersAt(column.x(), column.z()).stream()
+                    .anyMatch(layer -> layer.y() == atticY);
+            if (atAttic) {
+                coveredByRoof.add(key(column.x(), column.z()));
             }
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {

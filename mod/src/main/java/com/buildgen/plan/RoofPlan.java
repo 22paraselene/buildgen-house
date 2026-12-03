@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ public record RoofPlan(
         int wallTopY,
         List<Piece> pieces,
         Map<Column, RoofCell> cells,
+        Map<Column, List<RoofCell>> extraCells,
         CellSet eaveCells,
         CellSet flatCovers,
         CellSet atticFloor,
@@ -39,6 +41,13 @@ public record RoofPlan(
         }
         pieces = List.copyOf(pieces);
         cells = Collections.unmodifiableMap(new TreeMap<>(cells));
+        TreeMap<Column, List<RoofCell>> extras = new TreeMap<>();
+        for (Map.Entry<Column, List<RoofCell>> entry : extraCells.entrySet()) {
+            List<RoofCell> layers = new ArrayList<>(entry.getValue());
+            layers.sort((left, right) -> Integer.compare(right.y(), left.y()));
+            extras.put(entry.getKey(), List.copyOf(layers));
+        }
+        extraCells = Collections.unmodifiableMap(extras);
         gableFills = List.copyOf(gableFills);
         windows = List.copyOf(windows);
     }
@@ -49,6 +58,18 @@ public record RoofPlan(
 
     public Optional<RoofCell> cellAt(int x, int z) {
         return Optional.ofNullable(cells.get(new Column(x, z)));
+    }
+
+    /** All roof layers at one column, highest first; the top surface comes first. */
+    public List<RoofCell> layersAt(int x, int z) {
+        Column column = new Column(x, z);
+        List<RoofCell> layers = new ArrayList<>();
+        RoofCell top = cells.get(column);
+        if (top != null) {
+            layers.add(top);
+        }
+        layers.addAll(extraCells.getOrDefault(column, List.of()));
+        return layers;
     }
 
     public boolean covers(int x, int z) {
@@ -175,12 +196,18 @@ public record RoofPlan(
             if (!domain.contains(x, z)) {
                 return OptionalInt.empty();
             }
+            int height = idealHeightAt(x, z);
+            return height == Integer.MIN_VALUE ? OptionalInt.empty() : OptionalInt.of(height);
+        }
+
+        /** Slope height without the domain mask, for joining an attached wing. */
+        int idealHeightAt(int x, int z) {
             int v = ridgeAxis == RidgeAxis.X ? z : x;
             double distance = Math.abs(v - ridgeLine);
             if (distance > halfSpan + 1.0 + 1e-9) {
-                return OptionalInt.empty();
+                return Integer.MIN_VALUE;
             }
-            return OptionalInt.of(baseY + (int) Math.floor((halfSpan - distance) * pitch + 1e-9));
+            return baseY + (int) Math.floor((halfSpan - distance) * pitch + 1e-9);
         }
 
         public boolean isRidge(int x, int z) {

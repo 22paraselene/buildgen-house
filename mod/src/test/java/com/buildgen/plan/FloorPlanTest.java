@@ -124,7 +124,7 @@ class FloorPlanTest {
     }
 
     @Test
-    void constructorRejectsOverlapAndEnvelopeOutsideFootprint() {
+    void constructorRejectsOverlapButAllowsWallBandOutsideFootprint() {
         RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(1, 4, 1, 4));
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 2, 2, new RectInt(3, 5, 3, 5));
         assertThrows(IllegalArgumentException.class,
@@ -132,8 +132,8 @@ class FloorPlanTest {
 
         CellSet smallSite = CellSet.of(new RectInt(0, 5, 0, 5));
         RoomPlan edge = room("edge", RoomType.STORAGE, 2, 2, new RectInt(0, 2, 0, 2));
-        assertThrows(IllegalArgumentException.class,
-                () -> new FloorPlan(0, 64, smallSite, List.of(edge), EMPTY));
+        FloorPlan edgePlan = new FloorPlan(0, 64, smallSite, List.of(edge), EMPTY);
+        assertTrue(edgePlan.structuralCells().contains(-1, 0));
     }
 
     private static RoomPlan room(

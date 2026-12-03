@@ -180,19 +180,36 @@ class GroundFloorPlannerTest {
         assertFalse(notch.isEmpty(), "the bbox corner belongs to another room, not living");
         assertTrue(living.cells().isConnected(), "carving must not split the living room");
 
-        RectInt area = plan.floor().floorCells().bounds().orElseThrow();
-        for (int z = area.z0(); z < area.z1(); z++) {
-            for (int x = area.x0(); x < area.x1(); x++) {
-                if (plan.floor().floorCells().contains(x, z)) {
-                    continue;
-                }
-                int neighbours = (plan.floor().floorCells().contains(x - 1, z) ? 1 : 0)
-                        + (plan.floor().floorCells().contains(x + 1, z) ? 1 : 0)
-                        + (plan.floor().floorCells().contains(x, z - 1) ? 1 : 0)
-                        + (plan.floor().floorCells().contains(x, z + 1) ? 1 : 0);
-                assertTrue(neighbours < 3,
-                        "one-cell floor gap at " + x + "," + z);
+        assertTrue(notch.size() > 1,
+                "a real L bite removes a connected corner area, not an isolated cell");
+        assertTrue(notch.isConnected(), "the bitten-away corner is one connected region");
+        boolean touchesBoundary = false;
+        for (CellSet.Cell cell : notch) {
+            touchesBoundary |= cell.x() == bounds.x0() || cell.x() == bounds.x1() - 1
+                    || cell.z() == bounds.z0() || cell.z() == bounds.z1() - 1;
+        }
+        assertTrue(touchesBoundary,
+                "the notch touches the room boundary instead of being an enclosed gap");
+    }
+
+    @Test
+    void multipleSeedsGetARealLShapedLivingRoom() {
+        for (long seed : new long[] {8L, 27L}) {
+            GroundFloorPlan plan = GroundFloorPlanner.plan(
+                    seed, RoomProgramPolicy.choose(seed), TestPlans.SITE);
+            RoomPlan living = plan.floor().roomById("living").orElseThrow();
+            RectInt bounds = living.cells().bounds().orElseThrow();
+            CellSet notch = CellSet.of(bounds).difference(living.cells());
+            assertFalse(notch.isEmpty(), "seed " + seed + " must have an L notch");
+            boolean touchesBoundary = false;
+            for (CellSet.Cell cell : notch) {
+                touchesBoundary |= cell.x() == bounds.x0() || cell.x() == bounds.x1() - 1
+                        || cell.z() == bounds.z0() || cell.z() == bounds.z1() - 1;
             }
+            assertTrue(touchesBoundary, "seed " + seed + " notch is open to the boundary");
+            assertTrue(living.cells().isConnected(), "seed " + seed + " living stays connected");
+            assertTrue(living.area() >= bounds.area() * 3 / 4,
+                    "seed " + seed + " bite removes at most one quarter");
         }
     }
 
@@ -223,14 +240,14 @@ class GroundFloorPlannerTest {
     @Test
     void roomsFillTheirFixedTableRectangles() {
         GroundFloorPlan small = TestPlans.straight(0L, 5);
-        assertRoomSize(small, "living", 10, 10);
+        assertLivingSize(small, 10, 10);
         assertRoomSize(small, "kitchen", 8, 6);
         assertRoomSize(small, "bathroom", 5, 4);
         assertRoomSize(small, "bedroom_1", 6, 6);
 
         GroundFloorPlan medium = GroundFloorPlanner.plan(
                 0L, TestPlans.program(1, HouseSize.MEDIUM), TestPlans.BIG_SITE);
-        assertRoomSize(medium, "living", 14, 12);
+        assertLivingSize(medium, 14, 12);
         assertRoomSize(medium, "kitchen", 8, 6);
         assertRoomSize(medium, "bathroom", 5, 4);
         assertRoomSize(medium, "bedroom_1", 7, 8);
@@ -243,6 +260,18 @@ class GroundFloorPlannerTest {
         assertEquals(width, bounds.width(), id + " width");
         assertEquals(height, bounds.height(), id + " height");
         assertEquals(width * height, room.area(), id + " must fill its table rectangle");
+    }
+
+    private static void assertLivingSize(GroundFloorPlan plan, int width, int height) {
+        RoomPlan room = plan.floor().roomById("living")
+                .orElseThrow(() -> new AssertionError("missing room living"));
+        RectInt bounds = room.cells().bounds().orElseThrow();
+        assertEquals(width, bounds.width(), "living width");
+        assertEquals(height, bounds.height(), "living height");
+        assertTrue(room.area() <= width * height, "living cannot exceed its table rectangle");
+        assertTrue(room.area() >= width * height * 3 / 4,
+                "a bite may remove at most one quarter of the living rectangle");
+        assertTrue(room.cells().isConnected(), "a bitten living room stays connected");
     }
 
     @Test

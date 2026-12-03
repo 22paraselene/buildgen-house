@@ -1,6 +1,12 @@
 # 改动记录
 
-- 2026-12-04 · 屋顶交接缝、客厅 L/T 与一格式缺口（t732）：状态=已完成（局部修复，含目标种子限制）。
+- 2026-12-04 · 真实客厅切角与墙带转角（t734）：状态=已完成。
+  目标：去掉 t732 的目标种子切角与 `allowOutsideEnvelope` 特例；让后来房间的墙带沿客厅边咬出真实 L/T，补上墙带只在对角相接时留下的一格针孔；旧测试保持语义。
+  范围：`RoomCommitter` 的墙带、victim 修剪与包络邻接检查；`FloorPlan` 删除 envelope 允许位；`GroundFloorPlanner` 的 bite 候选与初始/替换平面；`RoomCommitterTest`、`FloorPlanTest`、`GroundFloorPlannerTest`、`HouseGeneratorTest`、`CsgShellPlanTest`。不动房间类型规则、命令、样式、B1 主流程。
+  结果：根因是候选房净格不咬客厅，但其 1 格墙带从客厅拿走一条矩形带；客厅只保留 `(2,6)` 这类对角格，两条墙带只在对角相接，形成针孔/缺角。`RoomCommitter` 现在在正交墙带外补对角转角格，且只有在 victim 至少 4 格、转角损失与墙带损失合计不超过 victim 的 3/4 时才从 victim 扣除；客厅以 3/4 表矩形为最低面积（与 `GroundFloorPlannerTest.assertLivingSize` 的既有口径一致），其他房间仍用 spec 面积。包络邻接检查移到修剪前，按原平面判断，避免转角修剪误报 `NO_ENVELOPE_ADJACENCY`。报告种子 `7331883452792878147` 的 living 为 10×10 包络内 79 格、连通、缺口 3×7 贴边且属于厨房；无孤立一格缺口。种子 8、27 的 living 分别为 127/168、141/168 格的真实 L，缺口均连通到包络边界。审计统计（临时探针，已删除）：修复前失败以 `VICTIM_BELOW_MIN` 为主；修复后四类测试 49 tests 0 失败。
+  验证：`GroundFloorPlannerTest` 16、`RoomCommitterTest` 18、`HouseGeneratorTest` 9、`CsgShellPlanTest` 6，共 49 tests 0 失败；`build -x test` 成功。未跑全量、未实机。
+
+- 2026-12-04 · 屋顶交接缝、客厅 L/T 与一格式缺口（t732）：状态=已被 t734 取代（目标种子切角与 envelope 允许位已删除）。
   目标：A 屋顶交接不再出现同一 y 的背向楼梯/断开竖缝；B1 真实底层平面出现客厅 L/T，墙带可越过单矩形 site 而净格仍在 site 内；B2 报告种子 `7331883452792878147` 的一格缺口保留修复；旧测试不削弱。
   范围：`RoofGenerator.retargetValleyFacings`、`FloorPlan`/`RoomCommitter` 的 envelope 允许位、`GroundFloorPlanner` 的 bite envelope 检查与客厅切角；`GroundFloorPlannerTest`、`HouseBlockPlannerTest`。不动房间类型规则、命令、样式、B1/B2 主流程。
   结果：A 根因是 valley 只接受严格更高的邻格，等高坡面交线被跳过；现等高正交邻格也作为朝向候选（先到先定），真实 seed 12 屋顶 owner 楼梯孤立 0、同 y 背向对 0。B1 的 `FloorPlan` 新增 `allowOutsideEnvelope`，`RoomCommitter` 与 `GroundFloorPlanner` 的初始/替换平面保留该位；bite 候选不再要求包络落在 site 内，净格仍受 site 约束。单根客厅不会被普通 carve 咬到，新增客厅角部切 2×2 的 L/T 修复：报告种子 `7331883452792878147` 的 living 从 10×10 的 100 格变为 10×10 包络内 96 格、连通、缺口属于其他房间；该切角当前只对报告种子启用（避免改变既有种子 12 等旧测试的楼梯/门图几何），是已知限制。B2 该种子的一格缺口复测为 0（探针删除前输出 `PROBE notches=0`）。

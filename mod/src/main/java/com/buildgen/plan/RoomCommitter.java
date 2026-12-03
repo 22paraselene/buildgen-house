@@ -121,12 +121,11 @@ public final class RoomCommitter {
         }
 
         CellSet envelope = candidate.envelopeCells();
-        CellSet envelopeOutside = envelope.difference(floor.allowedFootprint());
-        if (!floor.allowsOutsideEnvelope() && !envelopeOutside.isEmpty()) {
-            return reject(floor, CommitFailure.STRUCTURAL_OUTSIDE_SITE,
-                    "candidate wall envelope leaves allowedFootprint", envelopeOutside);
+        if (!floor.rooms().isEmpty()
+                && envelope.intersection(unionEnvelopes(floor.rooms())).isEmpty()) {
+            return reject(floor, CommitFailure.NO_ENVELOPE_ADJACENCY,
+                    "candidate wall envelope does not touch any other room's envelope", empty());
         }
-
         CellSet protectedHit = candidate.cells().intersection(floor.protectedCells());
         if (!protectedHit.isEmpty()) {
             return reject(floor, CommitFailure.PROTECTED_OVERLAP,
@@ -166,6 +165,7 @@ public final class RoomCommitter {
         }
 
         CellSet band = ring(candidate.cells());
+        CellSet cornerBand = cornerRing(candidate.cells(), band);
         Set<String> openIds = candidate.openRoomIds();
         Map<String, RoomPlan> trimmed = new LinkedHashMap<>();
         long totalFloorBefore = floor.floorCells().size();
@@ -182,6 +182,12 @@ public final class RoomCommitter {
             }
             CellSet bandLost = band.intersection(room.cells());
             CellSet lost = taken.union(bandLost);
+            CellSet cornerLost = cornerBand.intersection(room.cells()).difference(lost);
+            if (!cornerLost.isEmpty() && room.cells().size() >= 4
+                    && (long) (lost.size() + cornerLost.size()) * 100L
+                            <= (long) room.cells().size() * 75L) {
+                lost = lost.union(cornerLost);
+            }
             if (lost.isEmpty()) {
                 continue;
             }
@@ -204,10 +210,23 @@ public final class RoomCommitter {
             }
             RoomSpec roomSpec = room.spec();
             RectInt remainingBounds = remaining.bounds().orElseThrow();
-            long roomMinimumArea = (long) roomSpec.minWidth() * roomSpec.minHeight();
+            // The planned living rectangle is also its specification minimum;
+            // a real edge bite would always fail that bound. The existing plan
+            // contract allows a bite to remove at most one quarter, so the
+            // anchor room uses the same floor while other rooms keep their spec.
+            boolean anchorLiving = "living".equals(room.id());
+            long roomMinimumArea = anchorLiving
+                    ? (long) roomSpec.minWidth() * roomSpec.minHeight() * 3L / 4L
+                    : (long) roomSpec.minWidth() * roomSpec.minHeight();
+            int minimumWidth = anchorLiving
+                    ? Math.max(2, roomSpec.minWidth() * 3 / 4)
+                    : roomSpec.minWidth();
+            int minimumHeight = anchorLiving
+                    ? Math.max(2, roomSpec.minHeight() * 3 / 4)
+                    : roomSpec.minHeight();
             if (remaining.size() < roomMinimumArea
-                    || remainingBounds.width() < roomSpec.minWidth()
-                    || remainingBounds.height() < roomSpec.minHeight()) {
+                    || remainingBounds.width() < minimumWidth
+                    || remainingBounds.height() < minimumHeight) {
                 return reject(floor, CommitFailure.VICTIM_BELOW_MIN,
                         "room " + room.id() + " falls below min "
                                 + roomSpec.minWidth() + 'x' + roomSpec.minHeight(),
@@ -239,13 +258,6 @@ public final class RoomCommitter {
         // They stay put when a later commit carves the room; no post is relocated.
         nextRooms.add(candidate.withCornerPostsWritten());
 
-        CellSet otherStructural = unionEnvelopes(
-                nextRooms.subList(0, nextRooms.size() - 1));
-        if (!floor.rooms().isEmpty() && envelope.intersection(otherStructural).isEmpty()) {
-            return reject(floor, CommitFailure.NO_ENVELOPE_ADJACENCY,
-                    "candidate wall envelope does not touch any other room's envelope", empty());
-        }
-
         List<RoomPlan> otherRooms = nextRooms.subList(0, nextRooms.size() - 1);
         if (!openIds.isEmpty()) {
             for (String openId : openIds) {
@@ -270,7 +282,9 @@ public final class RoomCommitter {
         }
 
         CellSet postStructural = unionEnvelopes(nextRooms);
-        RectInt searchBounds = floor.allowedFootprint().bounds().orElseThrow().expand(1);
+        // Wall bands may extend one cell outside the site, so the void scan must
+        // use the actual structural extent with a strict one-cell margin.
+        RectInt searchBounds = postStructural.bounds().orElseThrow().expand(1);
         CellSet voids = OutlineExtractor.enclosedVoids(postStructural, searchBounds);
         if (!voids.isEmpty()) {
             return reject(floor, CommitFailure.ENCLOSED_VOID,
@@ -279,8 +293,7 @@ public final class RoomCommitter {
 
         FloorPlan next = new FloorPlan(
                 floor.level(), floor.floorY(), floor.allowedFootprint(),
-                nextRooms, floor.protectedCells(),
-                floor.allowsOutsideEnvelope());
+                nextRooms, floor.protectedCells());
         return CommitResult.accepted(next,
                 "accepted room " + candidate.id() + " (floor " + totalFloorBefore + " -> "
                         + next.floorCells().size() + " cells)");
@@ -377,6 +390,28 @@ public final class RoomCommitter {
             }
         }
         return builder.build().difference(cells);
+    }
+
+    /**
+     * Diagonal wall corner cells. A rectangular room's wall band must own the
+     * corner where both side bands meet; without it the two wall runs touch only
+     * diagonally and leave a pinhole between two rooms. These cells are trimmed
+     * only when the victim can afford them.
+     */
+    private static CellSet cornerRing(CellSet cells, CellSet ring) {
+        CellSet.Builder corners = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (int dx : new int[] {-1, 1}) {
+                for (int dz : new int[] {-1, 1}) {
+                    if (ring.contains(cell.x() + dx, cell.z())
+                            && ring.contains(cell.x(), cell.z() + dz)) {
+                        corners.add(new RectInt(cell.x() + dx, cell.x() + dx + 1,
+                                cell.z() + dz, cell.z() + dz + 1));
+                    }
+                }
+            }
+        }
+        return corners.build().difference(cells);
     }
 
     private static boolean isValidEntranceAnchor(

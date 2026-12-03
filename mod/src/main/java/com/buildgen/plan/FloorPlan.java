@@ -34,7 +34,6 @@ public final class FloorPlan {
     private final CellSet allowedFootprint;
     private final List<RoomPlan> rooms;
     private final CellSet protectedCells;
-    private final boolean allowOutsideEnvelope;
 
     public FloorPlan(
             int level,
@@ -42,16 +41,6 @@ public final class FloorPlan {
             CellSet allowedFootprint,
             List<RoomPlan> rooms,
             CellSet protectedCells) {
-        this(level, floorY, allowedFootprint, rooms, protectedCells, false);
-    }
-
-    public FloorPlan(
-            int level,
-            int floorY,
-            CellSet allowedFootprint,
-            List<RoomPlan> rooms,
-            CellSet protectedCells,
-            boolean allowOutsideEnvelope) {
         if (level < 0) {
             throw new IllegalArgumentException("level must be >= 0: " + level);
         }
@@ -104,10 +93,9 @@ public final class FloorPlan {
                 }
             }
         }
-        CellSet structural = unionEnvelopes(roomList);
-        if (!allowOutsideEnvelope) {
-            requireInside(structural, allowedFootprint, "structuralCells");
-        }
+        // Clear cells are checked against allowedFootprint above. The wall band is
+        // deliberately allowed one cell outside: a room at the site edge still needs
+        // its outer wall, and rejecting it makes edge bites impossible.
         for (RoomPlan room : roomList) {
             if (!room.cells().intersection(protectedCells).isEmpty()) {
                 throw new IllegalArgumentException(
@@ -120,7 +108,6 @@ public final class FloorPlan {
         this.allowedFootprint = allowedFootprint;
         this.rooms = roomList;
         this.protectedCells = protectedCells;
-        this.allowOutsideEnvelope = allowOutsideEnvelope;
     }
 
     private static void requireInside(CellSet cells, CellSet allowedFootprint, String label) {
@@ -177,11 +164,6 @@ public final class FloorPlan {
 
     public CellSet protectedCells() {
         return protectedCells;
-    }
-
-    /** Planner builds may grow a wall band past the site while searching. */
-    public boolean allowsOutsideEnvelope() {
-        return allowOutsideEnvelope;
     }
 
     /**

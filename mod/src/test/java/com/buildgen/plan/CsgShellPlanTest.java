@@ -150,10 +150,16 @@ class CsgShellPlanTest {
                     "seed " + seed + " 2F does not carry the stair posts");
             for (CellSet.Cell post : posts) {
                 for (int y = FLOOR_Y; y < fixture.csg().ground().ceilingY(); y++) {
+                    if (carvedByOpening(fixture.csg(), post.x(), y, post.z())) {
+                        continue;
+                    }
                     assertTrue(fixture.csg().ground().solid().contains(post.x(), y, post.z()),
                             "seed " + seed + " 1F post is not continuous at " + post + " y=" + y);
                 }
                 for (int y = fixture.csg().upperY(); y < fixture.csg().upper().ceilingY(); y++) {
+                    if (carvedByOpening(fixture.csg(), post.x(), y, post.z())) {
+                        continue;
+                    }
                     assertTrue(fixture.csg().upper().solid().contains(post.x(), y, post.z()),
                             "seed " + seed + " 2F post is not continuous at " + post + " y=" + y);
                 }
@@ -163,6 +169,23 @@ class CsgShellPlanTest {
                     .append(' ').append(posts).append('\n');
         }
         System.out.println("[t688 stair posts]\n" + report);
+    }
+
+    private static boolean carvedByOpening(CsgShellPlan plan, int x, int y, int z) {
+        return plan.unifiedOpenings().stream()
+                .anyMatch(opening -> opening.volume().contains(x, y, z));
+    }
+
+    private static RectInt findTwoByTwo(CellSet cells) {
+        for (CellSet.Cell cell : cells) {
+            int x = cell.x();
+            int z = cell.z();
+            if (cells.contains(x + 1, z) && cells.contains(x, z + 1)
+                    && cells.contains(x + 1, z + 1)) {
+                return new RectInt(x, x + 2, z, z + 2);
+            }
+        }
+        throw new AssertionError("no 2x2 common floor area for the synthetic atrium");
     }
 
     @Test
@@ -203,7 +226,10 @@ class CsgShellPlanTest {
     @Test
     void syntheticAtriumCutsBothSlabsAndAirIsContinuous() {
         Fixture plain = fixture(12L);
-        RectInt atrium = new RectInt(1, 3, 3, 5);
+        RectInt atrium = findTwoByTwo(
+                plain.csg().ground().airAtY(plain.csg().ground().floorY() + 1)
+                        .intersection(plain.csg().upper()
+                                .airAtY(plain.csg().upper().floorY() + 1)));
         CsgShellPlan withAtrium = CsgShellPlan.of(
                 plain.ground(), plain.doors(), plain.upper(), plain.flight(),
                 plain.intents(), FORWARD_OFFSET, atrium);

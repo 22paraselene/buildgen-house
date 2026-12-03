@@ -240,9 +240,11 @@ public final class RoofGenerator {
                 if (!touches) {
                     continue;
                 }
-                // A cleaned notch is roof surface, not an outer eave; lowering
-                // it to the wall top would punch a hole through the slope.
-                if (clean.contains(x, z)) {
+                // A cleaned notch is roof surface only when a piece actually
+                // covers it. If the piece budget skipped that column, treating
+                // the cleaned cell as roof leaves a one-cell hole in the ring.
+                if (clean.contains(x, z)
+                        && cells.containsKey(new RoofPlan.Column(x, z))) {
                     continue;
                 }
                 RoofPlan.Column column = new RoofPlan.Column(x, z);
@@ -313,7 +315,8 @@ public final class RoofGenerator {
         retargetValleyFacings(cells);
 
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
-        List<RoofPlan.GableFill> gableFills = gableFills(footprint, cells, pieces, baseY);
+        List<RoofPlan.GableFill> gableFills = gableFills(
+                footprint, cells, pieces, wallTopY);
 
         List<RoofPlan.GableWindow> windows = gableWindows(
                 footprint, cells, pieces, baseY, rootSeed);
@@ -734,59 +737,73 @@ public final class RoofGenerator {
     }
 
     /**
-     * Gable fill follows the final height field of every exterior end face, not
-     * only the fixed ends of the main piece. At an exterior end the fill follows
-     * the final surface; at an interior end it stops below the neighbouring
-     * roof cell, so the wall is closed without rising over another slope.
+     * A gable face is every footprint column that touches the outside. Deriving
+     * the face from piece ends leaves concave notches and diagonal corners open,
+     * and starting above the wall top leaves a one-row slot under the eave.
+     * The final height field is the only authority for the filling top.
      */
     private static List<RoofPlan.GableFill> gableFills(
             CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            List<RoofPlan.Piece> pieces, int baseY) {
+            List<RoofPlan.Piece> pieces, int wallTopY) {
         TreeMap<RoofPlan.Column, Integer> tops = new TreeMap<>();
+        for (CellSet.Cell cell : footprint) {
+            boolean edge = false;
+            for (int dx = -1; dx <= 1 && !edge; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if ((dx != 0 || dz != 0)
+                            && !footprint.contains(cell.x() + dx, cell.z() + dz)) {
+                        edge = true;
+                        break;
+                    }
+                }
+            }
+            if (!edge) {
+                continue;
+            }
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.RoofCell surface = cells.get(column);
+            if (surface == null || surface.y() <= wallTopY) {
+                continue;
+            }
+            tops.put(column, surface.y() - 1);
+        }
+        // An interior end is a visible gable face where a lower wing meets the
+        // main roof. The boundary scan cannot see it because the outward cell is
+        // still footprint. It fills to its own surface too; clamping it to the
+        // lower neighbour is exactly the missing top row the face showed.
         for (RoofPlan.Piece piece : pieces) {
             RectInt rect = piece.rect();
             boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
             int perp0 = alongX ? rect.z0() : rect.x0();
             int perp1 = alongX ? rect.z1() : rect.x1();
             for (int end = 0; end < 2; end++) {
-                boolean low = end == 0;
                 int fixed = alongX
-                        ? (low ? rect.x0() : rect.x1() - 1)
-                        : (low ? rect.z0() : rect.z1() - 1);
-                int outside = low ? fixed - 1 : fixed + 1;
+                        ? (end == 0 ? rect.x0() : rect.x1() - 1)
+                        : (end == 0 ? rect.z0() : rect.z1() - 1);
+                int outside = end == 0 ? fixed - 1 : fixed + 1;
                 for (int v = perp0; v < perp1; v++) {
                     int fixedX = alongX ? fixed : v;
                     int fixedZ = alongX ? v : fixed;
-                    int x = alongX ? outside : v;
-                    int z = alongX ? v : outside;
-                    if (!footprint.contains(fixedX, fixedZ)) {
+                    int outsideX = alongX ? outside : v;
+                    int outsideZ = alongX ? v : outside;
+                    if (!footprint.contains(fixedX, fixedZ)
+                            || !footprint.contains(outsideX, outsideZ)) {
                         continue;
                     }
                     RoofPlan.RoofCell surface = cells.get(
                             new RoofPlan.Column(fixedX, fixedZ));
-                    if (surface == null || surface.y() <= baseY) {
+                    if (surface == null || surface.y() <= wallTopY) {
                         continue;
                     }
-                    int top = surface.y() - 1;
-                    if (footprint.contains(x, z)) {
-                        // Interior end: close the wall up to this face's own
-                        // final surface. A lower neighbouring roof must not
-                        // pull the gable down; the fill is one column beside
-                        // that roof, not inside it.
-                        RoofPlan.RoofCell other = cells.get(new RoofPlan.Column(x, z));
-                        if (other == null) {
-                            continue;
-                        }
-                    }
-                    if (top >= baseY) {
-                        tops.merge(new RoofPlan.Column(fixedX, fixedZ), top, Math::max);
-                    }
+                    tops.merge(new RoofPlan.Column(fixedX, fixedZ),
+                            surface.y() - 1, Math::max);
                 }
             }
         }
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : tops.entrySet()) {
-            fills.add(new RoofPlan.GableFill(entry.getKey(), baseY, entry.getValue()));
+            fills.add(new RoofPlan.GableFill(
+                    entry.getKey(), wallTopY, entry.getValue()));
         }
         return fills;
     }

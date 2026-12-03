@@ -1033,6 +1033,17 @@ class HouseBlockPlannerTest {
                 valleyFacings.add(cell.facing());
             }
         }
+        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
+                : plan.extraCells().entrySet()) {
+            for (RoofPlan.RoofCell cell : entry.getValue()) {
+                String key = entry.getKey().x() + ":" + cell.y() + ":" + entry.getKey().z();
+                BlockIntent intent = placed.get(key);
+                assertNotNull(intent, "missing layered roof intent at " + key);
+                assertTrue(intent.state().property("half").isPresent()
+                                || intent.state().property("type").isPresent(),
+                        "layered roof cell " + key + " must be a stair or slab");
+            }
+        }
         assertTrue(ridges > 0, "the top roof always has a ridge");
         assertTrue(valleys > 0, "the junction must exercise the valley rule");
         assertTrue(valleyFacings.size() >= 2,

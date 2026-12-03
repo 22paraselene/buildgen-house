@@ -119,6 +119,18 @@ class RoofGeneratorTest {
         assertTrue(notchPlan.covers(8, 4));
         assertFalse(notchPlan.cellAt(8, 4).orElseThrow().role()
                 == RoofPlan.Role.FLAT_COVER);
+        for (int[] coordinate : new int[][] {{7, 4}, {8, 3}, {8, 5}, {0, 0}}) {
+            RoofPlan.Column column = new RoofPlan.Column(coordinate[0], coordinate[1]);
+            RoofPlan.GableFill notchFill = notchPlan.gableFills().stream()
+                    .filter(fill -> fill.column().equals(column))
+                    .findFirst().orElseThrow();
+            RoofPlan.RoofCell notchSurface = notchPlan.cellAt(
+                    coordinate[0], coordinate[1]).orElseThrow();
+            assertEquals(WALL_TOP, notchFill.fromY(),
+                    "notch face " + column + " must start at the eave row");
+            assertEquals(notchSurface.y() - 1, notchFill.toY(),
+                    "notch face " + column + " must close to its own slope");
+        }
 
         CellSet protrusion = rect(0, 8, 0, 8).union(rect(8, 9, 4, 5));
         RoofPlan protrusionPlan = plan(protrusion);
@@ -173,7 +185,7 @@ class RoofGeneratorTest {
         RoofPlan.GableFill fill = plan.gableFills().stream()
                 .filter(gable -> gable.column().equals(new RoofPlan.Column(2, 0)))
                 .findFirst().orElseThrow();
-        assertEquals(65, fill.fromY());
+        assertEquals(WALL_TOP, fill.fromY());
         assertEquals(66, fill.toY());
 
         for (int x : new int[] {-1, 5}) {
@@ -197,6 +209,37 @@ class RoofGeneratorTest {
         int wallTop = upper.rooms().floorY() + 4;
         CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
         RoofPlan plan = RoofGenerator.generate(footprint, wallTop, footprint, holes);
+
+        Map<RoofPlan.Column, RoofPlan.GableFill> fills = new HashMap<>();
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            fills.put(fill.column(), fill);
+        }
+        for (CellSet.Cell cell : footprint) {
+            boolean edge = false;
+            for (int dx = -1; dx <= 1 && !edge; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if ((dx != 0 || dz != 0)
+                            && !footprint.contains(cell.x() + dx, cell.z() + dz)) {
+                        edge = true;
+                        break;
+                    }
+                }
+            }
+            if (!edge) {
+                continue;
+            }
+            RoofPlan.RoofCell surface = plan.cellAt(cell.x(), cell.z()).orElseThrow();
+            if (surface.y() <= wallTop) {
+                continue;
+            }
+            RoofPlan.GableFill fill = fills.get(new RoofPlan.Column(cell.x(), cell.z()));
+            assertNotNull(fill, "real seed-12 gable face " + cell.x() + "," + cell.z()
+                    + " must be filled");
+            assertEquals(wallTop, fill.fromY(),
+                    "real seed-12 gable starts at the eave row");
+            assertEquals(surface.y() - 1, fill.toY(),
+                    "real seed-12 gable reaches its own slope");
+        }
 
         BlockIntent lower = null;
         for (RoofPlan.GableFill fill : plan.gableFills()) {
@@ -240,41 +283,40 @@ class RoofGeneratorTest {
         List<CellSet> shapes = List.of(
                 rect(0, 5, 0, 7),
                 rect(0, 10, 0, 6).union(rect(0, 4, 6, 14)),
-                rect(0, 12, 0, 6).union(rect(4, 8, 6, 12)));
+                rect(0, 12, 0, 6).union(rect(4, 8, 6, 12)),
+                rect(0, 9, 0, 9).difference(rect(8, 9, 4, 5)));
         for (CellSet shape : shapes) {
             RoofPlan plan = plan(shape);
             Map<RoofPlan.Column, RoofPlan.GableFill> fills = new HashMap<>();
             for (RoofPlan.GableFill fill : plan.gableFills()) {
                 fills.put(fill.column(), fill);
             }
-            for (RoofPlan.Piece piece : plan.pieces()) {
-                RectInt rect = piece.rect();
-                boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-                int min = alongX ? rect.z0() : rect.x0();
-                int max = alongX ? rect.z1() : rect.x1();
-                for (int end = 0; end < 2; end++) {
-                    int fixed = (end == 0 ? (alongX ? rect.x0() : rect.z0())
-                            : (alongX ? rect.x1() - 1 : rect.z1() - 1));
-                    int outside = end == 0 ? fixed - 1 : fixed + 1;
-                    for (int across = min; across < max; across++) {
-                        int x = alongX ? fixed : across;
-                        int z = alongX ? across : fixed;
-                        int outwardX = alongX ? outside : x;
-                        int outwardZ = alongX ? z : outside;
-                        if (plan.footprint().contains(outwardX, outwardZ)) {
-                            continue;
+            for (CellSet.Cell cell : plan.footprint()) {
+                boolean edge = false;
+                for (int dx = -1; dx <= 1 && !edge; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if ((dx != 0 || dz != 0)
+                                && !plan.footprint().contains(cell.x() + dx, cell.z() + dz)) {
+                            edge = true;
+                            break;
                         }
-                        RoofPlan.RoofCell surface = plan.cellAt(x, z).orElseThrow();
-                        if (surface.y() <= plan.baseY()) {
-                            continue;
-                        }
-                        RoofPlan.GableFill fill = fills.get(new RoofPlan.Column(x, z));
-                        assertNotNull(fill, "gable end " + x + "," + z + " must be filled");
-                        assertEquals(plan.baseY(), fill.fromY());
-                        assertEquals(surface.y() - 1, fill.toY(),
-                                "gable " + x + "," + z + " must stop under its final surface");
                     }
                 }
+                if (!edge) {
+                    continue;
+                }
+                RoofPlan.RoofCell surface = plan.cellAt(cell.x(), cell.z()).orElseThrow();
+                if (surface.y() <= WALL_TOP) {
+                    continue;
+                }
+                RoofPlan.GableFill fill = fills.get(new RoofPlan.Column(cell.x(), cell.z()));
+                assertNotNull(fill, "gable face " + cell.x() + "," + cell.z()
+                        + " must be filled, including concave notch and diagonal corners");
+                assertEquals(WALL_TOP, fill.fromY(),
+                        "gable " + cell.x() + "," + cell.z() + " must start at the eave row");
+                assertEquals(surface.y() - 1, fill.toY(),
+                        "gable " + cell.x() + "," + cell.z()
+                                + " must stop under its final surface");
             }
         }
     }
@@ -434,6 +476,39 @@ class RoofGeneratorTest {
             if (cell.role() == RoofPlan.Role.EAVE) {
                 assertEquals(WALL_TOP, cell.y(),
                         "outer eave " + entry.getKey() + " must stay on the wall top");
+            }
+        }
+    }
+
+    @Test
+    void outerEaveHasNoIsolatedSingleCellStair() {
+        for (CellSet shape : List.of(
+                rect(0, 10, 0, 6).union(rect(0, 4, 6, 14)),
+                rect(0, 9, 0, 9).difference(rect(8, 9, 4, 5)),
+                rect(0, 12, 0, 6).union(rect(4, 8, 6, 12)))) {
+            RoofPlan plan = plan(shape);
+            for (RoofPlan.Column column : plan.cells().keySet()) {
+                if (shape.contains(column.x(), column.z())) {
+                    continue;
+                }
+                RoofPlan.RoofCell cell = plan.cells().get(column);
+                assertTrue(cell.role() == RoofPlan.Role.EAVE
+                                || cell.role() == RoofPlan.Role.GABLE_OVERHANG
+                                || cell.role() == RoofPlan.Role.RIDGE_OVERHANG,
+                        "outer contour " + column + " has role " + cell.role());
+                boolean supported = false;
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    RoofPlan.Column neighbour = new RoofPlan.Column(
+                            column.x() + side.getStepX(),
+                            column.z() + side.getStepZ());
+                    RoofPlan.RoofCell adjacent = plan.cells().get(neighbour);
+                    if (adjacent != null && adjacent.y() >= cell.y() - 1) {
+                        supported = true;
+                        break;
+                    }
+                }
+                assertTrue(supported,
+                        "outer eave " + column + " is an isolated single-cell stair");
             }
         }
     }

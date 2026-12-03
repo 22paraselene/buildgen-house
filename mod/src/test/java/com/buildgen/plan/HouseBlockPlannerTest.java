@@ -1063,11 +1063,8 @@ class HouseBlockPlannerTest {
                 atColumn.add(intent.pos().y() + FLOOR_Y);
             }
         }
-        assertTrue(atColumn.containsAll(List.of(65, 64)),
-                "the high gable overhang and the low eave must both be placed, got "
-                        + atColumn);
-        assertEquals(2, atColumn.size(),
-                "one intent per visible height at the same x/z, no duplicates");
+        assertEquals(List.of(65), atColumn,
+                "a gable end must not gain a wall-top eave ring, got " + atColumn);
 
         List<Integer> ridgeColumn = new ArrayList<>();
         for (BlockIntent intent : out) {
@@ -1076,10 +1073,23 @@ class HouseBlockPlannerTest {
                 ridgeColumn.add(intent.pos().y() + FLOOR_Y);
             }
         }
-        assertTrue(ridgeColumn.containsAll(List.of(67, 64)),
-                "the ridge overhang and the wall-top eave must both be placed, got "
-                        + ridgeColumn);
-        assertEquals(2, ridgeColumn.size(), "no duplicate at the ridge overhang");
+        assertEquals(List.of(67), ridgeColumn,
+                "a ridge end keeps only its overhang, got " + ridgeColumn);
+
+        List<Integer> stackedColumn = new ArrayList<>();
+        for (BlockIntent intent : out) {
+            if (intent.pos().right() == 5
+                    && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == 4
+                    && intent.owner().equals("roof")
+                    && (intent.state().id().equals(PALETTE.roofStairs().id())
+                    || intent.state().id().equals(PALETTE.roofSlab().id()))) {
+                stackedColumn.add(intent.pos().y() + FLOOR_Y);
+            }
+        }
+        stackedColumn.sort(null);
+        assertEquals(List.of(66, 67), stackedColumn,
+                "a stacked edge must show its low slope and high eave, got "
+                        + stackedColumn);
     }
 
     @Test

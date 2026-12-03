@@ -83,13 +83,18 @@ public record RoofPlan(
 
     /** Whether a gable-fill cell at this column and row is replaced by a window. */
     public boolean isWindow(Column column, int y) {
+        return windowAt(column, y).isPresent();
+    }
+
+    /** The gable window replacing this fill cell, if any. */
+    public Optional<GableWindow> windowAt(Column column, int y) {
         for (GableWindow window : windows) {
             if (window.fromY() <= y && y < window.fromY() + window.height()
                     && window.cells().contains(column)) {
-                return true;
+                return Optional.of(window);
             }
         }
-        return false;
+        return Optional.empty();
     }
 
     /** Original projection columns that have no legal roof at or above the base. */
@@ -113,11 +118,15 @@ public record RoofPlan(
     }
 
     /** A centred, deterministic window cut into one exterior gable end. */
-    public record GableWindow(List<Column> cells, int fromY, int height) {
+    public record GableWindow(
+            List<Column> cells, int fromY, int height, RidgeAxis wallAxis) {
         public GableWindow {
             cells = List.copyOf(cells);
             if (cells.isEmpty()) {
                 throw new IllegalArgumentException("empty gable window");
+            }
+            if (wallAxis == null) {
+                throw new IllegalArgumentException("gable window needs a wall axis");
             }
             if (fromY < -2048 || height < 1) {
                 throw new IllegalArgumentException("invalid gable window: " + fromY + "+" + height);

@@ -12,7 +12,6 @@ import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -179,8 +178,8 @@ class RoofGeneratorTest {
 
         for (int x : new int[] {-1, 5}) {
             RoofPlan.RoofCell corner = plan.cellAt(x, -1).orElseThrow();
-            assertEquals(RoofPlan.Role.GABLE_OVERHANG, corner.role(),
-                    "the outermost eave row at the gable end must overhang at x=" + x);
+            assertEquals(RoofPlan.Role.EAVE, corner.role(),
+                    "the gable end must not wrap a horizontal overhang ring at x=" + x);
             assertEquals(64, corner.y(),
                     "the corner keeps the eave row height at x=" + x);
         }
@@ -288,13 +287,20 @@ class RoofGeneratorTest {
                 .filter(cell -> cell.role() == RoofPlan.Role.VALLEY)
                 .toList();
         assertFalse(valleys.isEmpty(), "the L junction must produce a valley");
-        Set<Direction> facings = new HashSet<>();
         for (RoofPlan.RoofCell valley : valleys) {
             assertNotNull(valley.facing(), "a valley stair needs one explicit slope facing");
-            facings.add(valley.facing());
         }
-        assertTrue(facings.size() >= 2,
-                "the valley must take a facing from each slope, not one repeated direction");
+        for (RoofPlan.RoofCell valley : valleys) {
+            RoofPlan.Column column = plan.cells().entrySet().stream()
+                    .filter(entry -> entry.getValue() == valley)
+                    .map(Map.Entry::getKey)
+                    .findFirst().orElseThrow();
+            RoofPlan.RoofCell neighbour = plan.cellAt(
+                    column.x() + valley.facing().getStepX(),
+                    column.z() + valley.facing().getStepZ()).orElse(null);
+            assertTrue(neighbour != null && neighbour.y() > valley.y(),
+                    "a valley stair must rise toward its higher neighbour");
+        }
     }
 
     @Test
@@ -462,8 +468,8 @@ class RoofGeneratorTest {
         assertEquals(1, oddWindow.cells().size(),
                 "an odd-width gable gets one centred window");
         assertEquals(new RoofPlan.Column(0, 4), oddWindow.cells().get(0));
-        assertEquals(odd.baseY(), oddWindow.fromY(),
-                "a wide gable drops the window two rows to fit the pane");
+        assertEquals(odd.baseY() + 2, oddWindow.fromY(),
+                "a wide gable keeps two clear rows below the pane");
         assertEquals(2, oddWindow.height());
 
         CellSet evenShape = rect(0, 10, 0, 10);
@@ -482,9 +488,19 @@ class RoofGeneratorTest {
         MaterialPalette palette = new PlainsStyleProfile().palette();
         for (RoofPlan.Column column : oddWindow.cells()) {
             for (int y = oddWindow.fromY(); y < oddWindow.fromY() + oddWindow.height(); y++) {
-                assertEquals("minecraft:glass_pane",
-                        at(placed, column.x(), y - WALL_TOP, column.z()).state().id(),
+                BlockIntent pane = at(placed, column.x(), y - WALL_TOP, column.z());
+                assertEquals("minecraft:glass_pane", pane.state().id(),
                         "window cell must use a glass pane");
+                Map<String, String> props = pane.state().properties();
+                if (oddWindow.wallAxis() == RoofPlan.RidgeAxis.X) {
+                    assertEquals("true", props.get("north"));
+                    assertEquals("true", props.get("south"));
+                    assertEquals("false", props.get("east"));
+                } else {
+                    assertEquals("true", props.get("east"));
+                    assertEquals("true", props.get("west"));
+                    assertEquals("false", props.get("north"));
+                }
             }
         }
     }
@@ -544,9 +560,9 @@ class RoofGeneratorTest {
         assertEquals("9ebf481a91a75f5a480eb82a0b1af14040ccd80afb29fdc0ba1f24eba6a51761",
                 sha(canonicalPieces(overlapPlan)),
                 "extra eave layers must not alter the wing pieces or domains");
-        assertEquals("1471e186a0945b0b18b0e297676f31b6a3f58c3ab0a69b7c5a4088cc662bf7ee",
+        assertEquals("88cb9536c633daafee5f26606a8ae48b46c23744bd67b01c7e50262c3f095aa3",
                 sha(canonicalTopCells(overlapPlan)),
-                "extra eave layers must not alter the highest face per column");
+                "removing the gable-base ring is the only top-face change");
         for (RoofPlan.Column column : overlapPlan.cells().keySet()) {
             assertTrue(overlapPlan.layersAt(column.x(), column.z()).contains(
                             overlapPlan.cells().get(column)),
@@ -558,22 +574,23 @@ class RoofGeneratorTest {
         assertEquals("243e92a68fdc146aa9096adbd96318c72c2efead46dafb6688c0723f5cf7d0a7",
                 sha(canonicalPieces(crossingPlan)),
                 "cross pieces must keep their exact domains");
-        assertEquals("604f192ef9e84d2723d71825db2f0433e854151d6d28ad7e98f7a0df674ef4c6",
+        assertEquals("03d602c83e94dfc538b032c73d09bae52cc49b5bcf3684d49cbc47dcfb857cc4",
                 sha(canonicalTopCells(crossingPlan)),
-                "cross top faces must stay unchanged");
+                "only the removed gable-base ring may change top faces");
     }
 
     @Test
-    void lowerEaveLayersAppearWhereOneRoofStacksOverAnother() {
+    void stackedEaveLayersAppearAtTheirOwnSurfaceAndNoGableRingRemains() {
         RoofPlan plan = plan(rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)));
-        assertEquals(List.of(65, 64), plan.layersAt(-1, 0).stream()
+        assertEquals(List.of(65), plan.layersAt(-1, 0).stream()
                         .map(RoofPlan.RoofCell::y).toList(),
-                "the low wall-top eave must stay under the high gable overhang");
-        assertEquals(List.of(67, 64), plan.layersAt(-1, 2).stream()
+                "a gable end must not gain a wall-top eave ring under its overhang");
+        assertEquals(List.of(67), plan.layersAt(-1, 2).stream()
                         .map(RoofPlan.RoofCell::y).toList(),
-                "the ridge overhang keeps its own layer and gains the low eave");
-        assertFalse(plan.eaveCells().contains(-1, 0),
-                "the lower layer is an extra, not the highest eave");
+                "a ridge end keeps only its own overhang layer");
+        assertEquals(List.of(66, 67), plan.layersAt(5, 4).stream()
+                        .map(RoofPlan.RoofCell::y).toList(),
+                "a stacked interior edge keeps the lower slope and adds the high eave");
     }
 
     @Test
@@ -598,8 +615,8 @@ class RoofGeneratorTest {
 
     @Test
     void wideGablesDropThePaneTwoRowsAndNarrowGablesOnlyOne() {
-        assertEquals(65, RoofGenerator.gableWindowFromY(65, 8));
-        assertEquals(65, RoofGenerator.gableWindowFromY(65, 6));
+        assertEquals(67, RoofGenerator.gableWindowFromY(65, 8));
+        assertEquals(67, RoofGenerator.gableWindowFromY(65, 6));
         assertEquals(66, RoofGenerator.gableWindowFromY(65, 5));
         assertEquals(66, RoofGenerator.gableWindowFromY(65, 3));
     }

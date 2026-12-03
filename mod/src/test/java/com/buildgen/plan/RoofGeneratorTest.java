@@ -2,12 +2,16 @@ package com.buildgen.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
@@ -66,14 +70,26 @@ class RoofGeneratorTest {
         assertTrue(plan.pieces().stream().anyMatch(piece -> piece.role() == RoofPlan.PieceRole.WING));
         RoofPlan.RoofCell wingTop = plan.cellAt(1, 13).orElseThrow();
         assertEquals(66, wingTop.y());
-        RoofPlan.RoofCell wingProtrusion = plan.protrusionAt(1, 14).orElseThrow();
-        assertEquals(66, wingProtrusion.y(), "the wing top tile keeps the wing ridge height");
-        assertEquals(Direction.SOUTH, wingProtrusion.facing(),
-                "the wing top tile points out of its own gable");
-        assertEquals(wingTop.y(), wingProtrusion.y(),
-                "the wing protrusion is supported by the wing ridge tile");
-        assertTrue(plan.protrusionAt(1, 5).isEmpty(),
-                "the wing end inside the main roof must not receive a gable protrusion");
+        RoofPlan.RoofCell wingOverhang = plan.cellAt(1, 14).orElseThrow();
+        assertEquals(66, wingOverhang.y(), "the wing slope keeps its height over the gable");
+        assertEquals(RoofPlan.Role.GABLE_OVERHANG, wingOverhang.role(),
+                "the gable gets a slope overhang, not a decorative protrusion");
+        assertEquals(wingTop.y(), wingOverhang.y(),
+                "the overhang is continuous with the last slope cell");
+        assertEquals(wingTop.facing(), wingOverhang.facing(),
+                "the wing overhang keeps the wing slope facing");
+        for (int x = 0; x < 4; x++) {
+            RoofPlan.RoofCell inside = plan.cellAt(x, 13).orElseThrow();
+            RoofPlan.RoofCell outside = plan.cellAt(x, 14).orElseThrow();
+            assertEquals(RoofPlan.Role.GABLE_OVERHANG, outside.role(),
+                    "the whole gable end at x=" + x + " must overhang, not one stair ring");
+            assertEquals(inside.y(), outside.y(),
+                    "the gable overhang at x=" + x + " must continue the slope height");
+            assertEquals(inside.facing(), outside.facing());
+        }
+        assertNotEquals(RoofPlan.Role.GABLE_OVERHANG,
+                plan.cellAt(1, 5).orElseThrow().role(),
+                "the wing end inside the main roof must not extend into the main slope");
         assertTrue(plan.coverageHoles().isEmpty());
         for (CellSet.Cell cell : l) {
             assertTrue(plan.covers(cell.x(), cell.z()));
@@ -135,26 +151,98 @@ class RoofGeneratorTest {
     }
 
     @Test
-    void gableTopProtrudesOneCellAtTheRidgeHeight() {
+    void gableSlopeOverhangsOneCellAndNoDecorativeCapRemains() {
         RoofPlan plan = plan(rect(0, 5, 0, 7));
         RoofPlan.RoofCell top = plan.cellAt(2, 6).orElseThrow();
         assertEquals(67, top.y());
         assertEquals(RoofPlan.Role.RIDGE, top.role());
 
-        RoofPlan.RoofCell protrusion = plan.protrusionAt(2, 7).orElseThrow();
-        assertEquals(67, protrusion.y(), "the top tile keeps the ridge height");
-        assertEquals(RoofPlan.Role.GABLE_PROTRUSION, protrusion.role());
-        assertEquals(top.y(), protrusion.y(), "the protrusion is supported by the top gable tile");
-        assertEquals(Direction.SOUTH, protrusion.facing(),
-                "the top tile points out of the gable");
-        assertTrue(plan.cellAt(2, 7).orElseThrow().y() == WALL_TOP,
-                "the eave below the protrusion still sits on the wall top");
+        RoofPlan.RoofCell overhang = plan.cellAt(2, 7).orElseThrow();
+        assertEquals(67, overhang.y(), "the gable overhang keeps the inside slope height");
+        assertEquals(RoofPlan.Role.GABLE_OVERHANG, overhang.role(),
+                "the gable end is closed by the slope, not a protrusion cap");
+        assertEquals(top.y(), overhang.y(),
+                "the overhang continues the last inside slope cell");
+        assertEquals(top.facing(), overhang.facing(),
+                "the overhang keeps the inside slope facing");
 
         RoofPlan.GableFill fill = plan.gableFills().stream()
                 .filter(gable -> gable.column().equals(new RoofPlan.Column(2, 0)))
                 .findFirst().orElseThrow();
         assertEquals(65, fill.fromY());
         assertEquals(66, fill.toY());
+    }
+
+    @Test
+    void atticFloorIsContinuousAndKeepsStairHolesOpen() {
+        CellSet footprint = rect(0, 5, 0, 7);
+        CellSet holes = rect(2, 3, 3, 4);
+        RoofPlan plan = RoofGenerator.generate(footprint, WALL_TOP, footprint, holes);
+        assertEquals(footprint.difference(holes), plan.atticFloor());
+        assertEquals(34, plan.atticFloor().size());
+        assertFalse(plan.atticFloor().contains(2, 3));
+        assertEquals(65, plan.baseY(), "attic floor level is immediately above the wall top");
+    }
+
+    @Test
+    void everyExteriorGableEndFillsToItsOwnSurface() {
+        List<CellSet> shapes = List.of(
+                rect(0, 5, 0, 7),
+                rect(0, 10, 0, 6).union(rect(0, 4, 6, 14)),
+                rect(0, 12, 0, 6).union(rect(4, 8, 6, 12)));
+        for (CellSet shape : shapes) {
+            RoofPlan plan = plan(shape);
+            Map<RoofPlan.Column, RoofPlan.GableFill> fills = new HashMap<>();
+            for (RoofPlan.GableFill fill : plan.gableFills()) {
+                fills.put(fill.column(), fill);
+            }
+            for (RoofPlan.Piece piece : plan.pieces()) {
+                RectInt rect = piece.rect();
+                boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+                int min = alongX ? rect.z0() : rect.x0();
+                int max = alongX ? rect.z1() : rect.x1();
+                for (int end = 0; end < 2; end++) {
+                    int fixed = (end == 0 ? (alongX ? rect.x0() : rect.z0())
+                            : (alongX ? rect.x1() - 1 : rect.z1() - 1));
+                    int outside = end == 0 ? fixed - 1 : fixed + 1;
+                    for (int across = min; across < max; across++) {
+                        int x = alongX ? fixed : across;
+                        int z = alongX ? across : fixed;
+                        int outwardX = alongX ? outside : x;
+                        int outwardZ = alongX ? z : outside;
+                        if (plan.footprint().contains(outwardX, outwardZ)) {
+                            continue;
+                        }
+                        RoofPlan.RoofCell surface = plan.cellAt(x, z).orElseThrow();
+                        if (surface.y() <= plan.baseY()) {
+                            continue;
+                        }
+                        RoofPlan.GableFill fill = fills.get(new RoofPlan.Column(x, z));
+                        assertNotNull(fill, "gable end " + x + "," + z + " must be filled");
+                        assertEquals(plan.baseY(), fill.fromY());
+                        assertEquals(surface.y() - 1, fill.toY(),
+                                "gable " + x + "," + z + " must stop under its final surface");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void valleyColumnsKeepARealSlopeFacing() {
+        CellSet l = rect(0, 10, 0, 6).union(rect(0, 4, 6, 14));
+        RoofPlan plan = plan(l);
+        List<RoofPlan.RoofCell> valleys = plan.cells().values().stream()
+                .filter(cell -> cell.role() == RoofPlan.Role.VALLEY)
+                .toList();
+        assertFalse(valleys.isEmpty(), "the L junction must produce a valley");
+        Set<Direction> facings = new HashSet<>();
+        for (RoofPlan.RoofCell valley : valleys) {
+            assertNotNull(valley.facing(), "a valley stair needs one explicit slope facing");
+            facings.add(valley.facing());
+        }
+        assertTrue(facings.size() >= 2,
+                "the valley must take a facing from each slope, not one repeated direction");
     }
 
     @Test

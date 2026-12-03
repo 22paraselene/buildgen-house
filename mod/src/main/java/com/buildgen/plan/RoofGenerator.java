@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.core.Direction;
 
@@ -39,11 +38,25 @@ public final class RoofGenerator {
     }
 
     public static RoofPlan generate(CellSet footprint, int wallTopY) {
+        return generate(footprint, wallTopY, footprint, CellSet.of());
+    }
+
+    /**
+     * @param atticArea columns that receive the attic floor; production passes
+     *                  the top structural projection, tests usually pass the
+     *                  roof footprint
+     * @param atticHoles stair shafts, voids and center columns that must stay
+     *                   open through the attic floor
+     */
+    public static RoofPlan generate(
+            CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles) {
         Objects.requireNonNull(footprint, "footprint");
+        Objects.requireNonNull(atticArea, "atticArea");
+        Objects.requireNonNull(atticHoles, "atticHoles");
         int baseY = wallTopY + 1;
         if (footprint.isEmpty()) {
             return new RoofPlan(footprint, wallTopY, List.of(),
-                    Map.of(), CellSet.of(), CellSet.of(), List.of(), Map.of());
+                    Map.of(), CellSet.of(), CellSet.of(), CellSet.of(), List.of());
         }
 
         CellSet clean = clean(footprint);
@@ -70,11 +83,12 @@ public final class RoofGenerator {
                 }
             }
         }
-        return assemble(footprint, wallTopY, pieces);
+        return assemble(footprint, wallTopY, pieces, atticArea, atticHoles);
     }
 
     private static RoofPlan assemble(
-            CellSet footprint, int wallTopY, List<RoofPlan.Piece> pieces) {
+            CellSet footprint, int wallTopY, List<RoofPlan.Piece> pieces,
+            CellSet atticArea, CellSet atticHoles) {
         int baseY = wallTopY + 1;
         TreeMap<RoofPlan.Column, List<RoofPlan.Piece>> contributions = new TreeMap<>();
         for (RoofPlan.Piece piece : pieces) {
@@ -91,30 +105,32 @@ public final class RoofGenerator {
         for (Map.Entry<RoofPlan.Column, List<RoofPlan.Piece>> entry : contributions.entrySet()) {
             RoofPlan.Column column = entry.getKey();
             int bestY = Integer.MIN_VALUE;
-            int owners = 0;
-            RoofPlan.Piece best = null;
+            List<RoofPlan.Piece> ownersAtBest = new ArrayList<>();
             for (RoofPlan.Piece piece : entry.getValue()) {
                 int y = piece.heightAt(column.x(), column.z()).orElseThrow();
                 if (y > bestY) {
                     bestY = y;
-                    best = piece;
-                    owners = 1;
+                    ownersAtBest.clear();
+                    ownersAtBest.add(piece);
                 } else if (y == bestY) {
-                    owners++;
+                    ownersAtBest.add(piece);
                 }
             }
+            int ties = ownersAtBest.size();
+            RoofPlan.Piece best = ownersAtBest.get(
+                    Math.floorMod(column.x() + column.z(), ties));
             RoofPlan.Role role;
             if (!footprint.contains(column.x(), column.z())) {
                 role = RoofPlan.Role.EAVE;
-            } else if (owners > 1) {
+            } else if (ties > 1) {
                 role = RoofPlan.Role.VALLEY;
-            } else if (best != null && best.isRidge(column.x(), column.z())) {
+            } else if (best.isRidge(column.x(), column.z())) {
                 role = RoofPlan.Role.RIDGE;
             } else {
                 role = RoofPlan.Role.SLOPE;
             }
             cells.put(column, new RoofPlan.RoofCell(bestY, role, best,
-                    best == null ? null : best.slopeFacing(column.x(), column.z())));
+                    best.slopeFacing(column.x(), column.z())));
         }
 
         CellSet.Builder eaveBuilder = CellSet.builder();
@@ -131,6 +147,12 @@ public final class RoofGenerator {
             }
         }
 
+        CellSet.Builder overhangBuilder = CellSet.builder();
+        for (RoofPlan.Piece piece : pieces) {
+            addGableOverhang(piece, footprint, cells, overhangBuilder);
+        }
+        CellSet overhang = overhangBuilder.build();
+
         CellSet.Builder flatBuilder = CellSet.builder();
         for (CellSet.Cell cell : footprint) {
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
@@ -143,25 +165,97 @@ public final class RoofGenerator {
             }
         }
 
-        List<RoofPlan.GableFill> gableFills = new ArrayList<>();
-        for (CellSet.Cell cell : footprint) {
-            if (!isBoundary(footprint, cell.x(), cell.z())) {
-                continue;
-            }
-            RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(cell.x(), cell.z()));
-            if (surface != null && surface.y() > baseY) {
-                gableFills.add(new RoofPlan.GableFill(
-                        new RoofPlan.Column(cell.x(), cell.z()), baseY, surface.y() - 1));
-            }
-        }
-
-        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> protrusions = new TreeMap<>();
-        for (RoofPlan.Piece piece : pieces) {
-            addGableProtrusions(piece, footprint, cells, protrusions);
-        }
+        CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
+        List<RoofPlan.GableFill> gableFills = gableFills(footprint, cells, pieces, baseY);
 
         return new RoofPlan(footprint, wallTopY, pieces, cells,
-                eaveBuilder.build(), flatBuilder.build(), gableFills, protrusions);
+                eaveBuilder.build().difference(overhang), flatBuilder.build(),
+                atticFloor, gableFills);
+    }
+
+    /**
+     * Extends the final slope surface one cell past each exterior gable end.
+     * This is the tile overhang itself, not a separate ridge cap or a stair
+     * ring: every outside cell keeps the height and facing of its inside
+     * neighbour, so the overhang is supported and continuous.
+     */
+    private static void addGableOverhang(
+            RoofPlan.Piece piece, CellSet footprint,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            CellSet.Builder overhang) {
+        RectInt rect = piece.rect();
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        int perp0 = alongX ? rect.z0() : rect.x0();
+        int perp1 = alongX ? rect.z1() : rect.x1();
+        for (int end = 0; end < 2; end++) {
+            boolean low = end == 0;
+            int fixed = alongX
+                    ? (low ? rect.x0() : rect.x1() - 1)
+                    : (low ? rect.z0() : rect.z1() - 1);
+            int outside = low ? fixed - 1 : fixed + 1;
+            for (int v = perp0; v < perp1; v++) {
+                int fixedX = alongX ? fixed : v;
+                int fixedZ = alongX ? v : fixed;
+                int x = alongX ? outside : v;
+                int z = alongX ? v : outside;
+                if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)) {
+                    continue;
+                }
+                RoofPlan.RoofCell inside = cells.get(new RoofPlan.Column(fixedX, fixedZ));
+                if (inside == null || inside.y() < piece.baseY()) {
+                    continue;
+                }
+                cells.put(new RoofPlan.Column(x, z), new RoofPlan.RoofCell(
+                        inside.y(), RoofPlan.Role.GABLE_OVERHANG,
+                        inside.owner(), inside.facing()));
+                overhang.add(new RectInt(x, x + 1, z, z + 1));
+            }
+        }
+    }
+
+    /**
+     * Gable fill follows the final height field of every exterior end face, not
+     * only the fixed ends of the main piece. The outward neighbour must be
+     * outside the footprint; otherwise the end is an internal junction and the
+     * wing slope already closes it.
+     */
+    private static List<RoofPlan.GableFill> gableFills(
+            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces, int baseY) {
+        TreeMap<RoofPlan.Column, Integer> tops = new TreeMap<>();
+        for (RoofPlan.Piece piece : pieces) {
+            RectInt rect = piece.rect();
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int perp0 = alongX ? rect.z0() : rect.x0();
+            int perp1 = alongX ? rect.z1() : rect.x1();
+            for (int end = 0; end < 2; end++) {
+                boolean low = end == 0;
+                int fixed = alongX
+                        ? (low ? rect.x0() : rect.x1() - 1)
+                        : (low ? rect.z0() : rect.z1() - 1);
+                int outside = low ? fixed - 1 : fixed + 1;
+                for (int v = perp0; v < perp1; v++) {
+                    int fixedX = alongX ? fixed : v;
+                    int fixedZ = alongX ? v : fixed;
+                    int x = alongX ? outside : v;
+                    int z = alongX ? v : outside;
+                    if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)) {
+                        continue;
+                    }
+                    RoofPlan.RoofCell surface = cells.get(
+                            new RoofPlan.Column(fixedX, fixedZ));
+                    if (surface != null && surface.y() > baseY) {
+                        tops.merge(new RoofPlan.Column(fixedX, fixedZ),
+                                surface.y() - 1, Math::max);
+                    }
+                }
+            }
+        }
+        List<RoofPlan.GableFill> fills = new ArrayList<>();
+        for (Map.Entry<RoofPlan.Column, Integer> entry : tops.entrySet()) {
+            fills.add(new RoofPlan.GableFill(entry.getKey(), baseY, entry.getValue()));
+        }
+        return fills;
     }
 
     private static RoofPlan.Piece wing(
@@ -250,64 +344,6 @@ public final class RoofGenerator {
     private static boolean adjacent(RectInt rect, List<RoofPlan.Piece> pieces) {
         for (RoofPlan.Piece piece : pieces) {
             if (rect.expand(1).intersects(piece.rect())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void addGableProtrusions(
-            RoofPlan.Piece piece, CellSet footprint,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> protrusions) {
-        RectInt rect = piece.rect();
-        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-        int ridgeV = ridgeCoordinate(rect, piece);
-        for (int end = 0; end < 2; end++) {
-            boolean low = end == 0;
-            int fixed = alongX
-                    ? (low ? rect.x0() : rect.x1() - 1)
-                    : (low ? rect.z0() : rect.z1() - 1);
-            int outside = low ? fixed - 1 : fixed + 1;
-            int fixedX = alongX ? fixed : ridgeV;
-            int fixedZ = alongX ? ridgeV : fixed;
-            int x = alongX ? outside : ridgeV;
-            int z = alongX ? ridgeV : outside;
-            RoofPlan.Column column = new RoofPlan.Column(x, z);
-            RoofPlan.RoofCell existing = cells.get(new RoofPlan.Column(fixedX, fixedZ));
-            if (!footprint.contains(fixedX, fixedZ) || footprint.contains(x, z)
-                    || existing == null || existing.owner() != piece
-                    || existing.y() != piece.ridgeY()
-                    || protrusions.containsKey(column)) {
-                continue;
-            }
-            Direction outward = alongX
-                    ? (low ? Direction.WEST : Direction.EAST)
-                    : (low ? Direction.NORTH : Direction.SOUTH);
-            protrusions.put(column, new RoofPlan.RoofCell(piece.ridgeY(),
-                    RoofPlan.Role.GABLE_PROTRUSION, piece, outward));
-        }
-    }
-
-    private static int ridgeCoordinate(RectInt rect, RoofPlan.Piece piece) {
-        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-        int v0 = alongX ? rect.z0() : rect.x0();
-        int v1 = alongX ? rect.z1() : rect.x1();
-        int best = v0;
-        double bestDistance = Double.MAX_VALUE;
-        for (int v = v0; v < v1; v++) {
-            double distance = Math.abs(v - piece.ridgeLine());
-            if (distance < bestDistance - 1e-9) {
-                bestDistance = distance;
-                best = v;
-            }
-        }
-        return best;
-    }
-
-    private static boolean isBoundary(CellSet footprint, int x, int z) {
-        for (Direction side : SIDES) {
-            if (!footprint.contains(x + side.getStepX(), z + side.getStepZ())) {
                 return true;
             }
         }
@@ -430,12 +466,4 @@ public final class RoofGenerator {
         return rect.width() >= rect.height() ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
     }
 
-    static Set<RoofPlan.Column> columns(RectInt rect) {
-        return Set.copyOf(CellSet.of(rect).rectangles().stream()
-                .flatMap(r -> java.util.stream.IntStream.range(r.z0(), r.z1())
-                        .boxed()
-                        .flatMap(z -> java.util.stream.IntStream.range(r.x0(), r.x1())
-                                .mapToObj(x -> new RoofPlan.Column(x, z))))
-                .toList());
     }
-}

@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
@@ -912,6 +913,100 @@ class HouseBlockPlannerTest {
                 assertEquals(TreadHalf.TOP, flight.treads().get(9).half());
             }
         }
+    }
+
+    private static RoofPlan upperRoofPlan(TwoStorey two) {
+        UpperFloorPlan upper = two.upper();
+        int roofY = upper.rooms().floorY() + 5;
+        List<RectInt> postRects = new ArrayList<>();
+        for (BlockIntent intent : owner(two.intents(), "corner.post.upper")) {
+            int x = intent.pos().right();
+            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            postRects.add(new RectInt(x, x + 1, z, z + 1));
+        }
+        CellSet posts = CellSet.of(postRects.toArray(RectInt[]::new));
+        CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
+        return HouseBlockPlanner.topRoofPlan(
+                two.upperShell().structuralCells(), posts, roofY, holes);
+    }
+
+    @Test
+    void atticFloorCoversEveryUpperColumnExceptTheStairVoid() {
+        TwoStorey two = twoStorey(StairKind.STRAIGHT);
+        int floorY = two.ground().floor().floorY();
+        int roofY = two.upper().rooms().floorY() + 5;
+        CellSet holes = two.upper().stairShaftOpeningCells()
+                .union(two.upper().centerColumn());
+        CellSet expected = two.upperShell().structuralCells().difference(holes);
+
+        List<BlockIntent> attic = owner(two.intents(), "roof.upper.attic");
+        Set<Long> atticColumns = planColumnsOf(two.intents(), "roof.upper.attic");
+        assertFalse(attic.isEmpty(), "the attic must get a real floor");
+        assertEquals(columns(expected), atticColumns,
+                "every covered 2F column needs exactly one attic floor cell");
+        for (BlockIntent intent : attic) {
+            assertEquals(roofY, intent.pos().y() + floorY,
+                    "the attic floor must sit immediately above the wall top");
+            assertEquals("bottom",
+                    intent.state().property("type").orElse(""),
+                    "the attic floor must be a slab, not a full block");
+        }
+        for (CellSet.Cell hole : holes) {
+            assertFalse(atticColumns.contains(key(hole.x(), hole.z())),
+                    "the stair void at " + hole.x() + "," + hole.z()
+                            + " must stay open through the attic floor");
+        }
+    }
+
+    @Test
+    void roofSurfaceRidgeAndValleyNeverFallBackToFullBlocks() {
+        TwoStorey two = twoStorey(StairKind.STRAIGHT);
+        int floorY = two.ground().floor().floorY();
+        RoofPlan plan = upperRoofPlan(two);
+        Map<String, BlockIntent> placed = new HashMap<>();
+        for (BlockIntent intent : two.intents()) {
+            if (!intent.owner().startsWith("roof.upper")) {
+                continue;
+            }
+            String key = intent.pos().right() + ":" + (intent.pos().y() + floorY)
+                    + ":" + (intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+            assertNull(placed.put(key, intent), "one roof intent per cell");
+        }
+
+        Set<Direction> valleyFacings = new HashSet<>();
+        int ridges = 0;
+        int valleys = 0;
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            String key = column.x() + ":" + cell.y() + ":" + column.z();
+            BlockIntent intent = placed.get(key);
+            assertNotNull(intent, "missing roof intent at " + key);
+            if (cell.y() == plan.baseY()
+                    && plan.atticFloor().contains(column.x(), column.z())) {
+                assertEquals("bottom", intent.state().property("type").orElse(""));
+                continue;
+            }
+            assertTrue(intent.state().property("half").isPresent()
+                            || intent.state().property("type").isPresent(),
+                    "roof cell " + key + " must be a stair or slab, not a full block");
+            if (cell.role() == RoofPlan.Role.RIDGE) {
+                ridges++;
+                assertEquals("top", intent.state().property("type").orElse(""),
+                        "the ridge must be a top slab, not a full cube");
+            }
+            if (cell.role() == RoofPlan.Role.VALLEY) {
+                valleys++;
+                assertEquals("bottom", intent.state().property("half").orElse(""),
+                        "the valley must be a stair, not a full cube");
+                assertNotNull(cell.facing(), "the valley needs a real slope facing");
+                valleyFacings.add(cell.facing());
+            }
+        }
+        assertTrue(ridges > 0, "the top roof always has a ridge");
+        assertTrue(valleys > 0, "the junction must exercise the valley rule");
+        assertTrue(valleyFacings.size() >= 2,
+                "valley cells must take both slope directions");
     }
 
     private record TwoStorey(

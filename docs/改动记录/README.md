@@ -1,5 +1,9 @@
 # 改动记录
 
+- 2026-12-03 · 部署 t707 jar 并推送 main（t708/t709）：状态=已完成。
+  目标：t708 把 t707 屋顶修复合入 main；t709 把 t708 合并后构建的 jar 装进实例并推送 main。
+  结果：合并提交 4da69e3（无冲突，6 文件 +209/-31：`HouseBlockPlanner`、`RoofGenerator`、`RoofPlan`、`HouseBlockPlannerTest`、`RoofGeneratorTest`、本账），受影响 36 tests 0 fail、`build -x test` 成功；合并后 jar `mod/build/libs/buildgen-1.0.0.jar` 285351 bytes，sha256 `3a3e89452bcb00b60ac7bf2a67685bfa70b391bcee290bb956549daf9340f5a9`；旧 t704 jar（284593 bytes，sha256 `88028a7b3e05ac9726638f98c84f0e7805a9663ad813052bb8a5dab6cc9b8c36`）备份为 `mods/buildgen-1.0.0.t704.jar`，新 jar 覆盖 `mods/buildgen-1.0.0.jar` 后 bytes/sha 与 `cmp` 均与源一致；本账随 t709 提交并 push main。未跑 Gradle、未改代码、未动 t707 分支与 worktree。
+
 - 2026-12-03 · 屋顶山墙缺口、屋脊奇偶与减少平顶（t707）：状态=已完成。
   目标：只改屋顶——内端面山墙封到本端面最终坡面下沿；奇数宽屋脊/端部用下半砖、偶数宽用楼梯并按坡面朝向；追加小三角片减少大块平顶。
   结果：`RoofGenerator.gableFills` 不再按低邻居压低内端面；`RoofPlan.Piece.ridgeWidth()` 提供奇偶，新增 `RIDGE_OVERHANG`，`HouseBlockPlanner` 按奇偶放脊/端部；主片/翼片后最多再追加 2 个小三角片，1 格残条仍用平顶兜底。`RoofGeneratorTest` 14 + `HouseBlockPlannerTest` 22，共 36 tests 0 fail；`build -x test` 通过。平顶前后（seed 0/12/29）：58→14、69→21、32→18，coverageHoles 均 0。未验证实机；jar `mod/build/libs/buildgen-1.0.0.jar` 285358 bytes，sha256 `3775e829b90d798fa9e3d46833fdff6ec31eea7accf19bf0fad66eeaecce9a3f`。

@@ -1048,4 +1048,75 @@ class HouseBlockPlannerTest {
             BuildingShell upperShell,
             List<BlockIntent> intents) {
     }
+
+    @Test
+    void stackedRoofKeepsBothVisibleEaveLayersAsSeparateIntents() {
+        CellSet shape = CellSet.of(new RectInt(0, 10, 0, 6), new RectInt(6, 14, 2, 10));
+        List<BlockIntent> out = new ArrayList<>();
+        HouseBlockPlanner.addTopRoof(out, shape, CellSet.of(), FLOOR_Y + 1, FLOOR_Y,
+                PALETTE, NORTH, "roof", CellSet.of());
+
+        List<Integer> atColumn = new ArrayList<>();
+        for (BlockIntent intent : out) {
+            if (intent.pos().right() == -1
+                    && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == 0) {
+                atColumn.add(intent.pos().y() + FLOOR_Y);
+            }
+        }
+        assertTrue(atColumn.containsAll(List.of(65, 64)),
+                "the high gable overhang and the low eave must both be placed, got "
+                        + atColumn);
+        assertEquals(2, atColumn.size(),
+                "one intent per visible height at the same x/z, no duplicates");
+
+        List<Integer> ridgeColumn = new ArrayList<>();
+        for (BlockIntent intent : out) {
+            if (intent.pos().right() == -1
+                    && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == 2) {
+                ridgeColumn.add(intent.pos().y() + FLOOR_Y);
+            }
+        }
+        assertTrue(ridgeColumn.containsAll(List.of(67, 64)),
+                "the ridge overhang and the wall-top eave must both be placed, got "
+                        + ridgeColumn);
+        assertEquals(2, ridgeColumn.size(), "no duplicate at the ridge overhang");
+    }
+
+    @Test
+    void flatBoundaryEaveIsAnInwardBottomStair() {
+        CellSet flat = CellSet.of(new RectInt(0, 2, 0, 2));
+        List<BlockIntent> out = new ArrayList<>();
+        HouseBlockPlanner.addTopRoof(out, flat, CellSet.of(), FLOOR_Y + 1, FLOOR_Y,
+                PALETTE, NORTH, "roof", CellSet.of());
+
+        BlockIntent north = findIntent(out, 0, 0, -1);
+        assertNotNull(north, "the flat north edge must keep an eave");
+        assertEquals(PALETTE.roofStairs().id(), north.state().id(),
+                "the flat eave is a stair, not a slab");
+        assertEquals("north", north.state().property("facing").orElse(""));
+        assertEquals("bottom", north.state().property("half").orElse(""));
+        assertEquals("straight", north.state().property("shape").orElse(""));
+
+        BlockIntent west = findIntent(out, -1, 0, 0);
+        assertNotNull(west, "the flat west edge must keep an eave");
+        assertEquals("east", west.state().property("facing").orElse(""),
+                "the stair high side faces the flat surface");
+
+        BlockIntent corner = findIntent(out, -1, 0, -1);
+        assertNotNull(corner, "the flat corner must keep an eave");
+        assertEquals("east", corner.state().property("facing").orElse(""),
+                "a diagonal corner must not point north/outward");
+    }
+
+    private static BlockIntent findIntent(
+            List<BlockIntent> intents, int x, int localY, int z) {
+        for (BlockIntent intent : intents) {
+            if (intent.pos().right() == x
+                    && intent.pos().y() == localY
+                    && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET == z) {
+                return intent;
+            }
+        }
+        return null;
+    }
 }

@@ -462,7 +462,8 @@ class RoofGeneratorTest {
         assertEquals(1, oddWindow.cells().size(),
                 "an odd-width gable gets one centred window");
         assertEquals(new RoofPlan.Column(0, 4), oddWindow.cells().get(0));
-        assertEquals(odd.baseY() + 2, oddWindow.fromY());
+        assertEquals(odd.baseY(), oddWindow.fromY(),
+                "a wide gable drops the window two rows to fit the pane");
         assertEquals(2, oddWindow.height());
 
         CellSet evenShape = rect(0, 10, 0, 10);
@@ -481,9 +482,9 @@ class RoofGeneratorTest {
         MaterialPalette palette = new PlainsStyleProfile().palette();
         for (RoofPlan.Column column : oddWindow.cells()) {
             for (int y = oddWindow.fromY(); y < oddWindow.fromY() + oddWindow.height(); y++) {
-                assertEquals(palette.glass().id(),
+                assertEquals("minecraft:glass_pane",
                         at(placed, column.x(), y - WALL_TOP, column.z()).state().id(),
-                        "window cell must use the existing glass material");
+                        "window cell must use a glass pane");
             }
         }
     }
@@ -533,6 +534,120 @@ class RoofGeneratorTest {
                                 || role == RoofPlan.Role.RIDGE_OVERHANG,
                         "outside cells are eave or gable overhang, found " + role);
             }
+        }
+    }
+
+    @Test
+    void wingAndOverlapGeometryKeepPiecesAndTopCellsStable() {
+        CellSet overlapping = rect(0, 10, 0, 6).union(rect(6, 14, 2, 10));
+        RoofPlan overlapPlan = plan(overlapping);
+        assertEquals("9ebf481a91a75f5a480eb82a0b1af14040ccd80afb29fdc0ba1f24eba6a51761",
+                sha(canonicalPieces(overlapPlan)),
+                "extra eave layers must not alter the wing pieces or domains");
+        assertEquals("1471e186a0945b0b18b0e297676f31b6a3f58c3ab0a69b7c5a4088cc662bf7ee",
+                sha(canonicalTopCells(overlapPlan)),
+                "extra eave layers must not alter the highest face per column");
+        for (RoofPlan.Column column : overlapPlan.cells().keySet()) {
+            assertTrue(overlapPlan.layersAt(column.x(), column.z()).contains(
+                            overlapPlan.cells().get(column)),
+                    "the top face must stay the first layer");
+        }
+
+        CellSet crossing = rect(0, 12, 0, 5).union(rect(4, 8, 5, 11));
+        RoofPlan crossingPlan = plan(crossing);
+        assertEquals("243e92a68fdc146aa9096adbd96318c72c2efead46dafb6688c0723f5cf7d0a7",
+                sha(canonicalPieces(crossingPlan)),
+                "cross pieces must keep their exact domains");
+        assertEquals("604f192ef9e84d2723d71825db2f0433e854151d6d28ad7e98f7a0df674ef4c6",
+                sha(canonicalTopCells(crossingPlan)),
+                "cross top faces must stay unchanged");
+    }
+
+    @Test
+    void lowerEaveLayersAppearWhereOneRoofStacksOverAnother() {
+        RoofPlan plan = plan(rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)));
+        assertEquals(List.of(65, 64), plan.layersAt(-1, 0).stream()
+                        .map(RoofPlan.RoofCell::y).toList(),
+                "the low wall-top eave must stay under the high gable overhang");
+        assertEquals(List.of(67, 64), plan.layersAt(-1, 2).stream()
+                        .map(RoofPlan.RoofCell::y).toList(),
+                "the ridge overhang keeps its own layer and gains the low eave");
+        assertFalse(plan.eaveCells().contains(-1, 0),
+                "the lower layer is an extra, not the highest eave");
+    }
+
+    @Test
+    void flatBoundaryKeepsAnInwardStairEave() {
+        CellSet flat = rect(0, 2, 0, 2);
+        RoofPlan plan = plan(flat);
+        assertEquals(4, plan.flatCovers().size(),
+                "only the four footprint cells are flat; the ring is eave");
+        assertEquals(12, plan.eaveCells().size());
+        assertEquals(12, plan.flatEaveCells().size());
+        assertEquals(Direction.SOUTH, plan.cellAt(0, -1).orElseThrow().facing());
+        assertEquals(Direction.NORTH, plan.cellAt(1, 2).orElseThrow().facing());
+        assertEquals(Direction.EAST, plan.cellAt(-1, 0).orElseThrow().facing());
+        assertEquals(Direction.WEST, plan.cellAt(2, 1).orElseThrow().facing());
+        assertEquals(Direction.EAST, plan.cellAt(-1, -1).orElseThrow().facing(),
+                "a diagonal corner must not fall back to NORTH (outward)");
+        for (CellSet.Cell cell : plan.flatEaveCells()) {
+            assertEquals(RoofPlan.Role.EAVE,
+                    plan.cellAt(cell.x(), cell.z()).orElseThrow().role());
+        }
+    }
+
+    @Test
+    void wideGablesDropThePaneTwoRowsAndNarrowGablesOnlyOne() {
+        assertEquals(65, RoofGenerator.gableWindowFromY(65, 8));
+        assertEquals(65, RoofGenerator.gableWindowFromY(65, 6));
+        assertEquals(66, RoofGenerator.gableWindowFromY(65, 5));
+        assertEquals(66, RoofGenerator.gableWindowFromY(65, 3));
+    }
+
+    private static String canonicalPieces(RoofPlan plan) {
+        StringBuilder text = new StringBuilder();
+        for (RoofPlan.Piece piece : plan.pieces()) {
+            text.append(piece.rect()).append('|').append(piece.ridgeAxis()).append('|')
+                    .append(piece.ridgeLine()).append('|').append(piece.halfSpan())
+                    .append('|').append(piece.baseY()).append('|').append(piece.role())
+                    .append('|').append(sha(canonicalDomain(piece.domain()))).append('\n');
+        }
+        return text.toString();
+    }
+
+    private static String canonicalTopCells(RoofPlan plan) {
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            text.append(column.x()).append(',').append(column.z()).append(',')
+                    .append(cell.y()).append(',').append(cell.role()).append(',')
+                    .append(cell.owner() == null ? "-" : cell.owner().rect())
+                    .append(',').append(cell.owner() == null ? "-" : cell.owner().role())
+                    .append('\n');
+        }
+        return text.toString();
+    }
+
+    private static String canonicalDomain(CellSet cells) {
+        StringBuilder text = new StringBuilder();
+        for (CellSet.Cell cell : cells) {
+            text.append(cell.x()).append(',').append(cell.z()).append('\n');
+        }
+        return text.toString();
+    }
+
+    private static String sha(String text) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest) {
+                hex.append(String.format("%02x", value));
+            }
+            return hex.toString();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
         }
     }
 }

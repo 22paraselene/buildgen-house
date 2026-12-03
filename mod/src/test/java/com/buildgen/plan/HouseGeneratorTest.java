@@ -63,11 +63,16 @@ class HouseGeneratorTest {
         assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().equals("stair.tread")));
 
         Map<LocalPos, BlockIntent> byPosition = byPosition(plan);
-        int roofY = RoomProgramPolicy.choose(0L).storeyHeight();
+        int storey = RoomProgramPolicy.choose(0L).storeyHeight();
+        int wallTop = storey - 1;
         assertTrue(plan.localIntents().stream()
                         .filter(intent -> intent.owner().startsWith("roof"))
-                        .allMatch(intent -> intent.pos().y() >= roofY),
-                "a pitched roof starts on the wall top and only climbs above it");
+                        .allMatch(intent -> intent.pos().y() >= wallTop),
+                "the eave sits on the wall top and the roof only climbs above it");
+        assertTrue(plan.localIntents().stream()
+                        .filter(intent -> intent.owner().startsWith("roof"))
+                        .anyMatch(intent -> intent.pos().y() == wallTop),
+                "the outer eave must sit exactly on the wall top");
         assertTrue(plan.localIntents().stream()
                         .filter(intent -> intent.owner().startsWith("roof"))
                         .anyMatch(intent -> intent.state().property("facing").isPresent()),
@@ -159,10 +164,14 @@ class HouseGeneratorTest {
         }
         for (BlockIntent intent : plan.localIntents()) {
             if (intent.owner().startsWith("roof.upper")) {
-                assertTrue(intent.pos().y() >= upperY + storey,
-                        "the 2F pitch starts on the wall top at " + intent.pos());
+                assertTrue(intent.pos().y() >= upperY + storey - 1,
+                        "the 2F eave sits on the wall top at " + intent.pos());
             }
         }
+        assertTrue(plan.localIntents().stream()
+                        .filter(intent -> intent.owner().startsWith("roof.upper"))
+                        .anyMatch(intent -> intent.pos().y() == upperY + storey - 1),
+                "the 2F outer eave must sit exactly on the wall top");
     }
 
     @Test

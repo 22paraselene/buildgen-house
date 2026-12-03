@@ -1,5 +1,11 @@
 # 改动记录
 
+- 2026-12-03 · 顶层坡屋顶生成器替换（t696）：状态=已完成。
+  目标：按 `设计/屋顶生成算法设计.md` 重建 `RoofPlan`/生成器，替换 `RoofSections` 与旧屋顶放置；顶层投影清噪、主体+翼、高度场/谷线、山墙封口、100% 覆盖保底；修檐口高一行与山墙顶瓦外凸。
+  范围：只改顶层主屋顶，不动房间/墙/门/楼梯/2F 布局，不做下层露明坡；全量不跑、不实机。
+  结果：删除 `RoofSections`、`RoofSectionsTest` 与 `HouseBlockPlanner` 旧屋顶方法；新增 `RoofPlan`/`RoofGenerator`，`HouseBlockPlanner` 只消费新计划。`com.buildgen.plan.*` 151 tests 全绿，`build -x test` exit 0。檐口固定 `wallTopY`；5×7 单矩形主体脊线 x=2、y=67，山墙封口 (2,0) 65..66，顶瓦 (2,7) y=67 朝南、与脊瓦相邻；单矩形/双矩形/L/T/十字/凹口/凸起/窄廊/翼高反例覆盖 100%，生成确定。
+  未验证：未跑全量、未实机；下层露明坡与正式挑空未做。
+
 - 2026-12-03 · 临时物清理与 main 推送（t695）：状态=已完成。只清理无引用临时物、不改代码/设计/AGENTS、不跑 Gradle/test。
   清理：`mod/build/tmp/` 删除 14 个无引用文件，共 33291 bytes——9 个日志（`build-check.log`、`probe.log`、`t637-build.log`、`t637-test.log`、`t653-suites.log`、`t684-merge-build.log`、`test-all.log`、`test-int.log`、`test-int2.log`）与 5 个探针脚本（`t676_ledger.py`、`t676_main.py`、`t676_tests.py`、`t676_tests2.py`、`t676_tests3.py`）；保留 `mod/build/tmp/README.md`。
   Worktree：移除已合并且干净的 `.paihuo-worktrees/t685-csg-04b740`（分支 `paihuo/t685-csg` 保留）；保留 `.paihuo-worktrees/t680-csg-fddbba`（`paihuo/t693 @ 9027d91` 未合并 main）。不删分支、不动未合并 worktree。

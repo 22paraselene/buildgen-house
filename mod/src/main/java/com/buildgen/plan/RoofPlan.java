@@ -1,0 +1,167 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.TreeMap;
+import net.minecraft.core.Direction;
+
+/**
+ * Geometry of the top roof: the cleaned footprint, the few gable pieces, the
+ * per-column height field and the gable/eave details.
+ *
+ * <p>This type contains no block states. {@link RoofGenerator} owns the
+ * geometry, and {@link HouseBlockPlanner} owns placement, so changing the roof
+ * material or the house orientation never changes the geometry.</p>
+ *
+ * <p>{@code wallTopY} is the last wall row. The slope foot therefore sits at
+ * {@code wallTopY + 1}, while the outermost eave row is exactly
+ * {@code wallTopY}; the eave is never one block above the wall top.</p>
+ */
+public record RoofPlan(
+        CellSet footprint,
+        int wallTopY,
+        List<Piece> pieces,
+        Map<Column, RoofCell> cells,
+        CellSet eaveCells,
+        CellSet flatCovers,
+        List<GableFill> gableFills,
+        Map<Column, RoofCell> protrusions) {
+
+    public RoofPlan {
+        if (wallTopY < -2048) {
+            throw new IllegalArgumentException("implausible wall top: " + wallTopY);
+        }
+        pieces = List.copyOf(pieces);
+        cells = Collections.unmodifiableMap(new TreeMap<>(cells));
+        gableFills = List.copyOf(gableFills);
+        protrusions = Collections.unmodifiableMap(new TreeMap<>(protrusions));
+    }
+
+    public int baseY() {
+        return wallTopY + 1;
+    }
+
+    public Optional<RoofCell> cellAt(int x, int z) {
+        return Optional.ofNullable(cells.get(new Column(x, z)));
+    }
+
+    public boolean covers(int x, int z) {
+        RoofCell cell = cells.get(new Column(x, z));
+        return cell != null && cell.y() >= baseY();
+    }
+
+    /** Original projection columns that have no legal roof at or above the base. */
+    public CellSet coverageHoles() {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : footprint) {
+            if (!covers(cell.x(), cell.z())) {
+                builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+            }
+        }
+        return builder.build();
+    }
+
+    public Optional<RoofCell> protrusionAt(int x, int z) {
+        return Optional.ofNullable(protrusions.get(new Column(x, z)));
+    }
+
+    /** One gable fill column, inclusive in Y. */
+    public record GableFill(Column column, int fromY, int toY) {
+        public GableFill {
+            if (fromY > toY) {
+                throw new IllegalArgumentException("empty gable fill: " + fromY + ".." + toY);
+            }
+        }
+    }
+
+    /** Horizontal column key, ordered by x then z. */
+    public record Column(int x, int z) implements Comparable<Column> {
+        @Override
+        public int compareTo(Column other) {
+            int byX = Integer.compare(x, other.x());
+            return byX != 0 ? byX : Integer.compare(z, other.z());
+        }
+    }
+
+    public enum RidgeAxis {
+        X,
+        Z
+    }
+
+    public enum PieceRole {
+        MAIN,
+        WING
+    }
+
+    public enum Role {
+        SLOPE,
+        RIDGE,
+        VALLEY,
+        EAVE,
+        FLAT_COVER,
+        GABLE_PROTRUSION
+    }
+
+    /** Final surface block for one column. */
+    public record RoofCell(int y, Role role, Piece owner, Direction facing) {
+    }
+
+    /**
+     * One gable roof. The height function is defined only on {@link #domain};
+     * the domain is the rectangle plus slope-side eaves and, for a wing, the
+     * extension into the main roof up to (not past) the main ridge.
+     */
+    public record Piece(
+            RectInt rect,
+            RidgeAxis ridgeAxis,
+            double ridgeLine,
+            double halfSpan,
+            int baseY,
+            double pitch,
+            PieceRole role,
+            CellSet domain) {
+
+        public Piece {
+            if (halfSpan < 0 || pitch <= 0) {
+                throw new IllegalArgumentException(
+                    "invalid roof piece: rect=" + rect + " axis=" + ridgeAxis
+                            + " ridgeLine=" + ridgeLine + " halfSpan=" + halfSpan
+                            + " pitch=" + pitch);
+            }
+        }
+
+        public int ridgeY() {
+            return baseY + (int) Math.floor(halfSpan * pitch + 1e-9);
+        }
+
+        public OptionalInt heightAt(int x, int z) {
+            if (!domain.contains(x, z)) {
+                return OptionalInt.empty();
+            }
+            int v = ridgeAxis == RidgeAxis.X ? z : x;
+            double distance = Math.abs(v - ridgeLine);
+            if (distance > halfSpan + 1.0 + 1e-9) {
+                return OptionalInt.empty();
+            }
+            return OptionalInt.of(baseY + (int) Math.floor((halfSpan - distance) * pitch + 1e-9));
+        }
+
+        public boolean isRidge(int x, int z) {
+            int v = ridgeAxis == RidgeAxis.X ? z : x;
+            return Math.abs(v - ridgeLine) <= 0.5 + 1e-9;
+        }
+
+        /** Stairs ascend toward the ridge, so their low side meets the eave. */
+        public Direction slopeFacing(int x, int z) {
+            if (ridgeAxis == RidgeAxis.X) {
+                return z < ridgeLine ? Direction.SOUTH : Direction.NORTH;
+            }
+            return x < ridgeLine ? Direction.EAST : Direction.WEST;
+        }
+    }
+}

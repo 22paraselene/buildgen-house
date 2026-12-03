@@ -692,230 +692,6 @@ class HouseBlockPlannerTest {
         }
     }
 
-    @Test
-    void upperRoofHasNoCapsAboveGroundOnlyPosts() {
-        for (long seed : new long[] {4L, 12L}) {
-            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
-                    new GenerationContext("residential", "plains", seed,
-                            new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
-                            new PlainsStyleProfile()));
-            CellSet upperStructural = assembly.upperShell().orElseThrow().structuralCells();
-            CellSet eave = HouseBlockPlanner.dilate8(upperStructural);
-            CellSet upperPosts = HouseBlockPlanner.plannedCornerPosts(
-                    assembly.upper().orElseThrow().rooms());
-            CellSet groundPosts = HouseBlockPlanner.plannedCornerPosts(
-                    assembly.ground().floor());
-            Set<Long> roof = planColumnsOf(assembly.plan().localIntents(), "roof.upper");
-            assertFalse(roof.isEmpty(), "seed " + seed + " needs an upper roof");
-
-            Set<Long> upperPostColumns = planColumnsOf(assembly.plan().localIntents(),
-                    "corner.post.upper");
-            for (CellSet.Cell post : groundPosts) {
-                if (upperPostColumns.contains(key(post.x(), post.z()))) {
-                    continue;
-                }
-                assertFalse(roof.contains(key(post.x(), post.z())) && !eave.contains(post.x(), post.z()),
-                        "seed " + seed + " roof cap hangs over 1F-only post " + post.x() + "," + post.z());
-            }
-            for (CellSet.Cell floorCell : assembly.upperShell().orElseThrow().floorCells()) {
-                assertTrue(roof.contains(key(floorCell.x(), floorCell.z())),
-                        "seed " + seed + " upper roof leaves " + floorCell.x() + ","
-                                + floorCell.z() + " open");
-            }
-        }
-
-        HouseGenerator.HouseAssembly single = HouseGenerator.assemble(
-                new GenerationContext("residential", "plains", 0L,
-                        new GridPos(0, FLOOR_Y, 0), Direction.NORTH, new PlainsStyleProfile()));
-        assertTrue(single.upper().isEmpty(), "seed 0 is a single-storey house");
-        Set<Long> singleRoof = planColumnsOf(single.plan().localIntents(), "roof");
-        assertFalse(singleRoof.isEmpty(), "the single-storey roof must still exist");
-        for (CellSet.Cell floorCell : single.groundShell().floorCells()) {
-            assertTrue(singleRoof.contains(key(floorCell.x(), floorCell.z())),
-                    "single-storey roof leaves " + floorCell.x() + "," + floorCell.z() + " open");
-        }
-    }
-
-    @Test
-    void pitchedRoofCoversTheTopProjectionWithExplicitStairStates() {
-        MaterialPalette palette = new PlainsStyleProfile().palette();
-        for (long seed : new long[] {0L, 4L, 12L, 29L}) {
-            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
-                    new GenerationContext("residential", "plains", seed,
-                            new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
-                            new PlainsStyleProfile()));
-            boolean twoFloors = assembly.upper().isPresent();
-            CellSet top = twoFloors
-                    ? assembly.upperShell().orElseThrow().structuralCells()
-                    : assembly.groundShell().structuralCells();
-            int floorY = assembly.ground().floor().floorY();
-            int topY = twoFloors ? assembly.upper().orElseThrow().floorY() : floorY;
-            int relRoof = topY - floorY + assembly.ground().program().storeyHeight();
-            String roofOwner = twoFloors ? "roof.upper" : "roof";
-
-            CellSet.Builder posts = CellSet.builder();
-            for (BlockIntent intent : assembly.plan().localIntents()) {
-                if (intent.owner().equals(twoFloors ? "corner.post.upper" : "corner.post")) {
-                    posts.add(new RectInt(intent.pos().right(), intent.pos().right() + 1,
-                            intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET,
-                            intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET + 1));
-                }
-            }
-            CellSet footprint = top.union(posts.build());
-            List<RoofSections.Section> sections = RoofSections.partition(footprint);
-
-            Map<Long, List<BlockIntent>> columns = new HashMap<>();
-            int stairs = 0;
-            int slabs = 0;
-            Set<LocalPos> windows = new HashSet<>();
-            for (BlockIntent intent : assembly.plan().localIntents()) {
-                if (intent.owner().equals("window")) {
-                    windows.add(new LocalPos(intent.pos().right(), 0, intent.pos().forward()));
-                }
-                if (!intent.owner().equals(roofOwner)) {
-                    continue;
-                }
-                columns.computeIfAbsent(key(intent.pos().right(),
-                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET),
-                        ignored -> new ArrayList<>()).add(intent);
-                if (intent.state().property("type").isPresent()) {
-                    slabs++;
-                    assertEquals("bottom", intent.state().property("type").orElseThrow(),
-                            "ridge slabs are laid as bottom half-blocks");
-                    assertEquals(palette.roofSlab().id(), intent.state().id(),
-                            "ridge slabs use the style's roof slab");
-                } else if (intent.state().property("facing").isPresent()) {
-                    stairs++;
-                    assertEquals("bottom", intent.state().property("half").orElseThrow());
-                    assertEquals("straight", intent.state().property("shape").orElseThrow());
-                    assertEquals(palette.roofStairs().id(), intent.state().id());
-                } else {
-                    assertEquals(palette.roof(), intent.state(),
-                            "gable fill uses the plain roof block");
-                }
-            }
-            assertTrue(stairs > 0, "seed " + seed + " roof needs stairs for the slope");
-            assertTrue(slabs > 0, "seed " + seed + " roof needs ridge slabs");
-
-            // Every projection cell carries a surface; the eave ring is one cell,
-            // and no roof column reaches past it.
-            CellSet eaveRing = HouseBlockPlanner.dilate8(footprint);
-            for (CellSet.Cell cell : footprint) {
-                assertTrue(columns.containsKey(key(cell.x(), cell.z())),
-                        "seed " + seed + " leaves " + cell.x() + "," + cell.z() + " open");
-            }
-            for (Map.Entry<Long, List<BlockIntent>> entry : columns.entrySet()) {
-                int x = xOf(entry.getKey());
-                int z = zOf(entry.getKey());
-                assertTrue(eaveRing.contains(x, z),
-                        "seed " + seed + " roof reaches past the eave at " + x + "," + z);
-                for (BlockIntent intent : entry.getValue()) {
-                    assertTrue(intent.pos().y() >= relRoof + 1,
-                            "seed " + seed + " roof dips below the eave row at " + intent.pos());
-                }
-                if (!footprint.contains(x, z)) {
-                    assertEquals(relRoof + 1, entry.getValue().get(0).pos().y(),
-                            "seed " + seed + " eave row is a single block at " + x + "," + z);
-                }
-            }
-
-            // Gable faces: only the section ends that look outward get a filled
-            // triangle. A gable column is solid from the eave row to its surface;
-            // every interior column is one surface block with air (attic) below it.
-            Set<Long> gables = new HashSet<>();
-            for (RoofSections.Section section : sections) {
-                RectInt rect = section.rect();
-                boolean ridgeAlongX = section.ridge() == RoofSections.Axis.X;
-                for (int end = 0; end < 2; end++) {
-                    boolean lowEnd = end == 0;
-                    int fixed = ridgeAlongX
-                            ? (lowEnd ? rect.x0() : rect.x1() - 1)
-                            : (lowEnd ? rect.z0() : rect.z1() - 1);
-                    int outside = lowEnd ? fixed - 1 : fixed + 1;
-                    int slopeLow = ridgeAlongX ? rect.z0() : rect.x0();
-                    int slopeExtent = ridgeAlongX ? rect.height() : rect.width();
-                    for (int step = 0; step < slopeExtent; step++) {
-                        int along = slopeLow + step;
-                        int x = ridgeAlongX ? fixed : along;
-                        int z = ridgeAlongX ? along : fixed;
-                        if (!footprint.contains(ridgeAlongX ? outside : x,
-                                ridgeAlongX ? z : outside)) {
-                            gables.add(key(x, z));
-                        }
-                    }
-                }
-            }
-            for (Map.Entry<Long, List<BlockIntent>> entry : columns.entrySet()) {
-                List<Integer> ys = new ArrayList<>();
-                for (BlockIntent intent : entry.getValue()) {
-                    ys.add(intent.pos().y());
-                }
-                ys.sort(null);
-                int x = xOf(entry.getKey());
-                int z = zOf(entry.getKey());
-                if (gables.contains(key(x, z))) {
-                    assertEquals(relRoof + 1, ys.get(0),
-                            "seed " + seed + " gable triangle does not start at the eave");
-                    for (int i = 1; i < ys.size(); i++) {
-                        assertEquals(ys.get(i - 1) + 1, ys.get(i),
-                                "seed " + seed + " gable triangle has a gap at " + x + "," + z);
-                    }
-                } else {
-                    assertEquals(1, ys.size(),
-                            "seed " + seed + " attic is filled at " + x + "," + z);
-                }
-            }
-
-            // The ridge alternates a slope-facing stair on even rows with a
-            // bottom slab on odd rows.
-            for (RoofSections.Section section : sections) {
-                RectInt rect = section.rect();
-                boolean ridgeAlongX = section.ridge() == RoofSections.Axis.X;
-                int slopeLow = ridgeAlongX ? rect.z0() : rect.x0();
-                int slopeExtent = ridgeAlongX ? rect.height() : rect.width();
-                int ridge = (slopeExtent - 1) / 2;
-                if (ridge == 0) {
-                    continue;
-                }
-                for (int x = rect.x0(); x < rect.x1(); x++) {
-                    for (int z = rect.z0(); z < rect.z1(); z++) {
-                        int along = ridgeAlongX ? z : x;
-                        int rise = Math.min(along - slopeLow, slopeLow + slopeExtent - 1 - along);
-                        if (rise != ridge) {
-                            continue;
-                        }
-                        int row = ridgeAlongX ? x - rect.x0() : z - rect.z0();
-                        BlockIntent ridgeIntent = columns.get(key(x, z)).stream()
-                                .filter(intent -> intent.pos().y() == relRoof + 1 + rise)
-                                .findFirst()
-                                .orElseThrow();
-                        if (row % 2 == 0) {
-                            assertTrue(ridgeIntent.state().property("facing").isPresent(),
-                                    "seed " + seed + " even ridge row is not a stair");
-                        } else {
-                            assertTrue(ridgeIntent.state().property("type").isPresent(),
-                                    "seed " + seed + " odd ridge row is not a slab");
-                        }
-                    }
-                }
-            }
-
-            for (LocalPos window : windows) {
-                List<BlockIntent> column = columns.getOrDefault(
-                        key(window.right(),
-                                window.forward() - HouseBlockPlanner.FORWARD_OFFSET),
-                        List.of());
-                if (column.isEmpty()) {
-                    continue;
-                }
-                int lowest = column.stream().mapToInt(intent -> intent.pos().y())
-                        .min().orElseThrow();
-                assertTrue(lowest > window.y(),
-                        "seed " + seed + " roof is in front of a window at " + window);
-            }
-        }
-    }
-
     private static boolean hasRoofAtOrAbove(
             Map<Long, Map<Integer, Set<String>>> owners, int x, int z, int relRoof) {
         Map<Integer, Set<String>> column = owners.getOrDefault(key(x, z), Map.of());
@@ -1026,13 +802,18 @@ class HouseBlockPlannerTest {
                     int slabY = slab.getKey();
                     int expected = slabY + storey;
                     BlockIntent above = rows.get(expected);
-                    assertNotNull(above, "storey height " + storey + " needs a ceiling "
-                            + storey + " rows above its floor at seed " + seed
-                            + " column " + cell.x() + "," + cell.z());
-                    assertTrue(isCeiling(above.owner()),
-                            "row " + expected + " above the floor is " + above.owner()
-                                    + ", not a ceiling, at seed " + seed
-                                    + " column " + cell.x() + "," + cell.z());
+                    boolean roofOverTop = above == null && rows.entrySet().stream()
+                            .anyMatch(entry -> entry.getKey() >= expected - 1
+                                    && entry.getValue().owner().startsWith("roof"));
+                    assertTrue(above != null || roofOverTop,
+                            "storey height " + storey + " needs a ceiling or a roof at seed "
+                                    + seed + " column " + cell.x() + "," + cell.z());
+                    if (above != null) {
+                        assertTrue(isCeiling(above.owner()),
+                                "row " + expected + " above the floor is " + above.owner()
+                                        + ", not a ceiling, at seed " + seed
+                                        + " column " + cell.x() + "," + cell.z());
+                    }
                     for (int y = slabY + 1; y < expected; y++) {
                         BlockIntent row = rows.get(y);
                         assertTrue(row == null
@@ -1051,7 +832,6 @@ class HouseBlockPlannerTest {
 
     private static boolean isCeiling(String owner) {
         return owner.startsWith("roof") || owner.startsWith("floor.upper")
-                || owner.startsWith("attic.floor")
                 || owner.startsWith("wall") || owner.startsWith("window")
                 || owner.startsWith("door") || owner.startsWith("corner.post.upper");
     }

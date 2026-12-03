@@ -90,7 +90,7 @@ public final class HouseBlockPlanner {
                 stairCells(ground),
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
-        addPitchedRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
+        addTopRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
                 orientation, "roof");
         return List.copyOf(out);
     }
@@ -217,7 +217,7 @@ public final class HouseBlockPlanner {
         addWindows(out, upperShell, upperDoorWalls, Set.of(), upper.stairCoreCells(),
                 keys(upperPosts), upperY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "upper", upper.rooms().rooms().size());
-        addPitchedRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
+        addTopRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
                 palette, orientation, "roof.upper");
         return List.copyOf(out);
     }
@@ -325,172 +325,46 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Shell roof over one top storey.
+     * Places the top gable roof over one storey.
      *
-     * <p>The projection is split into rectangles first ({@link RoofSections}) so a
-     * cross or L-shaped plan does not get bridged by its bounding box. Each section
-     * slopes from its two eave sides toward its own ridge: eave rows extend one cell
-     * past the section on the two slope sides only, the gable ends stay flush with
-     * the wall plane, and the volume under the surface is air so the roof interior
-     * is one connected attic. Gable ends that face another section are left open
-     * instead of walled, so the attic stays connected across the junction.</p>
-     *
-     * <p>Every surface block carries an explicit state: slope stairs face the ridge
-     * with {@code half=bottom}, ridge rows alternate between a same-facing stair on
-     * even rows and a bottom slab on odd rows (both materials from the style), and
-     * the eave rows are bottom stairs as well. Nothing is filled block by block from
-     * {@code roofY} to the surface.</p>
+     * <p>The footprint is the structural ring plus the planned corner posts, so
+     * free-standing posts are covered by the eave. The roof surface itself never
+     * fills the attic: only the outer eave, the boundary gables and the covered
+     * top cells receive blocks.</p>
      */
-    private static void addPitchedRoof(
+    private static void addTopRoof(
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner) {
         CellSet footprint = structural.union(posts);
-        // The attic needs a floor to stand on: the top row under the roof shell is
-        // laid flat across the projection. The sloped surface starts one row above
-        // it, so a room's clear height stays exactly four rows below this ceiling.
-        for (CellSet.Cell cell : footprint) {
-            out.add(intent(cell.x(), roofY, cell.z(), palette.roof(), "attic.floor",
-                    FLOOR_PRIORITY, floorY));
+        RoofPlan plan = RoofGenerator.generate(footprint, roofY - 1);
+        for (RoofPlan.Column column : plan.cells().keySet()) {
+            RoofPlan.RoofCell cell = plan.cells().get(column);
+            BlockSpec state = switch (cell.role()) {
+                case SLOPE, EAVE -> BlockSpec.stair(palette.roofStairs().id(),
+                        orientation.toWorldDirection(cell.facing()), false);
+                case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
+                case RIDGE, VALLEY -> palette.roof();
+                case GABLE_PROTRUSION -> BlockSpec.stair(palette.roofStairs().id(),
+                        orientation.toWorldDirection(cell.facing()), false);
+            };
+            out.add(intent(column.x(), cell.y(), column.z(), state, owner, ROOF_PRIORITY, floorY));
         }
-        List<RoofSections.Section> sections = RoofSections.partition(footprint);
-        Set<Long> claimed = new HashSet<>();
-        for (RoofSections.Section section : sections) {
-            addSectionRoof(out, section, footprint, roofY, floorY, palette, orientation,
-                    owner, claimed);
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            for (int y = fill.fromY(); y <= fill.toY(); y++) {
+                out.add(intent(fill.column().x(), y, fill.column().z(), palette.roof(),
+                        owner, ROOF_PRIORITY, floorY));
+            }
+        }
+        for (RoofPlan.Column column : plan.protrusions().keySet()) {
+            RoofPlan.RoofCell protrusion = plan.protrusions().get(column);
+            out.add(intent(column.x(), protrusion.y(), column.z(),
+                    BlockSpec.stair(palette.roofStairs().id(),
+                            orientation.toWorldDirection(protrusion.facing()), false),
+                    owner, ROOF_PRIORITY, floorY));
         }
     }
 
-    private static void addSectionRoof(
-            List<BlockIntent> out, RoofSections.Section section, CellSet footprint,
-            int roofY, int floorY, MaterialPalette palette, Orientation orientation,
-            String owner, Set<Long> claimed) {
-        RectInt rect = section.rect();
-        boolean ridgeAlongX = section.ridge() == RoofSections.Axis.X;
-        int slopeLow = ridgeAlongX ? rect.z0() : rect.x0();
-        int slopeExtent = ridgeAlongX ? rect.height() : rect.width();
-        int ridge = (slopeExtent - 1) / 2;
-        double centre = slopeLow + (slopeExtent - 1) / 2.0;
-        for (int x = rect.x0(); x < rect.x1(); x++) {
-            for (int z = rect.z0(); z < rect.z1(); z++) {
-                int along = ridgeAlongX ? z : x;
-                int rise = Math.min(along - slopeLow, slopeLow + slopeExtent - 1 - along);
-                int y = roofY + 1 + rise;
-                BlockSpec surface;
-                if (rise == ridge) {
-                    int row = ridgeAlongX ? x - rect.x0() : z - rect.z0();
-                    surface = row % 2 == 0
-                            ? BlockSpec.stair(palette.roofStairs().id(),
-                                    orientation.toWorldDirection(ridgeAlongX
-                                            ? Direction.SOUTH : Direction.EAST), false)
-                            : BlockSpec.slab(palette.roofSlab().id(), false);
-                } else {
-                    Direction facing = ridgeAlongX
-                            ? (along < centre ? Direction.SOUTH : Direction.NORTH)
-                            : (along < centre ? Direction.EAST : Direction.WEST);
-                    surface = BlockSpec.stair(palette.roofStairs().id(),
-                            orientation.toWorldDirection(facing), false);
-                }
-                placeRoof(out, claimed, x, y, z, surface, owner, floorY);
-            }
-        }
-        addEaveRows(out, rect, ridgeAlongX, footprint, roofY, floorY, palette, orientation,
-                owner, claimed);
-        addGableEnds(out, rect, ridgeAlongX, footprint, roofY, floorY, palette, owner,
-                claimed);
-    }
-
-    /**
-     * One eave row on each slope side. The gable ends never extend, and a row that
-     * would land on a neighbouring section is skipped because that section owns the
-     * cell.
-     */
-    private static void addEaveRows(
-            List<BlockIntent> out, RectInt rect, boolean ridgeAlongX, CellSet footprint,
-            int roofY, int floorY, MaterialPalette palette, Orientation orientation,
-            String owner, Set<Long> claimed) {
-        if (ridgeAlongX) {
-            for (int x = rect.x0(); x < rect.x1(); x++) {
-                for (int z : new int[] {rect.z0() - 1, rect.z1()}) {
-                    if (footprint.contains(x, z)) {
-                        continue;
-                    }
-                    Direction facing = z < rect.z0() ? Direction.SOUTH : Direction.NORTH;
-                    placeRoof(out, claimed, x, roofY + 1, z,
-                            BlockSpec.stair(palette.roofStairs().id(),
-                                    orientation.toWorldDirection(facing), false),
-                            owner, floorY);
-                }
-            }
-            return;
-        }
-        for (int z = rect.z0(); z < rect.z1(); z++) {
-            for (int x : new int[] {rect.x0() - 1, rect.x1()}) {
-                if (footprint.contains(x, z)) {
-                    continue;
-                }
-                Direction facing = x < rect.x0() ? Direction.EAST : Direction.WEST;
-                placeRoof(out, claimed, x, roofY + 1, z,
-                        BlockSpec.stair(palette.roofStairs().id(),
-                                orientation.toWorldDirection(facing), false),
-                        owner, floorY);
-            }
-        }
-    }
-
-    /**
-     * The triangular gable face under the surface, at the section's own end plane.
-     * It is skipped when the cell beyond the end belongs to the footprint, because
-     * the roof continues into the next section and the attic must stay open.
-     */
-    private static void addGableEnds(
-            List<BlockIntent> out, RectInt rect, boolean ridgeAlongX, CellSet footprint,
-            int roofY, int floorY, MaterialPalette palette, String owner, Set<Long> claimed) {
-        int slopeLow = ridgeAlongX ? rect.z0() : rect.x0();
-        int slopeExtent = ridgeAlongX ? rect.height() : rect.width();
-        for (int end = 0; end < 2; end++) {
-            boolean lowEnd = end == 0;
-            int fixed = ridgeAlongX
-                    ? (lowEnd ? rect.x0() : rect.x1() - 1)
-                    : (lowEnd ? rect.z0() : rect.z1() - 1);
-            int outside = lowEnd ? fixed - 1 : fixed + 1;
-            for (int step = 0; step < slopeExtent; step++) {
-                int along = slopeLow + step;
-                int rise = Math.min(step, slopeExtent - 1 - step);
-                int x = ridgeAlongX ? fixed : along;
-                int z = ridgeAlongX ? along : fixed;
-                if (footprint.contains(ridgeAlongX ? outside : x, ridgeAlongX ? z : outside)) {
-                    continue;
-                }
-                for (int y = roofY + 1; y < roofY + 1 + rise; y++) {
-                    placeRoof(out, claimed, x, y, z, palette.roof(), owner, floorY);
-                }
-            }
-        }
-    }
-
-    private static void placeRoof(
-            List<BlockIntent> out, Set<Long> claimed, int x, int y, int z, BlockSpec state,
-            String owner, int floorY) {
-        long key = ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
-        if (claimed.add(key)) {
-            out.add(intent(x, y, z, state, owner, ROOF_PRIORITY, floorY));
-        }
-    }
-
-    /** Eight-neighbour dilation; a roof eave must cover diagonal corners too. */
-    static CellSet dilate8(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    builder.add(new com.buildgen.geom.RectInt(
-                            cell.x() + dx, cell.x() + dx + 1,
-                            cell.z() + dz, cell.z() + dz + 1));
-                }
-            }
-        }
-        return builder.build();
-    }
+    
 
     /**
      * Reads the corner posts the rooms already carry. Each room wrote the four

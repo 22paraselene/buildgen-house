@@ -1,9 +1,13 @@
 # 改动记录
 
-- 2026-12-03 · 屋顶多层檐口、平顶边界与山墙玻璃板窗（t713）：状态=已完成。
+- 2026-12-03 · t713 合并入库并部署推送（t714/t715）：状态=已完成。
+  目标：t714 把 t713 合入 main；t715 把合并后构建的 jar 装进实例、收口本账并 push main。
+  结果：合并提交 035c044（无冲突）；合并后受影响 46 tests 0 fail，plan 包 23 suites / 162 tests 0 fail（t713 账上 163 含临时探针），`build -x test` 成功，未跑全量；jar `mod/build/libs/buildgen-1.0.0.jar` 294294 bytes，sha256 `4e972538433a559e7168f95d59acf2afde5854a857f573e504a523554f8c8e9c`；t715 把旧 t710 jar（290180 bytes，sha256 `dfb7fb9624b35531141e454f98d89abc45234df88bb3f57a09bc1b2f553ea8a6`）备份为 `mods/buildgen-1.0.0.t710.jar`，新 jar 覆盖 `mods/buildgen-1.0.0.jar` 后 bytes/sha 与 `cmp` 均与源一致；本账提交后 push main。未跑 Gradle、未改代码、未实机。
+
+- 2026-12-03 · 屋顶多层檐口、平顶边界与山墙玻璃板窗（t713）：状态=已完成（t714 合并 035c044）。
   目标：只改屋顶/放置相关代码与测试。
   范围：同列多 Y 屋顶层与去重；平顶边界不生成檐口/楼梯；山墙窗改玻璃板并下移 1~2 格。不动房间/拼接/门图/楼梯几何/上层/CSG。
-  结果：A `RoofPlan` 增 `extraCells`/`layersAt`，`cells` 仍为最高面查询；`RoofGenerator` 保留低位片层，翼片只在与主坡不高于主面处伸入主片（避免翼脊穿出），檐口/山墙端在已有更高层时补低层；`HouseBlockPlanner` 先阁楼板、再多层屋面、最后山墙，按 `(x,y,z)` 去重，重叠列最终为屋面/山墙。重叠 footprint `(0,10,0,6)∪(6,14,2,10)` 示例 `(6,4)` 为 y67 坡面 + y66 檐口、`(6,5)` 为 y68 屋脊 + y65 檐口。B 平顶外圈只保留贴坡面或山墙外延的檐口，纯平顶边不生成 EAVE/GABLE_OVERHANG 楼梯；平顶板本身保留。C 山墙窗改 `minecraft:glass_pane`，`fromY=baseY+2-(faceSize>=6?2:1)`，大端面下移 2 格、小端面下移 1 格，放不下仍跳过。验证 `com.buildgen.plan.*` 163 tests 0 fail；未跑全量、未实机；A 的层叠轮廓与 B 的平顶边界需实机复看。
+  结果：A `RoofPlan` 增 `extraCells`/`layersAt`，`cells` 仍为最高面查询；`RoofGenerator` 保留低位片层，翼片只在与主坡不高于主面处伸入主片（避免翼脊穿出），檐口/山墙端在已有更高层时补低层；`HouseBlockPlanner` 先阁楼板、再多层屋面、最后山墙，按 `(x,y,z)` 去重，重叠列最终为屋面/山墙。重叠 footprint `(0,10,0,6)∪(6,14,2,10)` 示例 `(6,4)` 为 y67 坡面 + y66 檐口、`(6,5)` 为 y68 屋脊 + y65 檐口。B 平顶外圈只保留贴坡面或山墙外延的檐口，纯平顶边不生成 EAVE/GABLE_OVERHANG 楼梯；平顶板本身保留。C 山墙窗改 `minecraft:glass_pane`，`fromY=baseY+2-(faceSize>=6?2:1)`，大端面下移 2 格、小端面下移 1 格，放不下仍跳过。验证 `com.buildgen.plan.*` 163 tests 0 fail；未跑全量、未实机；A 的层叠轮廓与 B 的平顶边界需实机复看。合并后 plan 包 162 tests 0 fail（163 为工程师账上含临时探针数），jar 294294 bytes，sha256 `4e972538433a559e7168f95d59acf2afde5854a857f573e504a523554f8c8e9c`，以 t715 部署为准。
 
 - 2026-12-03 · t710 合并入库并部署推送（t711/t712）：状态=已完成。
   目标：t711 把 t710 合入 main；t712 把合并后构建的 jar 装进实例、收口本账并 push main。

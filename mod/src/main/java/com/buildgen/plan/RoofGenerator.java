@@ -68,7 +68,7 @@ public final class RoofGenerator {
         int baseY = wallTopY + 1;
         if (footprint.isEmpty()) {
             return new RoofPlan(footprint, wallTopY, List.of(),
-                    Map.of(), Map.of(), CellSet.of(), CellSet.of(), CellSet.of(), List.of(),
+                    Map.of(), CellSet.of(), CellSet.of(), CellSet.of(), List.of(),
                     List.of());
         }
 
@@ -156,7 +156,6 @@ public final class RoofGenerator {
         }
 
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
-        TreeMap<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells = new TreeMap<>();
         for (Map.Entry<RoofPlan.Column, List<RoofPlan.Piece>> entry : contributions.entrySet()) {
             RoofPlan.Column column = entry.getKey();
             int bestY = Integer.MIN_VALUE;
@@ -186,22 +185,11 @@ public final class RoofGenerator {
             }
             cells.put(column, new RoofPlan.RoofCell(bestY, role, best,
                     best.slopeFacing(column.x(), column.z())));
-            // A lower piece under the highest one still has a visible eave or
-            // edge. Keep every lower layer as an extra so one column can carry
-            // more than one Y value; the top-surface query stays in cells.
-            for (RoofPlan.Piece piece : entry.getValue()) {
-                int y = piece.heightAt(column.x(), column.z()).orElseThrow();
-                if (y < bestY) {
-                    addExtra(extraCells, column, new RoofPlan.RoofCell(
-                            y, RoofPlan.Role.EAVE, piece,
-                            piece.slopeFacing(column.x(), column.z())));
-                }
-            }
         }
 
         CellSet.Builder overhangBuilder = CellSet.builder();
         for (RoofPlan.Piece piece : pieces) {
-            addGableOverhang(piece, footprint, cells, extraCells, overhangBuilder);
+            addGableOverhang(piece, footprint, cells, overhangBuilder);
         }
         CellSet overhang = overhangBuilder.build();
 
@@ -241,21 +229,8 @@ public final class RoofGenerator {
                         || existing.role() == RoofPlan.Role.RIDGE_OVERHANG)) {
                     continue;
                 }
-                RoofPlan.RoofCell eave = new RoofPlan.RoofCell(wallTopY,
-                        RoofPlan.Role.EAVE, null, eaveFacing(x, z, footprint));
-                if (existing == null) {
-                    cells.put(column, eave);
-                } else if (existing.y() == wallTopY) {
-                    if (existing.role() != RoofPlan.Role.EAVE) {
-                        continue;
-                    }
-                } else if (existing.y() > wallTopY) {
-                    // The top surface may belong to a higher stacked roof; the
-                    // lower eave layer is still part of the visible silhouette.
-                    addExtra(extraCells, column, eave);
-                } else {
-                    continue;
-                }
+                cells.put(column, new RoofPlan.RoofCell(wallTopY,
+                        RoofPlan.Role.EAVE, null, eaveFacing(x, z, footprint)));
                 eaveBuilder.add(new RectInt(x, x + 1, z, z + 1));
             }
         }
@@ -272,22 +247,14 @@ public final class RoofGenerator {
             }
         }
 
-        // A flat cover is not a slope: its outer boundary must not grow stairs
-        // or overhangs. Drop boundary layers that touch only flat cover, while
-        // keeping a layer that also serves a real slope column.
-        CellSet slopeColumns = footprint.difference(flatBuilder.build());
-        Boundary boundary = dropFlatOnlyBoundary(
-                footprint, cells, extraCells, eaveBuilder.build(),
-                overhangBuilder.build(), slopeColumns);
-
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         List<RoofPlan.GableFill> gableFills = gableFills(footprint, cells, pieces, baseY);
 
         List<RoofPlan.GableWindow> windows = gableWindows(
                 footprint, cells, pieces, baseY, rootSeed);
-        return new RoofPlan(footprint, wallTopY, pieces, cells, extraCells,
-                boundary.eaveCells().difference(boundary.overhangCells()),
-                flatBuilder.build(), atticFloor, gableFills, windows);
+        return new RoofPlan(footprint, wallTopY, pieces, cells,
+                eaveBuilder.build().difference(overhang), flatBuilder.build(),
+                atticFloor, gableFills, windows);
     }
 
     /**
@@ -299,7 +266,6 @@ public final class RoofGenerator {
     private static void addGableOverhang(
             RoofPlan.Piece piece, CellSet footprint,
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
             CellSet.Builder overhang) {
         RectInt rect = piece.rect();
         boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
@@ -328,134 +294,17 @@ public final class RoofGenerator {
                 }
                 RoofPlan.Column target = new RoofPlan.Column(x, z);
                 RoofPlan.RoofCell existing = cells.get(target);
+                if (existing != null && existing.role() != RoofPlan.Role.EAVE) {
+                    continue;
+                }
                 RoofPlan.Role role = inside.role() == RoofPlan.Role.RIDGE
                         ? RoofPlan.Role.RIDGE_OVERHANG
                         : RoofPlan.Role.GABLE_OVERHANG;
-                RoofPlan.RoofCell layer = new RoofPlan.RoofCell(
-                        inside.y(), role, inside.owner(), inside.facing());
-                if (existing == null) {
-                    cells.put(target, layer);
-                } else if (existing.y() == inside.y()) {
-                    // At the same height only a plain eave can be upgraded; a
-                    // real slope cell at that row wins.
-                    if (existing.role() != RoofPlan.Role.EAVE) {
-                        continue;
-                    }
-                    cells.put(target, layer);
-                } else if (existing.y() > inside.y()) {
-                    // The higher stacked roof keeps the top-surface query, but
-                    // this lower gable edge is still visible from outside.
-                    addExtra(extraCells, target, layer);
-                } else {
-                    continue;
-                }
+                cells.put(target, new RoofPlan.RoofCell(
+                        inside.y(), role, inside.owner(), inside.facing()));
                 overhang.add(new RectInt(x, x + 1, z, z + 1));
             }
         }
-    }
-
-    private record Boundary(CellSet eaveCells, CellSet overhangCells) {
-    }
-
-    /**
-     * Adds a lower roof layer without disturbing the top-surface query. The
-     * same column may carry several heights when one piece is stacked under
-     * another; coverage, windows and gable fills keep reading {@code cells}.
-     */
-    private static void addExtra(
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            RoofPlan.Column column, RoofPlan.RoofCell layer) {
-        List<RoofPlan.RoofCell> layers =
-                extraCells.computeIfAbsent(column, ignored -> new ArrayList<>());
-        for (RoofPlan.RoofCell existing : layers) {
-            if (existing.y() == layer.y()) {
-                return;
-            }
-        }
-        layers.add(layer);
-    }
-
-    /**
-     * Flat covers have no slope, so their outer ring must not contain eave or
-     * overhang stairs. A ring cell is kept when any of its eight neighbours is
-     * a real slope column; otherwise every eave/overhang layer there is
-     * removed. Slab flat covers themselves stay in the footprint.
-     */
-    private static Boundary dropFlatOnlyBoundary(
-            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            CellSet eaveCells, CellSet overhangCells, CellSet slopeColumns) {
-        java.util.TreeSet<RoofPlan.Column> boundary = new java.util.TreeSet<>();
-        for (CellSet.Cell cell : eaveCells) {
-            boundary.add(new RoofPlan.Column(cell.x(), cell.z()));
-        }
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
-            RoofPlan.Column column = entry.getKey();
-            if (!footprint.contains(column.x(), column.z())
-                    && entry.getValue().role() == RoofPlan.Role.EAVE) {
-                boundary.add(column);
-            }
-        }
-
-        for (RoofPlan.Column column : boundary) {
-            if (footprint.contains(column.x(), column.z())
-                    || touchesSlope(column, slopeColumns)
-                    || touchesOverhang(column, overhangCells)) {
-                continue;
-            }
-            RoofPlan.RoofCell primary = cells.get(column);
-            if (primary != null && primary.role() == RoofPlan.Role.EAVE) {
-                cells.remove(column);
-            }
-            List<RoofPlan.RoofCell> layers = extraCells.get(column);
-            if (layers != null) {
-                layers.removeIf(layer -> layer.role() == RoofPlan.Role.EAVE);
-                if (layers.isEmpty()) {
-                    extraCells.remove(column);
-                }
-            }
-        }
-        return new Boundary(keepBoundary(eaveCells, slopeColumns, overhangCells),
-                overhangCells);
-    }
-
-    private static CellSet keepBoundary(
-            CellSet boundary, CellSet slopeColumns, CellSet overhangCells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : boundary) {
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-            if (touchesSlope(column, slopeColumns)
-                    || touchesOverhang(column, overhangCells)) {
-                builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            }
-        }
-        return builder.build();
-    }
-
-    private static boolean touchesSlope(RoofPlan.Column column, CellSet slopeColumns) {
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                if ((dx != 0 || dz != 0)
-                        && slopeColumns.contains(column.x() + dx, column.z() + dz)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /** An eave next to a gable overhang is the continuation of that roof edge. */
-    private static boolean touchesOverhang(
-            RoofPlan.Column column, CellSet overhangCells) {
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                if ((dx != 0 || dz != 0)
-                        && overhangCells.contains(column.x() + dx, column.z() + dz)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     /** Direction from an eave cell toward the roof it supports. */
@@ -473,16 +322,6 @@ public final class RoofGenerator {
             return Direction.WEST;
         }
         return Direction.NORTH;
-    }
-
-    /**
-     * Window top follows the middle of the gable, one or two rows lower than
-     * the old fixed row. A face of six or more columns is large enough to drop
-     * two rows; a shorter face only drops one, so a small gable is not opened
-     * all the way to its ridge.
-     */
-    static int gableWindowFromY(int baseY, int faceSize) {
-        return baseY + 2 - (faceSize >= 6 ? 2 : 1);
     }
 
     /**
@@ -539,7 +378,7 @@ public final class RoofGenerator {
                 if (start < 1 || start + width > face.size() - 1) {
                     continue;
                 }
-                int fromY = gableWindowFromY(baseY, face.size());
+                int fromY = baseY + 2;
                 boolean fits = true;
                 for (int i = start; i < start + width; i++) {
                     RoofPlan.RoofCell surface = cells.get(face.get(i));
@@ -682,12 +521,10 @@ public final class RoofGenerator {
         int extension1;
         if (wingCentre < main.ridgeLine()) {
             extension0 = wingAlong1;
-            extension1 = Math.min(mainAlong1,
-                    Math.max(extension0 + 1, (int) Math.floor(main.ridgeLine()) + 1));
+            extension1 = Math.min(mainAlong1, (int) Math.floor(main.ridgeLine()) + 1);
         } else {
+            extension0 = Math.max(mainAlong0, (int) Math.ceil(main.ridgeLine()));
             extension1 = wingAlong0;
-            extension0 = Math.max(mainAlong0,
-                    Math.min(extension1 - 1, (int) Math.ceil(main.ridgeLine())));
         }
         if (extension0 >= extension1) {
             return CellSet.of();
@@ -695,18 +532,7 @@ public final class RoofGenerator {
         RectInt extension = alongX
                 ? new RectInt(extension0, extension1, perp0, perp1)
                 : new RectInt(perp0, perp1, extension0, extension1);
-        // A wing ridge that would stand above the main slope punches through
-        // it. Keep only the extension cells where the wing sits at or below
-        // the main surface, so the overlap reads as a valley, not a bump.
-        CellSet.Builder kept = CellSet.builder();
-        for (CellSet.Cell cell : CellSet.of(extension)) {
-            int wingY = wing.idealHeightAt(cell.x(), cell.z());
-            int mainY = main.heightAt(cell.x(), cell.z()).orElse(Integer.MIN_VALUE);
-            if (wingY <= mainY) {
-                kept.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            }
-        }
-        return kept.build();
+        return CellSet.of(extension);
     }
 
     private static CellSet slopeDomain(RectInt rect, RoofPlan.RidgeAxis axis) {

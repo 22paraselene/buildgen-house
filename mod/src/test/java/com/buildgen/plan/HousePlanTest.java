@@ -81,17 +81,11 @@ class HousePlanTest {
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("wall"))
                 .allMatch(intent -> intent.state().equals(palette.wall())));
-        List<String> unexpectedRoof = plan.localIntents().stream()
+        assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().startsWith("roof"))
-                .filter(intent -> !intent.state().id().equals(palette.roof().id())
-                        && !intent.state().id().equals(palette.roofStairs().id())
-                        && !intent.state().id().equals(palette.roofSlab().id())
-                        && !intent.state().id().equals(palette.wall().id())
-                        && !intent.state().id().equals(HouseBlockPlanner.GABLE_WINDOW_BLOCK))
-                .map(intent -> intent.owner() + ":" + intent.state().id())
-                .distinct()
-                .toList();
-        assertTrue(unexpectedRoof.isEmpty(), "unexpected roof materials: " + unexpectedRoof);
+                .allMatch(intent -> intent.state().id().equals(palette.roof().id())
+                        || intent.state().id().equals(palette.roofStairs().id())
+                        || intent.state().id().equals(palette.roofSlab().id())));
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("stair.tread"))
                 .allMatch(intent -> intent.state().id().equals(palette.stairs().id())

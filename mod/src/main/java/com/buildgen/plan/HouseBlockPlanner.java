@@ -338,7 +338,7 @@ public final class HouseBlockPlanner {
         return RoofGenerator.generate(structural.union(posts), roofY - 1, structural, atticHoles);
     }
 
-    private static void addTopRoof(
+    static void addTopRoof(
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner,
             CellSet atticHoles) {
@@ -357,10 +357,11 @@ public final class HouseBlockPlanner {
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
             BlockSpec state = switch (cell.role()) {
-                case SLOPE, EAVE, VALLEY, GABLE_OVERHANG ->
+                case SLOPE, EAVE, VALLEY ->
                         BlockSpec.stair(palette.roofStairs().id(),
                                 orientation.toWorldDirection(cell.facing()), false);
-                case RIDGE -> BlockSpec.slab(palette.roofSlab().id(), false);
+                case RIDGE, RIDGE_OVERHANG, GABLE_OVERHANG -> ridgeEdgeState(
+                        cell, palette, orientation);
                 case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
             };
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
@@ -375,6 +376,20 @@ public final class HouseBlockPlanner {
             }
         }
         out.addAll(cells.values());
+    }
+
+    /**
+     * Odd ridge widths use a bottom slab on the ridge and on the whole gable-end
+     * overhang. Even widths keep two stair columns, each facing its own slope,
+     * and the end overhang keeps the same stair shape.
+     */
+    private static BlockSpec ridgeEdgeState(
+            RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
+        if (cell.owner() != null && cell.owner().ridgeWidth() == 1) {
+            return BlockSpec.slab(palette.roofSlab().id(), false);
+        }
+        return BlockSpec.stair(palette.roofStairs().id(),
+                orientation.toWorldDirection(cell.facing()), false);
     }
 
     

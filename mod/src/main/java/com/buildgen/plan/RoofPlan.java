@@ -99,6 +99,7 @@ public record RoofPlan(
         VALLEY,
         EAVE,
         GABLE_OVERHANG,
+        RIDGE_OVERHANG,
         FLAT_COVER
     }
 
@@ -132,6 +133,16 @@ public record RoofPlan(
 
         public int ridgeY() {
             return baseY + (int) Math.floor(halfSpan * pitch + 1e-9);
+        }
+
+        /**
+         * Number of ridge columns: two for an even perpendicular width, one for
+         * an odd width. This parity drives the ridge block shape in placement.
+         */
+        public int ridgeWidth() {
+            int perpendicular = ridgeAxis == RidgeAxis.X
+                    ? rect.z1() - rect.z0() : rect.x1() - rect.x0();
+            return perpendicular % 2 == 0 ? 2 : 1;
         }
 
         public OptionalInt heightAt(int x, int z) {

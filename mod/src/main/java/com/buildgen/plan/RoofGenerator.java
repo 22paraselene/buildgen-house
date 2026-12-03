@@ -83,7 +83,48 @@ public final class RoofGenerator {
                 }
             }
         }
+        if (!pieces.isEmpty()) {
+            appendSmallPieces(footprint, pieces, baseY);
+        }
         return assemble(footprint, wallTopY, pieces, atticArea, atticHoles);
+    }
+
+    /**
+     * Adds at most two small gable pieces for columns no primary piece reaches.
+     * Those columns would otherwise all become flat covers. Narrow leftover
+     * strips stay flat; only rectangles with a real perpendicular span become
+     * roof pieces.
+     */
+    private static void appendSmallPieces(
+            CellSet footprint, List<RoofPlan.Piece> pieces, int baseY) {
+        CellSet covered = CellSet.of();
+        for (RoofPlan.Piece piece : pieces) {
+            covered = covered.union(piece.domain());
+        }
+        CellSet remaining = footprint.difference(covered);
+        int added = 0;
+        int attempts = 0;
+        while (added < 2 && attempts < 6) {
+            attempts++;
+            RectInt rect = maximalRectangle(remaining);
+            if (rect == null) {
+                return;
+            }
+            remaining = remaining.difference(CellSet.of(rect));
+            if (shortSide(rect) < 2) {
+                continue;
+            }
+            RoofPlan.RidgeAxis axis = longAxis(rect);
+            RoofPlan.Piece small = piece(rect, axis, RoofPlan.PieceRole.WING,
+                    baseY, slopeDomain(rect, axis));
+            // A leftover patch never gets a ridge above the main roof; if it
+            // cannot sit below the main ridge it stays a flat cover instead.
+            if (small.ridgeY() > pieces.get(0).ridgeY() - 1) {
+                continue;
+            }
+            pieces.add(small);
+            added++;
+        }
     }
 
     private static RoofPlan assemble(
@@ -213,9 +254,11 @@ public final class RoofGenerator {
                 if (existing != null && existing.role() != RoofPlan.Role.EAVE) {
                     continue;
                 }
+                RoofPlan.Role role = inside.role() == RoofPlan.Role.RIDGE
+                        ? RoofPlan.Role.RIDGE_OVERHANG
+                        : RoofPlan.Role.GABLE_OVERHANG;
                 cells.put(target, new RoofPlan.RoofCell(
-                        inside.y(), RoofPlan.Role.GABLE_OVERHANG,
-                        inside.owner(), inside.facing()));
+                        inside.y(), role, inside.owner(), inside.facing()));
                 overhang.add(new RectInt(x, x + 1, z, z + 1));
             }
         }
@@ -257,13 +300,14 @@ public final class RoofGenerator {
                     }
                     int top = surface.y() - 1;
                     if (footprint.contains(x, z)) {
-                        // Interior end: fill the wall hole but stop below the
-                        // neighbouring roof, never above or on its slope.
+                        // Interior end: close the wall up to this face's own
+                        // final surface. A lower neighbouring roof must not
+                        // pull the gable down; the fill is one column beside
+                        // that roof, not inside it.
                         RoofPlan.RoofCell other = cells.get(new RoofPlan.Column(x, z));
                         if (other == null) {
                             continue;
                         }
-                        top = Math.min(top, other.y() - 1);
                     }
                     if (top >= baseY) {
                         tops.merge(new RoofPlan.Column(fixedX, fixedZ), top, Math::max);

@@ -282,9 +282,12 @@ class CsgShellPlanTest {
                     .union(carriedStairPosts(fixture));
             assertEquals(productionRoof, fixture.csg().upper().solidXZ(),
                     "seed " + seed + " CSG projection would change the roof footprint");
-            assertEquals(RoofSections.partition(productionRoof),
-                    RoofSections.partition(fixture.csg().upper().solidXZ()),
-                    "seed " + seed + " roof sections/eaves would change");
+            RoofPlan roof = RoofGenerator.generate(productionRoof,
+                    fixture.upper().floorY() + 4);
+            assertEquals(productionRoof, roof.footprint(),
+                    "seed " + seed + " roof footprint would change");
+            assertTrue(roof.coverageHoles().isEmpty(),
+                    "seed " + seed + " CSG roof projection leaves uncovered columns");
 
             List<BlockIntent> intents = CsgBlockIntents.write(
                     fixture.csg().ground(),

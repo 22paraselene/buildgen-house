@@ -91,7 +91,7 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         addTopRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
-                orientation, "roof");
+                orientation, "roof", CellSet.of());
         return List.copyOf(out);
     }
 
@@ -218,7 +218,8 @@ public final class HouseBlockPlanner {
                 keys(upperPosts), upperY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "upper", upper.rooms().rooms().size());
         addTopRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
-                palette, orientation, "roof.upper");
+                palette, orientation, "roof.upper",
+                upper.stairShaftOpeningCells().union(upper.centerColumn()));
         return List.copyOf(out);
     }
 
@@ -332,35 +333,45 @@ public final class HouseBlockPlanner {
      * fills the attic: only the outer eave, the boundary gables and the covered
      * top cells receive blocks.</p>
      */
+    /** Package-visible plan so tests can check the exact production geometry. */
+    static RoofPlan topRoofPlan(CellSet structural, CellSet posts, int roofY, CellSet atticHoles) {
+        return RoofGenerator.generate(structural.union(posts), roofY - 1, structural, atticHoles);
+    }
+
     private static void addTopRoof(
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
-            MaterialPalette palette, Orientation orientation, String owner) {
-        CellSet footprint = structural.union(posts);
-        RoofPlan plan = RoofGenerator.generate(footprint, roofY - 1);
+            MaterialPalette palette, Orientation orientation, String owner,
+            CellSet atticHoles) {
+        RoofPlan plan = topRoofPlan(structural, posts, roofY, atticHoles);
+        int atticY = plan.baseY();
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
+            if (cell.y() == atticY && plan.atticFloor().contains(column.x(), column.z())) {
+                continue;
+            }
             BlockSpec state = switch (cell.role()) {
-                case SLOPE, EAVE -> BlockSpec.stair(palette.roofStairs().id(),
-                        orientation.toWorldDirection(cell.facing()), false);
+                case SLOPE, EAVE, VALLEY, GABLE_OVERHANG ->
+                        BlockSpec.stair(palette.roofStairs().id(),
+                                orientation.toWorldDirection(cell.facing()), false);
+                case RIDGE -> BlockSpec.slab(palette.roofSlab().id(), true);
                 case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
-                case RIDGE, VALLEY -> palette.roof();
-                case GABLE_PROTRUSION -> BlockSpec.stair(palette.roofStairs().id(),
-                        orientation.toWorldDirection(cell.facing()), false);
             };
             out.add(intent(column.x(), cell.y(), column.z(), state, owner, ROOF_PRIORITY, floorY));
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
+                if (y == atticY && plan.atticFloor().contains(
+                        fill.column().x(), fill.column().z())) {
+                    continue;
+                }
                 out.add(intent(fill.column().x(), y, fill.column().z(), palette.roof(),
                         owner, ROOF_PRIORITY, floorY));
             }
         }
-        for (RoofPlan.Column column : plan.protrusions().keySet()) {
-            RoofPlan.RoofCell protrusion = plan.protrusions().get(column);
-            out.add(intent(column.x(), protrusion.y(), column.z(),
-                    BlockSpec.stair(palette.roofStairs().id(),
-                            orientation.toWorldDirection(protrusion.facing()), false),
-                    owner, ROOF_PRIORITY, floorY));
+        for (CellSet.Cell cell : plan.atticFloor()) {
+            out.add(intent(cell.x(), atticY, cell.z(),
+                    BlockSpec.slab(palette.roofSlab().id(), false),
+                    owner + ".attic", ROOF_PRIORITY, floorY));
         }
     }
 

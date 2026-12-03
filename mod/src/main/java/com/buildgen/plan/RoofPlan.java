@@ -29,8 +29,8 @@ public record RoofPlan(
         Map<Column, RoofCell> cells,
         CellSet eaveCells,
         CellSet flatCovers,
-        List<GableFill> gableFills,
-        Map<Column, RoofCell> protrusions) {
+        CellSet atticFloor,
+        List<GableFill> gableFills) {
 
     public RoofPlan {
         if (wallTopY < -2048) {
@@ -39,7 +39,6 @@ public record RoofPlan(
         pieces = List.copyOf(pieces);
         cells = Collections.unmodifiableMap(new TreeMap<>(cells));
         gableFills = List.copyOf(gableFills);
-        protrusions = Collections.unmodifiableMap(new TreeMap<>(protrusions));
     }
 
     public int baseY() {
@@ -64,10 +63,6 @@ public record RoofPlan(
             }
         }
         return builder.build();
-    }
-
-    public Optional<RoofCell> protrusionAt(int x, int z) {
-        return Optional.ofNullable(protrusions.get(new Column(x, z)));
     }
 
     /** One gable fill column, inclusive in Y. */
@@ -103,8 +98,8 @@ public record RoofPlan(
         RIDGE,
         VALLEY,
         EAVE,
-        FLAT_COVER,
-        GABLE_PROTRUSION
+        GABLE_OVERHANG,
+        FLAT_COVER
     }
 
     /** Final surface block for one column. */

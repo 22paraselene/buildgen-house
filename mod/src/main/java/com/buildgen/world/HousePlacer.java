@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -59,6 +60,7 @@ public final class HousePlacer {
                 placed++;
             }
             refreshRoofStairShapes(level, resolved);
+            refreshRoofPaneShapes(level, resolved);
         } catch (RuntimeException e) {
             int rolledBack = 0;
             int rollbackFailures = 0;
@@ -109,6 +111,36 @@ public final class HousePlacer {
                 .thenComparingInt(pos -> pos.getX())
                 .thenComparingInt(pos -> pos.getZ()));
         for (BlockPos pos : roofStairs) {
+            BlockState current = level.getBlockState(pos);
+            BlockState refreshed = current;
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                BlockPos neighbour = pos.relative(direction);
+                refreshed = refreshed.updateShape(direction,
+                        level.getBlockState(neighbour), level, pos, neighbour);
+            }
+            if (!refreshed.equals(current)) {
+                level.setBlock(pos, refreshed, 3);
+            }
+        }
+    }
+
+    /**
+     * Glass panes derive their connections from neighbours. The plan pins the
+     * two wall-side connections, but a pane can still be written before its
+     * frame. Recompute in a deterministic order and copy only the connections.
+     */
+    private static void refreshRoofPaneShapes(ServerLevel level, List<Resolved> resolved) {
+        List<BlockPos> roofPanes = new ArrayList<>();
+        for (Resolved block : resolved) {
+            if (block.owner().startsWith("roof")
+                    && level.getBlockState(block.pos()).getBlock() instanceof CrossCollisionBlock) {
+                roofPanes.add(block.pos());
+            }
+        }
+        roofPanes.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                .thenComparingInt(pos -> pos.getX())
+                .thenComparingInt(pos -> pos.getZ()));
+        for (BlockPos pos : roofPanes) {
             BlockState current = level.getBlockState(pos);
             BlockState refreshed = current;
             for (Direction direction : Direction.Plane.HORIZONTAL) {

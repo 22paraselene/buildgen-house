@@ -390,8 +390,10 @@ public final class HouseBlockPlanner {
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
-                BlockSpec state = plan.isWindow(fill.column(), y)
-                        ? BlockSpec.of(GABLE_WINDOW_BLOCK)
+                RoofPlan.GableWindow window = plan.windowAt(fill.column(), y)
+                        .orElse(null);
+                BlockSpec state = window != null
+                        ? gableWindowState(window)
                         : palette.wall();
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner, ROOF_PRIORITY, floorY);
@@ -399,6 +401,20 @@ public final class HouseBlockPlanner {
             }
         }
         out.addAll(cells.values());
+    }
+
+    /**
+     * A pane placed as a plain block has every connection off, so it renders as
+     * a post until a neighbour update. Set the two directions along the gable
+     * wall explicitly; the perpendicular directions stay open.
+     */
+    private static BlockSpec gableWindowState(RoofPlan.GableWindow window) {
+        Map<String, String> connections = window.wallAxis() == RoofPlan.RidgeAxis.X
+                ? Map.of("north", "true", "south", "true",
+                        "east", "false", "west", "false", "waterlogged", "false")
+                : Map.of("east", "true", "west", "true",
+                        "north", "false", "south", "false", "waterlogged", "false");
+        return BlockSpec.with(GABLE_WINDOW_BLOCK, connections);
     }
 
     private static BlockSpec roofState(

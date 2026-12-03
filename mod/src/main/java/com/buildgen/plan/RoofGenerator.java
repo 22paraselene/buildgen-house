@@ -195,6 +195,9 @@ public final class RoofGenerator {
         for (RoofPlan.Piece piece : pieces) {
             addGableOverhang(piece, footprint, cells, extraCells, overhangBuilder);
         }
+        for (RoofPlan.Piece piece : pieces) {
+            addStackedEaves(piece, footprint, cells, extraCells);
+        }
         CellSet overhang = overhangBuilder.build();
 
         // The outer contour is rebuilt from the footprint, not from whatever a
@@ -231,14 +234,11 @@ public final class RoofGenerator {
                 if (existing != null
                         && (existing.role() == RoofPlan.Role.GABLE_OVERHANG
                         || existing.role() == RoofPlan.Role.RIDGE_OVERHANG)) {
-                    // A higher gable/ridge overhang already owns this column.
-                    // Keep the top edge and add the wall-top eave as a lower,
-                    // visible layer instead of dropping the whole column.
-                    if (existing.y() > wallTopY) {
-                        addExtra(extraCells, column, new RoofPlan.RoofCell(
-                                wallTopY, RoofPlan.Role.EAVE, null,
-                                eaveFacing(x, z, footprint)));
-                    }
+                    // The gable end is a vertical end face, not an eave line.
+                    // Adding a wall-top eave under this overhang would wrap a
+                    // horizontal ring around the gable base. Side eaves keep
+                    // the normal wall-top ring; stacked layers are added at
+                    // their own surface height by addStackedEaves.
                     continue;
                 }
                 cells.put(column, new RoofPlan.RoofCell(wallTopY,
@@ -305,6 +305,7 @@ public final class RoofGenerator {
             flatEaveBuilder.add(new RectInt(column.x(), column.x() + 1,
                     column.z(), column.z() + 1));
         }
+        retargetValleyFacings(cells);
 
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         List<RoofPlan.GableFill> gableFills = gableFills(footprint, cells, pieces, baseY);
@@ -314,6 +315,84 @@ public final class RoofGenerator {
         return new RoofPlan(footprint, wallTopY, pieces, cells, extraCells,
                 eaveCells, flatEaveBuilder.build(), flatBuilder.build(),
                 atticFloor, gableFills, windows);
+    }
+
+    /**
+     * A valley stair must rise toward the higher of its two adjacent slopes.
+     * The owner chosen to break the height tie can sit on the lower ridge, so
+     * its slope facing may be wrong; the final height field is the authority.
+     * Equal highest neighbours fall back to the fixed side order.
+     */
+    private static void retargetValleyFacings(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
+        List<RoofPlan.Column> valleys = new ArrayList<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            if (entry.getValue().role() == RoofPlan.Role.VALLEY) {
+                valleys.add(entry.getKey());
+            }
+        }
+        for (RoofPlan.Column column : valleys) {
+            RoofPlan.RoofCell valley = cells.get(column);
+            int highest = valley.y();
+            Direction facing = null;
+            for (Direction side : SIDES) {
+                RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                        column.x() + side.getStepX(),
+                        column.z() + side.getStepZ()));
+                if (neighbour != null && neighbour.y() > highest) {
+                    highest = neighbour.y();
+                    facing = side;
+                }
+            }
+            if (facing != null) {
+                cells.put(column, new RoofPlan.RoofCell(valley.y(),
+                        valley.role(), valley.owner(), facing));
+            }
+        }
+    }
+
+    /**
+     * A lower roof can continue under a higher piece. Its own edge then has no
+     * outer contour to hang an eave from, so the high piece gets a second eave
+     * at its surface height over the lower roof. This is the stacked layer,
+     * distinct from the side eave ring at the wall top and from the gable end.
+     */
+    private static void addStackedEaves(
+            RoofPlan.Piece piece, CellSet footprint,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells) {
+        RectInt rect = piece.rect();
+        for (int z = rect.z0(); z < rect.z1(); z++) {
+            stackedEave(piece, footprint, cells, extraCells,
+                    rect.x0() - 1, z, rect.x0(), z);
+            stackedEave(piece, footprint, cells, extraCells,
+                    rect.x1(), z, rect.x1() - 1, z);
+        }
+        for (int x = rect.x0(); x < rect.x1(); x++) {
+            stackedEave(piece, footprint, cells, extraCells,
+                    x, rect.z0() - 1, x, rect.z0());
+            stackedEave(piece, footprint, cells, extraCells,
+                    x, rect.z1(), x, rect.z1() - 1);
+        }
+    }
+
+    private static void stackedEave(
+            RoofPlan.Piece piece, CellSet footprint,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
+            int outsideX, int outsideZ, int insideX, int insideZ) {
+        if (!footprint.contains(outsideX, outsideZ)) {
+            return;
+        }
+        RoofPlan.RoofCell inside = cells.get(new RoofPlan.Column(insideX, insideZ));
+        RoofPlan.RoofCell outside = cells.get(new RoofPlan.Column(outsideX, outsideZ));
+        if (inside == null || outside == null || inside.y() <= outside.y()
+                || inside.y() <= piece.baseY() || outside.owner() == piece) {
+            return;
+        }
+        addExtra(extraCells, new RoofPlan.Column(outsideX, outsideZ),
+                new RoofPlan.RoofCell(inside.y(), RoofPlan.Role.EAVE, piece,
+                        inside.facing()));
     }
 
     /**
@@ -337,10 +416,11 @@ public final class RoofGenerator {
                     ? (low ? rect.x0() : rect.x1() - 1)
                     : (low ? rect.z0() : rect.z1() - 1);
             int outside = low ? fixed - 1 : fixed + 1;
-            // The gable end also owns the perpendicular eave rows (one row past
-            // each rect side). Those rows must overhang too, otherwise the end
-            // face is one cell short at its outer corners.
-            for (int v = perp0 - EAVES; v < perp1 + EAVES; v++) {
+            // Only the end face itself overhangs. Extending this loop over the
+            // perpendicular eave rows turns the gable base into a ring of
+            // GABLE_OVERHANG cells; the side eave ring already owns those
+            // corners and keeps the normal eave line.
+            for (int v = perp0; v < perp1; v++) {
                 int fixedX = alongX ? fixed : v;
                 int fixedZ = alongX ? v : fixed;
                 int x = alongX ? outside : v;
@@ -551,7 +631,8 @@ public final class RoofGenerator {
                 if (Long.remainderUnsigned(decision, 100L) >= 55L) {
                     continue;
                 }
-                windows.add(new RoofPlan.GableWindow(windowCells, fromY, 2));
+                windows.add(new RoofPlan.GableWindow(
+                        windowCells, fromY, 2, piece.ridgeAxis()));
                 used.addAll(windowCells);
             }
         }
@@ -559,13 +640,12 @@ public final class RoofGenerator {
     }
 
     /**
-     * Large gable faces get one more row of clearance above the eave, so the
-     * pane sits lower and the surrounding wall frame stays visible. Small
-     * faces only have room for one row; the window is skipped later if the
-     * two-row pane still does not fit.
+     * Keep the pane at least one row above the eave. Large faces need two rows
+     * of clearance so the sill does not touch the wall top; the caller still
+     * skips the window when the two-row opening does not fit.
      */
     static int gableWindowFromY(int baseY, int faceSize) {
-        return baseY + 2 - (faceSize >= 6 ? 2 : 1);
+        return baseY + (faceSize >= 6 ? 2 : 1);
     }
 
     /**

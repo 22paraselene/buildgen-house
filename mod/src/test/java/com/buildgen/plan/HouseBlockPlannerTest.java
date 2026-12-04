@@ -162,6 +162,79 @@ class HouseBlockPlannerTest {
         return intents.stream().filter(intent -> intent.owner().equals(owner)).toList();
     }
 
+    /**
+     * The 1F apron is measured on the merged rectangle outline of the ground
+     * projection, not on the per-cell ring around the 2F body: closing one-cell
+     * notches keeps the slope contour straight instead of turning a corner in
+     * single steps, and the upper body and terrace deck are cut out afterwards.
+     */
+    @Test
+    void groundStoreyApronFollowsTheMergedRectangleOutline() {
+        for (long seed : new long[] {3L, 12L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "residential", "plains", seed, new GridPos(0, 64, 0),
+                    Direction.NORTH, new PlainsStyleProfile()));
+            List<BlockIntent> intents = assembly.plan().localIntents();
+            CellSet ground = assembly.groundShell().structuralCells();
+            CellSet upper = assembly.upperShell().orElseThrow().structuralCells();
+            Set<Long> expected = new HashSet<>(columns(RoofGenerator.mergeFootprint(
+                    ShellBuilder.dilate(ground.difference(upper))).difference(upper)));
+            expected.removeAll(planColumnsOf(intents, "roof.terrace"));
+            Set<Long> actual = planColumnsOf(intents, "roof.lower");
+            assertFalse(actual.isEmpty(), "seed " + seed + " has no 1F apron");
+            assertEquals(expected, actual, "seed " + seed + " apron footprint");
+        }
+    }
+
+    /**
+     * The terrace door opens onto walkable deck at least two cells deep and the
+     * guard is one connected run, so no segment hangs free at a stepped corner.
+     */
+    @Test
+    void terraceDoorKeepsItsDeckDepthAndTheRailingStaysContinuous() {
+        for (long seed : new long[] {3L, 12L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "residential", "plains", seed, new GridPos(0, 64, 0),
+                    Direction.NORTH, new PlainsStyleProfile()));
+            List<BlockIntent> intents = assembly.plan().localIntents();
+            Set<Long> deck = planColumnsOf(intents, "roof.terrace");
+            Set<Long> railings = planColumnsOf(intents, "roof.terrace.railing");
+            assertFalse(deck.isEmpty(), "seed " + seed + " has no deck");
+            assertFalse(railings.isEmpty(), "seed " + seed + " has no guard");
+
+            for (BlockIntent door : owner(intents, "door.terrace")) {
+                long column = key(door.pos().right(),
+                        door.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+                String facing = door.state().property("facing").orElse("");
+                int dx = "east".equals(facing) ? 1 : "west".equals(facing) ? -1 : 0;
+                int dz = "south".equals(facing) ? 1 : "north".equals(facing) ? -1 : 0;
+                int depth = 0;
+                while (depth < 8 && deck.contains(key(
+                        xOf(column) + dx * (depth + 1), zOf(column) + dz * (depth + 1)))) {
+                    depth++;
+                }
+                assertTrue(depth >= HouseBlockPlanner.MIN_TERRACE_DEPTH,
+                        "seed " + seed + " terrace door at " + describeColumn(column)
+                                + " opens onto only " + depth + " deck cell(s)");
+            }
+
+            Set<Long> reached = new HashSet<>();
+            List<Long> queue = new ArrayList<>();
+            queue.add(railings.iterator().next());
+            reached.add(queue.get(0));
+            while (!queue.isEmpty()) {
+                long column = queue.remove(queue.size() - 1);
+                for (Side side : Side.values()) {
+                    long neighbour = key(xOf(column) + side.dx(), zOf(column) + side.dz());
+                    if (railings.contains(neighbour) && reached.add(neighbour)) {
+                        queue.add(neighbour);
+                    }
+                }
+            }
+            assertEquals(railings, reached, "seed " + seed + " guard is not one run");
+        }
+    }
+
     @Test
     void everyRoomRectangleCornerCarriesAPostFromThePlan() {
         for (int level = 0; level < 2; level++) {

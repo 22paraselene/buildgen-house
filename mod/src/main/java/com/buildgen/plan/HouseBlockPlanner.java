@@ -52,6 +52,8 @@ public final class HouseBlockPlanner {
      * player's feet.
      */
     static final int FORWARD_OFFSET = 4;
+    /** Deck depth in front of a terrace door; a shallower strip is a sill, not an exit. */
+    static final int MIN_TERRACE_DEPTH = 2;
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
     static final String GABLE_WINDOW_BLOCK = "minecraft:glass_pane";
 
@@ -161,7 +163,12 @@ public final class HouseBlockPlanner {
         // of the deck reads as a floating column top, and the deck cell above it
         // is exactly the cap that makes the column end under a cover. Only the
         // upper shell is cut out, so the deck never overwrites upper floor.
-        CellSet lowerRoof = ShellBuilder.dilate(lowerExposed)
+        // The apron is measured on a merged rectangle outline, not on the
+        // per-cell ring around the 2F body: closing one-cell notches keeps the
+        // slope contour straight and stops the ring from turning the corner in
+        // single steps. The 2F body and the deck are cut out again afterwards
+        // because a closed notch can reach into them.
+        CellSet lowerRoof = RoofGenerator.mergeFootprint(ShellBuilder.dilate(lowerExposed))
                 .difference(upperShell.structuralCells());
         if (outdoor != null) {
             lowerRoof = lowerRoof.difference(outdoor.deck());
@@ -225,7 +232,11 @@ public final class HouseBlockPlanner {
         // only writer of "roof.lower": no gable fill, attic slab or flat cover
         // row exists on this surface. The terrace deck is cut out of the
         // footprint and passed as blocked so the apron never tiles over it.
-        CellSet lowerBlocked = upperShell.structuralCells();
+        // Every column that carries a 2F block is blocked, not only the shell:
+        // the stair-room corner posts and the support posts stand one cell
+        // outside the upper structural ring, so an apron cell on their column
+        // would be replaced by the post and leave the visible stair notch.
+        CellSet lowerBlocked = upperShell.structuralCells().union(upperPosts);
         if (outdoor != null) {
             lowerBlocked = lowerBlocked.union(outdoor.deck());
         }
@@ -470,7 +481,34 @@ public final class HouseBlockPlanner {
                 }
             }
         }
-        return edge.build();
+        CellSet raw = edge.build();
+        /*
+         * A deck whose outline steps in or out leaves two edge cells touching
+         * only diagonally; Minecraft fences connect orthogonally only, so that
+         * corner reads as a hole in the guard. Fill the elbow cell that closes
+         * the run, which is always a deck cell and therefore carries the fence.
+         */
+        CellSet.Builder closed = CellSet.builder();
+        for (CellSet.Cell cell : raw) {
+            closed.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+        }
+        int[][] elbows = {{0, -1, 1, 0}, {1, 0, 0, 1}, {0, 1, -1, 0}, {-1, 0, 0, -1}};
+        for (CellSet.Cell cell : deck) {
+            if (raw.contains(cell.x(), cell.z())) {
+                continue;
+            }
+            for (int[] elbow : elbows) {
+                if (!raw.contains(cell.x() + elbow[0], cell.z() + elbow[1])
+                        || !raw.contains(cell.x() + elbow[2], cell.z() + elbow[3])
+                        || raw.contains(cell.x() + elbow[0] + elbow[2],
+                                cell.z() + elbow[1] + elbow[3])) {
+                    continue;
+                }
+                closed.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+                break;
+            }
+        }
+        return closed.build();
     }
 
     private static Outdoor terrace(CellSet deck, BuildingShell upperShell) {
@@ -478,15 +516,47 @@ public final class HouseBlockPlanner {
         if (doorWalls.isEmpty()) {
             return null;
         }
-        CellSet.Cell door = doorWalls.iterator().next();
+        /*
+         * A terrace door needs a straight run of wall and at least two deck
+         * cells in front of it. Picking the first wall cell put the door in a
+         * corner of the deck, where the guard rail closes the exit; the door
+         * then opened onto a fence instead of the walkable deck.
+         */
+        CellSet.Cell door = null;
         Direction facing = null;
-        for (Side side : Side.values()) {
-            if (deck.contains(door.x() + side.dx(), door.z() + side.dz())) {
-                facing = directionOf(side);
-                break;
+        int best = Integer.MIN_VALUE;
+        for (CellSet.Cell wall : doorWalls) {
+            for (Side side : Side.values()) {
+                int depth = 0;
+                while (deck.contains(wall.x() + side.dx() * (depth + 1),
+                        wall.z() + side.dz() * (depth + 1))) {
+                    depth++;
+                }
+                if (depth < MIN_TERRACE_DEPTH) {
+                    continue;
+                }
+                Side lateral = side == Side.NORTH || side == Side.SOUTH ? Side.EAST : Side.NORTH;
+                boolean wallRun = upperShell.wallCells()
+                                .contains(wall.x() + lateral.dx(), wall.z() + lateral.dz())
+                        && upperShell.wallCells()
+                                .contains(wall.x() - lateral.dx(), wall.z() - lateral.dz());
+                boolean deckRun = deck.contains(wall.x() + lateral.dx() + side.dx(),
+                        wall.z() + lateral.dz() + side.dz())
+                        && deck.contains(wall.x() - lateral.dx() + side.dx(),
+                                wall.z() - lateral.dz() + side.dz());
+                int score = depth * 40 + (wallRun ? 100 : 0) + (deckRun ? 60 : 0);
+                boolean better = score > best
+                        || (score == best && door != null
+                                && (wall.x() < door.x()
+                                        || (wall.x() == door.x() && wall.z() < door.z())));
+                if (better) {
+                    door = wall;
+                    facing = directionOf(side);
+                    best = score;
+                }
             }
         }
-        if (facing == null) {
+        if (door == null || facing == null) {
             return null;
         }
         CellSet railing = deckBoundary(deck, upperShell);

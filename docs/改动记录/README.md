@@ -1,5 +1,13 @@
 # 改动记录
 
+- 2026-12-04 · 1F 屋顶合并矩形、露台门位与栏杆连通（t748）：状态=已完成。
+  目标：1F 暴露投影按合并后的矩形轮廓量坡，不再沿 2F 体逐格生成；露台门离开墙角、开在至少 2 格深的 deck 上；栏杆补肘格成连续一圈；1F 檐不替换 2F 柱列。不改 1F 房间、2F 投影/125%、2F 窗规则；不恢复 gableFills/FLAT_COVER 多路径。
+  范围：`RoofGenerator.skirt`、新增 `RoofGenerator.mergeFootprint`、`HouseBlockPlanner` 的 1F 屋顶与露台门/栏杆；`HouseBlockPlannerTest` 新增两条断言。不动 `RoofGenerator.generate` 与 2F 屋面几何、1F 房间/门图/楼梯、命令、样式。
+  证据（seed 3/12，探针已删）：`dilate(1F结构−2F结构)` 283/216 格，`mergeFootprint`（`clean`：填 1 格凹口、删 1 格凸刺）后扣 2F 结构与 deck，1F 坡面 161/104 列且每列恰 1 块；坡面 y 直方图 seed 3 `{69:56,70:32,71:28,72:45}`、seed 12 `{69:64,70:30,71:7,72:4}`，外缘矩形、无单格环带。露台门 seed 3 由 (20,3) facing east 改到 (11,6,11) facing east、沿 east 的 deck 深度 11 格；seed 12 保持 (7,6,-1) facing north、深度 6 格。栏杆 seed 3 24 根、seed 12 33 根，4-连通分量均为 1（补肘格前 19/26 根、斜接不连续）。
+  结果：`skirt` 先对 footprint 走 `mergeFootprint` 再算 `openSkyDistances`，返回的 `RoofPlan.footprint` 也用合并后的集合；`HouseBlockPlanner.lowerRoof` 改 `RoofGenerator.mergeFootprint(dilate(ground−upper)) − upper − deck`，`lowerBlocked` 并入 `upperPosts`，坡面不再替换 2F 柱列。`terrace` 门位从 `doorWalls.iterator().next()` 改为扫全部墙格×四方向：沿 facing 数 deck 连续深度，`depth < MIN_TERRACE_DEPTH(2)` 跳过，评分 `depth*40 + 墙向连续100 + deck 三面连续60`，平局取更小 x/z。`deckBoundary` 增肘格闭合：某 deck 格两个垂直邻格都在原始边界、其对角不在时把该格也纳入边界，使栏杆 4-连通。
+  验证：`HouseBlockPlannerTest` 32（原 30 + `groundStoreyApronFollowsTheMergedRectangleOutline`、`terraceDoorKeepsItsDeckDepthAndTheRailingStaysContinuous`）、`RoofGeneratorTest` 26，全绿；`HouseBlockPlannerWindowAuditTest` 仍 1 失败（与 t741 同一既有失败：2F 柱 span 断言要求 `69..73`，上层柱从 `70` 起；本轮未触碰该规则，单独登记）。`build -x test` exit 0，jar 308915 bytes、sha256 `ec0df450d24fad7eb252bbb0ed3c72cf1b789768d67105654cec7bd82876137e`。未跑全量、未实机、未在客户端复验截图（4 张实机图已按原图核对）。
+  合并部署：分支 `paihuo/t748-1f-roof-merge`，`git merge --no-ff` 合入 main；jar 已部署到 `mods/buildgen-1.0.0.jar`（源/目标 sha 一致），旧件备份 `mods/buildgen-1.0.0.t748-prev.jar`（308011 bytes、sha256 `2ccfbc538d0cb111c3e4d7684e7cfc7b2de024a508c99de2a23e33630db602a3`，即 t741 jar）。push：见报告。
+
 - 2026-12-04 · 1F 屋顶真坡面与 2F 只留朝外墙面开窗（t741）：状态=已完成。
   目标：1F 暴露投影从 1F 墙顶起坡、向 2F 墙逐格升高，形成真实坡面并覆盖完整 footprint，每列只放一块楼梯，不再出现平板檐/平板内圈；随后只对屋顶完成后仍朝外的 2F 墙面开窗，被坡面遮住的墙段不开窗；不改 2F 投影与 125% 面积。
   范围：`RoofGenerator.skirt` 与 `HouseBlockPlanner` 的 1F 屋顶调用、2F 窗筛选；`RoofGeneratorTest`、`HouseBlockPlannerTest`；不动 1F 房间/门图/楼梯主体/命令/样式，不动 2F 屋面几何（`generate` 与 5 片、双坡、山墙填充保持原样）。

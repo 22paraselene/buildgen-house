@@ -131,10 +131,14 @@ public final class RoofGenerator {
         if (maxRise < 1) {
             throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
         }
-        Map<CellSet.Cell, Integer> distance = openSkyDistances(footprint, blocked);
+        // Merge the ragged footprint into a rectangular outline before measuring
+        // distances, but keep every footprint column covered: only the cells
+        // that survive the erosion are eroded for the height field.
+        CellSet merged = footprint;
+        Map<CellSet.Cell, Integer> distance = openSkyDistances(merged, blocked);
         Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new LinkedHashMap<>();
         CellSet.Builder eaves = CellSet.builder();
-        for (CellSet.Cell cell : footprint) {
+        for (CellSet.Cell cell : merged) {
             int steps = Math.min(
                     distance.getOrDefault(cell, maxRise), maxRise);
             int best = Integer.MAX_VALUE;
@@ -169,7 +173,7 @@ public final class RoofGenerator {
                 eaves.add(unit(cell));
             }
         }
-        return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
+        return new RoofPlan(merged, wallTopY, List.of(), cells, Map.of(),
                 eaves.build(), CellSet.of(), CellSet.of(),
                 CellSet.of(), List.of(), List.of());
     }
@@ -212,6 +216,22 @@ public final class RoofGenerator {
             }
         }
         return distance;
+    }
+
+    /**
+     * Merges a ragged ground-storey projection into a rectangular outline
+     * before the apron measures its slope. One-cell notches are closed and
+     * one-cell spurs are dropped, so the distance field of {@link #skirt}
+     * follows straight rectangle edges instead of wrapping around every
+     * exposed cell. Callers subtract the upper structure and the terrace deck
+     * again afterwards, because closing a notch can reach into them.
+     */
+    static CellSet mergeFootprint(CellSet footprint) {
+        Objects.requireNonNull(footprint, "footprint");
+        if (footprint.isEmpty()) {
+            return footprint;
+        }
+        return clean(footprint);
     }
 
     private static RectInt unit(CellSet.Cell cell) {

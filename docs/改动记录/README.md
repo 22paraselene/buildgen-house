@@ -5,6 +5,7 @@
   范围：`UpperFloorPlanner`、`UpperSupport`、`MultiFloorPlan`、`HouseBlockPlanner` 的二层摆放/支撑/露台/阳台/窗，相关测试与文档；不动命令、样式规则、一层拼接与门图。
   结果：山墙窗保留既有 55 的决策阈值，`gableWindowFromY` 对 8 格以上山墙下移到坡脚上第三行、不足 8 格第二行，窗上下各留一格；`RoofGeneratorTest` 用 seed 3（两端决策余数 35/19）固定双窗。屋顶等高片相撞的面对面接缝由 `RoofGenerator.resolveOpposedSeams` 在同一 y 上翻转朝外解决，main 与 stacked eave 层都查，等高 junction 抬成真 ridge 后可删。二层客厅按一层客厅去掉走廊/受保护格镜像，`RoomCommitter` 的 1/4 咬边豁免同时认 `upper_living`；房间与走廊/客厅按真正同轴对墙判定，避免规划期通过、开门期找不到门。`UpperFloorPlanner` 的投影深度改为一次 BFS 预计算，消除比较器里重复膨胀。125% 允许区实际用了 1F 外圈：seed 3 的 storage 突出 3 格、9 格在外，四根柱落四角内收墙带且不进任何地板；seed 12 的 storage 突出 3 格、6 格在外，三根柱。露台取一层最大未覆盖块，带栏杆与双开门，不压上层地板、不越 125%；采样 seed 0..63 的二层种子都有露台，3 格外墙阳台后备路径未命中。
   验证：强制重跑六套 70 tests 0 失败（`UpperFloorPlannerTest` 5、`UpperShellTest` 3、`MultiFloorPlanTest` 5、`HousePlanTest` 6、`RoofGeneratorTest` 25、`HouseBlockPlannerTest` 26）；`build -x test` 成功，jar 307419 bytes、sha256 `9e83f604a607c01aa231f610b86ab554917ff27f61093dd3dde8d71c85695e34`。未跑全量、未实机。临时探针移入 `mod/build/tmp/t739-probes/`，未提交。
+  合并/部署：`paihuo/t739-cont`（ac9663d）以 `--no-ff` 合入 main，merge commit `e9cdfde`，无冲突；原 `mods/buildgen-1.0.0.jar`（297239 bytes）备份为 `mods/buildgen-1.0.0.t739-prev.jar`，部署 307419 bytes、sha256 `9e83f604a607c01aa231f610b86ab554917ff27f61093dd3dde8d71c85695e34`，脚本校验一致。push 失败：本机无 GitHub 凭据（`could not read Username for https://github.com`），main 领先 origin/main 1 个提交，需手动 push。
 
 - 2026-12-04 · 真实客厅切角与墙带转角（t734）：状态=已完成。
   目标：去掉 t732 的目标种子切角与 `allowOutsideEnvelope` 特例；让后来房间的墙带沿客厅边咬出真实 L/T，补上墙带只在对角相接时留下的一格针孔；旧测试保持语义。

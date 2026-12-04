@@ -1,5 +1,11 @@
 # 改动记录
 
+- 2026-12-05 · 顶层与 1F 屋顶统一为带洞连续高度场（t754/t748）：状态=进行中。
+  目标：删除 `RoofGenerator` 的多矩形拼装、`FLAT_COVER`、旧 `apron` 单向坡与 `skirt` 回退；顶层、1F 共用一套由 footprint 边界高度场生成的高度；deck 作为洞，绕洞补内檐、靠 deck 板压顶；檐只按实际坡面逐列、只正交连接；山墙悬挑最多 1 格；栏杆只沿线 deck 边界。
+  范围：`RoofPlan.java`（删 `pieces/flatCovers/Piece/PieceRole/VALLEY/FLAT_COVER`）、`RoofGenerator.java`（重写为高度场）、`HouseBlockPlanner.java`（1F 调用、屋面角色、栏杆）、`RoofGeneratorTest.java`、`HouseBlockPlannerTest.java`、本记录。不动房间/2F 投影/125%/窗规则/楼梯主体/命令/样式。
+  影响面：`RoofGeneratorTest`、`HouseBlockPlannerTest`、`CsgShellPlanTest`（仅 `generate` 覆盖断言）；全量不跑。
+  结果：待补。
+
 - 2026-12-05 · 1F 屋顶按暴露投影矩形并集重做、露台门移到长边中段、栏杆连通去斜（t745）：状态=已完成（未实机）。
   目标：1F 屋顶按合并后的矩形 pieces 起坡，不再以逐格 skirt 为骨架；L/T 投影用矩形并集，不出现 1 格宽台阶边；接缝朝向由合并后的边统一决定；露台门只开在 deck 长边中段、门前至少 2 格直行；栏杆 4-连通、无悬空、不斜接；屋檐只落空位，不咬 2F 墙/柱。
   范围：`RoofGenerator`（删 `skirt`/`openSkyDistances`，新增 `apron`，`mergeFootprint` 改真合并）、`HouseBlockPlanner`（1F 屋顶调用、露台门评分、`deckBoundary`、`connectedRailing`）；`RoofGeneratorTest`、`HouseBlockPlannerTest`；不动 1F 房间/门图/楼梯主体、2F 投影与 125%、2F 屋面几何、命令与样式。

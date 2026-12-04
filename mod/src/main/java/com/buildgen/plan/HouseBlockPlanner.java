@@ -217,21 +217,20 @@ public final class HouseBlockPlanner {
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
-        // Lower exposed projection: a single-slope apron on the merged
-        // rectangles of the exposed ground projection, not on the per-cell ring
-        // around the 2F body. Every column that carries a 2F block is blocked,
-        // not only the shell: the stair-room corner posts and the support posts
-        // stand one cell outside the upper structural ring, so an apron cell on
-        // their column would be replaced by the post and leave the visible stair
-        // notch. The terrace deck is blocked too so the apron never tiles over
-        // it.
+        // The lower roof is the same continuous height field as the top roof:
+        // one connected surface whose height follows the distance to the open
+        // boundary, with the 2F body and the terrace deck acting as walls that
+        // raise the surface. Every column that carries a 2F block is blocked,
+        // not only the shell, because the stair-room and support posts stand
+        // one cell outside the upper structural ring and would otherwise leave
+        // a notch. The deck is a hole, not blocked ground: the surface wraps it
+        // with a hidden inner eave so no tread pokes through the deck.
         CellSet lowerBlocked = upperShell.structuralCells().union(upperPosts);
-        if (outdoor != null) {
-            lowerBlocked = lowerBlocked.union(outdoor.deck());
-        }
-        RoofPlan lowerPlan = RoofGenerator.apron(lowerExposed,
-                upperShell.structuralCells(), lowerBlocked, upperY - 1,
-                Math.max(1, roofY - 2 - (upperY - 1)));
+        CellSet lowerHoles = outdoor == null ? CellSet.of() : outdoor.deck();
+        CellSet lowerFootprint = lowerExposed.difference(lowerBlocked)
+                .difference(lowerHoles);
+        RoofPlan lowerPlan = RoofGenerator.lowerRoof(lowerFootprint, lowerBlocked,
+                lowerHoles, upperY - 1, roofY - 2);
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
             addLayer(out, outdoor.deck(), upperY,
@@ -409,11 +408,10 @@ public final class HouseBlockPlanner {
 
     /**
      * A terrace guard runs along the deck edge, one fence per edge cell, on top
-     * of the deck block itself. Dropping cells that hold a wall or a post can
-     * leave two runs that only touch diagonally; the guard is then bridged by a
-     * straight walkable path on the deck instead of filling a corner elbow.
-     * Cells in front of a terrace door stay open so the door keeps a walkable
-     * way out.
+     * of the deck block itself. Only the deck outline is guarded: cells in
+     * front of a door or on a wall stay open, and no interior cell is added to
+     * close a gap, because an interior fence would cut the walkable terrace in
+     * two.
      */
     private static void addZigzagRailing(
             List<BlockIntent> out, Outdoor outdoor, int planY,
@@ -438,11 +436,7 @@ public final class HouseBlockPlanner {
         }
     }
 
-    /**
-     * Keeps every usable edge cell and closes the gaps between them with a
-     * shortest 4-connected path on the deck. A vanilla fence connects only
-     * orthogonally, so a diagonal copy of the deck outline reads as holes.
-     */
+    /** Keeps every usable deck-edge cell; interior cells are never railed. */
     private static CellSet connectedRailing(
             CellSet boundary, CellSet deck, CellSet blocked,
             Map<Long, Direction> doors, Set<Long> occupied) {
@@ -455,157 +449,14 @@ public final class HouseBlockPlanner {
                 allowed.add(column);
             }
         }
-        Set<Long> rails = new HashSet<>();
+        CellSet.Builder rails = CellSet.builder();
         for (CellSet.Cell cell : boundary) {
             long column = key(cell.x(), cell.z());
             if (allowed.contains(column)) {
-                rails.add(column);
+                rails.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
             }
         }
-        while (true) {
-            List<Set<Long>> runs = runs(rails);
-            if (runs.size() <= 1) {
-                break;
-            }
-            List<Long> bridge = null;
-            List<Set<Long>> order = new ArrayList<>(runs);
-            order.sort(Comparator.comparingInt((Set<Long> run) -> -run.size())
-                    .thenComparingLong(run -> run.stream().mapToLong(Long::longValue).min()
-                            .orElse(Long.MAX_VALUE)));
-            Set<Long> main = order.get(0);
-            for (int i = 1; i < order.size() && bridge == null; i++) {
-                bridge = bridge(main, order.get(i), allowed);
-            }
-            if (bridge == null) {
-                break;
-            }
-            rails.addAll(bridge);
-        }
-        straighten(rails, allowed);
-        CellSet.Builder builder = CellSet.builder();
-        for (long column : rails) {
-            builder.add(new RectInt(xOf(column), xOf(column) + 1,
-                    zOf(column), zOf(column) + 1));
-        }
-        return builder.build();
-    }
-
-    /**
-     * Removes diagonal-only contacts: two fence cells that share nothing but a
-     * corner read as a broken guard because fences connect orthogonally only.
-     * A free deck elbow closes the corner; where the deck has a one-cell notch
-     * there is no elbow, so the shorter side of the step is dropped instead of
-     * leaving a diagonal pair.
-     */
-    private static void straighten(Set<Long> rails, Set<Long> allowed) {
-        int[][] diagonals = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-        for (int pass = 0; pass < 8; pass++) {
-            boolean changed = false;
-            for (long column : new ArrayList<>(rails)) {
-                for (int[] diagonal : diagonals) {
-                    long other = key(xOf(column) + diagonal[0], zOf(column) + diagonal[1]);
-                    if (!rails.contains(other)) {
-                        continue;
-                    }
-                    long east = key(xOf(column) + diagonal[0], zOf(column));
-                    long north = key(xOf(column), zOf(column) + diagonal[1]);
-                    if (rails.contains(east) || rails.contains(north)) {
-                        continue;
-                    }
-                    if (allowed.contains(east)) {
-                        rails.add(east);
-                        changed = true;
-                    } else if (allowed.contains(north)) {
-                        rails.add(north);
-                        changed = true;
-                    } else {
-                        long victim = orthogonalNeighbours(rails, column)
-                                        <= orthogonalNeighbours(rails, other)
-                                ? column : other;
-                        Set<Long> trial = new HashSet<>(rails);
-                        trial.remove(victim);
-                        if (runs(trial).size() == 1) {
-                            rails.remove(victim);
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            if (!changed) {
-                return;
-            }
-        }
-    }
-
-    private static int orthogonalNeighbours(Set<Long> rails, long column) {
-        int count = 0;
-        for (Side side : Side.values()) {
-            if (rails.contains(key(xOf(column) + side.dx(), zOf(column) + side.dz()))) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private static List<Set<Long>> runs(Set<Long> cells) {
-        Set<Long> remaining = new HashSet<>(cells);
-        List<Set<Long>> runs = new ArrayList<>();
-        while (!remaining.isEmpty()) {
-            long start = remaining.iterator().next();
-            Set<Long> run = new HashSet<>();
-            List<Long> queue = new ArrayList<>();
-            queue.add(start);
-            remaining.remove(start);
-            while (!queue.isEmpty()) {
-                long column = queue.remove(queue.size() - 1);
-                run.add(column);
-                for (Side side : Side.values()) {
-                    long next = key(xOf(column) + side.dx(), zOf(column) + side.dz());
-                    if (remaining.remove(next)) {
-                        queue.add(next);
-                    }
-                }
-            }
-            runs.add(run);
-        }
-        return runs;
-    }
-
-    /**
-     * Shortest allowed deck path from {@code from} to {@code to}. The path
-     * cells are the bridge, so every added fence still stands on the deck.
-     */
-    private static List<Long> bridge(Set<Long> from, Set<Long> to, Set<Long> allowed) {
-        Map<Long, Long> parent = new HashMap<>();
-        List<Long> queue = new ArrayList<>();
-        for (long column : from) {
-            parent.put(column, column);
-            queue.add(column);
-        }
-        for (int index = 0; index < queue.size(); index++) {
-            long column = queue.get(index);
-            if (to.contains(column)) {
-                List<Long> path = new ArrayList<>();
-                long step = column;
-                while (true) {
-                    path.add(step);
-                    long previous = parent.get(step);
-                    if (previous == step) {
-                        break;
-                    }
-                    step = previous;
-                }
-                return path;
-            }
-            for (Side side : Side.values()) {
-                long next = key(xOf(column) + side.dx(), zOf(column) + side.dz());
-                if (allowed.contains(next) && !parent.containsKey(next)) {
-                    parent.put(next, column);
-                    queue.add(next);
-                }
-            }
-        }
-        return null;
+        return rails.build();
     }
 
     /** One cell of clearance around a terrace door keeps the exit walkable. */
@@ -621,9 +472,8 @@ public final class HouseBlockPlanner {
 
     /**
      * Deck cells on the edge of the walkable surface: a side neighbour that is
-     * neither deck nor upper structure means the guard belongs there. Stepped
-     * deck outlines are not patched here; {@link #connectedRailing} bridges the
-     * runs after walls and posts have been removed.
+     * neither deck nor upper structure means the guard belongs there; cells on
+     * a wall are removed later, which can leave intentional gaps at the wall.
      */
     private static CellSet deckBoundary(CellSet deck, BuildingShell upperShell) {
         CellSet.Builder edge = CellSet.builder();
@@ -913,47 +763,23 @@ public final class HouseBlockPlanner {
     private static BlockSpec roofState(
             RoofPlan plan, RoofPlan.Column column, RoofPlan.RoofCell cell,
             MaterialPalette palette, Orientation orientation) {
-        if (cell.role() == RoofPlan.Role.EAVE
-                && plan.flatEaveCells().contains(column.x(), column.z())) {
-            return BlockSpec.stair(palette.roofStairs().id(),
-                    orientation.toWorldDirection(flatEaveFacing(plan.footprint(),
-                            column.x(), column.z())), false);
-        }
         return switch (cell.role()) {
-            case SLOPE, EAVE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
+            case SLOPE, EAVE, GABLE_OVERHANG -> BlockSpec.stair(
                     palette.roofStairs().id(),
                     orientation.toWorldDirection(cell.facing()), false);
             case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation);
-            case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
         };
     }
 
     private static boolean isRoofStair(RoofPlan.Role role) {
         return role == RoofPlan.Role.SLOPE || role == RoofPlan.Role.EAVE
-                || role == RoofPlan.Role.VALLEY
                 || role == RoofPlan.Role.GABLE_OVERHANG;
     }
 
-    /**
-     * The flat eave stair's high side must face the flat surface. The ring cell
-     * sits outside the footprint, so the first footprint neighbour is inward.
-     */
-    private static Direction flatEaveFacing(CellSet footprint, int x, int z) {
-        return RoofGenerator.flatEaveFacing(footprint, x, z);
-    }
-
-    /**
-     * Odd ridge widths use a bottom slab on the ridge and on the whole gable-end
-     * overhang. Even widths keep two stair columns, each facing its own slope,
-     * and the end overhang keeps the same stair shape.
-     */
+    /** The ridge is the only horizontal line in the field, so it is always a slab. */
     private static BlockSpec ridgeEdgeState(
             RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
-        if (cell.owner() != null && cell.owner().ridgeWidth() == 1) {
-            return BlockSpec.slab(palette.roofSlab().id(), false);
-        }
-        return BlockSpec.stair(palette.roofStairs().id(),
-                orientation.toWorldDirection(cell.facing()), false);
+        return BlockSpec.slab(palette.roofSlab().id(), false);
     }
 
     

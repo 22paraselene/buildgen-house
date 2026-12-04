@@ -1,11 +1,12 @@
 # 改动记录
 
-- 2026-12-04 · 柱顶缺口、偶数脊反向台阶、露台栅栏与屋顶旧修正清理（t738）：状态=进行中。
+- 2026-12-04 · 柱顶缺口、偶数脊反向台阶、露台栅栏与屋顶旧修正清理（t738）：状态=已完成。
   目标：固定 2F 种子上，1F 门廊/外圈柱与 2F 墙体连续、柱顶无空气缺口；偶数宽屋脊两列台阶按坡面朝内、不出现一列反向；露台栏杆改为栅栏连续布置，只在空气格，不替换墙/坡面/结构；删除屋顶二次朝向修正，只保留连续坡面一套写块路径。
   范围：`HouseBlockPlanner` 的柱/栏杆/屋顶放置，`RoofGenerator` 的 `assemble` 末尾修正，`RoofGeneratorTest`、`HouseBlockPlannerTest`；不动 1F 房间拼接、门图、样式注册与 3F。
   证据：固定 seed 3 探针显示门廊柱位 (13,-5) 上层柱从 `upperY+1` 起，`upperY` 行为 AIR；seed 12 偶数脊（宽 2）计划格两列朝向相对（z=-4 朝南、z=-3 朝北），`resolveOpposedSeams` 把这对当成对面接缝翻掉一列，正是图 2 的反向行。屋顶写块入口只有 `addTopRoof(..., "roof.lower"/"roof.upper")` 与露台栏杆；`fixOpposedRoofStairs`、`resolveOpposedSeams`、`addExtra` 均无当前需求或调用方。
   结果：上层柱在楼板/墙柱上仍从 `upperY+1` 起，悬挑柱从 `upperY` 起，柱顶连续到梁/顶棚；删除 `houseBlockPlanner.fixOpposedRoofStairs` 与 `RoofGenerator.resolveOpposedSeams`，偶数脊两列保留计划朝向；露台栏杆改 `palette.fence()`，跳过结构/墙体/已占用格；`RoofGenerator.assemble` 返回空 `extraCells`，删除 `addExtra`。
   验证：`RoofGeneratorTest` 25、`HouseBlockPlannerTest` 26 先绿；六套 `RoofGeneratorTest` 25、`HouseBlockPlannerTest` 26、`UpperFloorPlannerTest` 5、`MultiFloorPlanTest` 5、`HouseGeneratorTest` 9、`GroundFloorPlannerTest` 16，共 86 tests 0 失败；`build -x test` 成功，jar 305901 bytes、sha256 `81dd2cc84097e3ab59cba752ab330f774a89371b1f69fd733ebd4c86d3f3114a`。未跑全量、未实机。
+  合并部署：任务分支 `paihuo/t738-roof-fixes` c31b17d，脚本 `mod/build/tmp/merge-task.ps1` 合并为 `a70acb7`；jar 已部署到 `mods/buildgen-1.0.0.jar` 并校验 sha256 同上，旧 jar 备份 `mods/buildgen-1.0.0.t738-prev.jar`（308416 bytes、sha256 `ec136556…`）。合并后 main 强制重跑六套仍 86 tests 0 失败。push 失败：本机无 GitHub 凭据（`could not read Username for 'https://github.com'`），main 领先 origin 3 个提交（任务提交、合并与本记录）。
 
 - 2026-12-04 · 屋顶连续坡面、1F 斜檐、露台锯齿栏杆与柱位楼板（t736）：状态=已完成。
   目标：1F 非露台屋顶从平台改为从 1F 墙顶收向 2F 墙体的四边斜屋面；露台栏杆改连续锯齿、只放空气格、不顶墙；支撑柱不得在 2F 地板留洞；屋顶算法改为每个矩形外扩 1 格的连续坡面，删单独的檐/脊/山墙悬挑角色路径，顶层行朝向按高度场统一，不出现反向行。

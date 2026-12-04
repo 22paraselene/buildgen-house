@@ -143,61 +143,31 @@ public final class RoofGenerator {
         }
     }
 
-    private static RoofPlan assemble(
+private static RoofPlan assemble(
             CellSet footprint, CellSet clean, int wallTopY, List<RoofPlan.Piece> pieces,
             CellSet atticArea, CellSet atticHoles, long rootSeed) {
         int baseY = wallTopY + 1;
-        TreeMap<RoofPlan.Column, List<RoofPlan.Piece>> contributions = new TreeMap<>();
-        for (RoofPlan.Piece piece : pieces) {
-            for (CellSet.Cell cell : piece.domain()) {
-                OptionalInt height = piece.heightAt(cell.x(), cell.z());
-                if (height.isPresent()) {
-                    contributions.computeIfAbsent(new RoofPlan.Column(cell.x(), cell.z()),
-                            ignored -> new ArrayList<>()).add(piece);
-                }
-            }
-        }
-
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
-        for (Map.Entry<RoofPlan.Column, List<RoofPlan.Piece>> entry : contributions.entrySet()) {
-            RoofPlan.Column column = entry.getKey();
-            int bestY = Integer.MIN_VALUE;
-            List<RoofPlan.Piece> ownersAtBest = new ArrayList<>();
-            for (RoofPlan.Piece piece : entry.getValue()) {
-                int y = piece.heightAt(column.x(), column.z()).orElseThrow();
-                if (y > bestY) {
-                    bestY = y;
-                    ownersAtBest.clear();
-                    ownersAtBest.add(piece);
-                } else if (y == bestY) {
-                    ownersAtBest.add(piece);
+
+        // One continuous surface per piece. The rectangle is expanded one cell on
+        // every side; the height at an expanded cell is the height of the nearest
+        // rectangle column. The gable-end overhang therefore keeps the slope
+        // height, while the side eave falls to wallTopY by the slope itself.
+        for (RoofPlan.Piece piece : pieces) {
+            RectInt rect = piece.rect();
+            for (int x = rect.x0() - EAVES; x < rect.x1() + EAVES; x++) {
+                for (int z = rect.z0() - EAVES; z < rect.z1() + EAVES; z++) {
+                    RoofPlan.Column column = new RoofPlan.Column(x, z);
+                    int y = expandedHeight(piece, x, z);
+                    RoofPlan.RoofCell existing = cells.get(column);
+                    if (existing == null || y > existing.y()) {
+                        cells.put(column, new RoofPlan.RoofCell(y, null, piece, null));
+                    }
                 }
             }
-            int ties = ownersAtBest.size();
-            RoofPlan.Piece best = ownersAtBest.get(
-                    Math.floorMod(column.x() + column.z(), ties));
-            RoofPlan.Role role;
-            if (!footprint.contains(column.x(), column.z())) {
-                role = RoofPlan.Role.EAVE;
-            } else if (ties > 1) {
-                role = RoofPlan.Role.VALLEY;
-            } else if (best.isRidge(column.x(), column.z())) {
-                role = RoofPlan.Role.RIDGE;
-            } else {
-                role = RoofPlan.Role.SLOPE;
-            }
-            cells.put(column, new RoofPlan.RoofCell(bestY, role, best,
-                    best.slopeFacing(column.x(), column.z())));
         }
 
-        TreeMap<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells = new TreeMap<>();
-        CellSet.Builder overhangBuilder = CellSet.builder();
-        CellSet.Builder eaveBuilder = CellSet.builder();
         CellSet.Builder flatBuilder = CellSet.builder();
-        CellSet.Builder replacedFlatBuilder = CellSet.builder();
-        // Fill the flat lower roof before edge details: a slope piece that sits
-        // above a flat area needs the flat cell to exist when it claims its own
-        // eave. Otherwise the missing outside cell hides the eave entirely.
         for (CellSet.Cell cell : footprint) {
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
             RoofPlan.RoofCell surface = cells.get(column);
@@ -208,24 +178,15 @@ public final class RoofGenerator {
                         cell.z(), cell.z() + 1));
             }
         }
-        for (RoofPlan.Piece piece : pieces) {
-            addGableOverhang(piece, footprint, cells, extraCells, overhangBuilder);
-        }
-        for (RoofPlan.Piece piece : pieces) {
-            addStackedEaves(piece, footprint, cells, extraCells,
-                    eaveBuilder, replacedFlatBuilder);
-        }
-        CellSet overhang = overhangBuilder.build();
 
-        // The outer contour is rebuilt from the footprint, not from whatever a
-        // piece happened to put outside it. An earlier piece may already have a
-        // higher cell on the ring; leaving it there is what breaks the eave line
-        // where two roofs overlap. Only the gable overhang is allowed to keep a
-        // surface height, because it is the roof edge itself.
+        // The expanded rectangles cover the ring around each piece; a diagonal
+        // corner between two pieces can still be missed. Fill every outdoor cell
+        // that touches the footprint at the wall top, never above it.
         RectInt bounds = footprint.bounds().orElseThrow();
         for (int x = bounds.x0() - EAVES; x <= bounds.x1(); x++) {
             for (int z = bounds.z0() - EAVES; z <= bounds.z1(); z++) {
-                if (footprint.contains(x, z)) {
+                if (footprint.contains(x, z)
+                        || cells.containsKey(new RoofPlan.Column(x, z))) {
                     continue;
                 }
                 boolean touches = false;
@@ -237,120 +198,222 @@ public final class RoofGenerator {
                         }
                     }
                 }
-                if (!touches) {
-                    continue;
+                if (touches) {
+                    cells.put(new RoofPlan.Column(x, z), new RoofPlan.RoofCell(
+                            wallTopY, RoofPlan.Role.EAVE, null, null));
                 }
-                // A cleaned notch is roof surface only when a piece actually
-                // covers it. If the piece budget skipped that column, treating
-                // the cleaned cell as roof leaves a one-cell hole in the ring.
-                if (clean.contains(x, z)
-                        && cells.containsKey(new RoofPlan.Column(x, z))) {
-                    continue;
-                }
-                RoofPlan.Column column = new RoofPlan.Column(x, z);
-                RoofPlan.RoofCell existing = cells.get(column);
-                if (existing != null
-                        && (existing.role() == RoofPlan.Role.GABLE_OVERHANG
-                        || existing.role() == RoofPlan.Role.RIDGE_OVERHANG)) {
-                    // The gable end is a vertical end face, not an eave line.
-                    // Adding a wall-top eave under this overhang would wrap a
-                    // horizontal ring around the gable base. Side eaves keep
-                    // the normal wall-top ring; stacked layers are added at
-                    // their own surface height by addStackedEaves.
-                    continue;
-                }
-                cells.put(column, new RoofPlan.RoofCell(wallTopY,
-                        RoofPlan.Role.EAVE, null, eaveFacing(x, z, footprint, cells)));
-                eaveBuilder.add(new RectInt(x, x + 1, z, z + 1));
             }
         }
 
-        CellSet eaveCells = eaveBuilder.build().difference(overhang);
-        CellSet.Builder flatEaveBuilder = CellSet.builder();
-        Set<RoofPlan.Column> flatColumns = new TreeSet<>();
-        for (CellSet.Cell cell : eaveCells) {
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-            RoofPlan.RoofCell surface = cells.get(column);
-            if (surface == null || surface.role() != RoofPlan.Role.EAVE) {
-                continue;
-            }
-            if (!flatOnlyBoundary(column, footprint, cells)) {
-                continue;
-            }
-            flatColumns.add(column);
-            // The flat eave is a stair whose high side faces the flat surface.
-            // eaveFacing already points inward; rewriting it here makes that
-            // contract explicit for the placement layer and covers ring cells
-            // that an overhang may have written with a slope facing.
-            cells.put(column, new RoofPlan.RoofCell(surface.y(), surface.role(),
-                    surface.owner(), flatEaveFacing(footprint, cell.x(), cell.z())));
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> rawCells = new TreeMap<>(cells);
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : rawCells.entrySet()) {
+            cells.put(entry.getKey(), describeCell(rawCells, footprint, wallTopY,
+                    entry.getKey(), entry.getValue()));
         }
-        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
-                : extraCells.entrySet()) {
-            RoofPlan.Column column = entry.getKey();
-            if (!flatOnlyBoundary(column, footprint, cells)) {
-                continue;
-            }
-            boolean touched = false;
-            List<RoofPlan.RoofCell> layers = entry.getValue();
-            for (int i = 0; i < layers.size(); i++) {
-                RoofPlan.RoofCell layer = layers.get(i);
-                if (layer.role() != RoofPlan.Role.EAVE) {
-                    continue;
-                }
-                layers.set(i, new RoofPlan.RoofCell(layer.y(), layer.role(),
-                        layer.owner(),
-                        flatEaveFacing(footprint, column.x(), column.z())));
-                touched = true;
-            }
-            if (touched) {
-                flatColumns.add(column);
-            }
-        }
-        for (RoofPlan.Column column : flatColumns) {
-            flatEaveBuilder.add(new RectInt(column.x(), column.x() + 1,
-                    column.z(), column.z() + 1));
-        }
-        retargetEaveFacings(cells, flatColumns);
         retargetValleyFacings(cells);
-        resolveOpposedSeams(cells, extraCells);
+        resolveOpposedSeams(cells, new TreeMap<>());
+
+        CellSet.Builder eaveBuilder = CellSet.builder();
+        CellSet.Builder flatEaveBuilder = CellSet.builder();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.role() == RoofPlan.Role.EAVE) {
+                eaveBuilder.add(new RectInt(column.x(), column.x() + 1,
+                        column.z(), column.z() + 1));
+                if (flatOnlyBoundary(column, footprint, cells)) {
+                    flatEaveBuilder.add(new RectInt(column.x(), column.x() + 1,
+                            column.z(), column.z() + 1));
+                }
+            }
+        }
 
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         List<RoofPlan.GableFill> gableFills = gableFills(
                 footprint, cells, pieces, wallTopY);
-
         List<RoofPlan.GableWindow> windows = gableWindows(
                 footprint, cells, pieces, baseY, rootSeed);
-        return new RoofPlan(footprint, wallTopY, pieces, cells, extraCells,
-                eaveCells, flatEaveBuilder.build(),
-                flatBuilder.build().difference(replacedFlatBuilder.build()),
+        return new RoofPlan(footprint, wallTopY, pieces, cells, Map.of(),
+                eaveBuilder.build(), flatEaveBuilder.build(), flatBuilder.build(),
                 atticFloor, gableFills, windows);
     }
 
-    /**
-     * A valley stair must rise toward the higher of its two adjacent slopes.
-     * The owner chosen to break the height tie can sit on the lower ridge, so
-     * its slope facing may be wrong; the final height field is the authority.
-     * Equal highest neighbours fall back to the fixed side order.
-     */
-    private static void retargetEaveFacings(
-            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Set<RoofPlan.Column> flatEaves) {
-        List<RoofPlan.Column> eaves = new ArrayList<>();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
-            if (entry.getValue().role() == RoofPlan.Role.EAVE
-                    && !flatEaves.contains(entry.getKey())) {
-                eaves.add(entry.getKey());
+    private static int expandedHeight(RoofPlan.Piece piece, int x, int z) {
+        RectInt rect = piece.rect();
+        int cx = Math.max(rect.x0(), Math.min(x, rect.x1() - 1));
+        int cz = Math.max(rect.z0(), Math.min(z, rect.z1() - 1));
+        return piece.heightAt(cx, cz).orElseThrow();
+    }
+
+    private static RoofPlan.RoofCell describeCell(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            int wallTopY, RoofPlan.Column column, RoofPlan.RoofCell raw) {
+        if (raw.owner() == null) {
+            if (!footprint.contains(column.x(), column.z())) {
+                return new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, null,
+                        outsideEaveFacing(cells, footprint, column, wallTopY));
+            }
+            return raw;
+        }
+        if (raw.role() == RoofPlan.Role.FLAT_COVER) {
+            return raw;
+        }
+        RoofPlan.Piece owner = raw.owner();
+        RectInt rect = owner.rect();
+        boolean outsideX = column.x() < rect.x0() || column.x() >= rect.x1();
+        boolean outsideZ = column.z() < rect.z0() || column.z() >= rect.z1();
+        if (!footprint.contains(column.x(), column.z()) && outsideX && outsideZ) {
+            // A convex corner of the expanded rectangle has no roof plane of its
+            // own; the side eave and the gable eave meet here at the wall top.
+            return new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, owner,
+                    outsideEaveFacing(cells, footprint, column, wallTopY));
+        }
+        int cx = Math.max(rect.x0(), Math.min(column.x(), rect.x1() - 1));
+        int cz = Math.max(rect.z0(), Math.min(column.z(), rect.z1() - 1));
+        int y = raw.y();
+        if (!footprint.contains(column.x(), column.z())) {
+            RoofPlan.Role role;
+            if (y <= wallTopY) {
+                role = RoofPlan.Role.EAVE;
+            } else if (owner.isRidge(cx, cz)) {
+                role = RoofPlan.Role.RIDGE_OVERHANG;
+            } else {
+                role = RoofPlan.Role.GABLE_OVERHANG;
+            }
+            Direction facing = outsideFacing(cells, footprint, column, y, role, owner);
+            return new RoofPlan.RoofCell(y, role, owner, facing);
+        }
+        RoofPlan.Role role;
+        if (owner.isRidge(cx, cz) && y == owner.ridgeY()) {
+            role = RoofPlan.Role.RIDGE;
+        } else if (higherNeighbours(cells, column, y) >= 2) {
+            role = RoofPlan.Role.VALLEY;
+        } else {
+            role = RoofPlan.Role.SLOPE;
+        }
+        Direction facing = insideFacing(cells, column, y, role, owner);
+        return new RoofPlan.RoofCell(y, role, owner, facing);
+    }
+
+    private static Direction outsideFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            RoofPlan.Column column, int y, RoofPlan.Role role, RoofPlan.Piece owner) {
+        if (role == RoofPlan.Role.RIDGE_OVERHANG) {
+            return ridgeFacing(owner, column, y);
+        }
+        if (role == RoofPlan.Role.GABLE_OVERHANG) {
+            RoofPlan.Column inside = new RoofPlan.Column(
+                    clampToRect(column.x(), owner.rect().x0(), owner.rect().x1()),
+                    clampToRect(column.z(), owner.rect().z0(), owner.rect().z1()));
+            RoofPlan.RoofCell source = cells.get(inside);
+            if (source != null && source.facing() != null) {
+                return source.facing();
             }
         }
-        for (RoofPlan.Column column : eaves) {
-            RoofPlan.RoofCell eave = cells.get(column);
-            Direction facing = highestNeighbourFacing(column, cells, eave.y());
-            if (facing != null) {
-                cells.put(column, new RoofPlan.RoofCell(eave.y(), eave.role(),
-                        eave.owner(), facing));
+        Direction facing = highestFacing(cells, column, y);
+        if (facing != null) {
+            return facing;
+        }
+        return flatEaveFacing(footprint, column.x(), column.z());
+    }
+
+    private static Direction insideFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            int y, RoofPlan.Role role, RoofPlan.Piece owner) {
+        if (role == RoofPlan.Role.RIDGE) {
+            return ridgeFacing(owner, column, y);
+        }
+        Direction facing = highestFacing(cells, column, y);
+        if (facing != null) {
+            return facing;
+        }
+        Direction equal = equalFacing(cells, column, y);
+        if (equal != null) {
+            return equal;
+        }
+        if (role == RoofPlan.Role.VALLEY) {
+            return Direction.NORTH;
+        }
+        return Direction.NORTH;
+    }
+
+    private static Direction ridgeFacing(
+            RoofPlan.Piece owner, RoofPlan.Column column, int y) {
+        if (owner.ridgeWidth() == 1) {
+            return null;
+        }
+        if (owner.ridgeAxis() == RoofPlan.RidgeAxis.X) {
+            if (column.z() < owner.ridgeLine()) {
+                return Direction.SOUTH;
+            }
+            if (column.z() > owner.ridgeLine()) {
+                return Direction.NORTH;
+            }
+            return null;
+        }
+        if (column.x() < owner.ridgeLine()) {
+            return Direction.EAST;
+        }
+        if (column.x() > owner.ridgeLine()) {
+            return Direction.WEST;
+        }
+        return null;
+    }
+
+    private static int higherNeighbours(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        int higher = 0;
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() > y) {
+                higher++;
             }
         }
+        return higher;
+    }
+
+    private static Direction highestFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        Direction best = null;
+        int bestY = y;
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() > bestY) {
+                bestY = neighbour.y();
+                best = side;
+            }
+        }
+        return best;
+    }
+
+    private static Direction equalFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() == y) {
+                return side;
+            }
+        }
+        return null;
+    }
+
+    private static Direction outsideEaveFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            RoofPlan.Column column, int wallTopY) {
+        Direction highest = highestFacing(cells, column, wallTopY);
+        return highest != null
+                ? highest : flatEaveFacing(footprint, column.x(), column.z());
+    }
+
+    private static int clampToRect(int value, int low, int highExclusive) {
+        return Math.max(low, Math.min(value, highExclusive - 1));
     }
 
     private static void retargetValleyFacings(
@@ -483,130 +546,6 @@ public final class RoofGenerator {
     }
 
     /**
-     * A lower roof can continue under a higher piece. Its own edge then has no
-     * outer contour to hang an eave from, so the high piece gets a second eave
-     * at its surface height over the lower roof. This is the stacked layer,
-     * distinct from the side eave ring at the wall top and from the gable end.
-     */
-    private static void addStackedEaves(
-            RoofPlan.Piece piece, CellSet footprint,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            CellSet.Builder eaveBuilder, CellSet.Builder replacedFlat) {
-        RectInt rect = piece.rect();
-        for (int z = rect.z0(); z < rect.z1(); z++) {
-            stackedEave(piece, footprint, cells, extraCells, eaveBuilder, replacedFlat,
-                    rect.x0() - 1, z, rect.x0(), z);
-            stackedEave(piece, footprint, cells, extraCells, eaveBuilder, replacedFlat,
-                    rect.x1(), z, rect.x1() - 1, z);
-        }
-        for (int x = rect.x0(); x < rect.x1(); x++) {
-            stackedEave(piece, footprint, cells, extraCells, eaveBuilder, replacedFlat,
-                    x, rect.z0() - 1, x, rect.z0());
-            stackedEave(piece, footprint, cells, extraCells, eaveBuilder, replacedFlat,
-                    x, rect.z1(), x, rect.z1() - 1);
-        }
-    }
-
-    private static void stackedEave(
-            RoofPlan.Piece piece, CellSet footprint,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            CellSet.Builder eaveBuilder, CellSet.Builder replacedFlat,
-            int outsideX, int outsideZ, int insideX, int insideZ) {
-        if (!footprint.contains(outsideX, outsideZ)) {
-            return;
-        }
-        RoofPlan.RoofCell inside = cells.get(new RoofPlan.Column(insideX, insideZ));
-        RoofPlan.RoofCell outside = cells.get(new RoofPlan.Column(outsideX, outsideZ));
-        if (inside == null || outside == null || inside.y() < piece.baseY()
-                || outside.owner() == piece) {
-            return;
-        }
-        if (inside.y() == outside.y()
-                && outside.role() == RoofPlan.Role.FLAT_COVER
-                && (inside.role() == RoofPlan.Role.SLOPE
-                || inside.role() == RoofPlan.Role.RIDGE)) {
-            // The slope foot and the flat roof below meet at the same Y. The
-            // slope still owns a visible eave; replace the flat border cell
-            // instead of placing two blocks at one position.
-            RoofPlan.Column column = new RoofPlan.Column(outsideX, outsideZ);
-            cells.put(column, new RoofPlan.RoofCell(inside.y(),
-                    RoofPlan.Role.EAVE, piece, inside.facing()));
-            eaveBuilder.add(new RectInt(outsideX, outsideX + 1,
-                    outsideZ, outsideZ + 1));
-            replacedFlat.add(new RectInt(outsideX, outsideX + 1,
-                    outsideZ, outsideZ + 1));
-            return;
-        }
-        if (inside.y() <= outside.y()) {
-            return;
-        }
-        addExtra(extraCells, new RoofPlan.Column(outsideX, outsideZ),
-                new RoofPlan.RoofCell(inside.y(), RoofPlan.Role.EAVE, piece,
-                        inside.facing()));
-    }
-
-    /**
-     * Extends the final slope surface one cell past each exterior gable end.
-     * This is the tile overhang itself, not a separate ridge cap or a stair
-     * ring: every outside cell keeps the height and facing of its inside
-     * neighbour, so the overhang is supported and continuous.
-     */
-    private static void addGableOverhang(
-            RoofPlan.Piece piece, CellSet footprint,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            CellSet.Builder overhang) {
-        RectInt rect = piece.rect();
-        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-        int perp0 = alongX ? rect.z0() : rect.x0();
-        int perp1 = alongX ? rect.z1() : rect.x1();
-        for (int end = 0; end < 2; end++) {
-            boolean low = end == 0;
-            int fixed = alongX
-                    ? (low ? rect.x0() : rect.x1() - 1)
-                    : (low ? rect.z0() : rect.z1() - 1);
-            int outside = low ? fixed - 1 : fixed + 1;
-            // Only the end face itself overhangs. Extending this loop over the
-            // perpendicular eave rows turns the gable base into a ring of
-            // GABLE_OVERHANG cells; the side eave ring already owns those
-            // corners and keeps the normal eave line.
-            for (int v = perp0; v < perp1; v++) {
-                int fixedX = alongX ? fixed : v;
-                int fixedZ = alongX ? v : fixed;
-                int x = alongX ? outside : v;
-                int z = alongX ? v : outside;
-                if (footprint.contains(x, z)) {
-                    continue;
-                }
-                RoofPlan.RoofCell inside = cells.get(new RoofPlan.Column(fixedX, fixedZ));
-                if (inside == null || inside.y() < piece.baseY() - 1
-                        || inside.role() == RoofPlan.Role.FLAT_COVER) {
-                    continue;
-                }
-                RoofPlan.Column target = new RoofPlan.Column(x, z);
-                RoofPlan.RoofCell existing = cells.get(target);
-                RoofPlan.Role role = inside.role() == RoofPlan.Role.RIDGE
-                        ? RoofPlan.Role.RIDGE_OVERHANG
-                        : RoofPlan.Role.GABLE_OVERHANG;
-                if (existing != null && existing.role() != RoofPlan.Role.EAVE) {
-                    // A higher eave/overhang holds the top surface. The gable
-                    // tile can still form a lower visible layer beneath it.
-                    if (inside.y() < existing.y()) {
-                        addExtra(extraCells, target, new RoofPlan.RoofCell(
-                                inside.y(), role, inside.owner(), inside.facing()));
-                    }
-                    continue;
-                }
-                cells.put(target, new RoofPlan.RoofCell(
-                        inside.y(), role, inside.owner(), inside.facing()));
-                overhang.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-    }
-
-    /**
      * Direction from an eave cell toward the highest adjacent roof surface.
      * Presence alone is not enough at a convex corner: both sides may touch the
      * footprint, but only one continues higher toward a ridge. Flat cover only
@@ -725,6 +664,7 @@ public final class RoofGenerator {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
+                boolean diagonal = dx != 0 && dz != 0;
                 RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
                         column.x() + dx, column.z() + dz));
                 if (neighbour == null) {
@@ -732,7 +672,9 @@ public final class RoofGenerator {
                 }
                 switch (neighbour.role()) {
                     case SLOPE, RIDGE, VALLEY -> {
-                        return false;
+                        if (!diagonal) {
+                            return false;
+                        }
                     }
                     case FLAT_COVER -> flat = true;
                     default -> {

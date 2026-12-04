@@ -1395,6 +1395,130 @@ class HouseBlockPlannerTest {
         }
     }
 
+    /**
+     * Every beam is a real column: the overhanging 2F projection must not rest
+     * on a beam that hangs in the air. A missing post here is the seesaw hole a
+     * player sees from below.
+     */
+    @Test
+    void everySupportBeamCarriesItsPostFromTheFoundationToTheFloorAbove() {
+        for (long seed : new long[] {3L, 12L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "residential", "plains", seed, new GridPos(0, 64, 0),
+                    Direction.NORTH, new PlainsStyleProfile()));
+            List<BlockIntent> intents = assembly.plan().localIntents();
+            Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
+            Set<Long> beams = planColumnsOf(intents, "support.beam");
+            int floorY = assembly.ground().floor().floorY();
+            int relUpper = assembly.flight().orElseThrow().upperY() - floorY;
+            assertFalse(beams.isEmpty(), "seed " + seed + " builds no support beams");
+            for (long column : beams) {
+                Map<Integer, Set<String>> rows = owners.getOrDefault(column, Map.of());
+                assertTrue(rows.getOrDefault(relUpper - 1, Set.of()).contains("support.beam"),
+                        "seed " + seed + " has no beam row at " + describeColumn(column));
+                for (int y = 0; y < relUpper - 1; y++) {
+                    Set<String> row = rows.getOrDefault(y, Set.of());
+                    assertTrue(row.contains("support.post"),
+                            "seed " + seed + " support beam at " + describeColumn(column)
+                                    + " stops on air at y=" + (y + floorY) + ": " + row);
+                    assertTrue(row.stream().noneMatch(owner -> owner.startsWith("floor.")),
+                            "seed " + seed + " support post pierces a slab at "
+                                    + describeColumn(column) + " y=" + (y + floorY));
+                }
+                assertTrue(rows.containsKey(relUpper),
+                        "seed " + seed + " support beam at " + describeColumn(column)
+                                + " carries nothing on the upper floor");
+            }
+        }
+    }
+
+    /**
+     * The railing has to stand on the deck it guards, not on the roof plane one
+     * cell outside it, and the door must keep a gap it can be walked through.
+     */
+    @Test
+    void terraceRailingsStandOnTheDeckAndLeaveTheDoorOpen() {
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                "residential", "plains", 3L, new GridPos(0, 64, 0),
+                Direction.NORTH, new PlainsStyleProfile()));
+        List<BlockIntent> intents = assembly.plan().localIntents();
+        Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
+        Set<Long> railings = planColumnsOf(intents, "roof.terrace.railing");
+        Set<Long> deck = planColumnsOf(intents, "roof.terrace");
+        Set<Long> doors = planColumnsOf(intents, "door.terrace");
+        int relUpper = assembly.flight().orElseThrow().upperY()
+                - assembly.ground().floor().floorY();
+        assertFalse(railings.isEmpty(), "the terrace must be fenced");
+        assertFalse(doors.isEmpty(), "the terrace must be reachable");
+        for (long column : railings) {
+            Set<String> below = owners.getOrDefault(column, Map.of())
+                    .getOrDefault(relUpper, Set.of());
+            assertTrue(below.contains("roof.terrace"),
+                    "railing at " + describeColumn(column) + " stands on " + below);
+        }
+        for (long door : doors) {
+            assertTrue(minChebyshev(xOf(door), zOf(door), deck) == 1,
+                    "terrace door at " + describeColumn(door) + " does not open onto the deck");
+            assertTrue(minChebyshev(xOf(door), zOf(door), railings) > 1,
+                    "railing blocks the terrace door at " + describeColumn(door));
+        }
+    }
+
+    /**
+     * The ground storey carries one continuous surface on the wall top: a stair
+     * lip where the roof faces open air and a slab cover everywhere else. Wall
+     * blocks or a second roof row here are the band the player sees from outside.
+     */
+    @Test
+    void theGroundStoreyRoofIsOneSurfaceOnTheWallTop() {
+        for (long seed : new long[] {3L, 12L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "residential", "plains", seed, new GridPos(0, 64, 0),
+                    Direction.NORTH, new PlainsStyleProfile()));
+            List<BlockIntent> intents = assembly.plan().localIntents();
+            int floorY = assembly.ground().floor().floorY();
+            int relUpper = assembly.flight().orElseThrow().upperY() - floorY;
+            List<BlockIntent> roof = owner(intents, "roof.lower");
+            assertFalse(roof.isEmpty(), "seed " + seed + " writes no ground storey roof");
+            Set<Long> columns = new HashSet<>();
+            Set<String> blocks = new HashSet<>();
+            for (BlockIntent intent : roof) {
+                long column = key(intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+                assertEquals(relUpper, intent.pos().y(),
+                        "seed " + seed + " ground roof leaves the wall top at "
+                                + describeColumn(column) + ": y=" + (intent.pos().y() + floorY));
+                assertTrue(columns.add(column),
+                        "seed " + seed + " ground roof stacks a second block at "
+                                + describeColumn(column));
+                blocks.add(intent.state().id());
+            }
+            assertFalse(blocks.contains(PALETTE.wall().id()),
+                    "seed " + seed + " fills the eave with wall blocks: " + blocks);
+            assertFalse(blocks.contains(PALETTE.roof().id()),
+                    "seed " + seed + " roofs the eave with full blocks: " + blocks);
+            assertTrue(blocks.contains(PALETTE.roofStairs().id()),
+                    "seed " + seed + " has no eave lip: " + blocks);
+            assertTrue(blocks.contains(PALETTE.roofSlab().id()),
+                    "seed " + seed + " has no flat cover: " + blocks);
+            assertTrue(owner(intents, "roof.lower.attic").isEmpty(),
+                    "seed " + seed + " keeps an attic slab under the ground roof");
+            CellSet exposed = assembly.groundShell().structuralCells()
+                    .difference(assembly.upperShell().orElseThrow().structuralCells());
+            Set<Long> deck = planColumnsOf(intents, "roof.terrace");
+            for (CellSet.Cell cell : exposed) {
+                long column = key(cell.x(), cell.z());
+                assertTrue(columns.contains(column) || deck.contains(column),
+                        "seed " + seed + " leaves exposed column " + describeColumn(column)
+                                + " uncovered");
+            }
+        }
+    }
+
+    private static String describeColumn(long column) {
+        return "(" + xOf(column) + "," + zOf(column) + ")";
+    }
+
     private static int projectionDepth(CellSet outside, CellSet structural) {
         CellSet reach = structural;
         for (int depth = 1; depth <= 6; depth++) {

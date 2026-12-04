@@ -175,6 +175,15 @@ public final class HouseBlockPlanner {
         // double as support.
         CellSet overhang = supportedOverhang(groundShell, upperShell);
         CellSet supportColumns = supportColumns(upper, groundShell);
+        // A support column is a load path, so it also carries the upper post
+        // above the beam. Without this union a column that is not a planned 2F
+        // room corner ends at the beam and the 2F post above it is missing.
+        // A column that lands on the terrace stops at the beam: the deck slab
+        // caps it, and a post there would stand in the middle of the walkway.
+        CellSet supportPosts = outdoor == null
+                ? supportColumns
+                : supportColumns.difference(outdoor.deck());
+        upperPosts = upperPosts.union(supportPosts);
         if (!overhang.intersection(groundShell.floorCells()).isEmpty()) {
             throw new PlanValidationException("block_plan",
                     "overhang support enters a ground room clear cell at "
@@ -193,7 +202,10 @@ public final class HouseBlockPlanner {
         CellSet beams = supportBeams(groundShell, upperShell).union(supportColumns);
         addLayer(out, beams, upperY - 1, palette.cornerPost(),
                 "support.beam", SUPPORT_BEAM_PRIORITY, floorY);
-        addSupportColumns(out, supportColumns, floorY, upperY - 1,
+        // Every beam column needs its own post. Writing posts only for the deep
+        // projection corners left the remaining beams standing in mid air with
+        // an open hole underneath, which is the visible column gap.
+        addSupportColumns(out, beams, floorY, upperY - 1,
                 floorY, palette);
         addLayer(out, upperShell.floorCells(), upperY, palette.floor(), "floor.upper",
                 FLOOR_PRIORITY, floorY);
@@ -207,28 +219,25 @@ public final class HouseBlockPlanner {
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
-        // Lower exposed projection: the 1F roof is a real pitched surface whose
-        // eave sits on the 1F wall top and whose slope rises toward the 2F wall.
-        // The terrace deck stays a flat platform; only the open sky deck is cut
-        // out so the pitched roof never grows through it.
-        addTopRoof(out, lowerRoof, CellSet.of(), upperY, floorY, palette, orientation,
-                "roof.lower", CellSet.of(), ground.rootSeed());
-        // The roof generator expands its footprint by one eave cell. On the 1F
-        // skirt that cell can fall inside the 2F structure; the 2F wall owns
-        // that column, so drop the lower-roof tile rather than bury it. A
-        // support column also owns its column: the beam at upperY-1 and the
-        // upper post must stay visible instead of being covered by a roof tile.
-        out.removeIf(intent -> intent.owner().startsWith("roof.lower")
-                && (upperShell.structuralCells().contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET)
-                    || supportColumns.contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET)));
+        // Lower exposed projection: one flat surface on the 1F wall top, with
+        // stair eaves only where the surface faces open sky. The 1F margin is
+        // 1-4 cells wide, so a pitched surface would either pierce the 2F
+        // windows (sill at upperY+2) or leave a row of open air between the 1F
+        // wall top and the roof; this surface has exactly one block per column
+        // and no second writing path. The terrace deck is cut out of the
+        // footprint and passed as blocked so the skirt never tiles over it.
+        CellSet lowerBlocked = upperShell.structuralCells();
+        if (outdoor != null) {
+            lowerBlocked = lowerBlocked.union(outdoor.deck());
+        }
+        addRoofPlan(out, RoofGenerator.skirt(lowerRoof, lowerBlocked, upperY - 1),
+                palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
             addLayer(out, outdoor.deck(), upperY,
                     BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                     ROOF_PRIORITY, floorY);
-            addZigzagRailing(out, outdoor.deck(), outdoor.railing(), upperY + 1,
-                    floorY, palette, upperShell);
+            addZigzagRailing(out, outdoor, upperY + 1, floorY, palette, upperShell,
+                    upperPosts);
             for (Map.Entry<Long, Direction> door : outdoor.doors().entrySet()) {
                 long doorKey = door.getKey();
                 addDoorHalves(out, (int) (doorKey >> 32), (int) doorKey,
@@ -392,22 +401,29 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * A terrace guard is a run of fences on the outer ring, never a stair tread.
-     * The ring is one cell wide and follows the deck corner, so the fence posts
-     * meet orthogonally at turns. Cells that already hold a wall, roof or any
-     * other structure are left untouched; a diagonal-only gap gets no fence
-     * because there is no air cell to bridge it without touching the deck.
+     * A terrace guard runs along the deck edge, one fence per edge cell, on top
+     * of the deck block itself. The old ring sat one cell outside the deck on
+     * the roof tiles, so every post hung over air. Cells in front of a terrace
+     * door stay open so the door keeps a walkable way out; cells that already
+     * hold a wall, roof or post are left untouched.
      */
     private static void addZigzagRailing(
-            List<BlockIntent> out, CellSet deck, CellSet railing, int planY,
-            int floorY, MaterialPalette palette, BuildingShell upperShell) {
+            List<BlockIntent> out, Outdoor outdoor, int planY,
+            int floorY, MaterialPalette palette, BuildingShell upperShell,
+            CellSet posts) {
+        CellSet deck = outdoor.deck();
         Map<LocalPos, BlockIntent> occupied = new HashMap<>();
         for (BlockIntent intent : out) {
             occupied.put(intent.pos(), intent);
         }
-        for (CellSet.Cell cell : railing) {
-            if (upperShell.structuralCells().contains(cell.x(), cell.z())
-                    || upperShell.wallCells().contains(cell.x(), cell.z())) {
+        for (CellSet.Cell cell : outdoor.railing()) {
+            if (!deck.contains(cell.x(), cell.z())
+                    || upperShell.structuralCells().contains(cell.x(), cell.z())
+                    || upperShell.wallCells().contains(cell.x(), cell.z())
+                    || posts.contains(cell.x(), cell.z())) {
+                continue;
+            }
+            if (nearDoor(outdoor.doors(), cell.x(), cell.z())) {
                 continue;
             }
             LocalPos target = new LocalPos(cell.x(), planY - floorY,
@@ -415,19 +431,40 @@ public final class HouseBlockPlanner {
             if (occupied.containsKey(target)) {
                 continue;
             }
-            boolean onDeck = false;
-            for (Side side : Side.values()) {
-                if (deck.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
-                    onDeck = true;
-                    break;
-                }
-            }
-            if (!onDeck) {
-                continue;
-            }
             out.add(intent(cell.x(), planY, cell.z(), palette.fence(),
                     "roof.terrace.railing", ROOF_PRIORITY, floorY));
         }
+    }
+
+    /** One cell of clearance around a terrace door keeps the exit walkable. */
+    private static boolean nearDoor(Map<Long, Direction> doors, int x, int z) {
+        for (long door : doors.keySet()) {
+            if (Math.abs((int) (door >> 32) - x) <= 1
+                    && Math.abs((int) door - z) <= 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Deck cells on the edge of the walkable surface: a side neighbour that is
+     * neither deck nor upper structure means the guard belongs there.
+     */
+    private static CellSet deckBoundary(CellSet deck, BuildingShell upperShell) {
+        CellSet.Builder edge = CellSet.builder();
+        for (CellSet.Cell cell : deck) {
+            for (Side side : Side.values()) {
+                int nx = cell.x() + side.dx();
+                int nz = cell.z() + side.dz();
+                if (!deck.contains(nx, nz)
+                        && !upperShell.structuralCells().contains(nx, nz)) {
+                    edge.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+                    break;
+                }
+            }
+        }
+        return edge.build();
     }
 
     private static Outdoor terrace(CellSet deck, BuildingShell upperShell) {
@@ -446,9 +483,7 @@ public final class HouseBlockPlanner {
         if (facing == null) {
             return null;
         }
-        CellSet railing = ShellBuilder.dilate(deck)
-                .difference(deck)
-                .difference(upperShell.structuralCells());
+        CellSet railing = deckBoundary(deck, upperShell);
         return new Outdoor(deck, railing, Map.of(key(door.x(), door.z()), facing));
     }
 
@@ -478,9 +513,7 @@ public final class HouseBlockPlanner {
                             Math.min(az, bz), Math.max(az, bz)));
                     if (deck.difference(allowed).isEmpty()
                             && deck.intersection(upperShell.structuralCells()).isEmpty()) {
-                        CellSet railing = ShellBuilder.dilate(deck)
-                                .difference(deck)
-                                .difference(upperShell.structuralCells());
+                        CellSet railing = deckBoundary(deck, upperShell);
                         return new Outdoor(deck, railing,
                                 Map.of(key(wall.x(), wall.z()), directionOf(side)));
                     }
@@ -581,7 +614,18 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner,
             CellSet atticHoles, long rootSeed) {
-        RoofPlan plan = topRoofPlan(structural, posts, roofY, atticHoles, rootSeed);
+        addRoofPlan(out, topRoofPlan(structural, posts, roofY, atticHoles, rootSeed),
+                palette, orientation, owner, floorY);
+    }
+
+    /**
+     * Writes one roof plan. Both roof paths share this writer so a plan's attic
+     * slab, surface and gable fills can never be placed by two competing
+     * implementations.
+     */
+    static void addRoofPlan(
+            List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY) {
         int atticY = plan.baseY();
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Floor first, roof surface second and gable wall last: a later put

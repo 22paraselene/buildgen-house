@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,6 +104,60 @@ public final class RoofGenerator {
             appendSmallPieces(footprint, pieces, baseY);
         }
         return assemble(footprint, clean, wallTopY, pieces, atticArea, atticHoles, rootSeed);
+    }
+
+    /**
+     * Flat one-storey skirt over the exposed ground projection.
+     *
+     * <p>Every column gets exactly one block on the wall top row. Columns that
+     * face open sky become stair eaves so the edge steps down instead of
+     * ending in a plank band; every other column is a slab. Gable fills, the
+     * attic slab and the piece decomposition are deliberately absent: on a
+     * 1-4 cell wide margin they only produced planks standing above the roof
+     * plane, which is the band the flat surface is meant to remove.</p>
+     *
+     * @param blocked cells that must not be treated as open sky (the upper
+     *                structure and the terrace deck already cut out of the
+     *                footprint)
+     */
+    public static RoofPlan skirt(CellSet footprint, CellSet blocked, int wallTopY) {
+        Objects.requireNonNull(footprint, "footprint");
+        Objects.requireNonNull(blocked, "blocked");
+        int y = wallTopY + 1;
+        Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new LinkedHashMap<>();
+        CellSet.Builder eaves = CellSet.builder();
+        CellSet.Builder flats = CellSet.builder();
+        for (CellSet.Cell cell : footprint) {
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            Direction downhill = null;
+            for (Direction side : SIDES) {
+                int nx = cell.x() + side.getStepX();
+                int nz = cell.z() + side.getStepZ();
+                if (!footprint.contains(nx, nz) && !blocked.contains(nx, nz)) {
+                    downhill = side;
+                    break;
+                }
+            }
+            if (downhill == null) {
+                cells.put(column, new RoofPlan.RoofCell(
+                        y, RoofPlan.Role.FLAT_COVER, null, null));
+                flats.add(unit(cell));
+            } else {
+                // The stair's low half faces the open edge, so its high side
+                // points back into the roof, matching describeCell()'s
+                // "facing points uphill" contract.
+                cells.put(column, new RoofPlan.RoofCell(
+                        y, RoofPlan.Role.EAVE, null, downhill.getOpposite()));
+                eaves.add(unit(cell));
+            }
+        }
+        return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
+                eaves.build(), CellSet.of(), flats.build(),
+                CellSet.of(), List.of(), List.of());
+    }
+
+    private static RectInt unit(CellSet.Cell cell) {
+        return new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1);
     }
 
     /**

@@ -109,129 +109,174 @@ public final class RoofGenerator {
     /**
      * Single-slope apron over the exposed ground projection.
      *
-     * <p>Every footprint column gets exactly one stair. The surface climbs one
-     * row per step away from open sky and stops at {@code wallTopY + maxRise},
-     * so it leaves the ground-storey wall top as an eave, leans against the
-     * upper wall and hides its lower rows instead of ending in a flat band.</p>
+     * <p>The exposed columns are merged into a few large rectangles first, and
+     * only those rectangles get a slope. A cross or octagonal projection
+     * therefore becomes a handful of wide planes instead of one stair per
+     * exposed cell. Each exposed component picks one uphill side and shares it
+     * across all of its rectangles, so stair facing stays uniform at rectangle
+     * seams. Columns the merge leaves out keep a flush flat cover: they are
+     * mostly one-cell leftovers, and a stair of their own would rebuild the
+     * ragged step edge the merge removed.</p>
      *
-     * <p>Columns deeper than the cap stay on the cap row: the margin is up to
-     * eight cells deep there, and an unclamped 1:1 slope would run past the
-     * upper roof plane. Gable fills, the attic slab and the piece
-     * decomposition are absent, so the apron has exactly one writing path.</p>
+     * <p>{@code uphill} only chooses the climb direction; {@code blocked} is
+     * what the apron may not occupy. Callers pass only the upper structure as
+     * uphill but pass the upper structure, posts and the terrace deck as
+     * blocked, so the apron cannot write on a column another owner holds.</p>
      *
-     * @param blocked cells that must not be treated as open sky (the upper
-     *                structure and the terrace deck already cut out of the
-     *                footprint)
+     * @param exposed ground columns not covered by the upper structure
+     * @param uphill structure the apron climbs towards, normally the upper shell
+     * @param blocked cells the apron must neither occupy nor treat as open sky
      * @param maxRise how many rows the surface may rise above {@code wallTopY}
      */
-    public static RoofPlan skirt(
-            CellSet footprint, CellSet blocked, int wallTopY, int maxRise) {
-        Objects.requireNonNull(footprint, "footprint");
+    public static RoofPlan apron(
+            CellSet exposed, CellSet uphill, CellSet blocked, int wallTopY, int maxRise) {
+        Objects.requireNonNull(exposed, "exposed");
+        Objects.requireNonNull(uphill, "uphill");
         Objects.requireNonNull(blocked, "blocked");
         if (maxRise < 1) {
             throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
         }
-        // Merge the ragged footprint into a rectangular outline before measuring
-        // distances, but keep every footprint column covered: only the cells
-        // that survive the erosion are eroded for the height field.
-        CellSet merged = footprint;
-        Map<CellSet.Cell, Integer> distance = openSkyDistances(merged, blocked);
-        Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new LinkedHashMap<>();
+        CellSet footprint = exposed.difference(blocked);
+        if (footprint.isEmpty()) {
+            return new RoofPlan(footprint, wallTopY, List.of(), Map.of(), Map.of(),
+                    CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                    List.of(), List.of());
+        }
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
         CellSet.Builder eaves = CellSet.builder();
-        for (CellSet.Cell cell : merged) {
-            int steps = Math.min(
-                    distance.getOrDefault(cell, maxRise), maxRise);
-            int best = Integer.MAX_VALUE;
-            Direction downhill = null;
-            for (Direction side : SIDES) {
-                int nx = cell.x() + side.getStepX();
-                int nz = cell.z() + side.getStepZ();
-                int neighbourSteps;
-                if (footprint.contains(nx, nz)) {
-                    neighbourSteps = distance.getOrDefault(new CellSet.Cell(nx, nz), maxRise);
-                } else if (blocked.contains(nx, nz)) {
-                    // A wall or the terrace deck is never downhill: the slope must
-                    // climb towards it, not away from it.
-                    neighbourSteps = Integer.MAX_VALUE;
-                } else {
-                    neighbourSteps = 0;
-                }
-                if (neighbourSteps < best) {
-                    best = neighbourSteps;
-                    downhill = side;
+        for (CellSet component : footprint.components4()) {
+            Direction up = uphillDirection(component, uphill);
+            int low = lowCoordinate(component.bounds().orElseThrow(), up);
+            List<RectInt> rectangles = mergedRectangles(component);
+            CellSet sloped = cellsOf(rectangles);
+            for (CellSet.Cell cell : component) {
+                int rise = riseOf(cell, up, low, maxRise);
+                RoofPlan.Role role = !sloped.contains(cell.x(), cell.z())
+                        ? RoofPlan.Role.FLAT_COVER
+                        : rise == 1 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE;
+                cells.put(new RoofPlan.Column(cell.x(), cell.z()),
+                        new RoofPlan.RoofCell(wallTopY + rise, role, null, up));
+                if (role == RoofPlan.Role.EAVE) {
+                    eaves.add(unit(cell));
                 }
             }
-            // The stair's low half faces the open edge, so its high side points
-            // back into the roof, matching describeCell()'s uphill contract. A
-            // pocket enclosed by upper walls and the deck has no downhill
-            // neighbour, so it keeps the first side instead of failing.
-            RoofPlan.Role role = steps == 1 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE;
-            Direction facing = downhill == null ? SIDES[0] : downhill.getOpposite();
-            cells.put(new RoofPlan.Column(cell.x(), cell.z()), new RoofPlan.RoofCell(
-                    wallTopY + steps, role, null, facing));
-            if (steps == 1) {
-                eaves.add(unit(cell));
+            // One eave lip on the low edge of every rectangle that reaches the
+            // component edge. Rectangles higher up the slope sit on a seam, and
+            // a lip there would be a one-row cliff inside the roof.
+            for (RectInt rect : rectangles) {
+                if (rectLowCoordinate(rect, up) != low) {
+                    continue;
+                }
+                Direction outward = up.getOpposite();
+                for (int x = rect.x0(); x < rect.x1(); x++) {
+                    for (int z = rect.z0(); z < rect.z1(); z++) {
+                        int step = stepsFromLow(x, z, up, low);
+                        if (step != 0) {
+                            continue;
+                        }
+                        int lx = x + outward.getStepX();
+                        int lz = z + outward.getStepZ();
+                        if (footprint.contains(lx, lz) || blocked.contains(lx, lz)
+                                || uphill.contains(lx, lz)
+                                || cells.containsKey(new RoofPlan.Column(lx, lz))) {
+                            continue;
+                        }
+                        cells.put(new RoofPlan.Column(lx, lz), new RoofPlan.RoofCell(
+                                wallTopY + 1, RoofPlan.Role.EAVE, null, up));
+                        eaves.add(new RectInt(lx, lx + 1, lz, lz + 1));
+                    }
+                }
             }
         }
-        return new RoofPlan(merged, wallTopY, List.of(), cells, Map.of(),
+        return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
                 eaves.build(), CellSet.of(), CellSet.of(),
                 CellSet.of(), List.of(), List.of());
     }
 
     /**
-     * Steps from each footprint cell to the nearest open sky cell, feeding the
-     * apron height. A cell touching sky is one step; every other cell is one
-     * more than its lowest neighbour.
-     */
-    private static Map<CellSet.Cell, Integer> openSkyDistances(
-            CellSet footprint, CellSet blocked) {
-        Map<CellSet.Cell, Integer> distance = new LinkedHashMap<>();
-        List<CellSet.Cell> queue = new ArrayList<>();
-        for (CellSet.Cell cell : footprint) {
-            for (Direction side : SIDES) {
-                int nx = cell.x() + side.getStepX();
-                int nz = cell.z() + side.getStepZ();
-                if (!footprint.contains(nx, nz) && !blocked.contains(nx, nz)) {
-                    distance.put(cell, 1);
-                    queue.add(cell);
-                    break;
-                }
-            }
-        }
-        for (int index = 0; index < queue.size(); index++) {
-            CellSet.Cell cell = queue.get(index);
-            int next = distance.get(cell) + 1;
-            for (Direction side : SIDES) {
-                int nx = cell.x() + side.getStepX();
-                int nz = cell.z() + side.getStepZ();
-                if (!footprint.contains(nx, nz)) {
-                    continue;
-                }
-                CellSet.Cell neighbour = new CellSet.Cell(nx, nz);
-                Integer known = distance.get(neighbour);
-                if (known == null || known > next) {
-                    distance.put(neighbour, next);
-                    queue.add(neighbour);
-                }
-            }
-        }
-        return distance;
-    }
-
-    /**
-     * Merges a ragged ground-storey projection into a rectangular outline
-     * before the apron measures its slope. One-cell notches are closed and
-     * one-cell spurs are dropped, so the distance field of {@link #skirt}
-     * follows straight rectangle edges instead of wrapping around every
-     * exposed cell. Callers subtract the upper structure and the terrace deck
-     * again afterwards, because closing a notch can reach into them.
+     * Merges a ragged ground-storey projection into the few large rectangles
+     * the apron may slope on. The cover is the greedy maximal-rectangle cover,
+     * keeping only rectangles at least two cells wide: one-cell strips stay out
+     * and are covered as flat leftovers, so the merge never produces a
+     * one-cell-wide stair edge. The result is a subset of the input.
      */
     static CellSet mergeFootprint(CellSet footprint) {
         Objects.requireNonNull(footprint, "footprint");
-        if (footprint.isEmpty()) {
-            return footprint;
+        return cellsOf(mergedRectangles(footprint));
+    }
+
+    /** The kept maximal rectangles: disjoint, each short side at least two. */
+    static List<RectInt> mergedRectangles(CellSet cells) {
+        Objects.requireNonNull(cells, "cells");
+        CellSet remaining = cells;
+        List<RectInt> rectangles = new ArrayList<>();
+        while (true) {
+            RectInt rectangle = maximalRectangle(remaining);
+            if (rectangle == null) {
+                return List.copyOf(rectangles);
+            }
+            remaining = remaining.difference(CellSet.of(rectangle));
+            if (shortSide(rectangle) >= 2 && rectangle.area() >= 4) {
+                rectangles.add(rectangle);
+            }
         }
-        return clean(footprint);
+    }
+
+    private static CellSet cellsOf(List<RectInt> rectangles) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RectInt rectangle : rectangles) {
+            builder.add(rectangle);
+        }
+        return builder.build();
+    }
+
+    private static Direction uphillDirection(CellSet component, CellSet uphill) {
+        Direction best = null;
+        int bestCount = 0;
+        for (Direction side : SIDES) {
+            int count = 0;
+            for (CellSet.Cell cell : component) {
+                if (uphill.contains(cell.x() + side.getStepX(),
+                        cell.z() + side.getStepZ())) {
+                    count++;
+                }
+            }
+            if (count > bestCount) {
+                bestCount = count;
+                best = side;
+            }
+        }
+        // A component that touches no upper structure still needs a slope; the
+        // first side keeps the plan deterministic instead of leaving it flat.
+        return best == null ? SIDES[0] : best;
+    }
+
+    private static int lowCoordinate(RectInt bounds, Direction up) {
+        return rectLowCoordinate(bounds, up);
+    }
+
+    private static int rectLowCoordinate(RectInt rect, Direction up) {
+        return switch (up) {
+            case NORTH -> rect.z1() - 1;
+            case SOUTH -> rect.z0();
+            case EAST -> rect.x0();
+            case WEST -> rect.x1() - 1;
+            default -> throw new IllegalArgumentException("horizontal side: " + up);
+        };
+    }
+
+    private static int riseOf(CellSet.Cell cell, Direction up, int low, int maxRise) {
+        return 1 + Math.min(stepsFromLow(cell.x(), cell.z(), up, low), maxRise - 1);
+    }
+
+    private static int stepsFromLow(int x, int z, Direction up, int low) {
+        return switch (up) {
+            case NORTH -> low - z;
+            case SOUTH -> z - low;
+            case EAST -> x - low;
+            case WEST -> low - x;
+            default -> throw new IllegalArgumentException("horizontal side: " + up);
+        };
     }
 
     private static RectInt unit(CellSet.Cell cell) {

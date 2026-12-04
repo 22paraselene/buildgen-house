@@ -163,26 +163,108 @@ class HouseBlockPlannerTest {
     }
 
     /**
-     * The 1F apron is measured on the merged rectangle outline of the ground
-     * projection, not on the per-cell ring around the 2F body: closing one-cell
-     * notches keeps the slope contour straight instead of turning a corner in
-     * single steps, and the upper body and terrace deck are cut out afterwards.
+     * The 1F apron is built on the merged rectangles of the exposed ground
+     * projection, not on one stair per exposed cell: every stair row is at
+     * least two cells wide, all stairs of one exposed component share one
+     * uphill facing, and no stair is written on a column that already carries
+     * an upper wall or post.
      */
     @Test
-    void groundStoreyApronFollowsTheMergedRectangleOutline() {
+    void groundStoreyApronIsBuiltFromMergedRectangles() {
         for (long seed : new long[] {3L, 12L}) {
             HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
                     "residential", "plains", seed, new GridPos(0, 64, 0),
                     Direction.NORTH, new PlainsStyleProfile()));
             List<BlockIntent> intents = assembly.plan().localIntents();
-            CellSet ground = assembly.groundShell().structuralCells();
-            CellSet upper = assembly.upperShell().orElseThrow().structuralCells();
-            Set<Long> expected = new HashSet<>(columns(RoofGenerator.mergeFootprint(
-                    ShellBuilder.dilate(ground.difference(upper))).difference(upper)));
-            expected.removeAll(planColumnsOf(intents, "roof.terrace"));
-            Set<Long> actual = planColumnsOf(intents, "roof.lower");
-            assertFalse(actual.isEmpty(), "seed " + seed + " has no 1F apron");
-            assertEquals(expected, actual, "seed " + seed + " apron footprint");
+            int floorY = assembly.ground().floor().floorY();
+            int relUpper = assembly.flight().orElseThrow().upperY() - floorY;
+            Set<Long> roof = planColumnsOf(intents, "roof.lower");
+            Set<Long> deck = planColumnsOf(intents, "roof.terrace");
+            assertFalse(roof.isEmpty(), "seed " + seed + " has no 1F apron");
+
+            assertTrue(java.util.Collections.disjoint(roof,
+                            planColumnsOf(intents, "corner.post.upper")),
+                    "seed " + seed + " apron overwrites a 2F corner post");
+            assertTrue(java.util.Collections.disjoint(roof,
+                            planColumnsOf(intents, "support.post")),
+                    "seed " + seed + " apron overwrites a support post");
+            assertTrue(java.util.Collections.disjoint(roof,
+                            planCells(assembly.upperShell().orElseThrow()
+                                    .structuralCells())),
+                    "seed " + seed + " apron bites into the 2F body or its floor");
+
+            Map<Long, Integer> stairY = new HashMap<>();
+            Map<Long, Direction> stairFacing = new HashMap<>();
+            Set<Long> flat = new HashSet<>();
+            for (BlockIntent intent : owner(intents, "roof.lower")) {
+                long column = key(intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+                if (intent.state().id().equals(PALETTE.roofStairs().id())) {
+                    stairY.put(column, intent.pos().y());
+                    stairFacing.put(column,
+                            facingOf(intent.state().property("facing").orElse("north")));
+                } else {
+                    assertEquals(PALETTE.roofSlab().id(), intent.state().id(),
+                            "seed " + seed + " apron writes " + intent.state().id()
+                                    + " at " + describeColumn(column));
+                    flat.add(column);
+                }
+            }
+            assertFalse(stairY.isEmpty(), "seed " + seed + " apron has no stair");
+            assertFalse(flat.isEmpty(), "seed " + seed + " apron has no merged flat cover");
+
+            for (Map.Entry<Long, Integer> stair : stairY.entrySet()) {
+                long column = stair.getKey();
+                Direction facing = stairFacing.get(column);
+                int y = stair.getValue();
+                boolean lateral = false;
+                for (Side side : Side.values()) {
+                    if (facing.getStepX() == 0 && side.dx() != 0
+                            || facing.getStepZ() == 0 && side.dz() != 0) {
+                        long neighbour = key(xOf(column) + side.dx(),
+                                zOf(column) + side.dz());
+                        Integer other = stairY.get(neighbour);
+                        lateral |= other != null && other == y;
+                    }
+                }
+                assertTrue(lateral, "seed " + seed + " one-cell wide stair edge at "
+                        + describeColumn(column));
+            }
+
+            Set<Long> remaining = new HashSet<>(stairY.keySet());
+            while (!remaining.isEmpty()) {
+                long start = remaining.iterator().next();
+                Set<Long> run = new HashSet<>();
+                List<Long> queue = new ArrayList<>();
+                queue.add(start);
+                remaining.remove(start);
+                while (!queue.isEmpty()) {
+                    long column = queue.remove(queue.size() - 1);
+                    run.add(column);
+                    for (Side side : Side.values()) {
+                        long next = key(xOf(column) + side.dx(), zOf(column) + side.dz());
+                        if (remaining.remove(next)) {
+                            queue.add(next);
+                        }
+                    }
+                }
+                Direction facing = stairFacing.get(run.iterator().next());
+                for (long column : run) {
+                    assertEquals(facing, stairFacing.get(column),
+                            "seed " + seed + " stair facing flips inside one apron piece");
+                }
+            }
+
+            Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
+            CellSet exposed = assembly.groundShell().structuralCells()
+                    .difference(assembly.upperShell().orElseThrow().structuralCells());
+            for (CellSet.Cell cell : exposed) {
+                long column = key(cell.x(), cell.z());
+                assertTrue(roof.contains(column) || deck.contains(column)
+                                || hasBlockAtOrAbove(owners, cell.x(), cell.z(), relUpper),
+                        "seed " + seed + " leaves exposed column " + describeColumn(column)
+                                + " uncovered above the upper floor");
+            }
         }
     }
 
@@ -216,6 +298,23 @@ class HouseBlockPlannerTest {
                 assertTrue(depth >= HouseBlockPlanner.MIN_TERRACE_DEPTH,
                         "seed " + seed + " terrace door at " + describeColumn(column)
                                 + " opens onto only " + depth + " deck cell(s)");
+                // The walk out of the door is a straight deck run with no guard
+                // on it, and the door sits in the middle of the edge: the deck
+                // continues on both lateral sides of the first row in front.
+                for (int step = 1; step <= 2; step++) {
+                    long path = key(xOf(column) + dx * step, zOf(column) + dz * step);
+                    assertTrue(deck.contains(path) && !railings.contains(path),
+                            "seed " + seed + " terrace door at " + describeColumn(column)
+                                    + " has no clear deck path at " + describeColumn(path));
+                }
+                Side lateral = dx != 0 ? Side.NORTH : Side.EAST;
+                for (int side = -1; side <= 1; side += 2) {
+                    long run = key(xOf(column) + dx + lateral.dx() * side,
+                            zOf(column) + dz + lateral.dz() * side);
+                    assertTrue(deck.contains(run),
+                            "seed " + seed + " terrace door at " + describeColumn(column)
+                                    + " sits on the end of its deck edge");
+                }
             }
 
             Set<Long> reached = new HashSet<>();
@@ -232,6 +331,30 @@ class HouseBlockPlannerTest {
                 }
             }
             assertEquals(railings, reached, "seed " + seed + " guard is not one run");
+            for (long railing : railings) {
+                assertTrue(deck.contains(railing),
+                        "seed " + seed + " guard cell " + describeColumn(railing)
+                                + " does not stand on the deck");
+                boolean neighbour = false;
+                for (Side side : Side.values()) {
+                    neighbour |= railings.contains(key(xOf(railing) + side.dx(),
+                            zOf(railing) + side.dz()));
+                }
+                assertTrue(neighbour, "seed " + seed + " guard has a free end at "
+                        + describeColumn(railing));
+                for (int dx = -1; dx <= 1; dx += 2) {
+                    for (int dz = -1; dz <= 1; dz += 2) {
+                        if (!railings.contains(key(xOf(railing) + dx, zOf(railing) + dz))) {
+                            continue;
+                        }
+                        assertTrue(railings.contains(key(xOf(railing) + dx, zOf(railing)))
+                                        || railings.contains(key(xOf(railing),
+                                                zOf(railing) + dz)),
+                                "seed " + seed + " guard corner at "
+                                        + describeColumn(railing) + " is diagonal only");
+                    }
+                }
+            }
         }
     }
 
@@ -784,9 +907,7 @@ class HouseBlockPlannerTest {
             // The lower deck follows the exposed projection including the top
             // cells of 1F-only posts: a post that stops below the deck row
             // without a cover is exactly the floating column top users report.
-            CellSet deck = ShellBuilder.dilate(
-                            assembly.groundShell().structuralCells()
-                                    .difference(upperShell.structuralCells()))
+            CellSet deck = assembly.groundShell().structuralCells()
                     .difference(upperShell.structuralCells());
             List<String> deckHoles = new ArrayList<>();
             for (CellSet.Cell cell : deck) {
@@ -1549,10 +1670,10 @@ class HouseBlockPlannerTest {
      * blocks or a second roof row here are the band the player sees from outside.
      */
     /**
-     * The 1F apron is a pitched surface, not a flat row: every exposed column
-     * carries exactly one roof stair, the height climbs from the wall top
-     * towards the 2F wall, and no full-size block (plank band, slab cover,
-     * attic slab) reaches the roof plane.
+     * The 1F apron is a pitched surface on the merged rectangles: every exposed
+     * column carries exactly one roof block, stair heights climb from the wall
+     * top towards the 2F wall, and merged leftovers get a flat slab cover at the
+     * same height instead of a one-cell stair.
      */
     @Test
     void theGroundStoreyRoofClimbsFromTheWallTopToTheUpperWall() {
@@ -1570,7 +1691,8 @@ class HouseBlockPlannerTest {
             for (BlockIntent intent : roof) {
                 long column = key(intent.pos().right(),
                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
-                assertEquals(PALETTE.roofStairs().id(), intent.state().id(),
+                assertTrue(intent.state().id().equals(PALETTE.roofStairs().id())
+                                || intent.state().id().equals(PALETTE.roofSlab().id()),
                         "seed " + seed + " uses a full block on the 1F slope at "
                                 + describeColumn(column) + ": " + intent.state().id());
                 assertTrue(columns.add(column),
@@ -1578,7 +1700,9 @@ class HouseBlockPlannerTest {
                 assertTrue(intent.pos().y() >= storey && intent.pos().y() <= storey + storey - 2,
                         "seed " + seed + " leaves the slope band at " + describeColumn(column)
                                 + ": y=" + (intent.pos().y() + floorY));
-                heights.add(intent.pos().y());
+                if (intent.state().id().equals(PALETTE.roofStairs().id())) {
+                    heights.add(intent.pos().y());
+                }
             }
             assertTrue(heights.size() >= 2,
                     "seed " + seed + " lays a flat ground roof: heights " + heights);
@@ -1587,9 +1711,12 @@ class HouseBlockPlannerTest {
             CellSet exposed = assembly.groundShell().structuralCells()
                     .difference(assembly.upperShell().orElseThrow().structuralCells());
             Set<Long> deck = planColumnsOf(intents, "roof.terrace");
+            Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
             for (CellSet.Cell cell : exposed) {
                 long column = key(cell.x(), cell.z());
-                assertTrue(columns.contains(column) || deck.contains(column),
+                assertTrue(columns.contains(column) || deck.contains(column)
+                                || hasBlockAtOrAbove(owners, cell.x(), cell.z(),
+                                        storey),
                         "seed " + seed + " leaves exposed column " + describeColumn(column)
                                 + " uncovered");
             }
@@ -1653,6 +1780,15 @@ class HouseBlockPlannerTest {
 
     private static String describeColumn(long column) {
         return "(" + xOf(column) + "," + zOf(column) + ")";
+    }
+
+    private static Direction facingOf(String name) {
+        return switch (name) {
+            case "east" -> Direction.EAST;
+            case "south" -> Direction.SOUTH;
+            case "west" -> Direction.WEST;
+            default -> Direction.NORTH;
+        };
     }
 
     private static int projectionDepth(CellSet outside, CellSet structural) {

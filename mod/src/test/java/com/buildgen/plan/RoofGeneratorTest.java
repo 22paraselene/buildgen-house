@@ -818,43 +818,137 @@ class RoofGeneratorTest {
         }
     }
 
+    private static CellSet cross() {
+        return rect(3, 7, 0, 9).union(rect(0, 10, 3, 6));
+    }
+
+    private static CellSet octagon() {
+        return rect(2, 10, 0, 10)
+                .difference(rect(2, 4, 0, 2))
+                .difference(rect(8, 10, 0, 2))
+                .difference(rect(2, 4, 8, 10))
+                .difference(rect(8, 10, 8, 10));
+    }
+
     /**
-     * The ground-storey apron is a real slope: one stair per column, one row per
-     * step away from open sky, stopped at the cap. A flat row reads as a plank
-     * band from outside and is what this surface replaces.
+     * A cross and an octagon both merge into three wide rectangles. One-cell
+     * spurs are dropped, so the merged outline can never contain a one-cell
+     * wide stair edge.
      */
     @Test
-    void skirtClimbsOneRowPerStepAndStopsAtItsCap() {
-        CellSet footprint = rect(0, 6, 0, 1);
-        CellSet blocked = CellSet.of(
-                new RectInt(0, 6, -2, 0), new RectInt(0, 6, 1, 3), new RectInt(6, 12, 0, 1));
+    void mergeFootprintTurnsAraggedOutlineIntoAFewWideRectangles() {
+        CellSet cross = cross();
+        CellSet octagon = octagon();
+        assertEquals(54, cross.size(), "cross fixture area");
+        assertEquals(64, octagon.size(), "octagon fixture area");
+
+        List<RectInt> crossRectangles = RoofGenerator.mergedRectangles(cross);
+        List<RectInt> octagonRectangles = RoofGenerator.mergedRectangles(octagon);
+        assertEquals(3, crossRectangles.size(), "cross merges into three rectangles");
+        assertEquals(3, octagonRectangles.size(), "octagon merges into three rectangles");
+        for (RectInt rectangle : crossRectangles) {
+            assertTrue(Math.min(rectangle.width(), rectangle.height()) >= 2,
+                    "one-cell wide cross rectangle: " + rectangle);
+        }
+        for (RectInt rectangle : octagonRectangles) {
+            assertTrue(Math.min(rectangle.width(), rectangle.height()) >= 2,
+                    "one-cell wide octagon rectangle: " + rectangle);
+        }
+        assertEquals(cross, RoofGenerator.mergeFootprint(cross),
+                "the merged cross still covers every exposed column");
+        assertEquals(octagon, RoofGenerator.mergeFootprint(octagon),
+                "the merged octagon still covers every exposed column");
+    }
+
+    /**
+     * The apron climbs only on the merged rectangles: a cross becomes wide
+     * planes with one shared uphill facing, not a per-cell ring. Every sloped
+     * row is at least two cells wide, which the equal-height lateral neighbour
+     * assertion proves directly.
+     */
+    @Test
+    void apronSlopesMergedRectanglesWithOneFacingPerComponent() {
+        CellSet cross = cross();
+        CellSet uphill = rect(0, 12, -2, 0);
         int wallTopY = 63;
 
-        RoofPlan plan = RoofGenerator.skirt(footprint, blocked, wallTopY, 4);
+        RoofPlan plan = RoofGenerator.apron(cross, uphill, CellSet.of(), wallTopY, 4);
 
         assertTrue(plan.pieces().isEmpty(), "the apron is not decomposed into pieces");
         assertTrue(plan.gableFills().isEmpty(), "the apron fills no gables");
         assertTrue(plan.windows().isEmpty(), "the apron opens no gable windows");
         assertTrue(plan.extraCells().isEmpty(), "the apron writes nothing but its surface");
         assertTrue(plan.atticFloor().isEmpty(), "the apron has no attic floor");
-        assertTrue(plan.flatCovers().isEmpty(), "the apron has no flat cover");
         assertTrue(plan.coverageHoles().isEmpty(), "the apron leaves a hole in the footprint");
-        assertEquals(footprint.size(), plan.cells().size(),
-                "the apron covers exactly one block per column");
+        for (CellSet.Cell cell : cross) {
+            assertTrue(plan.cells().containsKey(
+                    new RoofPlan.Column(cell.x(), cell.z())),
+                    "the apron misses column " + cell);
+        }
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            assertEquals(Direction.NORTH, cell.facing(),
+                    "the apron flips facing at " + column);
+            assertTrue(cell.role() == RoofPlan.Role.EAVE || cell.role() == RoofPlan.Role.SLOPE,
+                    "a merged column stays a flat cover at " + column);
+        }
+        for (int z = 0; z < 9; z++) {
+            int expected = wallTopY + Math.min(1 + (8 - z), 4);
+            for (CellSet.Cell cell : cross) {
+                if (cell.z() != z || !plan.cells().containsKey(
+                        new RoofPlan.Column(cell.x(), cell.z()))) {
+                    continue;
+                }
+                assertEquals(expected, plan.cells().get(
+                        new RoofPlan.Column(cell.x(), cell.z())).y(),
+                        "apron height at " + cell);
+            }
+        }
+        // No stair row is one cell wide: every sloped cell keeps a lateral
+        // neighbour on the same row.
+        for (int z = 0; z < 9; z++) {
+            for (CellSet.Cell cell : cross) {
+                if (cell.z() != z) {
+                    continue;
+                }
+                RoofPlan.RoofCell row = plan.cells().get(
+                        new RoofPlan.Column(cell.x(), cell.z()));
+                if (row == null) {
+                    continue;
+                }
+                RoofPlan.RoofCell east = plan.cells().get(
+                        new RoofPlan.Column(cell.x() + 1, z));
+                RoofPlan.RoofCell west = plan.cells().get(
+                        new RoofPlan.Column(cell.x() - 1, z));
+                assertTrue((east != null && east.y() == row.y())
+                                || (west != null && west.y() == row.y()),
+                        "one-cell wide stair step at " + cell);
+            }
+        }
+        assertTrue(plan.eaveCells().contains(3, 8),
+                "the low edge is an eave");
+        RoofPlan.RoofCell lip = plan.cells().get(new RoofPlan.Column(4, 9));
+        assertNotNull(lip, "the low edge carries one eave lip");
+        assertEquals(wallTopY + 1, lip.y(), "the eave lip stays on the wall top row");
+        assertEquals(RoofPlan.Role.EAVE, lip.role(), "the eave lip is an eave");
+        assertTrue(plan.cells().size() > cross.size(), "the lip adds cells outside the footprint");
+    }
 
-        for (int x = 0; x < 6; x++) {
-            RoofPlan.RoofCell cell = plan.cells().get(new RoofPlan.Column(x, 0));
-            assertNotNull(cell, "the apron misses column " + x);
-            assertEquals(wallTopY + Math.min(x + 1, 4), cell.y(),
-                    "apron height at column " + x);
-            assertEquals(x == 0 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE, cell.role(),
-                    "apron role at column " + x);
-            assertEquals(Direction.EAST, cell.facing(),
-                    "the apron has to climb east at column " + x);
-        }
+    @Test
+    void apronNeverWritesOnABlockedColumn() {
+        CellSet cross = cross();
+        CellSet uphill = rect(0, 12, -2, 0);
+        CellSet blocked = rect(0, 10, 4, 5);
+
+        RoofPlan plan = RoofGenerator.apron(cross, uphill, blocked, 63, 3);
+
         for (CellSet.Cell cell : blocked) {
-            assertFalse(plan.cells().containsKey(new RoofPlan.Column(cell.x(), cell.z())),
-                    "the apron roofs the blocked hole at " + cell);
+            assertFalse(plan.cells().containsKey(
+                    new RoofPlan.Column(cell.x(), cell.z())),
+                    "the apron writes on blocked column " + cell);
         }
+        assertEquals(cross.difference(blocked), plan.footprint(),
+                "blocked columns are cut out of the apron footprint");
     }
 }

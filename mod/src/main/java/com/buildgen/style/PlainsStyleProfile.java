@@ -17,7 +17,8 @@ public final class PlainsStyleProfile implements StyleProfile {
             BlockSpec.of("minecraft:glass"),
             BlockSpec.of("minecraft:oak_door"),
             BlockSpec.of("minecraft:oak_stairs"),
-            BlockSpec.of("minecraft:oak_slab"));
+            BlockSpec.of("minecraft:oak_slab"),
+            BlockSpec.of("minecraft:oak_fence"));
 
     @Override
     public String id() {

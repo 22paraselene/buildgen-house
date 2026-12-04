@@ -313,6 +313,7 @@ public final class RoofGenerator {
         }
         retargetEaveFacings(cells, flatColumns);
         retargetValleyFacings(cells);
+        resolveOpposedSeams(cells, extraCells);
 
         CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         List<RoofPlan.GableFill> gableFills = gableFills(
@@ -368,8 +369,7 @@ public final class RoofGenerator {
                 RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
                         column.x() + side.getStepX(),
                         column.z() + side.getStepZ()));
-                if (neighbour != null && (neighbour.y() > highest
-                        || (neighbour.y() == highest && facing == null))) {
+                if (neighbour != null && neighbour.y() > highest) {
                     highest = neighbour.y();
                     facing = side;
                 }
@@ -379,6 +379,107 @@ public final class RoofGenerator {
                         valley.role(), valley.owner(), facing));
             }
         }
+    }
+
+    /**
+     * Two stairs at the same height whose steps face into each other leave a
+     * notch on the junction line. This happens where two equal-height pieces
+     * meet at an upper-floor projection: each piece climbs toward the other, so
+     * the seam is neither a ridge (backs meeting) nor a valley (feet meeting).
+     * Turn the first column away from the seam; the other side then faces a
+     * slope foot, which is the continuous valley form. Remove this pass if roof
+     * pieces are ever raised to a real ridge at equal-height junctions.
+     */
+    private static void resolveOpposedSeams(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            TreeMap<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells) {
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : new ArrayList<>(cells.entrySet())) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            RoofPlan.RoofCell fixed = seamFix(cells, extraCells, column, cell);
+            if (fixed != cell) {
+                cells.put(column, fixed);
+            }
+        }
+        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
+                : new ArrayList<>(extraCells.entrySet())) {
+            List<RoofPlan.RoofCell> layers = entry.getValue();
+            for (int i = 0; i < layers.size(); i++) {
+                RoofPlan.RoofCell layer = layers.get(i);
+                RoofPlan.RoofCell fixed = seamFix(cells, extraCells, entry.getKey(), layer);
+                if (fixed != layer) {
+                    layers.set(i, fixed);
+                }
+            }
+        }
+    }
+
+    private static RoofPlan.RoofCell seamFix(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
+            RoofPlan.Column column, RoofPlan.RoofCell cell) {
+        if (cell.facing() == null) {
+            return cell;
+        }
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell other = surfaceAt(cells, extraCells,
+                    column.x() + side.getStepX(), column.z() + side.getStepZ(), cell.y());
+            if (other == null || !faces(cell, side)
+                    || !faces(other, side.getOpposite())) {
+                continue;
+            }
+            Direction away = side.getOpposite();
+            Direction fixed = canFace(cells, extraCells, column, cell.y(), away)
+                    ? away : null;
+            if (fixed == null) {
+                for (Direction candidate : SIDES) {
+                    if (canFace(cells, extraCells, column, cell.y(), candidate)) {
+                        fixed = candidate;
+                        break;
+                    }
+                }
+            }
+            if (fixed != null) {
+                cell = new RoofPlan.RoofCell(cell.y(), cell.role(), cell.owner(), fixed);
+            }
+        }
+        return cell;
+    }
+
+    private static boolean faces(RoofPlan.RoofCell cell, Direction direction) {
+        return cell.facing() != null && cell.facing().getName().equals(direction.getName());
+    }
+
+    private static boolean canFace(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
+            RoofPlan.Column column, int y, Direction direction) {
+        RoofPlan.RoofCell neighbour = surfaceAt(cells, extraCells,
+                column.x() + direction.getStepX(),
+                column.z() + direction.getStepZ(), y);
+        return neighbour == null || !faces(neighbour, direction.getOpposite());
+    }
+
+    /**
+     * The surface at one row. Main pieces win over stacked eave layers, as in
+     * the placement order; a stack can carry a second stair at the same height.
+     */
+    private static RoofPlan.RoofCell surfaceAt(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
+            int x, int z, int y) {
+        RoofPlan.Column column = new RoofPlan.Column(x, z);
+        RoofPlan.RoofCell surface = cells.get(column);
+        if (surface != null && surface.y() == y) {
+            return surface;
+        }
+        for (RoofPlan.RoofCell layer : extraCells.getOrDefault(column, List.of())) {
+            if (layer.y() == y) {
+                return layer;
+            }
+        }
+        return null;
     }
 
     /**
@@ -702,7 +803,9 @@ public final class RoofGenerator {
                 boolean fits = true;
                 for (int i = start; i < start + width; i++) {
                     RoofPlan.RoofCell surface = cells.get(face.get(i));
-                    if (surface == null || surface.y() - 1 < fromY + 1) {
+                    // One full gable row above the pane and one below it: the
+                    // window may not touch the ridge/upper slope or the wall top.
+                    if (surface == null || surface.y() < fromY + 3) {
                         fits = false;
                         break;
                     }
@@ -734,7 +837,8 @@ public final class RoofGenerator {
      * skips the window when the two-row opening does not fit.
      */
     static int gableWindowFromY(int baseY, int faceSize) {
-        return baseY + (faceSize >= 6 ? 2 : 1);
+        // baseY itself is the first roof row; baseY+1 would touch the slope foot.
+        return baseY + (faceSize >= 8 ? 3 : 2);
     }
 
     /**

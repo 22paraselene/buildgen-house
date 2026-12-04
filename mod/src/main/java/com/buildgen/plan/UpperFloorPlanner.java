@@ -7,7 +7,9 @@ import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +32,7 @@ import java.util.Set;
 public final class UpperFloorPlanner {
     private static final String STAGE = "upper_floor";
     private static final String SUB_SEED = "floor.2";
+    private static final String LIVING_ID = "upper_living";
     private static final String CORRIDOR_ID = "upper_corridor";
     private static final String BEDROOM_ID = "upper_bedroom";
     private static final String BATHROOM_ID = "upper_bathroom";
@@ -115,21 +118,41 @@ public final class UpperFloorPlanner {
                     || !envelopeInside(cells, allowed)) {
                 continue;
             }
-            RoomPlan corridor = new RoomPlan(
-                    CORRIDOR_ID, CORRIDOR_SPEC, true, cells, CellSet.of(), Set.of());
-            FloorPlan base = new FloorPlan(
-                    UpperFloorPlan.LEVEL, upperY, allowed, List.of(corridor), protectedCells);
-            // The bedroom and the bathroom interact: a bedroom that accepts may
-            // leave no legal bathroom, so every bedroom variant is tried before
-            // the hall candidate is abandoned.
-            for (FloorPlan withBedroom : privatePlans(base, BEDROOM_ID, RoomType.BEDROOM,
-                    bedroomTarget, bedroomSpec, roomSeed, 12, null)) {
-                for (FloorPlan attempt : privatePlans(withBedroom, BATHROOM_ID, RoomType.BATHROOM,
-                        bathroomTarget, bathroomSpec, roomSeed ^ 0x9E3779B97F4A7C15L, 12, null)) {
-                    if (!attempt.floorCells().contains(corridorX, corridorZ)) {
-                        continue;
+            for (CellSet livingCells : upperLivingCandidates(
+                    ground, cells, allowed, core, protectedCells)) {
+                boolean open = !FloorPlan.ringOf(livingCells).intersection(cells).isEmpty();
+                Set<String> corridorOpen = open ? Set.of(LIVING_ID) : Set.of();
+                Set<String> livingOpen = open ? Set.of(CORRIDOR_ID) : Set.of();
+                RoomPlan corridor = new RoomPlan(
+                        CORRIDOR_ID, CORRIDOR_SPEC, true, cells, CellSet.of(), Set.of(),
+                        RoomPlan.cornerCellsOf(cells), corridorOpen);
+                RoomPlan living = new RoomPlan(
+                        LIVING_ID, GroundFloorSizing.spec(RoomType.LIVING, ground.program().size()),
+                        true, livingCells, CellSet.of(), Set.of(),
+                        RoomPlan.cornerCellsOf(livingCells), livingOpen);
+                FloorPlan base = new FloorPlan(
+                        UpperFloorPlan.LEVEL, upperY, allowed, List.of(living, corridor),
+                        protectedCells);
+                // The bathroom is smaller and needs the wall band, so it is
+                // placed first; trying it after an accepted bedroom leaves too
+                // little isolated floor for a second private room.
+                List<FloorPlan> bathrooms = privatePlans(base, BATHROOM_ID,
+                        RoomType.BATHROOM, bathroomTarget, bathroomSpec,
+                        roomSeed ^ 0x9E3779B97F4A7C15L, 12, overhang,
+                        Set.of(CORRIDOR_ID, LIVING_ID));
+                for (FloorPlan withBathroom : bathrooms) {
+                    List<FloorPlan> bedrooms = privatePlans(withBathroom, BEDROOM_ID,
+                            RoomType.BEDROOM, bedroomTarget, bedroomSpec, roomSeed, 12, overhang,
+                            Set.of(CORRIDOR_ID, LIVING_ID));
+                    for (FloorPlan attempt : bedrooms) {
+                        if (!attempt.floorCells().contains(corridorX, corridorZ)) {
+                            continue;
+                        }
+                        fitted.add(attempt);
+                        if (fitted.size() >= FITTED_VARIANTS) {
+                            break;
+                        }
                     }
-                    fitted.add(attempt);
                     if (fitted.size() >= FITTED_VARIANTS) {
                         break;
                     }
@@ -178,6 +201,61 @@ public final class UpperFloorPlanner {
                 flight.centerColumn());
     }
 
+    /**
+     * Mirrors the ground living room onto the upper storey. The stair core is
+     * subtracted because it is the open shaft, and the corridor is subtracted so
+     * the two rooms stay disjoint; when they touch, the edge is declared open so
+     * no wall or door is inserted there.
+     */
+    private static List<CellSet> upperLivingCandidates(
+            GroundFloorPlan ground, CellSet corridor, CellSet allowed, CellSet core,
+            CellSet protectedCells) {
+        RoomPlan groundLiving = ground.floor().roomById("living").orElse(null);
+        if (groundLiving == null) {
+            return List.of();
+        }
+        CellSet cells = groundLiving.cells()
+                .difference(corridor)
+                .difference(ShellBuilder.dilate(protectedCells));
+        if (cells.isEmpty() || !cells.isConnected()) {
+            return List.of();
+        }
+        int minimum = (int) Math.ceil(groundLiving.cells().size() * 0.75);
+        List<CellSet> candidates = new ArrayList<>();
+        if (cells.size() >= minimum
+                && ShellBuilder.dilate(cells).difference(allowed).isEmpty()) {
+            candidates.add(cells);
+        }
+        // The one-cell boundary band only carries the wall; a full mirror can
+        // leave no legal bathroom. Dropping the band keeps the living room above
+        // the 3/4 area floor and still inside the 125% envelope.
+        CellSet eroded = erode(cells);
+        if (eroded.size() >= minimum && eroded.isConnected()
+                && !eroded.equals(cells)
+                && ShellBuilder.dilate(eroded).difference(allowed).isEmpty()) {
+            candidates.add(eroded);
+        }
+        return candidates;
+    }
+
+    private static CellSet erode(CellSet cells) {
+        CellSet result = CellSet.builder().build();
+        for (CellSet.Cell cell : cells) {
+            boolean interior = true;
+            for (Side side : Side.values()) {
+                if (!cells.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
+                    interior = false;
+                    break;
+                }
+            }
+            if (interior) {
+                result = result.union(CellSet.of(new RectInt(
+                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1)));
+            }
+        }
+        return result;
+    }
+
     private static List<RectInt> corridorRects(int corridorX, int corridorZ) {
         List<RectInt> rects = new ArrayList<>();
         for (int[] dims : new int[][] {{2, 2}, {2, 3}, {3, 2}, {2, 4}, {4, 2}}) {
@@ -202,7 +280,8 @@ public final class UpperFloorPlanner {
             RoomSpec spec,
             long seed,
             int limit,
-            CellSet prefer) {
+            CellSet prefer,
+            Set<String> anchors) {
         List<int[]> sizes = new ArrayList<>();
         sizes.add(new int[] {target.width(), target.height()});
         if (target.width() != target.height()) {
@@ -223,8 +302,17 @@ public final class UpperFloorPlanner {
         }
         candidates = rotate(candidates, new StableRandom(seed).nextInt(candidates.size()));
         if (prefer != null) {
-            candidates.sort(Comparator.comparingInt(
-                    (RectInt rect) -> -CellSet.of(rect).intersection(prefer).size()));
+            CellSet projectionBase = floor.allowedFootprint().difference(prefer);
+            Map<CellSet.Cell, Integer> depthByCell =
+                    projectionDepths(projectionBase, floor.allowedFootprint());
+            List<ProjectedRect> projected = new ArrayList<>(candidates.size());
+            for (RectInt rect : candidates) {
+                projected.add(new ProjectedRect(rect,
+                        rectDepth(rect, depthByCell), rectOverlap(rect, prefer)));
+            }
+            projected.sort(Comparator.comparingInt(ProjectedRect::depth).reversed()
+                    .thenComparing(Comparator.comparingInt(ProjectedRect::preferCells).reversed()));
+            candidates = projected.stream().map(ProjectedRect::rect).toList();
         }
 
         for (RectInt rect : candidates) {
@@ -251,7 +339,7 @@ public final class UpperFloorPlanner {
             if (!result.accepted()) {
                 continue;
             }
-            if (sharesWall(result.plan(), id, CORRIDOR_ID)) {
+            if (hasDoorWall(result.plan(), id, anchors)) {
                 plans.add(result.plan());
                 if (plans.size() >= limit) {
                     return plans;
@@ -280,10 +368,11 @@ public final class UpperFloorPlanner {
         FloorPlan plan = floor;
         long extraSeed = seed;
         for (ExtraRoom extra : extras) {
+            Set<String> anchors = Set.of(CORRIDOR_ID, LIVING_ID);
             List<FloorPlan> plans = privatePlans(plan, extra.id(), extra.type(),
                     GroundFloorSizing.target(extra.type(), size),
                     GroundFloorSizing.spec(extra.type(), size),
-                    extraSeed, 1, overhang);
+                    extraSeed, 1, overhang, anchors);
             if (!plans.isEmpty()) {
                 plan = plans.get(0);
             }
@@ -292,27 +381,83 @@ public final class UpperFloorPlanner {
         return plan;
     }
 
-    private static boolean sharesWall(FloorPlan floor, String first, String second) {
-        CellSet firstCells = floor.roomById(first).orElseThrow().cells();
-        CellSet secondCells = floor.roomById(second).orElseThrow().cells();
+    /**
+     * A private room needs a wall cell with the room on one side and a public
+     * room (corridor or the open living room) directly opposite, along the same
+     * axis. A corner contact also has a shared wall cell but the block planner
+     * cannot cut a straight door through it, so it must not be accepted here.
+     */
+    private static boolean hasDoorWall(FloorPlan floor, String roomId, Set<String> publicIds) {
+        RoomPlan room = floor.roomById(roomId).orElse(null);
+        if (room == null) {
+            return false;
+        }
+        List<RoomPlan> publicRooms = publicIds.stream()
+                .map(floor::roomById)
+                .flatMap(Optional::stream)
+                .toList();
         for (CellSet.Cell wall : floor.wallCells()) {
-            boolean touchesFirst = false;
-            boolean touchesSecond = false;
             for (Side side : Side.values()) {
-                int x = wall.x() + side.dx();
-                int z = wall.z() + side.dz();
-                if (firstCells.contains(x, z)) {
-                    touchesFirst = true;
+                if (!room.cells().contains(wall.x() + side.dx(), wall.z() + side.dz())) {
+                    continue;
                 }
-                if (secondCells.contains(x, z)) {
-                    touchesSecond = true;
+                int oppositeX = wall.x() - side.dx();
+                int oppositeZ = wall.z() - side.dz();
+                for (RoomPlan publicRoom : publicRooms) {
+                    if (publicRoom.cells().contains(oppositeX, oppositeZ)) {
+                        return true;
+                    }
                 }
-            }
-            if (touchesFirst && touchesSecond) {
-                return true;
             }
         }
         return false;
+    }
+
+    private record ProjectedRect(RectInt rect, int depth, int preferCells) {
+    }
+
+    /**
+     * Depth of every reachable cell from the ground projection, computed once
+     * per planning attempt. Scoring each candidate by re-dilating the whole
+     * projection inside the comparator made the sort quadratic in the cell count
+     * and could stall a plan for minutes.
+     */
+    private static Map<CellSet.Cell, Integer> projectionDepths(CellSet base, CellSet allowed) {
+        Map<CellSet.Cell, Integer> depthByCell = new HashMap<>();
+        CellSet frontier = base;
+        for (int depth = 0; depth <= 6; depth++) {
+            for (CellSet.Cell cell : frontier) {
+                depthByCell.putIfAbsent(cell, depth);
+            }
+            frontier = ShellBuilder.dilate(frontier).intersection(allowed);
+        }
+        return depthByCell;
+    }
+
+    private static int rectDepth(RectInt rect, Map<CellSet.Cell, Integer> depthByCell) {
+        int depth = 0;
+        for (int z = rect.z0(); z < rect.z1(); z++) {
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                Integer cellDepth = depthByCell.get(new CellSet.Cell(x, z));
+                if (cellDepth == null) {
+                    return -1;
+                }
+                depth = Math.max(depth, cellDepth);
+            }
+        }
+        return depth;
+    }
+
+    private static int rectOverlap(RectInt rect, CellSet prefer) {
+        int overlap = 0;
+        for (int z = rect.z0(); z < rect.z1(); z++) {
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                if (prefer.contains(x, z)) {
+                    overlap++;
+                }
+            }
+        }
+        return overlap;
     }
 
     private static boolean envelopeInside(CellSet cells, CellSet allowed) {

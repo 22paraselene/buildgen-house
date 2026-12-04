@@ -15,7 +15,8 @@ public record MaterialPalette(
         BlockSpec glass,
         BlockSpec door,
         BlockSpec stairs,
-        BlockSpec slab) {
+        BlockSpec slab,
+        BlockSpec fence) {
     public MaterialPalette {
         Objects.requireNonNull(foundation, "foundation");
         Objects.requireNonNull(floor, "floor");
@@ -28,5 +29,6 @@ public record MaterialPalette(
         Objects.requireNonNull(door, "door");
         Objects.requireNonNull(stairs, "stairs");
         Objects.requireNonNull(slab, "slab");
+        Objects.requireNonNull(fence, "fence");
     }
 }

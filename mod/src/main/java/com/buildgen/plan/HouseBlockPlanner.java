@@ -133,6 +133,7 @@ public final class HouseBlockPlanner {
         Set<Long> passageColumns = passageColumns(groundDoors);
         Set<Long> upperDoorWalls = addUpperDoors(out, upper, upperShell, flight, floorY,
                 palette.door(), orientation);
+        Outdoor outdoor = outdoorArea(ground, groundShell, upperShell, upper);
 
         // Posts are not derived from either outline: each committed room wrote the
         // four corners of its own rectangle, and the 2F posts come from the 2F rooms
@@ -162,6 +163,9 @@ public final class HouseBlockPlanner {
         // upper shell is cut out, so the deck never overwrites upper floor.
         CellSet lowerRoof = ShellBuilder.dilate(lowerExposed)
                 .difference(upperShell.structuralCells());
+        if (outdoor != null) {
+            lowerRoof = lowerRoof.difference(outdoor.deck());
+        }
 
         // D1 supported overhang: the upper shell may sit one cell outside the
         // ground ring. Each such cell gets an outdoor column and a beam under the
@@ -170,12 +174,14 @@ public final class HouseBlockPlanner {
         // clear cells; corner posts are planned from room corners and never
         // double as support.
         CellSet overhang = supportedOverhang(groundShell, upperShell);
+        CellSet supportColumns = supportColumns(upper, groundShell);
         if (!overhang.intersection(groundShell.floorCells()).isEmpty()) {
             throw new PlanValidationException("block_plan",
                     "overhang support enters a ground room clear cell at "
                             + describeFirst(overhang.intersection(groundShell.floorCells())));
         }
-        addFoundation(out, groundShell.structuralCells().union(groundPosts).union(overhang),
+        addFoundation(out, groundShell.structuralCells().union(groundPosts)
+                .union(supportColumns).union(overhang),
                 ground.entryLanding(), floorY, palette);
         addLayer(out, groundShell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
@@ -186,7 +192,7 @@ public final class HouseBlockPlanner {
         addPostColumns(out, groundPosts, floorY, upperY, palette.cornerPost(), "corner.post", floorY);
         addLayer(out, supportBeams(groundShell, upperShell), upperY - 1, palette.cornerPost(),
                 "support.beam", SUPPORT_BEAM_PRIORITY, floorY);
-        addSupportColumns(out, supportColumns(groundShell, upperShell), floorY, upperY - 1,
+        addSupportColumns(out, supportColumns, floorY, upperY - 1,
                 floorY, palette);
         addLayer(out, upperShell.floorCells(), upperY, palette.floor(), "floor.upper",
                 FLOOR_PRIORITY, floorY);
@@ -205,6 +211,19 @@ public final class HouseBlockPlanner {
         // eave. The upper shell is cut out so the deck does not overwrite its floor.
         addLayer(out, lowerRoof, upperY, palette.roof(), "roof.lower",
                 ROOF_PRIORITY, floorY);
+        if (outdoor != null) {
+            addLayer(out, outdoor.deck(), upperY,
+                    BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
+                    ROOF_PRIORITY, floorY);
+            addLayer(out, outdoor.railing(), upperY + 1, palette.fence(),
+                    "roof.terrace.railing", ROOF_PRIORITY, floorY);
+            for (Map.Entry<Long, Direction> door : outdoor.doors().entrySet()) {
+                long doorKey = door.getKey();
+                addDoorHalves(out, (int) (doorKey >> 32), (int) doorKey,
+                        door.getValue(), upperY, floorY, palette.door(), "door.terrace");
+            }
+            upperDoorWalls.addAll(outdoor.doors().keySet());
+        }
 
         addWalls(out, upperShell.wallCells(), upperY, roofY, palette.wall(), floorY, Set.of());
         addUpperPostColumns(out, upperPosts, upperY, roofY, palette.cornerPost(), floorY);
@@ -293,8 +312,7 @@ public final class HouseBlockPlanner {
     /** Upper cells that sit one cell beyond the ground structure. */
     static CellSet supportedOverhang(BuildingShell groundShell, BuildingShell upperShell) {
         return upperShell.structuralCells()
-                .difference(groundShell.structuralCells())
-                .intersection(ShellBuilder.dilate(groundShell.structuralCells()));
+                .difference(groundShell.structuralCells());
     }
 
     /** The beam under the overhang occupies the same ground cells as its column. */
@@ -302,8 +320,157 @@ public final class HouseBlockPlanner {
         return supportedOverhang(groundShell, upperShell);
     }
 
-    static CellSet supportColumns(BuildingShell groundShell, BuildingShell upperShell) {
-        return supportedOverhang(groundShell, upperShell);
+    /**
+     * Only a room that projects at least three cells beyond the ground structure
+     * gets support columns. They stand on the room's own corner-post cells, i.e.
+     * in the wall band, never in any floor's clear space.
+     */
+    static CellSet supportColumns(UpperFloorPlan upper, BuildingShell groundShell) {
+        CellSet groundStructural = groundShell.structuralCells();
+        CellSet columns = CellSet.builder().build();
+        for (RoomPlan room : upper.rooms().rooms()) {
+            CellSet outside = room.cells().difference(groundStructural);
+            if (outside.isEmpty() || depth(outside, groundStructural) < 3) {
+                continue;
+            }
+            CellSet usable = room.cornerPostCells()
+                    .difference(upper.floorCells())
+                    .difference(upper.rooms().floorCells())
+                    .difference(groundShell.floorCells());
+            columns = columns.union(usable);
+        }
+        return columns;
+    }
+
+    private record Outdoor(CellSet deck, CellSet railing, Map<Long, Direction> doors) {
+    }
+
+    /**
+     * A terrace takes the largest exposed ground projection that still touches
+     * the upper storey. Only when no such patch exists does the plan fall back
+     * to a three-wide balcony cut from the allowed 125% ring.
+     */
+    private static Outdoor outdoorArea(
+            GroundFloorPlan ground, BuildingShell groundShell, BuildingShell upperShell,
+            UpperFloorPlan upper) {
+        CellSet exposed = groundShell.structuralCells().difference(upperShell.structuralCells());
+        List<CellSet> patches = components(exposed);
+        patches.sort(Comparator
+                .comparingInt((CellSet patch) -> -patch.size())
+                .thenComparingInt(patch -> patch.bounds().orElseThrow().x0())
+                .thenComparingInt(patch -> patch.bounds().orElseThrow().z0()));
+        for (CellSet patch : patches) {
+            if (patch.size() < 4
+                    || ShellBuilder.dilate(patch).intersection(upperShell.structuralCells())
+                            .isEmpty()) {
+                continue;
+            }
+            Outdoor terrace = terrace(patch, upperShell);
+            if (terrace != null) {
+                return terrace;
+            }
+        }
+        CellSet allowed = groundShell.structuralCells()
+                .union(UpperSupport.overhangCells(ground, groundShell));
+        return balcony(allowed, upperShell);
+    }
+
+    private static Outdoor terrace(CellSet deck, BuildingShell upperShell) {
+        CellSet doorWalls = upperShell.wallCells().intersection(ShellBuilder.dilate(deck));
+        if (doorWalls.isEmpty()) {
+            return null;
+        }
+        CellSet.Cell door = doorWalls.iterator().next();
+        Direction facing = null;
+        for (Side side : Side.values()) {
+            if (deck.contains(door.x() + side.dx(), door.z() + side.dz())) {
+                facing = directionOf(side);
+                break;
+            }
+        }
+        if (facing == null) {
+            return null;
+        }
+        CellSet railing = ShellBuilder.dilate(deck)
+                .difference(deck)
+                .difference(upperShell.structuralCells());
+        return new Outdoor(deck, railing, Map.of(key(door.x(), door.z()), facing));
+    }
+
+    private static Outdoor balcony(CellSet allowed, BuildingShell upperShell) {
+        List<GridPos> walls = new ArrayList<>(upperShell.walls().keySet());
+        walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
+        for (GridPos wall : walls) {
+            if (!upperShell.walls().get(wall).exterior()) {
+                continue;
+            }
+            for (Side side : Side.values()) {
+                int outX = wall.x() + side.dx();
+                int outZ = wall.z() + side.dz();
+                if (upperShell.structuralCells().contains(outX, outZ)
+                        || !allowed.contains(outX, outZ)) {
+                    continue;
+                }
+                int px = side.dz();
+                int pz = side.dx();
+                for (int offset : new int[] {-1, 0}) {
+                    int ax = outX + px * offset;
+                    int az = outZ + pz * offset;
+                    int bx = ax + px * 3;
+                    int bz = az + pz * 3;
+                    CellSet deck = CellSet.of(new RectInt(
+                            Math.min(ax, bx), Math.max(ax, bx),
+                            Math.min(az, bz), Math.max(az, bz)));
+                    if (deck.difference(allowed).isEmpty()
+                            && deck.intersection(upperShell.structuralCells()).isEmpty()) {
+                        CellSet railing = ShellBuilder.dilate(deck)
+                                .difference(deck)
+                                .difference(upperShell.structuralCells());
+                        return new Outdoor(deck, railing,
+                                Map.of(key(wall.x(), wall.z()), directionOf(side)));
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<CellSet> components(CellSet cells) {
+        Set<Long> seen = new HashSet<>();
+        List<CellSet> result = new ArrayList<>();
+        for (CellSet.Cell start : cells) {
+            if (!seen.add(key(start.x(), start.z()))) {
+                continue;
+            }
+            CellSet component = CellSet.builder().build();
+            List<CellSet.Cell> queue = new ArrayList<>();
+            queue.add(start);
+            for (int index = 0; index < queue.size(); index++) {
+                CellSet.Cell cell = queue.get(index);
+                component = component.union(CellSet.of(
+                        new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1)));
+                for (Side side : Side.values()) {
+                    int x = cell.x() + side.dx();
+                    int z = cell.z() + side.dz();
+                    if (cells.contains(x, z) && seen.add(key(x, z))) {
+                        queue.add(new CellSet.Cell(x, z));
+                    }
+                }
+            }
+            result.add(component);
+        }
+        return result;
+    }
+
+    private static int depth(CellSet cells, CellSet structural) {
+        CellSet reachable = structural;
+        for (int depth = 1; depth <= 6; depth++) {
+            reachable = reachable.union(ShellBuilder.dilate(reachable));
+            if (cells.difference(reachable).isEmpty()) {
+                return depth;
+            }
+        }
+        return 7;
     }
 
     /**
@@ -522,17 +689,26 @@ public final class HouseBlockPlanner {
         consumed.add(key(stairWallX, stairWallZ));
 
         Map<Long, Set<String>> owners = upperRoomOwners(upper);
+        Set<String> publicIds = new HashSet<>();
+        publicIds.add(UPPER_CORRIDOR_ID);
+        for (RoomPlan room : upper.rooms().rooms()) {
+            if (room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
+                publicIds.add(room.id());
+            }
+        }
         List<RoomPlan> rooms = new ArrayList<>(upper.rooms().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
         for (RoomPlan room : rooms) {
-            if (UPPER_CORRIDOR_ID.equals(room.id())) {
+            if (UPPER_CORRIDOR_ID.equals(room.id())
+                    || room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
                 continue;
             }
-            UpperDoorLocation location = findUpperDoor(shell, owners, room.id(), true);
+            UpperDoorLocation location = findUpperDoor(
+                    shell, owners, publicIds, room.id(), true);
             if (location == null) {
                 // A corner contact still lets the player walk corridor -> door
                 // cell -> room, so accept it only after no straight wall exists.
-                location = findUpperDoor(shell, owners, room.id(), false);
+                location = findUpperDoor(shell, owners, publicIds, room.id(), false);
             }
             if (location == null) {
                 throw new PlanValidationException("upper_doors",
@@ -550,8 +726,8 @@ public final class HouseBlockPlanner {
     }
 
     private static UpperDoorLocation findUpperDoor(
-            BuildingShell shell, Map<Long, Set<String>> owners, String roomId,
-            boolean straightOnly) {
+            BuildingShell shell, Map<Long, Set<String>> owners, Set<String> publicIds,
+            String roomId, boolean straightOnly) {
         List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
         walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         for (GridPos pos : walls) {
@@ -559,7 +735,7 @@ public final class HouseBlockPlanner {
             if (info.exterior() || info.shaftAdjacent() || !info.roomIds().contains(roomId)) {
                 continue;
             }
-            boolean touchesPublicNode = info.roomIds().contains(UPPER_CORRIDOR_ID);
+            boolean touchesPublicNode = info.roomIds().stream().anyMatch(publicIds::contains);
             if (!touchesPublicNode) {
                 continue;
             }
@@ -571,7 +747,9 @@ public final class HouseBlockPlanner {
                 if (roomSide == null && (near.contains(roomId) || far.contains(roomId))) {
                     roomSide = side;
                 }
-                if (publicSide == null && (touchesPublicNode(near) || touchesPublicNode(far))) {
+                if (publicSide == null
+                        && (near.stream().anyMatch(publicIds::contains)
+                                || far.stream().anyMatch(publicIds::contains))) {
                     publicSide = side;
                 }
             }
@@ -761,7 +939,7 @@ public final class HouseBlockPlanner {
             // A door does not close the whole wall: a window may sit further along
             // the same facade as long as it keeps two cells of clearance, which
             // leaves at least one solid cell between the pane and the doorway.
-            if (floorRng.nextInt(100) >= 40) {
+            if (floorRng.nextInt(100) >= 30) {
                 continue;
             }
             int width = segment.length() >= 2

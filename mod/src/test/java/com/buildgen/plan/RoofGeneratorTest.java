@@ -819,57 +819,42 @@ class RoofGeneratorTest {
     }
 
     /**
-     * The ground storey skirt is one row: a stair lip only where that column
-     * faces open air, a slab cover everywhere else. Anything above that row, or
-     * a wall block in it, is the band the player sees from outside.
+     * The ground-storey apron is a real slope: one stair per column, one row per
+     * step away from open sky, stopped at the cap. A flat row reads as a plank
+     * band from outside and is what this surface replaces.
      */
     @Test
-    void skirtLaysOneSurfaceRowWithStairsOnlyOnTheOpenEdge() {
-        CellSet footprint = CellSet.of(
-                new RectInt(0, 6, 0, 1),
-                new RectInt(0, 6, 3, 4),
-                new RectInt(0, 2, 1, 3),
-                new RectInt(4, 6, 1, 3));
-        CellSet blocked = CellSet.of(new RectInt(2, 4, 1, 3));
+    void skirtClimbsOneRowPerStepAndStopsAtItsCap() {
+        CellSet footprint = rect(0, 6, 0, 1);
+        CellSet blocked = CellSet.of(
+                new RectInt(0, 6, -2, 0), new RectInt(0, 6, 1, 3), new RectInt(6, 12, 0, 1));
         int wallTopY = 63;
 
-        RoofPlan plan = RoofGenerator.skirt(footprint, blocked, wallTopY);
+        RoofPlan plan = RoofGenerator.skirt(footprint, blocked, wallTopY, 4);
 
-        assertTrue(plan.pieces().isEmpty(), "the skirt is not decomposed into pieces");
-        assertTrue(plan.gableFills().isEmpty(), "the skirt fills no gables");
-        assertTrue(plan.windows().isEmpty(), "the skirt opens no gable windows");
-        assertTrue(plan.extraCells().isEmpty(), "the skirt writes nothing but its own row");
-        assertTrue(plan.atticFloor().isEmpty(), "the skirt has no attic floor");
-        assertEquals(64, plan.baseY());
-        assertTrue(plan.coverageHoles().isEmpty(), "the skirt leaves a hole in the footprint");
-        assertEquals(footprint.size(), plan.cells().size(), "the skirt covers exactly one block per column");
+        assertTrue(plan.pieces().isEmpty(), "the apron is not decomposed into pieces");
+        assertTrue(plan.gableFills().isEmpty(), "the apron fills no gables");
+        assertTrue(plan.windows().isEmpty(), "the apron opens no gable windows");
+        assertTrue(plan.extraCells().isEmpty(), "the apron writes nothing but its surface");
+        assertTrue(plan.atticFloor().isEmpty(), "the apron has no attic floor");
+        assertTrue(plan.flatCovers().isEmpty(), "the apron has no flat cover");
+        assertTrue(plan.coverageHoles().isEmpty(), "the apron leaves a hole in the footprint");
+        assertEquals(footprint.size(), plan.cells().size(),
+                "the apron covers exactly one block per column");
 
-        for (CellSet.Cell cell : footprint) {
-            RoofPlan.RoofCell roofCell = plan.cells().get(new RoofPlan.Column(cell.x(), cell.z()));
-            assertNotNull(roofCell, "the skirt misses " + cell);
-            assertEquals(wallTopY + 1, roofCell.y(), "the skirt leaves the wall top at " + cell);
-            boolean open = false;
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                int x = cell.x() + side.getStepX();
-                int z = cell.z() + side.getStepZ();
-                if (!footprint.contains(x, z) && !blocked.contains(x, z)) {
-                    open = true;
-                }
-            }
-            assertEquals(open ? RoofPlan.Role.EAVE : RoofPlan.Role.FLAT_COVER, roofCell.role(),
-                    "the skirt role at " + cell);
-            if (open) {
-                assertNotNull(roofCell.facing(), "an eave lip must face uphill at " + cell);
-                Direction downhill = roofCell.facing().getOpposite();
-                int dx = cell.x() + downhill.getStepX();
-                int dz = cell.z() + downhill.getStepZ();
-                assertFalse(footprint.contains(dx, dz) || blocked.contains(dx, dz),
-                        "an eave lip must open toward the open edge at " + cell);
-            }
+        for (int x = 0; x < 6; x++) {
+            RoofPlan.RoofCell cell = plan.cells().get(new RoofPlan.Column(x, 0));
+            assertNotNull(cell, "the apron misses column " + x);
+            assertEquals(wallTopY + Math.min(x + 1, 4), cell.y(),
+                    "apron height at column " + x);
+            assertEquals(x == 0 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE, cell.role(),
+                    "apron role at column " + x);
+            assertEquals(Direction.EAST, cell.facing(),
+                    "the apron has to climb east at column " + x);
         }
         for (CellSet.Cell cell : blocked) {
             assertFalse(plan.cells().containsKey(new RoofPlan.Column(cell.x(), cell.z())),
-                    "the skirt roofs the blocked hole at " + cell);
+                    "the apron roofs the blocked hole at " + cell);
         }
     }
 }

@@ -219,19 +219,19 @@ public final class HouseBlockPlanner {
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
-        // Lower exposed projection: one flat surface on the 1F wall top, with
-        // stair eaves only where the surface faces open sky. The 1F margin is
-        // 1-4 cells wide, so a pitched surface would either pierce the 2F
-        // windows (sill at upperY+2) or leave a row of open air between the 1F
-        // wall top and the roof; this surface has exactly one block per column
-        // and no second writing path. The terrace deck is cut out of the
-        // footprint and passed as blocked so the skirt never tiles over it.
+        // Lower exposed projection: a single-slope apron that leaves the 1F wall
+        // top as an eave and climbs towards the 2F wall. It stops two rows below
+        // the 2F wall top, so the upper roof plane stays clear, and it is the
+        // only writer of "roof.lower": no gable fill, attic slab or flat cover
+        // row exists on this surface. The terrace deck is cut out of the
+        // footprint and passed as blocked so the apron never tiles over it.
         CellSet lowerBlocked = upperShell.structuralCells();
         if (outdoor != null) {
             lowerBlocked = lowerBlocked.union(outdoor.deck());
         }
-        addRoofPlan(out, RoofGenerator.skirt(lowerRoof, lowerBlocked, upperY - 1),
-                palette, orientation, "roof.lower", floorY);
+        RoofPlan lowerPlan = RoofGenerator.skirt(lowerRoof, lowerBlocked, upperY - 1,
+                Math.max(1, roofY - 2 - (upperY - 1)));
+        addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
             addLayer(out, outdoor.deck(), upperY,
                     BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
@@ -256,9 +256,15 @@ public final class HouseBlockPlanner {
                 stairCells(ground), keys(groundPosts), floorY, storey, floorY,
                 palette.glass(), orientation, ground.rootSeed(), "ground",
                 ground.floor().rooms().size());
-        addWindows(out, upperShell, upperDoorWalls, Set.of(), upper.stairCoreCells(),
-                keys(upperPosts), upperY, storey, floorY, palette.glass(), orientation,
-                ground.rootSeed(), "upper", upper.rooms().rooms().size());
+        // A window is only legal where its rows still face open air once the 1F apron
+        // is in place: the apron climbs to the 2F wall and hides the lower wall
+        // rows, so those columns are dropped instead of leaving panes buried
+        // under the roof.
+        addWindows(out, upperShell, upperDoorWalls,
+                roofCoveredWallColumns(upperShell, lowerPlan, upperY + 2),
+                upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
+                palette.glass(), orientation, ground.rootSeed(), "upper",
+                upper.rooms().rooms().size());
         addTopRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
                 palette, orientation, "roof.upper",
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
@@ -1126,6 +1132,35 @@ public final class HouseBlockPlanner {
                 }
             }
         }
+    }
+
+    /**
+     * Wall columns whose window row would sit at or under the 1F apron.
+     *
+     * <p>A wall column qualifies only when one of its four neighbours is
+     * outside the upper structure and that neighbour's apron block reaches the
+     * sill row: the pane would look into a roof block instead of open air.</p>
+     */
+    private static Set<Long> roofCoveredWallColumns(
+            BuildingShell upperShell, RoofPlan lowerPlan, int sill) {
+        Set<Long> covered = new HashSet<>();
+        CellSet structural = upperShell.structuralCells();
+        Map<RoofPlan.Column, RoofPlan.RoofCell> roof = lowerPlan.cells();
+        for (CellSet.Cell cell : upperShell.wallCells()) {
+            for (Side side : Side.values()) {
+                int nx = cell.x() + side.dx();
+                int nz = cell.z() + side.dz();
+                if (structural.contains(nx, nz)) {
+                    continue;
+                }
+                RoofPlan.RoofCell outside = roof.get(new RoofPlan.Column(nx, nz));
+                if (outside != null && outside.y() >= sill) {
+                    covered.add(key(cell.x(), cell.z()));
+                    break;
+                }
+            }
+        }
+        return covered;
     }
 
     /** Splits the exterior wall cells into maximal straight runs along x, then along z. */

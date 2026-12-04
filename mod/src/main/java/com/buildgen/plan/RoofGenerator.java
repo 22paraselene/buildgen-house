@@ -212,7 +212,6 @@ private static RoofPlan assemble(
                     entry.getKey(), entry.getValue()));
         }
         retargetValleyFacings(cells);
-        resolveOpposedSeams(cells, new TreeMap<>());
 
         CellSet.Builder eaveBuilder = CellSet.builder();
         CellSet.Builder flatEaveBuilder = CellSet.builder();
@@ -453,98 +452,6 @@ private static RoofPlan assemble(
      * slope foot, which is the continuous valley form. Remove this pass if roof
      * pieces are ever raised to a real ridge at equal-height junctions.
      */
-    private static void resolveOpposedSeams(
-            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            TreeMap<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells) {
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
-                : new ArrayList<>(cells.entrySet())) {
-            RoofPlan.Column column = entry.getKey();
-            RoofPlan.RoofCell cell = entry.getValue();
-            RoofPlan.RoofCell fixed = seamFix(cells, extraCells, column, cell);
-            if (fixed != cell) {
-                cells.put(column, fixed);
-            }
-        }
-        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
-                : new ArrayList<>(extraCells.entrySet())) {
-            List<RoofPlan.RoofCell> layers = entry.getValue();
-            for (int i = 0; i < layers.size(); i++) {
-                RoofPlan.RoofCell layer = layers.get(i);
-                RoofPlan.RoofCell fixed = seamFix(cells, extraCells, entry.getKey(), layer);
-                if (fixed != layer) {
-                    layers.set(i, fixed);
-                }
-            }
-        }
-    }
-
-    private static RoofPlan.RoofCell seamFix(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            RoofPlan.Column column, RoofPlan.RoofCell cell) {
-        if (cell.facing() == null) {
-            return cell;
-        }
-        for (Direction side : SIDES) {
-            RoofPlan.RoofCell other = surfaceAt(cells, extraCells,
-                    column.x() + side.getStepX(), column.z() + side.getStepZ(), cell.y());
-            if (other == null || !faces(cell, side)
-                    || !faces(other, side.getOpposite())) {
-                continue;
-            }
-            Direction away = side.getOpposite();
-            Direction fixed = canFace(cells, extraCells, column, cell.y(), away)
-                    ? away : null;
-            if (fixed == null) {
-                for (Direction candidate : SIDES) {
-                    if (canFace(cells, extraCells, column, cell.y(), candidate)) {
-                        fixed = candidate;
-                        break;
-                    }
-                }
-            }
-            if (fixed != null) {
-                cell = new RoofPlan.RoofCell(cell.y(), cell.role(), cell.owner(), fixed);
-            }
-        }
-        return cell;
-    }
-
-    private static boolean faces(RoofPlan.RoofCell cell, Direction direction) {
-        return cell.facing() != null && cell.facing().getName().equals(direction.getName());
-    }
-
-    private static boolean canFace(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            RoofPlan.Column column, int y, Direction direction) {
-        RoofPlan.RoofCell neighbour = surfaceAt(cells, extraCells,
-                column.x() + direction.getStepX(),
-                column.z() + direction.getStepZ(), y);
-        return neighbour == null || !faces(neighbour, direction.getOpposite());
-    }
-
-    /**
-     * The surface at one row. Main pieces win over stacked eave layers, as in
-     * the placement order; a stack can carry a second stair at the same height.
-     */
-    private static RoofPlan.RoofCell surfaceAt(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            int x, int z, int y) {
-        RoofPlan.Column column = new RoofPlan.Column(x, z);
-        RoofPlan.RoofCell surface = cells.get(column);
-        if (surface != null && surface.y() == y) {
-            return surface;
-        }
-        for (RoofPlan.RoofCell layer : extraCells.getOrDefault(column, List.of())) {
-            if (layer.y() == y) {
-                return layer;
-            }
-        }
-        return null;
-    }
-
     /**
      * Direction from an eave cell toward the highest adjacent roof surface.
      * Presence alone is not enough at a convex corner: both sides may touch the
@@ -629,24 +536,6 @@ private static RoofPlan assemble(
             return Direction.WEST;
         }
         return eaveFacingPresence(x, z, footprint);
-    }
-
-    /**
-     * Adds a lower layer without touching {@link RoofPlan#cells}. Keeping the
-     * same Y twice would place the same block from two sources.
-     */
-    private static void addExtra(
-            Map<RoofPlan.Column, List<RoofPlan.RoofCell>> extraCells,
-            RoofPlan.Column column, RoofPlan.RoofCell layer) {
-        List<RoofPlan.RoofCell> layers = extraCells.computeIfAbsent(
-                column, ignored -> new ArrayList<>());
-        for (RoofPlan.RoofCell existing : layers) {
-            if (existing.y() == layer.y()) {
-                return;
-            }
-        }
-        layers.add(layer);
-        layers.sort(Comparator.comparingInt(RoofPlan.RoofCell::y).reversed());
     }
 
     /**

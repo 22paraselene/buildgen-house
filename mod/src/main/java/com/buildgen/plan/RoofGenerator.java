@@ -70,13 +70,25 @@ public final class RoofGenerator {
     public static RoofPlan generate(
             CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles,
             long rootSeed) {
+        return generate(footprint, wallTopY, Integer.MAX_VALUE, atticArea, atticHoles,
+                rootSeed);
+    }
+
+    /**
+     * @param maxRise highest ridge above {@code wallTopY + 1}; the slope keeps its
+     *                gable section and is laid at a gentler pitch instead of
+     *                growing a storey-tall roof over a wide footprint
+     */
+    public static RoofPlan generate(
+            CellSet footprint, int wallTopY, int maxRise, CellSet atticArea,
+            CellSet atticHoles, long rootSeed) {
         Objects.requireNonNull(footprint, "footprint");
         Objects.requireNonNull(atticArea, "atticArea");
         Objects.requireNonNull(atticHoles, "atticHoles");
         if (footprint.isEmpty()) {
             return empty(footprint, wallTopY);
         }
-        return topRoof(footprint, wallTopY, atticArea, atticHoles, rootSeed);
+        return topRoof(footprint, wallTopY, maxRise, atticArea, atticHoles, rootSeed);
     }
 
     /**
@@ -126,23 +138,26 @@ public final class RoofGenerator {
     }
 
     private static RoofPlan topRoof(
-            CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles,
-            long rootSeed) {
+            CellSet footprint, int wallTopY, int maxRise, CellSet atticArea,
+            CellSet atticHoles, long rootSeed) {
         int baseY = wallTopY + 1;
         RectInt bounds = footprint.bounds().orElseThrow();
         RoofPlan.RidgeAxis axis = ridgeAxis(bounds);
         int perpMin = axis == RoofPlan.RidgeAxis.X ? bounds.z0() : bounds.x0();
         int perpMax = axis == RoofPlan.RidgeAxis.X ? bounds.z1() : bounds.x1();
         int ridgeDistance = (perpMax - perpMin - 1) / 2;
+        int rise = Math.min(ridgeDistance, Math.max(0, maxRise));
 
         Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
         for (CellSet.Cell cell : footprint) {
             int perpendicular = axis == RoofPlan.RidgeAxis.X ? cell.z() : cell.x();
             int distance = Math.min(perpendicular - perpMin, perpMax - 1 - perpendicular);
+            int height = ridgeDistance <= rise ? distance
+                    : (rise * distance) / ridgeDistance;
             RoofPlan.Role role = distance == ridgeDistance
                     ? RoofPlan.Role.RIDGE : RoofPlan.Role.SLOPE;
             cells.put(new RoofPlan.Column(cell.x(), cell.z()), new RoofPlan.RoofCell(
-                    baseY + distance, role, slopeFacing(axis, perpendicular, perpMin, perpMax)));
+                    baseY + height, role, slopeFacing(axis, perpendicular, perpMin, perpMax)));
         }
 
         // One raking overhang at each gable end, including the foot row. The

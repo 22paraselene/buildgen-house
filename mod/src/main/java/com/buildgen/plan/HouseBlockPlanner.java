@@ -94,7 +94,7 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         addTopRoof(out, shell.structuralCells(), posts, roofY, floorY, palette,
-                orientation, "roof", CellSet.of(), ground.rootSeed());
+                orientation, "roof", CellSet.of(), ground.rootSeed(), storey - 1);
         return List.copyOf(out);
     }
 
@@ -268,7 +268,7 @@ public final class HouseBlockPlanner {
         addTopRoof(out, upperShell.structuralCells(), upperPosts, roofY, floorY,
                 palette, orientation, "roof.upper",
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
-                ground.rootSeed());
+                ground.rootSeed(), storey - 1);
         return List.copyOf(out);
     }
 
@@ -675,8 +675,16 @@ public final class HouseBlockPlanner {
     static RoofPlan topRoofPlan(
             CellSet structural, CellSet posts, int roofY, CellSet atticHoles,
             long rootSeed) {
+        return topRoofPlan(structural, posts, roofY, atticHoles, rootSeed,
+                Integer.MAX_VALUE);
+    }
+
+    static RoofPlan topRoofPlan(
+            CellSet structural, CellSet posts, int roofY, CellSet atticHoles,
+            long rootSeed, int maxRise) {
         return RoofGenerator.generate(
-                structural.union(posts), roofY - 1, structural, atticHoles, rootSeed);
+                structural.union(posts), roofY - 1, maxRise, structural, atticHoles,
+                rootSeed);
     }
 
     static void addTopRoof(
@@ -691,7 +699,16 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner,
             CellSet atticHoles, long rootSeed) {
-        addRoofPlan(out, topRoofPlan(structural, posts, roofY, atticHoles, rootSeed),
+        addTopRoof(out, structural, posts, roofY, floorY, palette, orientation, owner,
+                atticHoles, rootSeed, Integer.MAX_VALUE);
+    }
+
+    static void addTopRoof(
+            List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
+            MaterialPalette palette, Orientation orientation, String owner,
+            CellSet atticHoles, long rootSeed, int maxRise) {
+        addRoofPlan(out, topRoofPlan(structural, posts, roofY, atticHoles, rootSeed,
+                        maxRise),
                 palette, orientation, owner, floorY);
     }
 

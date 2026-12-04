@@ -106,6 +106,23 @@ class RoofGeneratorTest {
     }
 
     @Test
+    void cappedRidgeKeepsTheGableSectionAtAGentlerPitch() {
+        RoofPlan plan = RoofGenerator.generate(
+                rect(0, 12, 0, 30), WALL_TOP, 2, rect(0, 12, 0, 30), CellSet.of(), 0L);
+
+        assertEquals(65, height(plan, 0, 0));
+        assertEquals(67, height(plan, 5, 0));
+        assertEquals(67, height(plan, 6, 0));
+        assertEquals(RoofPlan.Role.RIDGE, plan.cellAt(5, 0).orElseThrow().role());
+        assertContinuous(plan);
+        assertNoIsolatedEave(plan);
+        for (CellSet.Cell cell : plan.footprint()) {
+            assertTrue(height(plan, cell.x(), cell.z()) <= plan.baseY() + 2,
+                    "the capped roof never exceeds its allowed rise");
+        }
+    }
+
+    @Test
     void lShapeLeavesTheNotchOpenAndDoesNotProduceASeamOrACliff() {
         CellSet l = rect(0, 12, 0, 6).union(rect(0, 5, 6, 14));
         RoofPlan plan = plan(l);

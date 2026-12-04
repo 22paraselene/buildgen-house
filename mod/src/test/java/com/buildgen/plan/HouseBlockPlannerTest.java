@@ -1199,7 +1199,7 @@ class HouseBlockPlannerTest {
         CellSet posts = CellSet.of(postRects.toArray(RectInt[]::new));
         CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
         return HouseBlockPlanner.topRoofPlan(
-                two.upperShell().structuralCells(), posts, roofY, holes);
+                two.upperShell().structuralCells(), posts, roofY, holes, 0L, 4);
     }
 
     @Test

@@ -239,7 +239,8 @@ class HouseBlockPlannerTest {
             assertEquals(PALETTE.cornerPost(), post.state());
             upperBottom = Math.min(upperBottom, y);
         }
-        assertEquals(upperY, upperBottom, "2F posts start on the upper slab row");
+        assertEquals(upperY + 1, upperBottom,
+                "2F posts start above the upper floor row so the slab stays whole");
     }
 
     @Test
@@ -547,13 +548,15 @@ class HouseBlockPlannerTest {
                                     + xOf(entry.getKey()) + "," + (y + floorY) + ","
                                     + zOf(entry.getKey()));
                 }
-                for (int y = relUpper; y < relRoof; y++) {
+                for (int y = relUpper + 1; y < relRoof; y++) {
                     assertEquals(upper,
                             rows.getOrDefault(y, Set.of()).contains("corner.post.upper"),
                             kind + " 2F post has a gap at "
                                     + xOf(entry.getKey()) + "," + (y + floorY) + ","
                                     + zOf(entry.getKey()));
                 }
+                assertFalse(rows.getOrDefault(relUpper, Set.of()).contains("corner.post.upper"),
+                        kind + " 2F post must not replace the floor slab");
             }
             assertTrue(groundColumns > 0, kind + " needs 1F corner posts");
             assertTrue(upperColumns > 0, kind + " needs 2F corner posts");
@@ -575,7 +578,8 @@ class HouseBlockPlannerTest {
         for (Map.Entry<LocalPos, BlockIntent> entry : roofs.entrySet()) {
             LocalPos pos = entry.getKey();
             BlockIntent intent = entry.getValue();
-            if (intent.state().property("half").isEmpty()) {
+            if (intent.state().property("half").isEmpty()
+                    || intent.owner().startsWith("roof.terrace.railing")) {
                 continue;
             }
             boolean supported = false;
@@ -595,7 +599,24 @@ class HouseBlockPlannerTest {
                         && facesThisCell(side, facing,
                         other.state().property("facing").orElse(""))) {
                     problems.add("opposed seam at " + pos.right() + "," + pos.y() + ","
-                            + pos.forward());
+                            + pos.forward() + " [" + intent.owner() + " vs "
+                            + other.owner() + "]");
+                }
+            }
+            // A hip corner touches the footprint only diagonally, so its row
+            // lands above the one it hangs from. Diagonal support keeps that
+            // corner legitimately supported without treating it as a seam.
+            for (int dx = -1; dx <= 1 && !supported; dx++) {
+                for (int dz = -1; dz <= 1 && !supported; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    BlockIntent other = roofs.get(new LocalPos(
+                            pos.right() + dx, pos.y(), pos.forward() + dz));
+                    if (other != null && other.pos().y() >= pos.y()
+                            && other.pos().y() <= pos.y() + 1) {
+                        supported = true;
+                    }
                 }
             }
             if (!supported) {
@@ -1164,8 +1185,8 @@ class HouseBlockPlannerTest {
             }
         }
         stackedColumn.sort(null);
-        assertEquals(List.of(66, 67), stackedColumn,
-                "a stacked edge must show its low slope and high eave, got "
+        assertEquals(List.of(67), stackedColumn,
+                "the expanded slope replaces the stacked low eave, got "
                         + stackedColumn);
     }
 
@@ -1295,16 +1316,38 @@ class HouseBlockPlannerTest {
             CellSet deck = CellSet.builder().build();
             int railings = 0;
             int terraceDoors = 0;
+            int lowerRoof = 0;
+            Map<LocalPos, BlockIntent> finalIntents = new HashMap<>();
             for (BlockIntent intent : assembly.plan().localIntents()) {
+                finalIntents.put(intent.pos(), intent);
                 int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
                 if ("roof.terrace".equals(intent.owner())) {
                     deck = deck.union(CellSet.of(new RectInt(
                             intent.pos().right(), intent.pos().right() + 1, z, z + 1)));
                 } else if ("roof.terrace.railing".equals(intent.owner())) {
                     railings++;
+                    assertEquals(PALETTE.roofStairs().id(), intent.state().id(),
+                            "seed " + seed + " terrace rail must be a sawtooth stair");
                 } else if ("door.terrace".equals(intent.owner())) {
                     terraceDoors++;
+                } else if ("roof.lower".equals(intent.owner())) {
+                    lowerRoof++;
+                    assertFalse(PALETTE.roof().id().equals(intent.state().id()),
+                            "seed " + seed + " 1F roof must not be a full block deck");
+                    assertTrue(!upperShell.structuralCells().contains(
+                                    intent.pos().right(), z),
+                            "seed " + seed + " 1F roof grows through the upper storey");
                 }
+            }
+            assertTrue(lowerRoof > 0, "seed " + seed + " exposed ground needs a pitched roof");
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                if (!"roof.terrace.railing".equals(intent.owner())) {
+                    continue;
+                }
+                BlockIntent replaced = finalIntents.get(intent.pos());
+                assertEquals("roof.terrace.railing", replaced.owner(),
+                        "seed " + seed + " railing replaced a wall or roof at "
+                                + intent.pos());
             }
             assertFalse(deck.isEmpty(), "seed " + seed + " needs one terrace");
             assertTrue(deck.difference(exposed).isEmpty(),

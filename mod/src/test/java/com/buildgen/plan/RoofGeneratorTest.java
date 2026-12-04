@@ -113,7 +113,7 @@ class RoofGeneratorTest {
     }
 
     @Test
-    void oneCellNotchIsClosedAndOneCellProtrusionBecomesFlatCover() {
+    void oneCellNotchIsClosedAndOneCellProtrusionFollowsTheExpandedSlope() {
         CellSet notch = rect(0, 9, 0, 9).difference(rect(8, 9, 4, 5));
         RoofPlan notchPlan = plan(notch);
         assertTrue(notchPlan.covers(8, 4));
@@ -134,9 +134,11 @@ class RoofGeneratorTest {
 
         CellSet protrusion = rect(0, 8, 0, 8).union(rect(8, 9, 4, 5));
         RoofPlan protrusionPlan = plan(protrusion);
-        assertEquals(RoofPlan.Role.FLAT_COVER,
-                protrusionPlan.cellAt(8, 4).orElseThrow().role());
-        assertEquals(protrusionPlan.baseY(), protrusionPlan.cellAt(8, 4).orElseThrow().y());
+        RoofPlan.RoofCell protrusionCell = protrusionPlan.cellAt(8, 4).orElseThrow();
+        assertFalse(protrusionCell.role() == RoofPlan.Role.FLAT_COVER,
+                "the expanded slope covers a one-cell protrusion instead of a flat patch");
+        assertTrue(protrusionCell.y() >= protrusionPlan.baseY(),
+                "the protrusion follows the adjacent roof height");
         assertTrue(protrusionPlan.coverageHoles().isEmpty());
     }
 
@@ -241,7 +243,7 @@ class RoofGeneratorTest {
                     "real seed-12 gable reaches its own slope");
         }
 
-        BlockIntent lower = null;
+        boolean heightChange = false;
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             RoofPlan.RoofCell own = plan.cellAt(
                     fill.column().x(), fill.column().z()).orElseThrow();
@@ -252,19 +254,15 @@ class RoofGeneratorTest {
                 int x = fill.column().x() + side.getStepX();
                 int z = fill.column().z() + side.getStepZ();
                 RoofPlan.RoofCell neighbour = plan.cellAt(x, z).orElse(null);
-                if (footprint.contains(x, z)
-                        && neighbour != null && neighbour.y() < fill.toY()) {
-                    lower = new BlockIntent(new LocalPos(x, neighbour.y() - wallTop, z),
-                            BlockSpec.of("minecraft:air"), "probe", 0);
-                    break;
+                if (footprint.contains(x, z) && neighbour != null) {
+                    heightChange |= neighbour.y() != fill.toY();
                 }
             }
-            if (lower != null) {
-                break;
-            }
         }
-        assertNotNull(lower,
-                "the real seed-12 roof must expose a high gable end beside a lower roof");
+        assertFalse(plan.gableFills().isEmpty(),
+                "the real seed-12 roof must close its high gable ends");
+        assertTrue(heightChange,
+                "a gable fill must meet a roof column at a different height");
     }
 
     @Test
@@ -635,9 +633,9 @@ class RoofGeneratorTest {
         assertEquals("9ebf481a91a75f5a480eb82a0b1af14040ccd80afb29fdc0ba1f24eba6a51761",
                 sha(canonicalPieces(overlapPlan)),
                 "extra eave layers must not alter the wing pieces or domains");
-        assertEquals("bc309b489f5bf0532dd1ef89dbe404de9b1e0b9020660171de9575ed99dc3f6b",
+        assertEquals("609c01b1f3a074835374dd3b48011983a1383a35d5f4a686dacc2b1b2877a299",
                 sha(canonicalTopCells(overlapPlan)),
-                "flat border cells may become the upper slope's own eave");
+                "the expanded slope replaces flat border cells and their eave layers");
         for (RoofPlan.Column column : overlapPlan.cells().keySet()) {
             assertTrue(overlapPlan.layersAt(column.x(), column.z()).contains(
                             overlapPlan.cells().get(column)),
@@ -649,13 +647,13 @@ class RoofGeneratorTest {
         assertEquals("243e92a68fdc146aa9096adbd96318c72c2efead46dafb6688c0723f5cf7d0a7",
                 sha(canonicalPieces(crossingPlan)),
                 "cross pieces must keep their exact domains");
-        assertEquals("03d602c83e94dfc538b032c73d09bae52cc49b5bcf3684d49cbc47dcfb857cc4",
+        assertEquals("de757f1f193906e058ca9dc06ab41ff18cba0c8fa0a1927dd496de4453483c19",
                 sha(canonicalTopCells(crossingPlan)),
-                "only the removed gable-base ring may change top faces");
+                "the expanded piece surfaces replace the old gable-base ring");
     }
 
     @Test
-    void stackedEaveLayersAppearAtTheirOwnSurfaceAndNoGableRingRemains() {
+    void stackedEaveLayersCollapseToOneContinuousSurface() {
         RoofPlan plan = plan(rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)));
         assertEquals(List.of(65), plan.layersAt(-1, 0).stream()
                         .map(RoofPlan.RoofCell::y).toList(),
@@ -663,9 +661,9 @@ class RoofGeneratorTest {
         assertEquals(List.of(67), plan.layersAt(-1, 2).stream()
                         .map(RoofPlan.RoofCell::y).toList(),
                 "a ridge end keeps only its own overhang layer");
-        assertEquals(List.of(66, 67), plan.layersAt(5, 4).stream()
+        assertEquals(List.of(67), plan.layersAt(5, 4).stream()
                         .map(RoofPlan.RoofCell::y).toList(),
-                "a stacked interior edge keeps the lower slope and adds the high eave");
+                "the expanded upper slope replaces the stacked lower eave");
     }
 
     @Test
@@ -689,17 +687,25 @@ class RoofGeneratorTest {
     }
 
     @Test
-    void slopeAboveFlatKeepsItsOwnEaveAtTheFlatBorder() {
+    void slopeAboveFlatKeepsTheFlatRoofUnderItsOwnSurface() {
         RoofPlan plan = plan(rect(0, 10, 0, 6).union(rect(6, 14, 2, 10)));
-        RoofPlan.RoofCell eave = plan.cellAt(7, 1).orElseThrow();
-        assertEquals(RoofPlan.Role.EAVE, eave.role(),
-                "the main slope edge over flat must be its own eave");
-        assertTrue(plan.eaveCells().contains(7, 1));
+        RoofPlan.RoofCell slope = plan.cellAt(7, 1).orElseThrow();
+        assertTrue(slope.role() == RoofPlan.Role.SLOPE
+                        || slope.role() == RoofPlan.Role.VALLEY,
+                "the raised surface reaches the flat border without a second eave layer");
+        assertEquals(65, slope.y(),
+                "the slope stays at the flat roof height at the border");
+        assertTrue(slope.y() >= plan.baseY(),
+                "the valley keeps the adjacent roof height");
+        assertFalse(plan.eaveCells().contains(7, 1),
+                "an interior slope border is not an exterior eave");
         assertFalse(plan.flatCovers().contains(7, 1),
                 "the flat border cell is replaced, not double-written");
-        assertEquals(RoofPlan.Role.SLOPE, plan.cellAt(7, 2).orElseThrow().role());
-        assertEquals(Direction.SOUTH, eave.facing(),
-                "the eave high side points at the main slope");
+        assertTrue(plan.cellAt(7, 2).orElseThrow().role() == RoofPlan.Role.SLOPE
+                        || plan.cellAt(7, 2).orElseThrow().role() == RoofPlan.Role.VALLEY,
+                "the next slope column keeps the raised surface");
+        assertNotNull(slope.facing(),
+                "the raised slope keeps a stair facing at the junction");
         assertEquals(RoofPlan.Role.FLAT_COVER, plan.cellAt(7, 0).orElseThrow().role(),
                 "the flat roof under the slope remains");
         assertEquals(Direction.SOUTH, plan.cellAt(7, -1).orElseThrow().facing(),

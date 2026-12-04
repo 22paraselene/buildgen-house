@@ -1,5 +1,12 @@
 # 改动记录
 
+- 2026-12-04 · 屋顶连续坡面、1F 斜檐、露台锯齿栏杆与柱位楼板（t736）：状态=已完成。
+  目标：1F 非露台屋顶从平台改为从 1F 墙顶收向 2F 墙体的四边斜屋面；露台栏杆改连续锯齿、只放空气格、不顶墙；支撑柱不得在 2F 地板留洞；屋顶算法改为每个矩形外扩 1 格的连续坡面，删单独的檐/脊/山墙悬挑角色路径，顶层行朝向按高度场统一，不出现反向行。
+  范围：`RoofGenerator`、`RoofPlan`、`HouseBlockPlanner` 的屋顶/露台/栏杆/支撑柱放置，`RoofGeneratorTest`、`HouseBlockPlannerTest` 及相关现有断言；不动命令、样式注册、1F 房间拼接、门图与 3F 逻辑。
+  影响面：`RoofGeneratorTest`、`HouseBlockPlannerTest`、`UpperFloorPlannerTest`、`MultiFloorPlanTest`、`HouseGeneratorTest`、`GroundFloorPlannerTest` + build。
+  结果：`RoofGenerator.assemble` 改为每个 piece 矩形外扩 1 格后按高度场一次合并，檐落在 1F 墙顶行，同高片合并为连续面；删掉 `addGableOverhang`/`addStackedEaves`/`retargetEaveFacings` 三条独立檐/山墙悬挑路径，`retargetValleyFacings` 与 `resolveOpposedSeams` 保留为最终朝向修正。1F 非露台屋顶改用 `addTopRoof(..., "roof.lower")` 的真坡面，不再铺 `upperY` 整层平台；坡面外扩落入 2F 结构列的格被裁掉，不埋进 2F 墙。露台栏杆改为沿边界交替朝外的下半砖楼梯锯齿，目标格已有墙/坡面/结构或已被占用时跳过；上层角柱从 `upperY + 1` 起放，2F 楼板行留给地板。屋顶楼梯最终做一次全局面对面复检，冲突格落半砖。
+  验证：六套 `RoofGeneratorTest` 25、`HouseBlockPlannerTest` 26、`UpperFloorPlannerTest` 5、`MultiFloorPlanTest` 5、`HouseGeneratorTest` 9、`GroundFloorPlannerTest` 16，共 86 tests 0 失败；`build -x test` 成功，jar 308416 bytes、sha256 `ec136556e000d0e48c9df464e0bf8cc94ba493fe8e45a761bd00cf1d107c9300`。未跑全量、未实机。
+
 - 2026-12-04 · 二层摆放、露台/阳台与山墙窗（t732/t739）：状态=已完成。
   目标：山墙窗上下各留一格墙/坡面，过矮不开；提高山墙窗与普通墙窗概率。二层先复制一层客厅与走廊关系，允许范围按一层真实投影面积 125%，房间突出至少 3 格时在四角墙带内收位置设柱；一层未覆盖部分优先做带栏杆和门的露台，否则做 3 格宽阳台。三层不动。
   范围：`UpperFloorPlanner`、`UpperSupport`、`MultiFloorPlan`、`HouseBlockPlanner` 的二层摆放/支撑/露台/阳台/窗，相关测试与文档；不动命令、样式规则、一层拼接与门图。

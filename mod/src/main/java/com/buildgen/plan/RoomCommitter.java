@@ -214,7 +214,10 @@ public final class RoomCommitter {
             // a real edge bite would always fail that bound. The existing plan
             // contract allows a bite to remove at most one quarter, so the
             // anchor room uses the same floor while other rooms keep their spec.
-            boolean anchorLiving = "living".equals(room.id());
+            // The upper storey copies the ground living room into "upper_living";
+            // it is the same open anchor room and needs the same one-quarter bite
+            // allowance, otherwise no bedroom can share its outline.
+            boolean anchorLiving = "living".equals(room.id()) || "upper_living".equals(room.id());
             long roomMinimumArea = anchorLiving
                     ? (long) roomSpec.minWidth() * roomSpec.minHeight() * 3L / 4L
                     : (long) roomSpec.minWidth() * roomSpec.minHeight();

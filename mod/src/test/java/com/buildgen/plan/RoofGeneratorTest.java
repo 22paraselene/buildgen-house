@@ -534,25 +534,25 @@ class RoofGeneratorTest {
 
     @Test
     void gableWindowsAreCentredAndRepeatableForTheSameSeed() {
-        CellSet oddShape = rect(0, 9, 0, 9);
-        long seed = 0L;
+        CellSet oddShape = rect(0, 20, 0, 13);
+        long seed = 3L;
         RoofPlan odd = RoofGenerator.generate(
                 oddShape, WALL_TOP, oddShape, CellSet.of(), seed);
         assertEquals(2, odd.windows().size());
         RoofPlan.GableWindow oddWindow = odd.windows().get(0);
         assertEquals(1, oddWindow.cells().size(),
                 "an odd-width gable gets one centred window");
-        assertEquals(new RoofPlan.Column(0, 4), oddWindow.cells().get(0));
-        assertEquals(odd.baseY() + 2, oddWindow.fromY(),
-                "a wide gable keeps two clear rows below the pane");
+        assertEquals(new RoofPlan.Column(0, 6), oddWindow.cells().get(0));
+        assertEquals(odd.baseY() + 3, oddWindow.fromY(),
+                "a wide gable keeps three clear rows below the pane");
         assertEquals(2, oddWindow.height());
 
-        CellSet evenShape = rect(0, 10, 0, 10);
+        CellSet evenShape = rect(0, 20, 0, 14);
         RoofPlan even = RoofGenerator.generate(
                 evenShape, WALL_TOP, evenShape, CellSet.of(), seed);
         assertEquals(2, even.windows().get(0).cells().size(),
                 "an even-width gable gets two centred window cells");
-        assertEquals(List.of(new RoofPlan.Column(0, 4), new RoofPlan.Column(0, 5)),
+        assertEquals(List.of(new RoofPlan.Column(0, 6), new RoofPlan.Column(0, 7)),
                 even.windows().get(0).cells());
 
         RoofPlan repeat = RoofGenerator.generate(
@@ -759,10 +759,10 @@ class RoofGeneratorTest {
 
     @Test
     void wideGablesDropThePaneTwoRowsAndNarrowGablesOnlyOne() {
-        assertEquals(67, RoofGenerator.gableWindowFromY(65, 8));
+        assertEquals(68, RoofGenerator.gableWindowFromY(65, 8));
         assertEquals(67, RoofGenerator.gableWindowFromY(65, 6));
-        assertEquals(66, RoofGenerator.gableWindowFromY(65, 5));
-        assertEquals(66, RoofGenerator.gableWindowFromY(65, 3));
+        assertEquals(67, RoofGenerator.gableWindowFromY(65, 5));
+        assertEquals(67, RoofGenerator.gableWindowFromY(65, 3));
     }
 
     private static String canonicalPieces(RoofPlan plan) {

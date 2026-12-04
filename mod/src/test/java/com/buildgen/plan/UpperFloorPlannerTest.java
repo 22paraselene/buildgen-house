@@ -58,19 +58,13 @@ class UpperFloorPlannerTest {
         CellSet overhang = UpperSupport.overhangCells(ground, shell);
         CellSet outside = upper.structuralCells().difference(shell.structuralCells());
         assertTrue(outside.difference(overhang).isEmpty(),
-                "upper structure stays inside the ground ring plus its supported one-cell overhang");
-        for (CellSet.Cell cell : outside) {
-            boolean touchesGround = false;
-            for (Side side : Side.values()) {
-                if (shell.structuralCells().contains(
-                        cell.x() + side.dx(), cell.z() + side.dz())) {
-                    touchesGround = true;
-                    break;
-                }
-            }
-            assertTrue(touchesGround,
-                    "overhang cell " + cell + " must sit directly beside a ground structural cell");
+                "upper structure stays inside the ground projection plus its 125% supported ring");
+        CellSet reachable = shell.structuralCells();
+        for (int depth = 0; depth < 3; depth++) {
+            reachable = reachable.union(ShellBuilder.dilate(reachable));
         }
+        assertTrue(outside.difference(reachable).isEmpty(),
+                "every projecting upper cell must be within three cells of ground structure");
         assertTrue(outside.size() <= Math.ceil(shell.structuralCells().size() * 0.25),
                 "the overhang stays within the 25% area cap");
         assertTrue(upper.floorCells().contains(flight.exitLanding().bounds()
@@ -118,6 +112,7 @@ class UpperFloorPlannerTest {
                     "seed " + seed + " planned no optional upper room: " + ids);
 
             RoomPlan corridor = upper.rooms().roomById("upper_corridor").orElseThrow();
+            RoomPlan living = upper.rooms().roomById("upper_living").orElseThrow();
             for (RoomPlan room : rooms) {
                 assertEquals(4, room.cornerPostCells().size(),
                         room.id() + " must write the four corners of its rectangle");
@@ -129,16 +124,16 @@ class UpperFloorPlannerTest {
                 if (room.id().equals("upper_corridor")) {
                     continue;
                 }
-                // The optional rooms attach through a real one-cell wall band, so
-                // the hall keeps its own cells and a door can be cut in the wall.
-                assertTrue(ShellBuilder.dilate(room.cells()).intersection(corridor.cells())
-                                .isEmpty(),
-                        room.id() + " touches the corridor instead of keeping a wall band");
                 boolean sharedWall = shell.walls().values().stream()
                         .anyMatch(info -> !info.exterior() && info.roomIds().contains(room.id())
-                                && info.roomIds().contains("upper_corridor"));
-                assertTrue(sharedWall, room.id() + " has no door-capable wall to the corridor");
+                                && (info.roomIds().contains("upper_corridor")
+                                || info.roomIds().contains("upper_living")));
+                assertTrue(sharedWall,
+                        room.id() + " has no door-capable wall to the corridor or living room");
             }
+            assertTrue(living.openRoomIds().contains("upper_corridor")
+                            || corridor.openRoomIds().contains("upper_living"),
+                    "the copied living room must keep the corridor open edge");
         }
     }
 

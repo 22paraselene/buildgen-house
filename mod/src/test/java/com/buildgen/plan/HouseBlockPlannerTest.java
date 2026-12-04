@@ -592,7 +592,8 @@ class HouseBlockPlannerTest {
                 }
                 if (other.pos().y() == pos.y()
                         && other.state().property("half").isPresent()
-                        && opposite(facing, other.state().property("facing").orElse(""))) {
+                        && facesThisCell(side, facing,
+                        other.state().property("facing").orElse(""))) {
                     problems.add("opposed seam at " + pos.right() + "," + pos.y() + ","
                             + pos.forward());
                 }
@@ -605,11 +606,14 @@ class HouseBlockPlannerTest {
         assertTrue(problems.isEmpty(), "roof junction is not continuous: " + problems);
     }
 
-    private static boolean opposite(String first, String second) {
-        return (first.equals("north") && second.equals("south"))
-                || (first.equals("south") && second.equals("north"))
-                || (first.equals("east") && second.equals("west"))
-                || (first.equals("west") && second.equals("east"));
+    /**
+     * Only two stairs whose steps face into each other form a seam. At a ridge
+     * the two top rows face away from each other with their tall backs meeting;
+     * that is a continuous ridge, not an opposed seam.
+     */
+    private static boolean facesThisCell(Direction side, String facing, String otherFacing) {
+        return side.getName().equals(facing)
+                && side.getOpposite().getName().equals(otherFacing);
     }
 
     @Test
@@ -703,6 +707,8 @@ class HouseBlockPlannerTest {
         // Block intents carry storey-relative y: floor slab = 0, foundation = -1.
         int foundationY = -1;
         int beamY = upperY - 1 - floorY;
+        CellSet support = HouseBlockPlanner.supportColumns(two.upper(), two.groundShell());
+        assertFalse(support.isEmpty(), "a deep upper projection needs corner support columns");
         for (CellSet.Cell cell : overhang) {
             Map<Integer, Set<String>> column = owners.get(key(cell.x(), cell.z()));
             assertNotNull(column, "overhang cell has no blocks: " + cell.x() + "," + cell.z());
@@ -710,15 +716,21 @@ class HouseBlockPlannerTest {
                     "overhang " + cell.x() + "," + cell.z() + " has no foundation below it");
             assertTrue(column.getOrDefault(beamY, Set.of()).contains("support.beam"),
                     "overhang " + cell.x() + "," + cell.z() + " has no support beam under the slab");
+            assertFalse(two.groundShell().floorCells().contains(cell.x(), cell.z()),
+                    "a support column never stands inside a ground room");
+        }
+        for (CellSet.Cell cell : support) {
+            Map<Integer, Set<String>> column = owners.get(key(cell.x(), cell.z()));
+            assertNotNull(column, "support column has no blocks: " + cell.x() + "," + cell.z());
+            assertFalse(two.upperShell().floorCells().contains(cell.x(), cell.z()),
+                    "a support column never stands inside the upper storey floor");
+            assertFalse(two.groundShell().floorCells().contains(cell.x(), cell.z()),
+                    "a support column never stands inside a ground room");
             for (int y = 0; y < beamY; y++) {
                 assertTrue(column.getOrDefault(y, Set.of()).contains("support.post"),
                         "support column breaks at (" + cell.x() + ", " + (y + floorY) + ", "
                                 + cell.z() + ")");
             }
-            assertFalse(two.groundShell().floorCells().contains(cell.x(), cell.z()),
-                    "a support column never stands inside a ground room");
-            assertFalse(two.upperShell().floorCells().contains(cell.x(), cell.z()),
-                    "an overhang column never reaches the upper storey floor");
         }
     }
 
@@ -869,9 +881,11 @@ class HouseBlockPlannerTest {
                     }
                     for (int y = slabY + 1; y < expected; y++) {
                         BlockIntent row = rows.get(y);
+                        // A roof tile inside the storey is the sloping ceiling at
+                        // the eave, not a second slab; only a floor row would eat
+                        // the clear height. The eave row is the top wall row.
                         assertTrue(row == null
-                                        || (!row.owner().startsWith("roof")
-                                        && !row.owner().startsWith("floor.upper")),
+                                        || !row.owner().startsWith("floor.upper"),
                                 "storey height " + storey + " leaves a slab at row " + y
                                         + " inside its clear height at seed " + seed
                                         + " column " + cell.x() + "," + cell.z());
@@ -1192,4 +1206,133 @@ class HouseBlockPlannerTest {
         }
         return null;
     }
+    /**
+     * The 2F may use the whole 125% ground projection, not just the cells inside
+     * the 1F ring. Deeply projecting rooms stand on four inset corner columns,
+     * and the exposed part of the ground projection becomes one terrace with a
+     * railing and a door.
+     */
+    @Test
+    void upperStoreyUsesTheExpandedProjectionWithOneTerrace() {
+        for (long seed : new long[] {3L, 12L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed, new GridPos(0, 64, 0),
+                            Direction.NORTH, new PlainsStyleProfile()));
+            UpperFloorPlan upper = assembly.upper().orElseThrow(
+                    () -> new AssertionError("seed " + seed + " must build two storeys"));
+            BuildingShell groundShell = assembly.groundShell();
+            BuildingShell upperShell = assembly.upperShell().orElseThrow();
+            CellSet ground = groundShell.structuralCells();
+            CellSet overhang = UpperSupport.overhangCells(assembly.ground(), groundShell);
+            CellSet allowed = ground.union(overhang);
+
+            assertTrue(upperShell.structuralCells().difference(ground).difference(allowed).isEmpty(),
+                    "seed " + seed + " leaves the 125% projection");
+            assertTrue(overhang.size() <= Math.ceil(ground.size() * 0.25),
+                    "seed " + seed + " overhang exceeds the 25% area cap: " + overhang.size()
+                            + " of " + ground.size());
+            for (RoomPlan room : upper.rooms().rooms()) {
+                assertTrue(room.cells().difference(allowed).isEmpty(),
+                        "seed " + seed + " room " + room.id() + " leaves the 125% projection");
+            }
+
+            CellSet groundLiving = assembly.ground().floor().rooms().stream()
+                    .filter(room -> "living".equals(room.id()))
+                    .map(RoomPlan::cells).findFirst().orElseThrow();
+            CellSet upperLiving = upper.rooms().rooms().stream()
+                    .filter(room -> "upper_living".equals(room.id()))
+                    .map(RoomPlan::cells).findFirst().orElseThrow();
+            assertTrue(upperLiving.difference(groundLiving).isEmpty(),
+                    "seed " + seed + " upper living must sit inside the ground living room");
+            assertTrue(upperLiving.size() >= Math.ceil(groundLiving.size() * 0.75),
+                    "seed " + seed + " upper living must keep most of the ground living room: "
+                            + upperLiving.size() + " of " + groundLiving.size());
+
+            CellSet deepCorners = CellSet.builder().build();
+            int deepRooms = 0;
+            for (RoomPlan room : upper.rooms().rooms()) {
+                CellSet outside = room.cells().difference(ground);
+                if (outside.isEmpty() || projectionDepth(outside, ground) < 3) {
+                    continue;
+                }
+                deepRooms++;
+                deepCorners = deepCorners.union(room.cornerPostCells());
+            }
+            assertTrue(deepRooms > 0,
+                    "seed " + seed + " needs a room projecting at least three cells");
+
+            CellSet support = HouseBlockPlanner.supportColumns(upper, groundShell);
+            assertFalse(support.isEmpty(), "seed " + seed + " deep projection needs columns");
+            assertTrue(support.difference(deepCorners).isEmpty(),
+                    "seed " + seed + " support columns must sit on a deep room's corner posts: "
+                            + describe(support.difference(deepCorners)));
+            assertTrue(support.intersection(upper.floorCells()).isEmpty(),
+                    "seed " + seed + " support column stands in an upper room");
+            assertTrue(support.intersection(groundShell.floorCells()).isEmpty(),
+                    "seed " + seed + " support column stands in a ground room");
+
+            int floorY = assembly.ground().floor().floorY();
+            int beamY = upper.floorY() - 1 - floorY;
+            Map<Long, Map<Integer, Set<String>>> owners = new HashMap<>();
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                owners.computeIfAbsent(key(intent.pos().right(),
+                                intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET),
+                        ignored -> new HashMap<>())
+                        .computeIfAbsent(intent.pos().y(), ignored -> new HashSet<>())
+                        .add(intent.owner());
+            }
+            for (CellSet.Cell cell : support) {
+                Map<Integer, Set<String>> column = owners.get(key(cell.x(), cell.z()));
+                assertNotNull(column, "seed " + seed + " support column has no blocks");
+                for (int y = 0; y < beamY; y++) {
+                    assertTrue(column.getOrDefault(y, Set.of()).contains("support.post"),
+                            "seed " + seed + " support column breaks at ("
+                                    + cell.x() + ", " + (y + floorY) + ", " + cell.z() + ")");
+                }
+            }
+
+            CellSet exposed = ground.difference(upperShell.structuralCells());
+            CellSet deck = CellSet.builder().build();
+            int railings = 0;
+            int terraceDoors = 0;
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                if ("roof.terrace".equals(intent.owner())) {
+                    deck = deck.union(CellSet.of(new RectInt(
+                            intent.pos().right(), intent.pos().right() + 1, z, z + 1)));
+                } else if ("roof.terrace.railing".equals(intent.owner())) {
+                    railings++;
+                } else if ("door.terrace".equals(intent.owner())) {
+                    terraceDoors++;
+                }
+            }
+            assertFalse(deck.isEmpty(), "seed " + seed + " needs one terrace");
+            assertTrue(deck.difference(exposed).isEmpty(),
+                    "seed " + seed + " terrace covers upper rooms or other ground structure");
+            assertTrue(deck.difference(allowed).isEmpty(),
+                    "seed " + seed + " terrace leaves the 125% projection");
+            assertTrue(railings > 0, "seed " + seed + " terrace needs a railing");
+            assertTrue(terraceDoors >= 2, "seed " + seed + " terrace needs a double door");
+        }
+    }
+
+    private static int projectionDepth(CellSet outside, CellSet structural) {
+        CellSet reach = structural;
+        for (int depth = 1; depth <= 6; depth++) {
+            reach = reach.union(ShellBuilder.dilate(reach));
+            if (outside.difference(reach).isEmpty()) {
+                return depth;
+            }
+        }
+        return 7;
+    }
+
+    private static String describe(CellSet cells) {
+        StringBuilder out = new StringBuilder();
+        for (CellSet.Cell cell : cells) {
+            out.append('(').append(cell.x()).append(',').append(cell.z()).append(')');
+        }
+        return out.toString();
+    }
+
 }

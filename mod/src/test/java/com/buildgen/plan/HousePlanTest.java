@@ -70,7 +70,8 @@ class HousePlanTest {
                 BlockSpec.of("minecraft:tinted_glass"),
                 BlockSpec.of("minecraft:oak_door"),
                 BlockSpec.of("minecraft:birch_stairs"),
-                BlockSpec.of("minecraft:birch_slab"));
+                BlockSpec.of("minecraft:birch_slab"),
+                BlockSpec.of("minecraft:birch_fence"));
         StyleProfile style = new TestStyle("test_style", palette);
 
         HousePlan plan = plan(7L, style);

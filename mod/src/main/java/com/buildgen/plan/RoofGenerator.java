@@ -107,53 +107,111 @@ public final class RoofGenerator {
     }
 
     /**
-     * Flat one-storey skirt over the exposed ground projection.
+     * Single-slope apron over the exposed ground projection.
      *
-     * <p>Every column gets exactly one block on the wall top row. Columns that
-     * face open sky become stair eaves so the edge steps down instead of
-     * ending in a plank band; every other column is a slab. Gable fills, the
-     * attic slab and the piece decomposition are deliberately absent: on a
-     * 1-4 cell wide margin they only produced planks standing above the roof
-     * plane, which is the band the flat surface is meant to remove.</p>
+     * <p>Every footprint column gets exactly one stair. The surface climbs one
+     * row per step away from open sky and stops at {@code wallTopY + maxRise},
+     * so it leaves the ground-storey wall top as an eave, leans against the
+     * upper wall and hides its lower rows instead of ending in a flat band.</p>
+     *
+     * <p>Columns deeper than the cap stay on the cap row: the margin is up to
+     * eight cells deep there, and an unclamped 1:1 slope would run past the
+     * upper roof plane. Gable fills, the attic slab and the piece
+     * decomposition are absent, so the apron has exactly one writing path.</p>
      *
      * @param blocked cells that must not be treated as open sky (the upper
      *                structure and the terrace deck already cut out of the
      *                footprint)
+     * @param maxRise how many rows the surface may rise above {@code wallTopY}
      */
-    public static RoofPlan skirt(CellSet footprint, CellSet blocked, int wallTopY) {
+    public static RoofPlan skirt(
+            CellSet footprint, CellSet blocked, int wallTopY, int maxRise) {
         Objects.requireNonNull(footprint, "footprint");
         Objects.requireNonNull(blocked, "blocked");
-        int y = wallTopY + 1;
+        if (maxRise < 1) {
+            throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
+        }
+        Map<CellSet.Cell, Integer> distance = openSkyDistances(footprint, blocked);
         Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new LinkedHashMap<>();
         CellSet.Builder eaves = CellSet.builder();
-        CellSet.Builder flats = CellSet.builder();
         for (CellSet.Cell cell : footprint) {
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            int steps = Math.min(
+                    distance.getOrDefault(cell, maxRise), maxRise);
+            int best = Integer.MAX_VALUE;
             Direction downhill = null;
             for (Direction side : SIDES) {
                 int nx = cell.x() + side.getStepX();
                 int nz = cell.z() + side.getStepZ();
-                if (!footprint.contains(nx, nz) && !blocked.contains(nx, nz)) {
+                int neighbourSteps;
+                if (footprint.contains(nx, nz)) {
+                    neighbourSteps = distance.getOrDefault(new CellSet.Cell(nx, nz), maxRise);
+                } else if (blocked.contains(nx, nz)) {
+                    // A wall or the terrace deck is never downhill: the slope must
+                    // climb towards it, not away from it.
+                    neighbourSteps = Integer.MAX_VALUE;
+                } else {
+                    neighbourSteps = 0;
+                }
+                if (neighbourSteps < best) {
+                    best = neighbourSteps;
                     downhill = side;
-                    break;
                 }
             }
-            if (downhill == null) {
-                cells.put(column, new RoofPlan.RoofCell(
-                        y, RoofPlan.Role.FLAT_COVER, null, null));
-                flats.add(unit(cell));
-            } else {
-                // The stair's low half faces the open edge, so its high side
-                // points back into the roof, matching describeCell()'s
-                // "facing points uphill" contract.
-                cells.put(column, new RoofPlan.RoofCell(
-                        y, RoofPlan.Role.EAVE, null, downhill.getOpposite()));
+            // The stair's low half faces the open edge, so its high side points
+            // back into the roof, matching describeCell()'s uphill contract. A
+            // pocket enclosed by upper walls and the deck has no downhill
+            // neighbour, so it keeps the first side instead of failing.
+            RoofPlan.Role role = steps == 1 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE;
+            Direction facing = downhill == null ? SIDES[0] : downhill.getOpposite();
+            cells.put(new RoofPlan.Column(cell.x(), cell.z()), new RoofPlan.RoofCell(
+                    wallTopY + steps, role, null, facing));
+            if (steps == 1) {
                 eaves.add(unit(cell));
             }
         }
         return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
-                eaves.build(), CellSet.of(), flats.build(),
+                eaves.build(), CellSet.of(), CellSet.of(),
                 CellSet.of(), List.of(), List.of());
+    }
+
+    /**
+     * Steps from each footprint cell to the nearest open sky cell, feeding the
+     * apron height. A cell touching sky is one step; every other cell is one
+     * more than its lowest neighbour.
+     */
+    private static Map<CellSet.Cell, Integer> openSkyDistances(
+            CellSet footprint, CellSet blocked) {
+        Map<CellSet.Cell, Integer> distance = new LinkedHashMap<>();
+        List<CellSet.Cell> queue = new ArrayList<>();
+        for (CellSet.Cell cell : footprint) {
+            for (Direction side : SIDES) {
+                int nx = cell.x() + side.getStepX();
+                int nz = cell.z() + side.getStepZ();
+                if (!footprint.contains(nx, nz) && !blocked.contains(nx, nz)) {
+                    distance.put(cell, 1);
+                    queue.add(cell);
+                    break;
+                }
+            }
+        }
+        for (int index = 0; index < queue.size(); index++) {
+            CellSet.Cell cell = queue.get(index);
+            int next = distance.get(cell) + 1;
+            for (Direction side : SIDES) {
+                int nx = cell.x() + side.getStepX();
+                int nz = cell.z() + side.getStepZ();
+                if (!footprint.contains(nx, nz)) {
+                    continue;
+                }
+                CellSet.Cell neighbour = new CellSet.Cell(nx, nz);
+                Integer known = distance.get(neighbour);
+                if (known == null || known > next) {
+                    distance.put(neighbour, next);
+                    queue.add(neighbour);
+                }
+            }
+        }
+        return distance;
     }
 
     private static RectInt unit(CellSet.Cell cell) {

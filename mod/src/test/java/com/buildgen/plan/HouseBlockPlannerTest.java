@@ -234,13 +234,28 @@ class HouseBlockPlannerTest {
         int upperBottom = Integer.MAX_VALUE;
         for (BlockIntent post : upperPosts) {
             int y = post.pos().y() + floorY;
-            assertTrue(y >= upperY && y < upperY + storey,
+            int x = post.pos().right();
+            int z = post.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            boolean onSlab = two.upperShell().floorCells().contains(x, z)
+                    || two.upperShell().wallCells().contains(x, z);
+            assertTrue(y >= (onSlab ? upperY + 1 : upperY) && y < upperY + storey,
                     "2F post at y=" + y + " leaves its storey");
             assertEquals(PALETTE.cornerPost(), post.state());
             upperBottom = Math.min(upperBottom, y);
         }
-        assertEquals(upperY + 1, upperBottom,
-                "2F posts start above the upper floor row so the slab stays whole");
+        int upperFloorBottom = Integer.MAX_VALUE;
+        for (BlockIntent post : upperPosts) {
+            int x = post.pos().right();
+            int z = post.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            if (two.upperShell().floorCells().contains(x, z)
+                    || two.upperShell().wallCells().contains(x, z)) {
+                upperFloorBottom = Math.min(upperFloorBottom, post.pos().y() + floorY);
+            }
+        }
+        assertEquals(upperY + 1, upperFloorBottom,
+                "slab and wall posts start above the upper floor row so the slab stays whole");
+        assertTrue(upperBottom >= upperY,
+                "overhang posts may start on the upper floor row because no slab is there");
     }
 
     @Test
@@ -555,8 +570,20 @@ class HouseBlockPlannerTest {
                                     + xOf(entry.getKey()) + "," + (y + floorY) + ","
                                     + zOf(entry.getKey()));
                 }
-                assertFalse(rows.getOrDefault(relUpper, Set.of()).contains("corner.post.upper"),
-                        kind + " 2F post must not replace the floor slab");
+                int cx = xOf(entry.getKey());
+                int cz = zOf(entry.getKey());
+                boolean slab = two.upperShell().floorCells().contains(cx, cz)
+                        || two.upperShell().wallCells().contains(cx, cz);
+                if (upper && !slab) {
+                    assertTrue(rows.getOrDefault(relUpper, Set.of())
+                                    .contains("corner.post.upper"),
+                            kind + " overhang 2F post has no lower end at "
+                                    + cx + "," + (relUpper + floorY) + "," + cz);
+                } else {
+                    assertFalse(rows.getOrDefault(relUpper, Set.of())
+                                    .contains("corner.post.upper"),
+                            kind + " 2F post must not replace the floor slab");
+                }
             }
             assertTrue(groundColumns > 0, kind + " needs 1F corner posts");
             assertTrue(upperColumns > 0, kind + " needs 2F corner posts");
@@ -564,16 +591,30 @@ class HouseBlockPlannerTest {
     }
 
     @Test
-    void roofStairsAtPieceJunctionsStayConnectedWithoutOpposedSeams() {
-        HousePlan plan = HouseGenerator.generate(new GenerationContext(
+    void roofStairsAtPieceJunctionsFollowThePlannedSlope() {
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
                 "residential", "plains", 12L, new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
                 new PlainsStyleProfile()));
+        UpperFloorPlan upper = assembly.upper().orElseThrow();
+        BuildingShell upperShell = assembly.upperShell().orElseThrow();
+        int floorY = assembly.ground().floor().floorY();
+        int roofY = upper.floorY() + assembly.ground().program().storeyHeight();
+        CellSet upperPosts = CellSet.builder().build();
         Map<LocalPos, BlockIntent> roofs = new HashMap<>();
-        for (BlockIntent intent : plan.localIntents()) {
+        for (BlockIntent intent : assembly.plan().localIntents()) {
             if (intent.owner().startsWith("roof")) {
                 roofs.put(intent.pos(), intent);
             }
+            if (intent.owner().equals("corner.post.upper")) {
+                int x = intent.pos().right();
+                int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                upperPosts = upperPosts.union(CellSet.of(new RectInt(x, x + 1, z, z + 1)));
+            }
         }
+        // The placed stairs must keep the facing the plan chose for their own
+        // slope cell. A second pass that flips one row of a ridge is caught here.
+        RoofPlan plan = HouseBlockPlanner.topRoofPlan(
+                upperShell.structuralCells(), upperPosts, roofY, CellSet.of());
         List<String> problems = new ArrayList<>();
         for (Map.Entry<LocalPos, BlockIntent> entry : roofs.entrySet()) {
             LocalPos pos = entry.getKey();
@@ -582,25 +623,27 @@ class HouseBlockPlannerTest {
                     || intent.owner().startsWith("roof.terrace.railing")) {
                 continue;
             }
+            int z = pos.forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            RoofPlan.RoofCell cell = plan.cells().get(new RoofPlan.Column(pos.right(), z));
+            if (cell != null && cell.facing() != null
+                    && cell.role() != RoofPlan.Role.EAVE
+                    && pos.y() == cell.y() - floorY) {
+                String expected = NORTH.toWorldDirection(cell.facing()).getName();
+                if (!expected.equals(intent.state().property("facing").orElse(""))) {
+                    problems.add("stair facing " + pos.right() + "," + pos.y() + "," + z
+                            + " is " + intent.state().property("facing").orElse("")
+                            + " but the slope plans " + expected
+                            + " (" + cell.role() + ")");
+                }
+            }
             boolean supported = false;
-            String facing = intent.state().property("facing").orElse("");
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 LocalPos neighbour = new LocalPos(pos.right() + side.getStepX(), pos.y(),
                         pos.forward() + side.getStepZ());
                 BlockIntent other = roofs.get(neighbour);
-                if (other == null) {
-                    continue;
-                }
-                if (other.pos().y() >= pos.y() && other.pos().y() <= pos.y() + 1) {
+                if (other != null && other.pos().y() >= pos.y()
+                        && other.pos().y() <= pos.y() + 1) {
                     supported = true;
-                }
-                if (other.pos().y() == pos.y()
-                        && other.state().property("half").isPresent()
-                        && facesThisCell(side, facing,
-                        other.state().property("facing").orElse(""))) {
-                    problems.add("opposed seam at " + pos.right() + "," + pos.y() + ","
-                            + pos.forward() + " [" + intent.owner() + " vs "
-                            + other.owner() + "]");
                 }
             }
             // A hip corner touches the footprint only diagonally, so its row
@@ -621,20 +664,10 @@ class HouseBlockPlannerTest {
             }
             if (!supported) {
                 problems.add("unsupported roof stair at " + pos.right() + "," + pos.y() + ","
-                        + pos.forward());
+                        + z);
             }
         }
         assertTrue(problems.isEmpty(), "roof junction is not continuous: " + problems);
-    }
-
-    /**
-     * Only two stairs whose steps face into each other form a seam. At a ridge
-     * the two top rows face away from each other with their tall backs meeting;
-     * that is a continuous ridge, not an opposed seam.
-     */
-    private static boolean facesThisCell(Direction side, String facing, String otherFacing) {
-        return side.getName().equals(facing)
-                && side.getOpposite().getName().equals(otherFacing);
     }
 
     @Test
@@ -752,6 +785,9 @@ class HouseBlockPlannerTest {
                         "support column breaks at (" + cell.x() + ", " + (y + floorY) + ", "
                                 + cell.z() + ")");
             }
+            assertTrue(column.getOrDefault(beamY, Set.of()).contains("support.beam"),
+                    "support column has no beam at (" + cell.x() + ", "
+                            + (beamY + floorY) + ", " + cell.z() + ")");
         }
     }
 
@@ -1326,8 +1362,8 @@ class HouseBlockPlannerTest {
                             intent.pos().right(), intent.pos().right() + 1, z, z + 1)));
                 } else if ("roof.terrace.railing".equals(intent.owner())) {
                     railings++;
-                    assertEquals(PALETTE.roofStairs().id(), intent.state().id(),
-                            "seed " + seed + " terrace rail must be a sawtooth stair");
+                    assertEquals(PALETTE.fence().id(), intent.state().id(),
+                            "seed " + seed + " terrace rail must be a fence run");
                 } else if ("door.terrace".equals(intent.owner())) {
                     terraceDoors++;
                 } else if ("roof.lower".equals(intent.owner())) {

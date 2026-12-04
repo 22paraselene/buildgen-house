@@ -190,7 +190,8 @@ public final class HouseBlockPlanner {
         addWalls(out, groundShell.wallCells(), floorY, upperY, palette.wall(), floorY,
                 passageColumns);
         addPostColumns(out, groundPosts, floorY, upperY, palette.cornerPost(), "corner.post", floorY);
-        addLayer(out, supportBeams(groundShell, upperShell), upperY - 1, palette.cornerPost(),
+        CellSet beams = supportBeams(groundShell, upperShell).union(supportColumns);
+        addLayer(out, beams, upperY - 1, palette.cornerPost(),
                 "support.beam", SUPPORT_BEAM_PRIORITY, floorY);
         addSupportColumns(out, supportColumns, floorY, upperY - 1,
                 floorY, palette);
@@ -214,10 +215,14 @@ public final class HouseBlockPlanner {
                 "roof.lower", CellSet.of(), ground.rootSeed());
         // The roof generator expands its footprint by one eave cell. On the 1F
         // skirt that cell can fall inside the 2F structure; the 2F wall owns
-        // that column, so drop the lower-roof tile rather than bury it.
+        // that column, so drop the lower-roof tile rather than bury it. A
+        // support column also owns its column: the beam at upperY-1 and the
+        // upper post must stay visible instead of being covered by a roof tile.
         out.removeIf(intent -> intent.owner().startsWith("roof.lower")
-                && upperShell.structuralCells().contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET));
+                && (upperShell.structuralCells().contains(intent.pos().right(),
+                        intent.pos().forward() - FORWARD_OFFSET)
+                    || supportColumns.contains(intent.pos().right(),
+                        intent.pos().forward() - FORWARD_OFFSET)));
         if (outdoor != null) {
             addLayer(out, outdoor.deck(), upperY,
                     BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
@@ -233,7 +238,8 @@ public final class HouseBlockPlanner {
         }
 
         addWalls(out, upperShell.wallCells(), upperY, roofY, palette.wall(), floorY, Set.of());
-        addUpperPostColumns(out, upperPosts, upperY, roofY, palette.cornerPost(), floorY);
+        addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
+                upperY, roofY, palette.cornerPost(), floorY);
         addStairs(out, flight, palette, floorY, orientation);
         addGroundDoors(out, groundDoors, floorY, palette.door(), orientation);
 
@@ -248,55 +254,7 @@ public final class HouseBlockPlanner {
                 palette, orientation, "roof.upper",
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 ground.rootSeed());
-        // The 1F skirt roof and the 2F roof are separate plans, so an opposed
-        // pair can straddle their boundary. One final pass over the placed roof
-        // stairs catches those pairs and lays a half slab on the seam.
-        fixOpposedRoofStairs(out, palette);
         return List.copyOf(out);
-    }
-
-    private static void fixOpposedRoofStairs(
-            List<BlockIntent> out, MaterialPalette palette) {
-        Map<LocalPos, BlockIntent> roofs = new HashMap<>();
-        for (BlockIntent intent : out) {
-            if (intent.owner().startsWith("roof")
-                    && !intent.owner().startsWith("roof.terrace")) {
-                roofs.put(intent.pos(), intent);
-            }
-        }
-        for (int i = 0; i < out.size(); i++) {
-            BlockIntent intent = out.get(i);
-            if (!intent.owner().startsWith("roof")
-                    || intent.owner().startsWith("roof.terrace")
-                    || !intent.state().id().equals(palette.roofStairs().id())) {
-                continue;
-            }
-            String facing = intent.state().property("facing").orElse("");
-            if (facing.isEmpty()) {
-                continue;
-            }
-            boolean opposed = false;
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                BlockIntent other = roofs.get(new LocalPos(
-                        intent.pos().right() + side.getStepX(), intent.pos().y(),
-                        intent.pos().forward() + side.getStepZ()));
-                if (other == null || other.pos().y() != intent.pos().y()
-                        || !other.state().id().equals(palette.roofStairs().id())) {
-                    continue;
-                }
-                String otherFacing = other.state().property("facing").orElse("");
-                if (facing.equals(side.getName())
-                        && otherFacing.equals(side.getOpposite().getName())) {
-                    opposed = true;
-                    break;
-                }
-            }
-            if (opposed) {
-                out.set(i, new BlockIntent(intent.pos(),
-                        BlockSpec.slab(palette.roofSlab().id(), false),
-                        intent.owner(), intent.priority()));
-            }
-        }
     }
 
     private static void addFoundation(
@@ -349,15 +307,18 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Upper corner posts start one row above the upper floor: the floor slab
-     * itself owns that row, so a post never punches a hole in the 2F floor. The
-     * post still stands on the slab edge and runs continuously to the roof.
+     * An upper post on a room or wall column starts one row above the 2F slab;
+     * the slab itself owns that row, so the post never punches a hole in it. An
+     * overhang post has no slab under it: its lower end is the upper storey
+     * floor row, otherwise the 1F support ends and leaves an air gap at that row.
      */
     private static void addUpperPostColumns(
-            List<BlockIntent> out, CellSet posts, int upperY, int roofY,
-            BlockSpec material, int floorY) {
+            List<BlockIntent> out, CellSet posts, CellSet upperFloor, CellSet upperWalls,
+            int upperY, int roofY, BlockSpec material, int floorY) {
         for (CellSet.Cell cell : posts) {
-            for (int y = upperY + 1; y < roofY; y++) {
+            boolean onSlab = upperFloor.contains(cell.x(), cell.z())
+                    || upperWalls.contains(cell.x(), cell.z());
+            for (int y = onSlab ? upperY + 1 : upperY; y < roofY; y++) {
                 out.add(intent(cell.x(), y, cell.z(), material, "corner.post.upper",
                         CORNER_POST_PRIORITY, floorY));
             }
@@ -431,11 +392,11 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * A terrace guard is a sawtooth of bottom stairs, not a fence post that
-     * overlaps the wall or a slanted rail. Each stair faces along the boundary,
-     * alternating direction with the cell parity, so consecutive steps meet
-     * back to back. A cell that already holds a wall, a roof tile or any other
-     * structure is left untouched.
+     * A terrace guard is a run of fences on the outer ring, never a stair tread.
+     * The ring is one cell wide and follows the deck corner, so the fence posts
+     * meet orthogonally at turns. Cells that already hold a wall, roof or any
+     * other structure are left untouched; a diagonal-only gap gets no fence
+     * because there is no air cell to bridge it without touching the deck.
      */
     private static void addZigzagRailing(
             List<BlockIntent> out, CellSet deck, CellSet railing, int planY,
@@ -454,22 +415,17 @@ public final class HouseBlockPlanner {
             if (occupied.containsKey(target)) {
                 continue;
             }
-            Direction inward = null;
+            boolean onDeck = false;
             for (Side side : Side.values()) {
                 if (deck.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
-                    inward = directionOf(side);
+                    onDeck = true;
                     break;
                 }
             }
-            if (inward == null) {
+            if (!onDeck) {
                 continue;
             }
-            Direction along = inward.getAxis() == Direction.Axis.Z
-                    ? Direction.EAST : Direction.NORTH;
-            Direction facing = ((cell.x() + cell.z()) & 1) == 0
-                    ? along : along.getOpposite();
-            out.add(intent(cell.x(), planY, cell.z(),
-                    BlockSpec.stair(palette.roofStairs().id(), facing, false),
+            out.add(intent(cell.x(), planY, cell.z(), palette.fence(),
                     "roof.terrace.railing", ROOF_PRIORITY, floorY));
         }
     }

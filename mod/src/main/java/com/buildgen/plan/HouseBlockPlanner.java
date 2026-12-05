@@ -95,8 +95,8 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        addTopRoof(out, solid, posts, roofY, floorY, palette,
-                orientation, "roof", CellSet.of(), ground.rootSeed());
+        addRoofPlan(out, topRoofPlanRectangular(solid, roofY, CellSet.of(),
+                ground.rootSeed()), palette, orientation, "roof", floorY);
         return List.copyOf(out);
     }
 
@@ -166,8 +166,6 @@ public final class HouseBlockPlanner {
         // upper shell is cut out, so the deck never overwrites upper floor.
         CellSet groundSolid = CsgBuilding.of(ground.floor()).solidXZ();
         CellSet upperSolid = CsgBuilding.ofUpper(upper).solidXZ();
-        CellSet lowerExposed = groundSolid.difference(upperSolid);
-
         // D1 supported overhang: the upper shell may sit one cell outside the
         // ground ring. Each such cell gets an outdoor column and a beam under the
         // upper slab, so the overhang rests on a continuous load path to the
@@ -220,21 +218,15 @@ public final class HouseBlockPlanner {
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
-        // Lower exposed projection: a single-slope apron on the merged
-        // rectangles of the exposed ground projection, not on the per-cell ring
-        // around the 2F body. Every column that carries a 2F block is blocked,
-        // not only the shell: the stair-room corner posts and the support posts
-        // stand one cell outside the upper structural ring, so an apron cell on
-        // their column would be replaced by the post and leave the visible stair
-        // notch. The terrace deck is blocked too so the apron never tiles over
-        // it.
+        // Lower roof: the ground CSG solid's bounding rectangle plus one eave
+        // cell on each side. The 2F body is cut out only inside that rectangle;
+        // the outer eave row is still written, so the upper floor cannot turn
+        // the outline into a cross. The terrace deck is a rectangular hole and
+        // keeps a wall-top eave under its rim.
         CellSet lowerBlocked = upperSolid.union(upperPosts);
-        if (outdoor != null) {
-            lowerBlocked = lowerBlocked.union(outdoor.deck());
-        }
         CellSet lowerDeck = outdoor == null ? CellSet.of() : outdoor.deck();
-        RoofPlan lowerPlan = RoofGenerator.apron(lowerExposed,
-                upperSolid, lowerBlocked, lowerDeck, upperY - 1,
+        RoofPlan lowerPlan = RoofGenerator.lowerRectPlan(groundSolid,
+                lowerBlocked, lowerDeck, upperY - 1,
                 Math.max(1, roofY - 2 - (upperY - 1)));
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
@@ -270,10 +262,9 @@ public final class HouseBlockPlanner {
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
                 palette.glass(), orientation, ground.rootSeed(), "upper",
                 upper.rooms().rooms().size());
-        addTopRoof(out, upperSolid, upperPosts, roofY, floorY,
-                palette, orientation, "roof.upper",
+        addRoofPlan(out, topRoofPlanRectangular(upperSolid, roofY,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
-                ground.rootSeed());
+                ground.rootSeed()), palette, orientation, "roof.upper", floorY);
         return List.copyOf(out);
     }
 
@@ -390,12 +381,17 @@ public final class HouseBlockPlanner {
             GroundFloorPlan ground, BuildingShell groundShell, BuildingShell upperShell,
             UpperFloorPlan upper) {
         CellSet exposed = groundShell.structuralCells().difference(upperShell.structuralCells());
-        List<CellSet> patches = components(exposed);
-        patches.sort(Comparator
-                .comparingInt((CellSet patch) -> -patch.size())
-                .thenComparingInt(patch -> patch.bounds().orElseThrow().x0())
-                .thenComparingInt(patch -> patch.bounds().orElseThrow().z0()));
-        for (CellSet patch : patches) {
+        // The deck is a rectangle, not the ragged exposed patch: a stair-step
+        // deck edge leaves gaps against the roof and cannot carry a closed
+        // railing. Try the largest merged exposed rectangles in order, keeping
+        // the first one that still reaches a terrace door.
+        List<RectInt> rectangles = new ArrayList<>(RoofGenerator.mergedRectangles(exposed));
+        rectangles.sort(Comparator
+                .comparingInt((RectInt rect) -> -rect.area())
+                .thenComparingInt(RectInt::x0)
+                .thenComparingInt(RectInt::z0));
+        for (RectInt rect : rectangles) {
+            CellSet patch = CellSet.of(rect);
             if (patch.size() < 4
                     || ShellBuilder.dilate(patch).intersection(upperShell.structuralCells())
                             .isEmpty()) {
@@ -829,8 +825,15 @@ public final class HouseBlockPlanner {
     static RoofPlan topRoofPlan(
             CellSet structural, CellSet posts, int roofY, CellSet atticHoles,
             long rootSeed) {
-        return RoofGenerator.generate(
-                structural.union(posts), roofY - 1, structural, atticHoles, rootSeed);
+        return RoofGenerator.generate(structural.union(posts), roofY - 1,
+                structural, atticHoles, rootSeed);
+    }
+
+    /** Production top roof: one rectangular envelope, no wall-ring strips. */
+    static RoofPlan topRoofPlanRectangular(
+            CellSet structural, int roofY, CellSet atticHoles, long rootSeed) {
+        return RoofGenerator.generateRectangular(
+                structural, structural, atticHoles, roofY - 1, rootSeed);
     }
 
     static void addTopRoof(

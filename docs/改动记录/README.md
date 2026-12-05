@@ -1,5 +1,26 @@
 # 改动记录
 
+- 2026-12-05 · 矩形包络屋顶与露台收边（t755）：状态=已完成（未实机）。
+  目标：1F/2F 屋顶与露台改吃每房 CSG 实体并集的外包围矩形，x/z 各外扩 1 格作檐；1F 轮廓不被 2F 切十字，露台矩形且下方补一圈檐；保留内部多坡/山墙/谷线，不做单坡、不铺 FLAT_COVER。
+  要改：`RoofGenerator` 新增矩形包络/矩形顶层入口/矩形 1F 下檐；`HouseBlockPlanner` 的 `topRoofPlan`、`twoFloors` 1F 调用与 `outdoorArea` 露台矩形选择；`RoofGeneratorTest`、`HouseBlockPlannerTest` 对应断言。不改房间、2F 面积、窗、楼梯主体、命令。
+  影响面：`RoofGeneratorTest`、`HouseBlockPlannerTest`、`PlanPreviewTest`、`build -x test`；不跑全量，不实机。
+  结果：`RoofGenerator.generateRectangular` 以实体包围矩形+1 为 target、内部实体为主 gable+一条横向 cross gable（谷线保留），`lowerRectPlan` 对 1F 实体矩形四向等距起坡、外圈 wallTop；`HouseBlockPlanner` 顶层/1F 生产入口改走矩形入口，`outdoorArea` 用合并矩形选露台，deck 边与 deck 外一圈写 wallTop eave。seed 3：1F 481 列（bounds 34×25，eave 105，高度 `{0:105,1:281,2:95}`）、顶层 810 列（envelope 30×27，eave 42，valley 16）；seed 12：1F 513 列（29×28，eave 110，`{0:110,1:339,2:64}`）、顶层 529 列（eave 32，valley 12）。1F/2F 外圈均为完整矩形，deck 为矩形且下方有连续檐。
+  验证：`HouseBlockPlannerTest` 32、`RoofGeneratorTest` 28、`PlanPreviewTest` 1，共 61 tests 0 失败；`build -x test` 成功，jar 315963 bytes、sha256 `ceb6a2f074f6e31aef0e9e8a08caa71fcd5445d2de1cf7700075100f44d71569`，新 jar 已构建；用户复核确认“接受屋顶矩形、内部房间保持不规则”后，已以 `--no-ff` 合并 `2440427`+`553eb26` 到 main（merge t755），并部署新 jar 到 `mods/buildgen-1.0.0.jar`（315963 bytes，sha256 `ceb6a2f0…`）；旧 t753 备份 `mods/buildgen-1.0.0.t753.jar`（313701 bytes，sha256 `69d944da…`）。push 未完成：本机 `127.0.0.1:7897` 代理未监听，直连 GitHub 无凭据。seed3/12 各 9 张预览图已重出并目视 top/roof-top/iso/cutaway；未跑全量、未实机，未目视客户端截图。预览器 t760 的未提交改动与 t755 一并提交。
+
+- 2026-12-05 · 预览器可验收分辨率（t754）：状态=已完成（仅测试辅助，未实机）。
+  目标：在 t753 渲染器上提升到 6px/格顶视/等轴测、4px/格前视/侧视；新增 roof-top、roof-iso、cutaway、cutaway-front、cutaway-top，共 9 张图；不改生产屋顶/房间/2F/窗/命令。
+  范围：`mod/src/test/java/com/buildgen/preview/PlanPreviewRenderer.java`、`PlanPreviewTest.java`、本记录。
+  影响面：只跑 `PlanPreviewTest`；PNG 输出到 `mod/build/preview/seed-3`、`seed-12`，不提交。
+  结果：`top.png`/`iso.png` 用 6px/格，`front.png`/`side.png` 用 4px/格；`roof-top.png`/`roof-iso.png` 只保留精确 `roof`、`roof.lower`、`roof.upper` owner 的屋顶层；`cutaway.png` 按负 forward 近半切墙/屋顶/门/玻璃/栏杆，保留地板/楼梯/半砖/deck。每图带 seed、视角、比例标签和 7 色 legend。
+  验证：`./gradlew.bat test --tests com.buildgen.preview.PlanPreviewTest` BUILD SUCCESSFUL（1 test，0 失败）；9 张图均存在、尺寸 >0、paintedPixels >0。seed 3 PNG 尺寸 top 312×250、front 312×152、side 312×152、iso 312×304、roof-top 312×250、roof-iso 312×232、cutaway 312×283、cutaway-front 312×152、cutaway-top 312×244；seed 12 top 312×250、front 312×156、side 312×156、iso 312×292、roof-top 312×238、roof-iso 312×259、cutaway 312×280、cutaway-front 312×152、cutaway-top 312×250。未跑全量、未实机。渲染器无纹理/光照/方块模型/环境光遮蔽，仅用 block id 与 stairs/slab 的 facing/half 明暗，不能替代客户端截图。本批未提交。
+
+- 2026-12-05 · 离线方块预览渲染器（t753）：状态=已完成（仅测试辅助，未实机）。
+  目标：不启动 Minecraft，把 seed 3/12 的 `HousePlan.localIntents` 渲染成顶/前/侧/等轴测 PNG，供经理 `read_image` 验收几何。
+  范围：新增 `mod/src/test/java/com/buildgen/preview/PlanPreviewRenderer.java`、`PlanPreviewTest.java`；不改 `RoofGenerator`/`HouseBlockPlanner`/`RoofPlan` 等生产逻辑，不碰屋顶/房间/2F/窗/命令。
+  影响面：只跑 `PlanPreviewTest`；不跑全量，不部署 jar。
+  结果：渲染器按 `BlockIntentCompiler` 同款优先级规则解析同位置冲突，用 JDK `BufferedImage` 输出 `top.png`/`front.png`/`side.png`/`iso.png`；PNG 落在 `mod/build/preview/seed-3/` 与 `seed-12/`，不提交。seed 3 尺寸 top 66×54、front 66×32、side 54×32、iso 103×75，non-air 3871（cobblestone 562、glass_pane 26、oak_door 22、oak_fence 24、oak_log 463、oak_planks 1874、oak_slab 83、spruce_slab 250、spruce_stairs 567）；seed 12 尺寸 top 56×54、front 56×34、side 54×34、iso 99×71，non-air 3135（cobblestone 432、glass_pane 34、oak_door 24、oak_fence 35、oak_log 287、oak_planks 1588、oak_slab 83、oak_stairs 18、spruce_slab 197、spruce_stairs 437）。
+  验证：`./gradlew.bat test --tests com.buildgen.preview.PlanPreviewTest` BUILD SUCCESSFUL（1 test，0 失败），4 张图均存在且尺寸>0；未跑全量、未实机。渲染器无纹理/光照/方块模型/环境光遮蔽，仅用 block id 与 stairs/slab 的 facing/half 明暗，不能替代客户端截图。提交 `1e8967c`（仅预览代码+测试；本账未随该提交）。
+
 - 2026-12-05 · 恢复 t751 三角/多坡屋顶并修 5 类接缝/檐口缺陷（t750/t755）：状态=已完成（未实机）。
   目标：撤销 t754 的单 gable 缓坡设计（用户实机判定为改设计，不接受），以 `561d6ed`（t751）的 piece/valley/山墙拓扑为设计基准恢复三角/多坡外观；只修 bug，不改屋顶类型、坡面数量、山墙设计，不动 1F 房间、2F 125%、窗、楼梯主体。
   要修：① 多片接缝补实，不允许靠 1 格 `GABLE_OVERHANG` 鳍衔接；② 檐口高度跟随实际坡面而非固定 `wallTopY`，檐只正交、不悬空、不入墙；③ 删 `FLAT_COVER` 沉坑回退，缺列用屋面补齐；④ 露台 deck 洞补 eave/洞内檐，deck 周边不漏缝；⑤ 窄条 stair edge、2x2 西侧檐缺失、凸角檐朝向、SHA 断言、GABLE/RIDGE_OVERHANG 断言五项逐项修。

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
@@ -67,6 +68,97 @@ public final class RoofGenerator {
             CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles,
             long rootSeed) {
         Objects.requireNonNull(footprint, "footprint");
+        return generateCore(footprint, footprint.union(orthogonalRing(footprint)),
+                wallTopY, atticArea, atticHoles, rootSeed);
+    }
+
+    /**
+     * Rectangular envelope roof over a true solid projection.
+     *
+     * <p>The caller passes the union of the room CSG solids, not a wall ring.
+     * The roof outline is the solid's bounding rectangle expanded by one cell on
+     * every side; that ring is the eave. The slope pieces still decompose the
+     * solid itself, so the eave is one row below the slope foot and the four
+     * sides stay a single unbroken rectangle even where the upper floor cuts
+     * into the projection.</p>
+     */
+    public static RoofPlan generateRectangular(
+            CellSet solid, CellSet atticArea, CellSet atticHoles, int wallTopY,
+            long rootSeed) {
+        Objects.requireNonNull(solid, "solid");
+        CellSet envelope = rectangularEnvelope(solid);
+        if (envelope.isEmpty()) {
+            return generateCore(solid, envelope, wallTopY, atticArea, atticHoles,
+                    rootSeed);
+        }
+        // Decomposing the wall ring would make strips and fill the gaps flat.
+        // A rectangular envelope instead carries a main gable plus one lower
+        // cross-gable, so the four quadrants meet in real valleys and the
+        // outline still reads as one rectangle.
+        RectInt inner = solid.bounds().orElseThrow();
+        CellSet core = CellSet.of(inner);
+        int baseY = wallTopY + 1;
+        RoofPlan.RidgeAxis axis = longAxis(inner);
+        List<RoofPlan.Piece> pieces = new ArrayList<>();
+        pieces.add(piece(inner, axis, RoofPlan.PieceRole.MAIN, baseY,
+                slopeDomain(inner, axis)));
+        RectInt cross = crossRect(inner, axis);
+        if (cross != null && cross.area() >= 9 && shortSide(cross) >= 3) {
+            pieces.add(piece(cross, opposite(axis), RoofPlan.PieceRole.WING, baseY,
+                    slopeDomain(cross, opposite(axis))));
+        }
+        return assemble(core, core, envelope, wallTopY, pieces, atticArea,
+                atticHoles, rootSeed);
+    }
+
+    /** A centred strip across the short span, forming a cross-gable. */
+    private static RectInt crossRect(RectInt inner, RoofPlan.RidgeAxis axis) {
+        int length = axis == RoofPlan.RidgeAxis.X ? inner.x1() - inner.x0()
+                : inner.z1() - inner.z0();
+        int span = axis == RoofPlan.RidgeAxis.X ? inner.z1() - inner.z0()
+                : inner.x1() - inner.x0();
+        int width = Math.max(3, Math.min(span, length / 3));
+        if (width >= length - 1) {
+            return null;
+        }
+        if (axis == RoofPlan.RidgeAxis.X) {
+            int center = (inner.x0() + inner.x1()) / 2;
+            int x0 = center - width / 2;
+            return new RectInt(x0, x0 + width, inner.z0(), inner.z1());
+        }
+        int center = (inner.z0() + inner.z1()) / 2;
+        int z0 = center - width / 2;
+        return new RectInt(inner.x0(), inner.x1(), z0, z0 + width);
+    }
+
+    private static RoofPlan.RidgeAxis opposite(RoofPlan.RidgeAxis axis) {
+        return axis == RoofPlan.RidgeAxis.X ? RoofPlan.RidgeAxis.Z
+                : RoofPlan.RidgeAxis.X;
+    }
+
+    /**
+     * The one-cell-expanded bounding rectangle of a solid projection.
+     *
+     * <p>An empty projection stays empty. The rectangle is inclusive of every
+     * solid column plus one eave cell on each side; callers that need the raw
+     * solid keep their own copy.</p>
+     */
+    public static CellSet rectangularEnvelope(CellSet solid) {
+        Objects.requireNonNull(solid, "solid");
+        Optional<RectInt> bounds = solid.bounds();
+        if (bounds.isEmpty()) {
+            return CellSet.of();
+        }
+        RectInt rect = bounds.get();
+        return CellSet.of(new RectInt(rect.x0() - EAVES, rect.x1() + EAVES,
+                rect.z0() - EAVES, rect.z1() + EAVES));
+    }
+
+    private static RoofPlan generateCore(
+            CellSet footprint, CellSet target, int wallTopY,
+            CellSet atticArea, CellSet atticHoles, long rootSeed) {
+        Objects.requireNonNull(footprint, "footprint");
+        Objects.requireNonNull(target, "target");
         Objects.requireNonNull(atticArea, "atticArea");
         Objects.requireNonNull(atticHoles, "atticHoles");
         int baseY = wallTopY + 1;
@@ -111,7 +203,8 @@ public final class RoofGenerator {
             pieces.add(piece(whole, longAxis(whole), RoofPlan.PieceRole.MAIN, baseY,
                     slopeDomain(whole, longAxis(whole))));
         }
-        return assemble(footprint, clean, wallTopY, pieces, atticArea, atticHoles, rootSeed);
+        return assemble(footprint, footprint, target, wallTopY, pieces, atticArea,
+                atticHoles, rootSeed);
     }
 
     /**
@@ -238,6 +331,148 @@ public final class RoofGenerator {
         return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
                 eaves.build().difference(trimmedEaves.build()), CellSet.of(), CellSet.of(),
                 CellSet.of(), List.of(), List.of());
+    }
+
+    /**
+     * Hip-like lower roof under a rectangular envelope.
+     *
+     * <p>The ground solid gives one rectangle expanded by one eave cell. The
+     * four sides climb inward at the same pitch, so a cross or L projection
+     * cannot split the outline into separate single-slope strips. Upper-floor
+     * columns are skipped, but the outer eave rectangle is still written on
+     * every side and never shrinks around the 2F body.</p>
+     *
+     * <p>A rectangular deck is cut out. Its boundary columns keep one wall-top
+     * eave under the slab, and the first non-deck ring also falls to the wall
+     * top, so the deck has a visible lower trim instead of an open gap.</p>
+     */
+    public static RoofPlan lowerRectPlan(
+            CellSet groundSolid, CellSet upperBlocked, CellSet deck,
+            int wallTopY, int maxRise) {
+        Objects.requireNonNull(groundSolid, "groundSolid");
+        Objects.requireNonNull(upperBlocked, "upperBlocked");
+        Objects.requireNonNull(deck, "deck");
+        if (maxRise < 1) {
+            throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
+        }
+        CellSet footprint = rectangularEnvelope(groundSolid);
+        if (footprint.isEmpty()) {
+            return new RoofPlan(footprint, wallTopY, List.of(), Map.of(), Map.of(),
+                    CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                    List.of(), List.of());
+        }
+        RectInt rect = footprint.bounds().orElseThrow();
+        int halfSpan = Math.max(1, Math.min(rect.x1() - rect.x0(),
+                rect.z1() - rect.z0()) / 2);
+        CellSet deckEdge = deckBoundary(deck);
+        CellSet deckRing = ringOutside(deck);
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        TreeMap<RoofPlan.Column, List<RoofPlan.RoofCell>> extra = new TreeMap<>();
+        CellSet.Builder eaves = CellSet.builder();
+        for (CellSet.Cell cell : footprint) {
+            int x = cell.x();
+            int z = cell.z();
+            RoofPlan.Column column = new RoofPlan.Column(x, z);
+            int distance = Math.min(Math.min(x - rect.x0(), rect.x1() - 1 - x),
+                    Math.min(z - rect.z0(), rect.z1() - 1 - z));
+            Direction outward = outwardSide(rect, x, z);
+            if (upperBlocked.contains(x, z)) {
+                // The 2F body and its posts own this column. The envelope stays
+                // rectangular on paper, but no eave is written inside the upper
+                // structure; that would place a roof block in the floor row.
+                continue;
+            }
+            if (deckEdge.contains(x, z)) {
+                // The slab covers this column; keep one eave directly under its
+                // rim. The stair rises toward the deck, so the trim reads as a
+                // support row rather than a floating lip.
+                extra.computeIfAbsent(column, key -> new ArrayList<>()).add(
+                        new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, null,
+                                inwardFacing(deck, x, z)));
+                eaves.add(unit(cell));
+            }
+            if (deck.contains(x, z)) {
+                continue;
+            }
+            if (deckRing.contains(x, z)) {
+                cells.put(column, new RoofPlan.RoofCell(wallTopY,
+                        RoofPlan.Role.EAVE, null, inwardFacing(deck, x, z)));
+                eaves.add(unit(cell));
+                continue;
+            }
+            if (distance == 0) {
+                cells.put(column, new RoofPlan.RoofCell(wallTopY,
+                        RoofPlan.Role.EAVE, null, outward.getOpposite()));
+                eaves.add(unit(cell));
+            } else {
+                int rise = 1 + (distance - 1) * (maxRise - 1) / Math.max(1, halfSpan - 1);
+                cells.put(column, new RoofPlan.RoofCell(
+                        wallTopY + Math.min(maxRise, rise),
+                        RoofPlan.Role.SLOPE, null, outward.getOpposite()));
+            }
+        }
+        return new RoofPlan(footprint, wallTopY, List.of(), cells, extra,
+                eaves.build(), CellSet.of(), CellSet.of(), CellSet.of(),
+                List.of(), List.of());
+    }
+
+    /** Deck columns that have at least one 4-neighbour outside the deck. */
+    private static CellSet deckBoundary(CellSet deck) {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : deck) {
+            for (Direction side : SIDES) {
+                if (!deck.contains(cell.x() + side.getStepX(),
+                        cell.z() + side.getStepZ())) {
+                    builder.add(unit(cell));
+                    break;
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /** The 4-neighbour ring just outside a set, excluding the set itself. */
+    private static CellSet ringOutside(CellSet cells) {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (Direction side : SIDES) {
+                int x = cell.x() + side.getStepX();
+                int z = cell.z() + side.getStepZ();
+                if (!cells.contains(x, z)) {
+                    builder.add(new RectInt(x, x + 1, z, z + 1));
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /** Direction from an inside column toward the nearest rectangle edge. */
+    private static Direction outwardSide(RectInt rect, int x, int z) {
+        int west = x - rect.x0();
+        int east = rect.x1() - 1 - x;
+        int north = z - rect.z0();
+        int south = rect.z1() - 1 - z;
+        int nearest = Math.min(Math.min(west, east), Math.min(north, south));
+        if (west == nearest) {
+            return Direction.WEST;
+        }
+        if (east == nearest) {
+            return Direction.EAST;
+        }
+        if (north == nearest) {
+            return Direction.NORTH;
+        }
+        return Direction.SOUTH;
+    }
+
+    /** Direction from an outside column toward the adjacent set. */
+    private static Direction inwardFacing(CellSet target, int x, int z) {
+        for (Direction side : SIDES) {
+            if (target.contains(x + side.getStepX(), z + side.getStepZ())) {
+                return side;
+            }
+        }
+        return Direction.NORTH;
     }
 
     /**
@@ -369,8 +604,9 @@ public final class RoofGenerator {
     }
 
     private static RoofPlan assemble(
-            CellSet footprint, CellSet clean, int wallTopY, List<RoofPlan.Piece> pieces,
-            CellSet atticArea, CellSet atticHoles, long rootSeed) {
+            CellSet footprint, CellSet core, CellSet target, int wallTopY,
+            List<RoofPlan.Piece> pieces, CellSet atticArea, CellSet atticHoles,
+            long rootSeed) {
         int baseY = wallTopY + 1;
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
 
@@ -379,7 +615,6 @@ public final class RoofGenerator {
         // one cell past its rectangle, so a side eave falls to wallTopY by the
         // same pitch and a gable end keeps the ridge height. A column outside
         // every plane is not invented as a flat cover.
-        CellSet target = footprint.union(orthogonalRing(footprint));
         for (CellSet.Cell cell : target) {
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
             RoofPlan.Piece best = null;
@@ -395,7 +630,7 @@ public final class RoofGenerator {
                 }
             }
             if (best == null) {
-                if (footprint.contains(cell.x(), cell.z())) {
+                if (core.contains(cell.x(), cell.z())) {
                     cells.put(column, new RoofPlan.RoofCell(
                             baseY, RoofPlan.Role.EAVE, null, null));
                 } else {
@@ -404,7 +639,7 @@ public final class RoofGenerator {
                     // the wall top, never a flat cover over the footprint.
                     cells.put(column, new RoofPlan.RoofCell(
                             wallTopY, RoofPlan.Role.EAVE, null,
-                            flatEaveFacing(footprint, cell.x(), cell.z())));
+                            flatEaveFacing(core, cell.x(), cell.z())));
                 }
                 continue;
             }

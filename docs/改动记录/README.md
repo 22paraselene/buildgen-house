@@ -1,5 +1,14 @@
 # 改动记录
 
+- 2026-12-05 · 恢复 t751 三角/多坡屋顶并修 5 类接缝/檐口缺陷（t750/t755）：状态=已完成（未实机）。
+  目标：撤销 t754 的单 gable 缓坡设计（用户实机判定为改设计，不接受），以 `561d6ed`（t751）的 piece/valley/山墙拓扑为设计基准恢复三角/多坡外观；只修 bug，不改屋顶类型、坡面数量、山墙设计，不动 1F 房间、2F 125%、窗、楼梯主体。
+  要修：① 多片接缝补实，不允许靠 1 格 `GABLE_OVERHANG` 鳍衔接；② 檐口高度跟随实际坡面而非固定 `wallTopY`，檐只正交、不悬空、不入墙；③ 删 `FLAT_COVER` 沉坑回退，缺列用屋面补齐；④ 露台 deck 洞补 eave/洞内檐，deck 周边不漏缝；⑤ 窄条 stair edge、2x2 西侧檐缺失、凸角檐朝向、SHA 断言、GABLE/RIDGE_OVERHANG 断言五项逐项修。
+  范围：`RoofPlan.java`、`RoofGenerator.java`、`HouseBlockPlanner.java`、`RoofGeneratorTest.java`、`HouseBlockPlannerTest.java`、本记录；不再新增临时探针（`T750ProbeTest` 用完即删）。
+  证据（seed 3/12）：顶层均为混合 `RidgeAxis` X/Z 多片：seed 3 5 片（MAIN Z + 4 WING X），gable 125、valley 11、roles `SLOPE 306 / RIDGE 63 / VALLEY 11 / EAVE 62 / GABLE_OVERHANG 32 / RIDGE_OVERHANG 11`，flatCovers 0、rect gaps 0；seed 12 3 片（MAIN X + 2 WING Z），gable 90、valley 5，flatCovers 0、gaps 0。1F 投影：seed 3 122 格全 `spruce_stairs`、矩形 4 块短边 3/5/4/2、剩 12 格按同坡补齐；seed 12 63 格全楼梯、矩形 1 块、剩 28 格同坡补齐；均无 `FLAT_COVER`、无单格鳍。deck：seed 3 73 格、seed 12 83 格，两者 `deckInsideLowerFootprint=0`、`lowerCellsTouchingDeck=0`、`deckHoleEaves=0`，即 deck 完全在 1F 坡面外缘，不存在坡面洞，洞檐代码保留但两颗种子不触发；deck 自身由 groundSolid/exposed 承托，不是浮空缺口。
+  结果：`RoofGenerator` 恢复 Piece/MAIN/WING/VALLEY/FLAT_COVER 与谷线后，顶层按 CSG solid（含角柱）投影生成多方向坡面；`apron` 改为每个 exposed component 自低边统一起坡、逐列同 rise、单格鳍用同高横邻判定删除，剩列不再加平盖；`HouseBlockPlanner` 顶层与 1F 均改吃实体并集投影，deck 作为 blocked 洞参与。`apron` javadoc 同步改为真实算法，删掉“先合并矩形、仅矩形起坡”的失实描述。
+  验证：`HouseBlockPlannerTest` 32、`RoofGeneratorTest` 28，共 60 tests 0 失败；t755 遗留五项失败全部无法复现。`build -x test` 成功，jar 313701 bytes、sha256 `69d944da8b73fba94e77f2af517e08feb0eb7c3c167f3516b85bf90b8f95ebfc`，已部署 `mods/buildgen-1.0.0.jar`（源/目标 sha 一致），旧件 `ff9cf107…`（298186 bytes）备份 `mods/buildgen-1.0.0.t755-prev.jar`。未跑全量、未实机，未目视客户端截图。
+  合并/部署：本轮直接在 main 工作，无任务分支合并；jar 已部署并校验 sha256 一致，旧件备份 `mods/buildgen-1.0.0.t755-prev.jar`。push 失败：本机无 GitHub 凭据（`gh auth status` 未登录、无 `credential.helper`），本地代理 `127.0.0.1:7897` 未监听；直连可到 GitHub 但无凭据，需手动 push；main 领先 origin/main 1 个提交。
+
 - 2026-12-05 · 顶层与 1F 屋顶统一为带洞连续高度场（t754/t748）：状态=已完成（未实机；主体 commit fe78a58，坡高上限见本条目末笔）。
   目标：删除 `RoofGenerator` 的多矩形拼装、`FLAT_COVER`、旧 `apron` 单向坡与 `skirt` 回退；顶层、1F 共用一套由 footprint 边界高度场生成的高度；deck 作为洞，绕洞补内檐、靠 deck 板压顶；檐只按实际坡面逐列、只正交连接；山墙悬挑最多 1 格；栏杆只沿线 deck 边界。
   范围：`RoofPlan.java`（删 `pieces/flatCovers/Piece/PieceRole/VALLEY/FLAT_COVER`）、`RoofGenerator.java`（重写为高度场）、`HouseBlockPlanner.java`（1F 调用、屋面角色、栏杆）、`RoofGeneratorTest.java`、`HouseBlockPlannerTest.java`、本记录。不动房间/2F 投影/125%/窗规则/楼梯主体/命令/样式。

@@ -3,42 +3,38 @@ package com.buildgen.plan;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.seed.SeedResolver;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import net.minecraft.core.Direction;
 
 /**
- * Builds one continuous roof height field per footprint.
+ * Builds a top gable roof from the true top projection.
  *
- * <p>There are no independent gable pieces and no flat-cover fallback. Every
- * footprint column gets exactly one surface height; a seam between two surfaces
- * therefore cannot exist. Heights only change by at most one row between
- * orthogonally adjacent columns, so a column never ends in a vertical cliff.</p>
+ * <p>The projection is cleaned only for roof decomposition; every original
+ * column is still checked for coverage at the end. The cleaned shape is split
+ * into a largest main rectangle and at most two wings, each with its own
+ * two-slope height function. Heights are merged per column by maximum, so the
+ * intersection of two pieces produces valleys without polygon clipping.</p>
  *
- * <p>Two modes share the same edge rules:</p>
- * <ul>
- *   <li>{@link #generate} is the top roof: a single gable whose ridge follows
- *   the long axis of the footprint, with at most one cell of gable overhang at
- *   each end.</li>
- *   <li>{@link #lowerRoof} is the 1F roof: the height is the scaled distance
- *   from the low boundary (outside edge and deck holes) over the component's
- *   deepest interior, clamped below the 2F wall. Deck holes produce a hidden
- *   inner eave row under the deck slab.</li>
- * </ul>
- *
- * <p>The eave is generated from the actual surface height of each column, not
- * from a fixed wall-top rule. Corner cells are only added when they are
- * orthogonally connected to another eave cell, so no one-cell fin can appear.</p>
+ * <p>All thresholds and tie-breaks are fixed. The same footprint and wall top
+ * therefore always produce the same plan.</p>
  */
 public final class RoofGenerator {
     static final int EAVES = 1;
+    static final double PITCH = 1.0;
+    static final int MAX_PIECES = 3;
+    static final int MIN_PIECE_SHORT_SIDE = 4;
+    static final int MIN_WING_AREA = 16;
 
     private static final Direction[] SIDES = {
         Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -70,355 +66,774 @@ public final class RoofGenerator {
     public static RoofPlan generate(
             CellSet footprint, int wallTopY, CellSet atticArea, CellSet atticHoles,
             long rootSeed) {
-        return generate(footprint, wallTopY, Integer.MAX_VALUE, atticArea, atticHoles,
-                rootSeed);
-    }
-
-    /**
-     * @param maxRise highest ridge above {@code wallTopY + 1}; the slope keeps its
-     *                gable section and is laid at a gentler pitch instead of
-     *                growing a storey-tall roof over a wide footprint
-     */
-    public static RoofPlan generate(
-            CellSet footprint, int wallTopY, int maxRise, CellSet atticArea,
-            CellSet atticHoles, long rootSeed) {
         Objects.requireNonNull(footprint, "footprint");
         Objects.requireNonNull(atticArea, "atticArea");
         Objects.requireNonNull(atticHoles, "atticHoles");
+        int baseY = wallTopY + 1;
         if (footprint.isEmpty()) {
-            return empty(footprint, wallTopY);
+            return new RoofPlan(footprint, wallTopY, List.of(),
+                    Map.of(), Map.of(), CellSet.of(), CellSet.of(),
+                    CellSet.of(), CellSet.of(), List.of(), List.of());
         }
-        return topRoof(footprint, wallTopY, maxRise, atticArea, atticHoles, rootSeed);
+
+        CellSet clean = clean(footprint);
+        List<RectInt> rectangles = decompose(clean, MAX_PIECES);
+        List<RoofPlan.Piece> pieces = new ArrayList<>();
+        if (!rectangles.isEmpty()
+                && shortSide(rectangles.get(0)) >= MIN_PIECE_SHORT_SIDE) {
+            RectInt mainRect = rectangles.get(0);
+            RoofPlan.Piece main = piece(mainRect, longAxis(mainRect),
+                    RoofPlan.PieceRole.MAIN, baseY, slopeDomain(mainRect, longAxis(mainRect)));
+            pieces.add(main);
+            int minWingArea = Math.max(MIN_WING_AREA,
+                    (int) Math.ceil(mainRect.area() * 0.08));
+            for (int i = 1; i < rectangles.size() && pieces.size() < MAX_PIECES; i++) {
+                RectInt candidate = rectangles.get(i);
+                if (shortSide(candidate) < MIN_PIECE_SHORT_SIDE
+                        || candidate.area() < minWingArea
+                        || !adjacent(candidate, pieces)) {
+                    continue;
+                }
+                RoofPlan.Piece wing = wing(candidate, main, baseY);
+                if (wing != null) {
+                    pieces.add(wing);
+                }
+            }
+        }
+        if (!pieces.isEmpty()) {
+            appendSmallPieces(footprint, pieces, baseY);
+        } else {
+            // A footprint too small or too narrow for a six-cell main piece still
+            // needs a real slope: one main gable over the whole clean outline.
+            // Otherwise assemble would have no plane at all and the roof would
+            // collapse to a flat ring, which is exactly the cover this pass bans.
+            RectInt whole = footprint.bounds().orElseThrow();
+            pieces.add(piece(whole, longAxis(whole), RoofPlan.PieceRole.MAIN, baseY,
+                    slopeDomain(whole, longAxis(whole))));
+        }
+        return assemble(footprint, clean, wallTopY, pieces, atticArea, atticHoles, rootSeed);
     }
 
     /**
-     * The 1F roof around the 2F body. {@code blocked} cells are wall/post cells
-     * that the roof must not enter; {@code holes} are the deck cells: they are
-     * low boundaries and receive a hidden eave row under their slab, but the
-     * roof itself never covers them.
+     * Single-slope apron over the exposed ground projection.
      *
-     * <p>{@code wallTopY} is the 1F wall top; the slope foot is one row above.
-     * {@code maxY} is the highest surface the roof may reach, so the roof stays
-     * below the 2F floor and its windows.</p>
+     * <p>Each exposed component climbs from its own low edge, so a cross or
+     * octagonal projection keeps one uphill side and a uniform stair facing
+     * across the whole component instead of restarting per cell. A column with
+     * no same-height lateral neighbour is a one-cell fin and is dropped; the
+     * remaining columns all take the same rise, never a flat lid.</p>
+     *
+     * <p>{@code uphill} only chooses the climb direction; {@code blocked} is
+     * what the apron may not occupy. Callers pass only the upper structure as
+     * uphill but pass the upper structure, posts and the terrace deck as
+     * blocked, so the apron cannot write on a column another owner holds.</p>
+     *
+     * @param exposed ground columns not covered by the upper structure
+     * @param uphill structure the apron climbs towards, normally the upper shell
+     * @param blocked cells the apron must neither occupy nor treat as open sky
+     * @param deck terrace cells cut out of the apron; the roof rim touching
+     *         the hole becomes an eave so the deck edge is closed
+     * @param maxRise how many rows the surface may rise above {@code wallTopY}
      */
-    static RoofPlan lowerRoof(
-            CellSet footprint, CellSet blocked, CellSet holes, int wallTopY, int maxY) {
-        Objects.requireNonNull(footprint, "footprint");
+    public static RoofPlan apron(
+            CellSet exposed, CellSet uphill, CellSet blocked, int wallTopY, int maxRise) {
+        return apron(exposed, uphill, blocked, CellSet.of(), wallTopY, maxRise);
+    }
+
+    public static RoofPlan apron(
+            CellSet exposed, CellSet uphill, CellSet blocked, CellSet deck,
+            int wallTopY, int maxRise) {
+        Objects.requireNonNull(exposed, "exposed");
+        Objects.requireNonNull(uphill, "uphill");
         Objects.requireNonNull(blocked, "blocked");
-        Objects.requireNonNull(holes, "holes");
+        Objects.requireNonNull(deck, "deck");
+        if (maxRise < 1) {
+            throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
+        }
+        CellSet footprint = exposed.difference(blocked);
         if (footprint.isEmpty()) {
-            return empty(footprint, wallTopY);
+            return new RoofPlan(footprint, wallTopY, List.of(), Map.of(), Map.of(),
+                    CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                    List.of(), List.of());
         }
-        int baseY = wallTopY + 1;
-        int rise = Math.max(0, maxY - baseY);
-        Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        CellSet.Builder eaves = CellSet.builder();
+        CellSet.Builder trimmedEaves = CellSet.builder();
         for (CellSet component : footprint.components4()) {
-            Map<RoofPlan.Column, Integer> distances = lowBoundaryDistances(
-                    component, footprint, blocked, holes);
-            int deepest = 0;
-            for (int distance : distances.values()) {
-                deepest = Math.max(deepest, distance);
-            }
+            Direction up = uphillDirection(component, uphill);
+            int low = lowCoordinate(component.bounds().orElseThrow(), up);
             for (CellSet.Cell cell : component) {
-                RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-                int distance = distances.getOrDefault(column, 0);
-                int step = rise == 0 ? 0
-                        : (deepest <= rise ? Math.min(distance, rise)
-                                : (rise * distance) / deepest);
-                int y = baseY + step;
-                cells.put(column, new RoofPlan.RoofCell(
-                        y, RoofPlan.Role.SLOPE,
-                        uphillFacing(component, distances, column, distance)));
+                int rise = riseOf(cell, up, low, maxRise);
+                RoofPlan.Role role = rise == 1
+                        ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE;
+                cells.put(new RoofPlan.Column(cell.x(), cell.z()),
+                        new RoofPlan.RoofCell(wallTopY + rise, role, null, up));
+                if (role == RoofPlan.Role.EAVE) {
+                    eaves.add(unit(cell));
+                }
+            }
+            // One eave lip outside every low-edge column of the component. The
+            // lip follows the actual low edge instead of rectangle boundaries,
+            // so a merged-away strip cannot leave a gap in the eave.
+            Direction outward = up.getOpposite();
+            for (CellSet.Cell cell : component) {
+                if (stepsFromLow(cell.x(), cell.z(), up, low) != 0) {
+                    continue;
+                }
+                int lx = cell.x() + outward.getStepX();
+                int lz = cell.z() + outward.getStepZ();
+                if (footprint.contains(lx, lz) || blocked.contains(lx, lz)
+                        || uphill.contains(lx, lz)
+                        || cells.containsKey(new RoofPlan.Column(lx, lz))) {
+                    continue;
+                }
+                cells.put(new RoofPlan.Column(lx, lz), new RoofPlan.RoofCell(
+                        wallTopY + 1, RoofPlan.Role.EAVE, null, up));
+                eaves.add(new RectInt(lx, lx + 1, lz, lz + 1));
             }
         }
-        CellSet.Builder eave = CellSet.builder();
-        addEaves(footprint, blocked, holes, wallTopY, cells, eave);
-        return new RoofPlan(footprint, wallTopY, cells, Map.of(),
-                eave.build(), CellSet.of(), List.of(), List.of());
-    }
-
-    private static RoofPlan topRoof(
-            CellSet footprint, int wallTopY, int maxRise, CellSet atticArea,
-            CellSet atticHoles, long rootSeed) {
-        int baseY = wallTopY + 1;
-        RectInt bounds = footprint.bounds().orElseThrow();
-        RoofPlan.RidgeAxis axis = ridgeAxis(bounds);
-        int perpMin = axis == RoofPlan.RidgeAxis.X ? bounds.z0() : bounds.x0();
-        int perpMax = axis == RoofPlan.RidgeAxis.X ? bounds.z1() : bounds.x1();
-        int ridgeDistance = (perpMax - perpMin - 1) / 2;
-        int rise = Math.min(ridgeDistance, Math.max(0, maxRise));
-
-        Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        // A stair row must span at least two cells wide. A column with no
+        // same-height lateral neighbour has nowhere to run and would show up
+        // as a one-cell fin on the roof; drop the fin instead of tiling it flat.
+        for (RoofPlan.Column column : List.copyOf(cells.keySet())) {
+            RoofPlan.RoofCell roof = cells.get(column);
+            if (roof.role() != RoofPlan.Role.EAVE && roof.role() != RoofPlan.Role.SLOPE) {
+                continue;
+            }
+            Direction facing = roof.facing();
+            if (facing == null) {
+                continue;
+            }
+            Direction left = facing.getClockWise();
+            Direction right = facing.getCounterClockWise();
+            boolean leftRun = sameStair(cells, column, left, roof.y());
+            boolean rightRun = sameStair(cells, column, right, roof.y());
+            if (!leftRun && !rightRun) {
+                cells.remove(column);
+                trimmedEaves.add(new RectInt(column.x(), column.x() + 1,
+                        column.z(), column.z() + 1));
+            }
+        }
+        // The deck is cut out of the apron and the hole edge is a roof border.
+        // Every footprint column touching the deck becomes an eave at its own
+        // slope height, with the stair facing the hole; the cut rim then reads
+        // as a trim instead of an open slot around the terrace.
         for (CellSet.Cell cell : footprint) {
-            int perpendicular = axis == RoofPlan.RidgeAxis.X ? cell.z() : cell.x();
-            int distance = Math.min(perpendicular - perpMin, perpMax - 1 - perpendicular);
-            int height = ridgeDistance <= rise ? distance
-                    : (rise * distance) / ridgeDistance;
-            RoofPlan.Role role = distance == ridgeDistance
-                    ? RoofPlan.Role.RIDGE : RoofPlan.Role.SLOPE;
-            cells.put(new RoofPlan.Column(cell.x(), cell.z()), new RoofPlan.RoofCell(
-                    baseY + height, role, slopeFacing(axis, perpendicular, perpMin, perpMax)));
-        }
-
-        // One raking overhang at each gable end, including the foot row. The
-        // overhang copies the inside surface height and facing, so the rake
-        // reaches the eave without a step and can never become a one-cell fin.
-        Map<RoofPlan.Column, RoofPlan.RoofCell> surface = new TreeMap<>(cells);
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : surface.entrySet()) {
-            RoofPlan.RoofCell cell = entry.getValue();
-            RoofPlan.Column column = entry.getKey();
-            for (Direction side : axisSides(axis)) {
-                int x = column.x() + side.getStepX();
-                int z = column.z() + side.getStepZ();
-                if (footprint.contains(x, z)) {
-                    continue;
-                }
-                RoofPlan.Role role = cell.role() == RoofPlan.Role.RIDGE
-                        ? RoofPlan.Role.RIDGE_OVERHANG : RoofPlan.Role.GABLE_OVERHANG;
-                cells.put(new RoofPlan.Column(x, z),
-                        new RoofPlan.RoofCell(cell.y(), role, cell.facing()));
-            }
-        }
-
-        CellSet.Builder eave = CellSet.builder();
-        addEaves(footprint, CellSet.of(), CellSet.of(), wallTopY, cells, eave);
-
-        List<RoofPlan.GableFill> fills = gableFills(footprint, cells, wallTopY);
-        List<RoofPlan.GableWindow> windows = gableWindows(
-                footprint, cells, bounds, axis, baseY, rootSeed);
-        CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
-        return new RoofPlan(footprint, wallTopY, cells, Map.of(),
-                eave.build(), atticFloor, fills, windows);
-    }
-
-    /**
-     * Adds the eave row on the wall top. A cell is only an eave source when its
-     * own surface already sits on the slope foot; a high gable column is closed
-     * by its fill instead. Diagonal corner cells are added only when they touch
-     * an existing eave orthogonally, which closes the corner without creating a
-     * free-standing fin.
-     */
-    private static void addEaves(
-            CellSet footprint, CellSet blocked, CellSet eaveHoles, int wallTopY,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet.Builder eave) {
-        Set<RoofPlan.Column> ring = new HashSet<>();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
-                : new ArrayList<>(cells.entrySet())) {
-            RoofPlan.Column column = entry.getKey();
-            if (!footprint.contains(column.x(), column.z())
-                    || entry.getValue().y() != wallTopY + 1) {
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.RoofCell roof = cells.get(column);
+            if (roof == null || roof.role() == RoofPlan.Role.EAVE) {
                 continue;
             }
             for (Direction side : SIDES) {
-                RoofPlan.Column outside = new RoofPlan.Column(
-                        column.x() + side.getStepX(), column.z() + side.getStepZ());
-                if (footprint.contains(outside.x(), outside.z())
-                        || blocked.contains(outside.x(), outside.z())) {
+                if (!deck.contains(cell.x() + side.getStepX(),
+                        cell.z() + side.getStepZ())) {
                     continue;
                 }
-                // A cell in a re-entrant notch touches a high slope column on
-                // one side; a wall-top eave there would end in a one-row cliff,
-                // so the notch stays open instead of gaining a false eave.
-                if (!againstLowSlope(footprint, cells, outside, wallTopY)) {
-                    continue;
-                }
-                ring.add(outside);
-                cells.putIfAbsent(outside, new RoofPlan.RoofCell(
-                        wallTopY, RoofPlan.Role.EAVE,
-                        inwardFacing(footprint, outside.x(), outside.z())));
+                cells.put(column, new RoofPlan.RoofCell(roof.y(),
+                        RoofPlan.Role.EAVE, roof.owner(), side));
+                eaves.add(unit(cell));
+                break;
             }
         }
-
-        // Close diagonal corners only where the corner touches the ring on an
-        // orthogonal side; otherwise it would be a one-cell eave fin.
-        List<RoofPlan.Column> corners = new ArrayList<>();
-        RectInt bounds = footprint.bounds().orElseThrow();
-        for (int x = bounds.x0() - 1; x <= bounds.x1(); x++) {
-            for (int z = bounds.z0() - 1; z <= bounds.z1(); z++) {
-                RoofPlan.Column corner = new RoofPlan.Column(x, z);
-                if (!footprint.contains(x, z)
-                        && !blocked.contains(x, z)
-                        && !cells.containsKey(corner)
-                        && adjacentToRing(corner, ring)
-                        && againstLowSlope(footprint, cells, corner, wallTopY)) {
-                    corners.add(corner);
-                }
-            }
-        }
-        for (RoofPlan.Column corner : corners) {
-            cells.putIfAbsent(corner, new RoofPlan.RoofCell(
-                    wallTopY, RoofPlan.Role.EAVE,
-                    inwardFacing(footprint, corner.x(), corner.z())));
-            ring.add(corner);
-        }
-
-        // A deck hole needs its inner eave on every side, including the sides
-        // where the slope already climbed above the wall top; the row hides
-        // under the deck slab and closes the dark gap at the hole rim.
-        for (CellSet.Cell cell : eaveHoles) {
-            boolean touchesFootprint = false;
-            for (int dx = -1; dx <= 1 && !touchesFootprint; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    if (footprint.contains(cell.x() + dx, cell.z() + dz)) {
-                        touchesFootprint = true;
-                        break;
-                    }
-                }
-            }
-            if (!touchesFootprint || blocked.contains(cell.x(), cell.z())) {
-                continue;
-            }
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-            if (cells.putIfAbsent(column, new RoofPlan.RoofCell(
-                    wallTopY, RoofPlan.Role.EAVE,
-                    inwardFacing(footprint, cell.x(), cell.z()))) == null) {
-                ring.add(column);
-            }
-        }
-        for (RoofPlan.Column column : ring) {
-            RoofPlan.RoofCell cell = cells.get(column);
-            if (cell != null && cell.role() == RoofPlan.Role.EAVE) {
-                eave.add(new RectInt(column.x(), column.x() + 1, column.z(), column.z() + 1));
-            }
-        }
-    }
-
-    private static boolean adjacentToRing(RoofPlan.Column column, Set<RoofPlan.Column> ring) {
-        int orthogonal = 0;
-        for (Direction side : SIDES) {
-            if (ring.contains(new RoofPlan.Column(
-                    column.x() + side.getStepX(), column.z() + side.getStepZ()))) {
-                orthogonal++;
-            }
-        }
-        return orthogonal >= 2;
+        return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
+                eaves.build().difference(trimmedEaves.build()), CellSet.of(), CellSet.of(),
+                CellSet.of(), List.of(), List.of());
     }
 
     /**
-     * A corner eave belongs to the foot of the slope. Inside a re-entrant
-     * notch the corner touches a column that has already climbed, and a
-     * wall-top block there would be a one-row cliff; such a corner is skipped
-     * and the notch stays open.
+     * Merges a ragged ground-storey projection into the few large rectangles
+     * the apron may slope on. The cover is the greedy maximal-rectangle cover,
+     * keeping only rectangles at least two cells wide: one-cell strips stay out
+     * and are covered as flat leftovers, so the merge never produces a
+     * one-cell-wide stair edge. The result is a subset of the input.
      */
-    private static boolean againstLowSlope(
-            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            RoofPlan.Column corner, int wallTopY) {
-        for (Direction side : SIDES) {
-            RoofPlan.Column neighbour = new RoofPlan.Column(
-                    corner.x() + side.getStepX(), corner.z() + side.getStepZ());
-            RoofPlan.RoofCell cell = cells.get(neighbour);
-            if (footprint.contains(neighbour.x(), neighbour.z())
-                    && cell != null && cell.y() > wallTopY + 1) {
-                return false;
-            }
-        }
-        return true;
+    static CellSet mergeFootprint(CellSet footprint) {
+        Objects.requireNonNull(footprint, "footprint");
+        return cellsOf(mergedRectangles(footprint));
     }
 
-    /**
-     * Distance in cells from every component column to its low boundary. A low
-     * boundary is an orthogonal neighbour that is neither footprint nor a
-     * blocked wall/post cell; deck holes therefore count as low and the 2F wall
-     * does not. Distances are bounded by the component itself.
-     */
-    private static Map<RoofPlan.Column, Integer> lowBoundaryDistances(
-            CellSet component, CellSet footprint, CellSet blocked, CellSet holes) {
-        Map<RoofPlan.Column, Integer> distances = new HashMap<>();
-        ArrayDeque<RoofPlan.Column> queue = new ArrayDeque<>();
-        for (CellSet.Cell cell : component) {
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-            boolean low = false;
-            for (Direction side : SIDES) {
-                int x = cell.x() + side.getStepX();
-                int z = cell.z() + side.getStepZ();
-                if (!footprint.contains(x, z) && !blocked.contains(x, z)) {
-                    low = true;
-                    break;
-                }
+    /** The kept maximal rectangles: disjoint, each short side at least two. */
+    static List<RectInt> mergedRectangles(CellSet cells) {
+        Objects.requireNonNull(cells, "cells");
+        CellSet remaining = cells;
+        List<RectInt> rectangles = new ArrayList<>();
+        while (true) {
+            RectInt rectangle = maximalRectangle(remaining);
+            if (rectangle == null) {
+                return List.copyOf(rectangles);
             }
-            if (low) {
-                distances.put(column, 0);
-                queue.add(column);
+            remaining = remaining.difference(CellSet.of(rectangle));
+            if (shortSide(rectangle) >= 2 && rectangle.area() >= 4) {
+                rectangles.add(rectangle);
             }
         }
-        if (queue.isEmpty()) {
-            // A component completely enclosed by 2F wall/post cells has no low
-            // edge to slope from; keep it on the wall top rather than inventing
-            // an interior peak.
-            for (CellSet.Cell cell : component) {
-                RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-                distances.put(column, 0);
-            }
-            return distances;
-        }
-        while (!queue.isEmpty()) {
-            RoofPlan.Column column = queue.removeFirst();
-            int distance = distances.get(column);
-            for (Direction side : SIDES) {
-                int x = column.x() + side.getStepX();
-                int z = column.z() + side.getStepZ();
-                RoofPlan.Column next = new RoofPlan.Column(x, z);
-                if (component.contains(x, z) && !distances.containsKey(next)) {
-                    distances.put(next, distance + 1);
-                    queue.addLast(next);
-                }
-            }
-        }
-        return distances;
     }
 
-    /** Stairs ascend toward the neighbour with the largest distance to the low edge. */
-    private static Direction uphillFacing(
-            CellSet component, Map<RoofPlan.Column, Integer> distances,
-            RoofPlan.Column column, int distance) {
+    private static CellSet cellsOf(List<RectInt> rectangles) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RectInt rectangle : rectangles) {
+            builder.add(rectangle);
+        }
+        return builder.build();
+    }
+
+    private static Direction uphillDirection(CellSet component, CellSet uphill) {
         Direction best = null;
-        int bestDistance = distance;
+        int bestCount = 0;
         for (Direction side : SIDES) {
-            int x = column.x() + side.getStepX();
-            int z = column.z() + side.getStepZ();
-            if (!component.contains(x, z)) {
-                continue;
+            int count = 0;
+            for (CellSet.Cell cell : component) {
+                if (uphill.contains(cell.x() + side.getStepX(),
+                        cell.z() + side.getStepZ())) {
+                    count++;
+                }
             }
-            int candidate = distances.getOrDefault(new RoofPlan.Column(x, z), distance);
-            if (candidate > bestDistance) {
-                bestDistance = candidate;
+            if (count > bestCount) {
+                bestCount = count;
                 best = side;
             }
         }
-        if (best != null) {
-            return best;
+        // A component that touches no upper structure still needs a slope; the
+        // first side keeps the plan deterministic instead of leaving it flat.
+        return best == null ? SIDES[0] : best;
+    }
+
+    private static int lowCoordinate(RectInt bounds, Direction up) {
+        return rectLowCoordinate(bounds, up);
+    }
+
+    private static int rectLowCoordinate(RectInt rect, Direction up) {
+        return switch (up) {
+            case NORTH -> rect.z1() - 1;
+            case SOUTH -> rect.z0();
+            case EAST -> rect.x0();
+            case WEST -> rect.x1() - 1;
+            default -> throw new IllegalArgumentException("horizontal side: " + up);
+        };
+    }
+
+    private static int riseOf(CellSet.Cell cell, Direction up, int low, int maxRise) {
+        return 1 + Math.min(stepsFromLow(cell.x(), cell.z(), up, low), maxRise - 1);
+    }
+
+    private static int stepsFromLow(int x, int z, Direction up, int low) {
+        return switch (up) {
+            case NORTH -> low - z;
+            case SOUTH -> z - low;
+            case EAST -> x - low;
+            case WEST -> low - x;
+            default -> throw new IllegalArgumentException("horizontal side: " + up);
+        };
+    }
+
+    private static RectInt unit(CellSet.Cell cell) {
+        return new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1);
+    }
+
+    /**
+     * Adds at most two small gable pieces for columns no primary piece reaches.
+     * Those columns would otherwise all become flat covers. Narrow leftover
+     * strips stay flat; only rectangles with a real perpendicular span become
+     * roof pieces.
+     */
+    private static void appendSmallPieces(
+            CellSet footprint, List<RoofPlan.Piece> pieces, int baseY) {
+        CellSet covered = CellSet.of();
+        for (RoofPlan.Piece piece : pieces) {
+            covered = covered.union(piece.domain());
         }
+        CellSet remaining = footprint.difference(covered);
+        int added = 0;
+        int attempts = 0;
+        while (added < 2 && attempts < 6) {
+            attempts++;
+            RectInt rect = maximalRectangle(remaining);
+            if (rect == null) {
+                return;
+            }
+            remaining = remaining.difference(CellSet.of(rect));
+            if (shortSide(rect) < 2) {
+                continue;
+            }
+            RoofPlan.RidgeAxis axis = longAxis(rect);
+            RoofPlan.Piece small = piece(rect, axis, RoofPlan.PieceRole.WING,
+                    baseY, slopeDomain(rect, axis));
+            // A leftover patch never gets a ridge above the main roof; if it
+            // cannot sit below the main ridge it stays a flat cover instead.
+            if (small.ridgeY() > pieces.get(0).ridgeY() - 1) {
+                continue;
+            }
+            pieces.add(small);
+            added++;
+        }
+    }
+
+    private static RoofPlan assemble(
+            CellSet footprint, CellSet clean, int wallTopY, List<RoofPlan.Piece> pieces,
+            CellSet atticArea, CellSet atticHoles, long rootSeed) {
+        int baseY = wallTopY + 1;
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+
+        // One continuous surface per column, not per piece: the highest plane
+        // among every piece that can reach the column wins. The plane extrapolates
+        // one cell past its rectangle, so a side eave falls to wallTopY by the
+        // same pitch and a gable end keeps the ridge height. A column outside
+        // every plane is not invented as a flat cover.
+        CellSet target = footprint.union(orthogonalRing(footprint));
+        for (CellSet.Cell cell : target) {
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.Piece best = null;
+            int bestY = Integer.MIN_VALUE;
+            for (RoofPlan.Piece piece : pieces) {
+                OptionalInt height = surfaceHeight(piece, cell.x(), cell.z());
+                if (height.isPresent() && (height.getAsInt() > bestY
+                        || (height.getAsInt() == bestY && best != null
+                                && !best.rect().contains(cell.x(), cell.z())
+                                && piece.rect().contains(cell.x(), cell.z())))) {
+                    bestY = height.getAsInt();
+                    best = piece;
+                }
+            }
+            if (best == null) {
+                if (footprint.contains(cell.x(), cell.z())) {
+                    cells.put(column, new RoofPlan.RoofCell(
+                            baseY, RoofPlan.Role.EAVE, null, null));
+                } else {
+                    // The outer ring must stay closed even where no slope plane
+                    // reaches (a notch between two pieces). This is an eave at
+                    // the wall top, never a flat cover over the footprint.
+                    cells.put(column, new RoofPlan.RoofCell(
+                            wallTopY, RoofPlan.Role.EAVE, null,
+                            flatEaveFacing(footprint, cell.x(), cell.z())));
+                }
+                continue;
+            }
+            if (!footprint.contains(cell.x(), cell.z())
+                    && isSideOutside(best, cell.x(), cell.z())) {
+                bestY = wallTopY;
+            } else if (footprint.contains(cell.x(), cell.z())
+                    && bestY < baseY) {
+                // A solid column can sit one cell past the plane's side foot
+                // (corner posts, trimmed spurs). Its lowest legal roof row is
+                // the eave row, never a hole below the roof base.
+                bestY = baseY;
+            }
+            cells.put(column, new RoofPlan.RoofCell(bestY, null, best, null));
+        }
+
+        // A side eave is the outermost row of the same slope, one row below the
+        // slope foot; a gable end keeps the plane height. Classifying here, after
+        // every column has a raw height, lets the valley pass see its neighbours.
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> rawCells = new TreeMap<>(cells);
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : rawCells.entrySet()) {
+            cells.put(entry.getKey(), describeCell(rawCells, footprint, wallTopY,
+                    entry.getKey(), entry.getValue()));
+        }
+        retargetValleyFacings(cells);
+
+        CellSet.Builder eaveBuilder = CellSet.builder();
+        CellSet.Builder flatEaveBuilder = CellSet.builder();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.role() == RoofPlan.Role.EAVE) {
+                eaveBuilder.add(new RectInt(column.x(), column.x() + 1,
+                        column.z(), column.z() + 1));
+                if (flatOnlyBoundary(column, footprint, cells)) {
+                    flatEaveBuilder.add(new RectInt(column.x(), column.x() + 1,
+                            column.z(), column.z() + 1));
+                }
+            }
+        }
+
+        CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
+        List<RoofPlan.GableFill> gableFills = gableFills(
+                footprint, cells, pieces, wallTopY);
+        List<RoofPlan.GableWindow> windows = gableWindows(
+                footprint, cells, pieces, baseY, rootSeed);
+        return new RoofPlan(footprint, wallTopY, pieces, cells, Map.of(),
+                eaveBuilder.build(), flatEaveBuilder.build(), CellSet.of(),
+                atticFloor, gableFills, windows);
+    }
+
+    private static boolean sameStair(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            Direction side, int y) {
+        RoofPlan.RoofCell cell = cells.get(new RoofPlan.Column(
+                column.x() + side.getStepX(), column.z() + side.getStepZ()));
+        return cell != null && cell.y() == y
+                && (cell.role() == RoofPlan.Role.EAVE || cell.role() == RoofPlan.Role.SLOPE);
+    }
+
+    /** The one-cell 4-neighbour ring around {@code cells}, diagonals excluded. */
+    private static CellSet orthogonalRing(CellSet cells) {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (Direction side : SIDES) {
+                int x = cell.x() + side.getStepX();
+                int z = cell.z() + side.getStepZ();
+                if (!cells.contains(x, z)) {
+                    builder.add(new RectInt(x, x + 1, z, z + 1));
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Height of a piece's slope plane at a column. Defined inside the piece
+     * rectangle and one cell past its slope-side edge, where it has fallen to
+     * the eave row; along the ridge axis the plane may extend one cell for the
+     * gable overhang. Outside that reach the column has no surface.
+     */
+    private static OptionalInt surfaceHeight(RoofPlan.Piece piece, int x, int z) {
+        RectInt rect = piece.rect();
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        int along = alongX ? x : z;
+        int alongMin = alongX ? rect.x0() : rect.z0();
+        int alongMax = alongX ? rect.x1() : rect.z1();
+        if (along < alongMin - EAVES || along >= alongMax + EAVES) {
+            return OptionalInt.empty();
+        }
+        int v = alongX ? z : x;
+        double distance = Math.abs(v - piece.ridgeLine());
+        if (distance > piece.halfSpan() + EAVES + 1e-9) {
+            return OptionalInt.empty();
+        }
+        int y = piece.baseY() + (int) Math.floor(
+                (piece.halfSpan() - distance) * piece.pitch() + 1e-9);
+        return OptionalInt.of(y);
+    }
+
+    private static boolean isSideOutside(RoofPlan.Piece piece, int x, int z) {
+        RectInt rect = piece.rect();
+        return piece.ridgeAxis() == RoofPlan.RidgeAxis.X
+                ? z < rect.z0() || z >= rect.z1()
+                : x < rect.x0() || x >= rect.x1();
+    }
+
+    private static RoofPlan.RoofCell describeCell(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            int wallTopY, RoofPlan.Column column, RoofPlan.RoofCell raw) {
+        boolean inside = footprint.contains(column.x(), column.z());
+        if (raw.owner() == null) {
+            if (!inside) {
+                return new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, null,
+                        outsideEaveFacing(cells, footprint, column, wallTopY));
+            }
+            // An interior column no slope plane reached is a real gap in the
+            // footprint, not a licence for a flat lid. It takes the eave row and
+            // is classified as a valley when its neighbours stand above it.
+            RoofPlan.Role role = higherNeighbours(cells, column, raw.y()) >= 2
+                    ? RoofPlan.Role.VALLEY : RoofPlan.Role.SLOPE;
+            return new RoofPlan.RoofCell(raw.y(), role, null,
+                    insideFacing(cells, column, raw.y(), role, null));
+        }
+        RoofPlan.Piece owner = raw.owner();
+        if (inside && raw.role() == RoofPlan.Role.EAVE && raw.facing() != null) {
+            // A deck hole turned its rim column into an eave. That role comes
+            // from the hole edge, not from the slope plane, so it survives the
+            // classification pass with its own stair facing.
+            return raw;
+        }
+        RectInt rect = owner.rect();
+        boolean outsideX = column.x() < rect.x0() || column.x() >= rect.x1();
+        boolean outsideZ = column.z() < rect.z0() || column.z() >= rect.z1();
+        if (!inside && outsideX && outsideZ) {
+            // A convex corner of the expanded rectangle has no roof plane of its
+            // own; the side eave and the gable eave meet here at the wall top.
+            return new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, owner,
+                    outsideEaveFacing(cells, footprint, column, wallTopY));
+        }
+        int cx = Math.max(rect.x0(), Math.min(column.x(), rect.x1() - 1));
+        int cz = Math.max(rect.z0(), Math.min(column.z(), rect.z1() - 1));
+        int y = raw.y();
+        if (!inside) {
+            boolean side = owner.ridgeAxis() == RoofPlan.RidgeAxis.X
+                    ? outsideZ : outsideX;
+            boolean gable = owner.ridgeAxis() == RoofPlan.RidgeAxis.X
+                    ? outsideX : outsideZ;
+            if (side && !gable) {
+                // Side eaves are the bottom row of the slope, one block below
+                // its foot and strictly orthogonal to the footprint.
+                return new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, owner,
+                        sideEaveFacing(cells, footprint, column, wallTopY));
+            }
+            RoofPlan.Role role = y <= wallTopY
+                    ? RoofPlan.Role.EAVE
+                    : owner.isRidge(cx, cz)
+                            ? RoofPlan.Role.RIDGE_OVERHANG
+                            : RoofPlan.Role.GABLE_OVERHANG;
+            Direction facing = role == RoofPlan.Role.EAVE
+                    ? sideEaveFacing(cells, footprint, column, wallTopY)
+                    : outsideFacing(cells, footprint, column, y, role, owner);
+            return new RoofPlan.RoofCell(y, role, owner, facing);
+        }
+        RoofPlan.Role role;
+        if (!outsideX && !outsideZ && owner.isRidge(cx, cz)
+                && y == owner.ridgeY()) {
+            role = RoofPlan.Role.RIDGE;
+        } else if (higherNeighbours(cells, column, y) >= 2) {
+            role = RoofPlan.Role.VALLEY;
+        } else {
+            role = RoofPlan.Role.SLOPE;
+        }
+        Direction facing = insideFacing(cells, column, y, role, owner);
+        return new RoofPlan.RoofCell(y, role, owner, facing);
+    }
+
+    private static Direction outsideFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            RoofPlan.Column column, int y, RoofPlan.Role role, RoofPlan.Piece owner) {
+        if (role == RoofPlan.Role.RIDGE_OVERHANG) {
+            return ridgeFacing(owner, column, y);
+        }
+        if (role == RoofPlan.Role.GABLE_OVERHANG) {
+            RoofPlan.Column inside = new RoofPlan.Column(
+                    clampToRect(column.x(), owner.rect().x0(), owner.rect().x1()),
+                    clampToRect(column.z(), owner.rect().z0(), owner.rect().z1()));
+            RoofPlan.RoofCell source = cells.get(inside);
+            if (source != null && source.facing() != null) {
+                return source.facing();
+            }
+        }
+        Direction facing = highestFacing(cells, column, y);
+        if (facing != null) {
+            return facing;
+        }
+        return flatEaveFacing(footprint, column.x(), column.z());
+    }
+
+    /**
+     * A side eave stair faces the slope it supports. At a convex corner the
+     * diagonal slope plane is higher than the inward eave row, so the stair
+     * turns to the higher slope; along a straight side both rows stand at the
+     * same height and the inward direction wins, because a stair that follows
+     * a ring neighbour would split the eave at the seam.
+     */
+    private static Direction sideEaveFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            RoofPlan.Column column, int wallTopY) {
+        Direction inward = flatEaveFacing(footprint, column.x(), column.z());
+        if (inward == null) {
+            return null;
+        }
+        Direction highest = highestFacing(cells, column, wallTopY);
+        if (highest == null || highest == inward) {
+            return inward;
+        }
+        RoofPlan.RoofCell in = cells.get(new RoofPlan.Column(
+                column.x() + inward.getStepX(), column.z() + inward.getStepZ()));
+        RoofPlan.RoofCell high = cells.get(new RoofPlan.Column(
+                column.x() + highest.getStepX(), column.z() + highest.getStepZ()));
+        if (high == null) {
+            return inward;
+        }
+        int inwardY = in == null ? wallTopY : in.y();
+        return high.y() > inwardY ? highest : inward;
+    }
+
+    private static Direction insideFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            int y, RoofPlan.Role role, RoofPlan.Piece owner) {
+        if (role == RoofPlan.Role.RIDGE) {
+            return ridgeFacing(owner, column, y);
+        }
+        Direction facing = highestFacing(cells, column, y);
+        if (facing != null) {
+            return facing;
+        }
+        Direction equal = equalFacing(cells, column, y);
+        if (equal != null) {
+            return equal;
+        }
+        if (role == RoofPlan.Role.VALLEY) {
+            return Direction.NORTH;
+        }
+        return Direction.NORTH;
+    }
+
+    private static Direction ridgeFacing(
+            RoofPlan.Piece owner, RoofPlan.Column column, int y) {
+        if (owner.ridgeWidth() == 1) {
+            return null;
+        }
+        if (owner.ridgeAxis() == RoofPlan.RidgeAxis.X) {
+            if (column.z() < owner.ridgeLine()) {
+                return Direction.SOUTH;
+            }
+            if (column.z() > owner.ridgeLine()) {
+                return Direction.NORTH;
+            }
+            return null;
+        }
+        if (column.x() < owner.ridgeLine()) {
+            return Direction.EAST;
+        }
+        if (column.x() > owner.ridgeLine()) {
+            return Direction.WEST;
+        }
+        return null;
+    }
+
+    private static int higherNeighbours(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        int higher = 0;
         for (Direction side : SIDES) {
-            if (component.contains(
-                    column.x() + side.getStepX(), column.z() + side.getStepZ())) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() > y) {
+                higher++;
+            }
+        }
+        return higher;
+    }
+
+    private static Direction highestFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        Direction best = null;
+        int bestY = y;
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() > bestY) {
+                bestY = neighbour.y();
+                best = side;
+            }
+        }
+        return best;
+    }
+
+    private static Direction equalFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, int y) {
+        for (Direction side : SIDES) {
+            RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ()));
+            if (neighbour != null && neighbour.y() == y) {
                 return side;
             }
         }
-        return Direction.SOUTH;
+        return null;
     }
 
-    private static RoofPlan.RidgeAxis ridgeAxis(RectInt bounds) {
-        return bounds.x1() - bounds.x0() >= bounds.z1() - bounds.z0()
-                ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
+    private static Direction outsideEaveFacing(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
+            RoofPlan.Column column, int wallTopY) {
+        Direction highest = highestFacing(cells, column, wallTopY);
+        return highest != null
+                ? highest : flatEaveFacing(footprint, column.x(), column.z());
     }
 
-    private static Direction[] axisSides(RoofPlan.RidgeAxis axis) {
-        return axis == RoofPlan.RidgeAxis.X
-                ? new Direction[] {Direction.WEST, Direction.EAST}
-                : new Direction[] {Direction.NORTH, Direction.SOUTH};
+    private static int clampToRect(int value, int low, int highExclusive) {
+        return Math.max(low, Math.min(value, highExclusive - 1));
     }
 
-    private static Direction slopeFacing(
-            RoofPlan.RidgeAxis axis, int perpendicular, int perpMin, int perpMax) {
-        int middle = (perpMin + perpMax - 1) / 2;
-        if (axis == RoofPlan.RidgeAxis.X) {
-            return perpendicular <= middle ? Direction.SOUTH : Direction.NORTH;
+    private static void retargetValleyFacings(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
+        List<RoofPlan.Column> valleys = new ArrayList<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            if (entry.getValue().role() == RoofPlan.Role.VALLEY) {
+                valleys.add(entry.getKey());
+            }
         }
-        return perpendicular <= middle ? Direction.EAST : Direction.WEST;
+        for (RoofPlan.Column column : valleys) {
+            RoofPlan.RoofCell valley = cells.get(column);
+            int highest = valley.y();
+            Direction facing = null;
+            for (Direction side : SIDES) {
+                RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                        column.x() + side.getStepX(),
+                        column.z() + side.getStepZ()));
+                if (neighbour != null && neighbour.y() > highest) {
+                    highest = neighbour.y();
+                    facing = side;
+                }
+            }
+            if (facing != null) {
+                cells.put(column, new RoofPlan.RoofCell(valley.y(),
+                        valley.role(), valley.owner(), facing));
+            }
+        }
     }
 
-    /** Facing from an outside eave cell toward the footprint it serves. */
-    static Direction inwardFacing(CellSet footprint, int x, int z) {
+    /**
+     * Two stairs at the same height whose steps face into each other leave a
+     * notch on the junction line. This happens where two equal-height pieces
+     * meet at an upper-floor projection: each piece climbs toward the other, so
+     * the seam is neither a ridge (backs meeting) nor a valley (feet meeting).
+     * Turn the first column away from the seam; the other side then faces a
+     * slope foot, which is the continuous valley form. Remove this pass if roof
+     * pieces are ever raised to a real ridge at equal-height junctions.
+     */
+    /**
+     * Direction from an eave cell toward the highest adjacent roof surface.
+     * Presence alone is not enough at a convex corner: both sides may touch the
+     * footprint, but only one continues higher toward a ridge. Flat cover only
+     * wins when no slope neighbour sits at the same height.
+     */
+    private static Direction eaveFacing(
+            int x, int z, CellSet footprint,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells) {
+        Direction best = highestNeighbourFacing(new RoofPlan.Column(x, z), cells,
+                Integer.MIN_VALUE);
+        return best != null ? best : eaveFacingPresence(x, z, footprint);
+    }
+
+    private static Direction highestNeighbourFacing(
+            RoofPlan.Column column,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, int minY) {
+        Direction best = null;
+        int bestY = Integer.MIN_VALUE;
+        boolean bestFlat = true;
+        for (Direction side : SIDES) {
+            RoofPlan.Column neighbour = new RoofPlan.Column(
+                    column.x() + side.getStepX(), column.z() + side.getStepZ());
+            RoofPlan.RoofCell cell = cells.get(neighbour);
+            if (cell == null || cell.role() == RoofPlan.Role.EAVE
+                    || cell.y() < minY) {
+                continue;
+            }
+            boolean flat = cell.role() == RoofPlan.Role.FLAT_COVER;
+            if (cell.y() > bestY || (cell.y() == bestY && bestFlat && !flat)) {
+                bestY = cell.y();
+                best = side;
+                bestFlat = flat;
+            }
+        }
+        return best;
+    }
+
+    /** Direction from an eave cell toward the roof it supports. */
+    private static Direction eaveFacingPresence(int x, int z, CellSet footprint) {
+        if (footprint.contains(x, z + 1)) {
+            return Direction.SOUTH;
+        }
+        if (footprint.contains(x, z - 1)) {
+            return Direction.NORTH;
+        }
+        if (footprint.contains(x + 1, z)) {
+            return Direction.EAST;
+        }
+        if (footprint.contains(x - 1, z)) {
+            return Direction.WEST;
+        }
+        return Direction.NORTH;
+    }
+
+    /**
+     * Facing for a flat-boundary eave stair. The ring cell is outside the
+     * footprint, so the stair's high side must point at the flat surface.
+     *
+     * <p>At a convex corner the ring cell only touches the footprint
+     * diagonally. The generic {@link #eaveFacing} fallback is NORTH there,
+     * which points away from the roof at three of the four corners; the
+     * diagonal checks pick an inward axis instead.</p>
+     */
+    static Direction flatEaveFacing(CellSet footprint, int x, int z) {
         if (footprint.contains(x, z + 1)) {
             return Direction.SOUTH;
         }
@@ -437,16 +852,152 @@ public final class RoofGenerator {
         if (footprint.contains(x - 1, z + 1) || footprint.contains(x - 1, z - 1)) {
             return Direction.WEST;
         }
-        return Direction.NORTH;
+        return eaveFacingPresence(x, z, footprint);
     }
 
     /**
-     * A gable face is every footprint column that touches the outside. The fill
-     * runs from the wall top to the column's own surface, so the wall closes
-     * exactly below the roof and no slot is left under an overhang.
+     * True when the eave only borders flat cover, so its stair must be a
+     * flat-eave stair rather than part of a slope. Any slope/valley/overhang
+     * within the eight neighbours means the eave serves a real roof and keeps
+     * the normal slope facing.
+     */
+    private static boolean flatOnlyBoundary(
+            RoofPlan.Column column, CellSet footprint,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells) {
+        boolean flat = false;
+        for (int dx = -EAVES; dx <= EAVES; dx++) {
+            for (int dz = -EAVES; dz <= EAVES; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                boolean diagonal = dx != 0 && dz != 0;
+                RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                        column.x() + dx, column.z() + dz));
+                if (neighbour == null) {
+                    continue;
+                }
+                switch (neighbour.role()) {
+                    case SLOPE, RIDGE, VALLEY -> {
+                        if (!diagonal) {
+                            return false;
+                        }
+                    }
+                    case FLAT_COVER -> flat = true;
+                    default -> {
+                        // A neighbouring overhang is a separate roof edge; it
+                        // does not turn this flat eave into a slope eave.
+                    }
+                }
+            }
+        }
+        return flat;
+    }
+
+    /**
+     * Places at most one centred window on each exterior gable end. The
+     * decision and the parity are derived from the root seed and the end's
+     * coordinates, so a rebuild with the same seed is identical.
+     */
+    private static List<RoofPlan.GableWindow> gableWindows(
+            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces, int baseY, long rootSeed) {
+        List<RoofPlan.GableWindow> windows = new ArrayList<>();
+        HashSet<RoofPlan.Column> used = new HashSet<>();
+        for (RoofPlan.Piece piece : pieces) {
+            RectInt rect = piece.rect();
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int perp0 = alongX ? rect.z0() : rect.x0();
+            int perp1 = alongX ? rect.z1() : rect.x1();
+            for (int end = 0; end < 2; end++) {
+                boolean low = end == 0;
+                int fixed = alongX
+                        ? (low ? rect.x0() : rect.x1() - 1)
+                        : (low ? rect.z0() : rect.z1() - 1);
+                int outside = low ? fixed - 1 : fixed + 1;
+                boolean exterior = true;
+                for (int v = perp0; v < perp1; v++) {
+                    int ox = alongX ? outside : v;
+                    int oz = alongX ? v : outside;
+                    if (footprint.contains(ox, oz)) {
+                        exterior = false;
+                        break;
+                    }
+                }
+                if (!exterior) {
+                    continue;
+                }
+                List<RoofPlan.Column> face = new ArrayList<>();
+                for (int v = perp0; v < perp1; v++) {
+                    int fx = alongX ? fixed : v;
+                    int fz = alongX ? v : fixed;
+                    if (!footprint.contains(fx, fz)) {
+                        continue;
+                    }
+                    RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(fx, fz));
+                    if (surface == null || surface.y() <= baseY) {
+                        continue;
+                    }
+                    face.add(new RoofPlan.Column(fx, fz));
+                }
+                if (face.size() < 3) {
+                    continue;
+                }
+                int width = face.size() % 2 == 0 ? 2 : 1;
+                int start = (face.size() - width) / 2;
+                if (start < 1 || start + width > face.size() - 1) {
+                    continue;
+                }
+                int fromY = gableWindowFromY(baseY, face.size());
+                boolean fits = true;
+                for (int i = start; i < start + width; i++) {
+                    RoofPlan.RoofCell surface = cells.get(face.get(i));
+                    // One full gable row above the pane and one below it: the
+                    // window may not touch the ridge/upper slope or the wall top.
+                    if (surface == null || surface.y() < fromY + 3) {
+                        fits = false;
+                        break;
+                    }
+                }
+                if (!fits) {
+                    continue;
+                }
+                List<RoofPlan.Column> windowCells = face.subList(start, start + width);
+                if (windowCells.stream().anyMatch(used::contains)) {
+                    continue;
+                }
+                long decision = SeedResolver.derive(rootSeed,
+                        "roof.gable.window." + piece.ridgeAxis() + "." + fixed
+                                + "." + perp0 + "." + perp1);
+                if (Long.remainderUnsigned(decision, 100L) >= 55L) {
+                    continue;
+                }
+                windows.add(new RoofPlan.GableWindow(
+                        windowCells, fromY, 2, piece.ridgeAxis()));
+                used.addAll(windowCells);
+            }
+        }
+        return windows;
+    }
+
+    /**
+     * Keep the pane at least one row above the eave. Large faces need two rows
+     * of clearance so the sill does not touch the wall top; the caller still
+     * skips the window when the two-row opening does not fit.
+     */
+    static int gableWindowFromY(int baseY, int faceSize) {
+        // baseY itself is the first roof row; baseY+1 would touch the slope foot.
+        return baseY + (faceSize >= 8 ? 3 : 2);
+    }
+
+    /**
+     * A gable face is every footprint column that touches the outside. Deriving
+     * the face from piece ends leaves concave notches and diagonal corners open,
+     * and starting above the wall top leaves a one-row slot under the eave.
+     * The final height field is the only authority for the filling top.
      */
     private static List<RoofPlan.GableFill> gableFills(
-            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells, int wallTopY) {
+            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces, int wallTopY) {
         TreeMap<RoofPlan.Column, Integer> tops = new TreeMap<>();
         for (CellSet.Cell cell : footprint) {
             boolean edge = false;
@@ -462,109 +1013,260 @@ public final class RoofGenerator {
             if (!edge) {
                 continue;
             }
-            RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(cell.x(), cell.z()));
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.RoofCell surface = cells.get(column);
             if (surface == null || surface.y() <= wallTopY) {
                 continue;
             }
-            tops.put(new RoofPlan.Column(cell.x(), cell.z()), surface.y() - 1);
+            tops.put(column, surface.y() - 1);
+        }
+        // An interior end is a visible gable face where a lower wing meets the
+        // main roof. The boundary scan cannot see it because the outward cell is
+        // still footprint. It fills to its own surface too; clamping it to the
+        // lower neighbour is exactly the missing top row the face showed.
+        for (RoofPlan.Piece piece : pieces) {
+            RectInt rect = piece.rect();
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int perp0 = alongX ? rect.z0() : rect.x0();
+            int perp1 = alongX ? rect.z1() : rect.x1();
+            for (int end = 0; end < 2; end++) {
+                int fixed = alongX
+                        ? (end == 0 ? rect.x0() : rect.x1() - 1)
+                        : (end == 0 ? rect.z0() : rect.z1() - 1);
+                int outside = end == 0 ? fixed - 1 : fixed + 1;
+                for (int v = perp0; v < perp1; v++) {
+                    int fixedX = alongX ? fixed : v;
+                    int fixedZ = alongX ? v : fixed;
+                    int outsideX = alongX ? outside : v;
+                    int outsideZ = alongX ? v : outside;
+                    if (!footprint.contains(fixedX, fixedZ)
+                            || !footprint.contains(outsideX, outsideZ)) {
+                        continue;
+                    }
+                    RoofPlan.RoofCell surface = cells.get(
+                            new RoofPlan.Column(fixedX, fixedZ));
+                    if (surface == null || surface.y() <= wallTopY) {
+                        continue;
+                    }
+                    tops.merge(new RoofPlan.Column(fixedX, fixedZ),
+                            surface.y() - 1, Math::max);
+                }
+            }
         }
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : tops.entrySet()) {
-            fills.add(new RoofPlan.GableFill(entry.getKey(), wallTopY, entry.getValue()));
+            fills.add(new RoofPlan.GableFill(
+                    entry.getKey(), wallTopY, entry.getValue()));
         }
         return fills;
     }
 
-    /**
-     * Places at most one centred window on each exterior gable end. The
-     * decision and the parity are derived from the root seed and the end's
-     * coordinates, so a rebuild with the same seed is identical.
-     */
-    private static List<RoofPlan.GableWindow> gableWindows(
-            CellSet footprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            RectInt bounds, RoofPlan.RidgeAxis axis, int baseY, long rootSeed) {
-        List<RoofPlan.GableWindow> windows = new ArrayList<>();
-        HashSet<RoofPlan.Column> used = new HashSet<>();
-        boolean alongX = axis == RoofPlan.RidgeAxis.X;
-        int perp0 = alongX ? bounds.z0() : bounds.x0();
-        int perp1 = alongX ? bounds.z1() : bounds.x1();
-        for (int end = 0; end < 2; end++) {
-            boolean low = end == 0;
-            int fixed = alongX
-                    ? (low ? bounds.x0() : bounds.x1() - 1)
-                    : (low ? bounds.z0() : bounds.z1() - 1);
-            int outside = low ? fixed - 1 : fixed + 1;
-            boolean exterior = true;
-            for (int v = perp0; v < perp1; v++) {
-                int ox = alongX ? outside : v;
-                int oz = alongX ? v : outside;
-                if (footprint.contains(ox, oz)) {
-                    exterior = false;
-                    break;
-                }
-            }
-            if (!exterior) {
-                continue;
-            }
-            List<RoofPlan.Column> face = new ArrayList<>();
-            for (int v = perp0; v < perp1; v++) {
-                int fx = alongX ? fixed : v;
-                int fz = alongX ? v : fixed;
-                if (!footprint.contains(fx, fz)) {
-                    continue;
-                }
-                RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(fx, fz));
-                if (surface == null || surface.y() <= baseY) {
-                    continue;
-                }
-                face.add(new RoofPlan.Column(fx, fz));
-            }
-            if (face.size() < 3) {
-                continue;
-            }
-            int width = face.size() % 2 == 0 ? 2 : 1;
-            int start = (face.size() - width) / 2;
-            if (start < 1 || start + width > face.size() - 1) {
-                continue;
-            }
-            int fromY = gableWindowFromY(baseY, face.size());
-            boolean fits = true;
-            for (int i = start; i < start + width; i++) {
-                RoofPlan.RoofCell surface = cells.get(face.get(i));
-                if (surface == null || surface.y() < fromY + 3) {
-                    fits = false;
-                    break;
-                }
-            }
-            if (!fits) {
-                continue;
-            }
-            List<RoofPlan.Column> windowCells = face.subList(start, start + width);
-            if (windowCells.stream().anyMatch(used::contains)) {
-                continue;
-            }
-            long decision = SeedResolver.derive(rootSeed,
-                    "roof.gable.window." + axis + "." + fixed + "." + perp0 + "." + perp1);
-            if (Long.remainderUnsigned(decision, 100L) >= 55L) {
-                continue;
-            }
-            windows.add(new RoofPlan.GableWindow(windowCells, fromY, 2, axis));
-            used.addAll(windowCells);
+    private static RoofPlan.Piece wing(
+            RectInt rect, RoofPlan.Piece main, int baseY) {
+        RoofPlan.RidgeAxis axis = directionTo(main.rect(), rect);
+        RoofPlan.Piece wing = piece(rect, axis, RoofPlan.PieceRole.WING, baseY,
+                slopeDomain(rect, axis));
+        if (wing.ridgeY() > main.ridgeY() - 1) {
+            return null;
         }
-        return windows;
+        CellSet extension = extensionIntoMain(wing, main);
+        return piece(rect, axis, RoofPlan.PieceRole.WING, baseY,
+                wing.domain().union(extension));
     }
 
-    /**
-     * Keep the pane at least one row above the eave. Large faces need two rows
-     * of clearance so the sill does not touch the wall top; the caller still
-     * skips the window when the two-row opening does not fit.
-     */
-    static int gableWindowFromY(int baseY, int faceSize) {
-        return baseY + (faceSize >= 8 ? 3 : 2);
+    /** Ridge axis points from the wing toward the main rectangle. */
+    private static RoofPlan.RidgeAxis directionTo(RectInt main, RectInt wing) {
+        double mainX = (main.x0() + main.x1() - 1) / 2.0;
+        double mainZ = (main.z0() + main.z1() - 1) / 2.0;
+        double wingX = (wing.x0() + wing.x1() - 1) / 2.0;
+        double wingZ = (wing.z0() + wing.z1() - 1) / 2.0;
+        return Math.abs(mainX - wingX) >= Math.abs(mainZ - wingZ)
+                ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
     }
 
-    private static RoofPlan empty(CellSet footprint, int wallTopY) {
-        return new RoofPlan(footprint, wallTopY, Map.of(), Map.of(),
-                CellSet.of(), CellSet.of(), List.of(), List.of());
+    private static RoofPlan.Piece piece(
+            RectInt rect, RoofPlan.RidgeAxis axis, RoofPlan.PieceRole role,
+            int baseY, CellSet domain) {
+        int v0 = axis == RoofPlan.RidgeAxis.X ? rect.z0() : rect.x0();
+        int v1 = axis == RoofPlan.RidgeAxis.X ? rect.z1() : rect.x1();
+        double ridgeLine = v0 + (v1 - v0 - 1) / 2.0;
+        double halfSpan = (v1 - v0 - 1) / 2.0;
+        return new RoofPlan.Piece(rect, axis, ridgeLine, halfSpan, baseY, PITCH, role, domain);
     }
-}
+
+    private static CellSet extensionIntoMain(RoofPlan.Piece wing, RoofPlan.Piece main) {
+        RectInt wingRect = wing.rect();
+        RectInt mainRect = main.rect();
+        boolean alongX = wing.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        int wingAlong0 = alongX ? wingRect.x0() : wingRect.z0();
+        int wingAlong1 = alongX ? wingRect.x1() : wingRect.z1();
+        int wingPerp0 = alongX ? wingRect.z0() : wingRect.x0();
+        int wingPerp1 = alongX ? wingRect.z1() : wingRect.x1();
+        int mainAlong0 = alongX ? mainRect.x0() : mainRect.z0();
+        int mainAlong1 = alongX ? mainRect.x1() : mainRect.z1();
+        int mainPerp0 = alongX ? mainRect.z0() : mainRect.x0();
+        int mainPerp1 = alongX ? mainRect.z1() : mainRect.x1();
+        int perp0 = Math.max(wingPerp0, mainPerp0);
+        int perp1 = Math.min(wingPerp1, mainPerp1);
+        if (perp0 >= perp1) {
+            return CellSet.of();
+        }
+
+        double wingCentre = (wingAlong0 + wingAlong1 - 1) / 2.0;
+        int extension0;
+        int extension1;
+        if (wingCentre < main.ridgeLine()) {
+            extension0 = wingAlong1;
+            extension1 = Math.min(mainAlong1, (int) Math.floor(main.ridgeLine()) + 1);
+        } else {
+            extension0 = Math.max(mainAlong0, (int) Math.ceil(main.ridgeLine()));
+            extension1 = wingAlong0;
+        }
+        if (extension0 >= extension1) {
+            return CellSet.of();
+        }
+        RectInt extension = alongX
+                ? new RectInt(extension0, extension1, perp0, perp1)
+                : new RectInt(perp0, perp1, extension0, extension1);
+        return CellSet.of(extension);
+    }
+
+    private static CellSet slopeDomain(RectInt rect, RoofPlan.RidgeAxis axis) {
+        CellSet.Builder builder = CellSet.builder();
+        builder.add(rect);
+        if (axis == RoofPlan.RidgeAxis.X) {
+            builder.add(new RectInt(rect.x0(), rect.x1(), rect.z0() - EAVES, rect.z0()));
+            builder.add(new RectInt(rect.x0(), rect.x1(), rect.z1(), rect.z1() + EAVES));
+        } else {
+            builder.add(new RectInt(rect.x0() - EAVES, rect.x0(), rect.z0(), rect.z1()));
+            builder.add(new RectInt(rect.x1(), rect.x1() + EAVES, rect.z0(), rect.z1()));
+        }
+        return builder.build();
+    }
+
+    private static boolean adjacent(RectInt rect, List<RoofPlan.Piece> pieces) {
+        for (RoofPlan.Piece piece : pieces) {
+            if (rect.expand(1).intersects(piece.rect())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static CellSet clean(CellSet raw) {
+        RectInt scan = raw.bounds().orElseThrow().expand(EAVES);
+        CellSet current = raw;
+        for (int pass = 0; pass < 2; pass++) {
+            CellSet.Builder filled = CellSet.builder();
+            for (int z = scan.z0(); z < scan.z1(); z++) {
+                for (int x = scan.x0(); x < scan.x1(); x++) {
+                    if (!current.contains(x, z) && neighbours(current, x, z) >= 3) {
+                        filled.add(new RectInt(x, x + 1, z, z + 1));
+                    }
+                }
+            }
+            current = current.union(filled.build());
+
+            CellSet.Builder removed = CellSet.builder();
+            for (CellSet.Cell cell : current) {
+                if (neighbours(current, cell.x(), cell.z()) <= 1) {
+                    removed.add(new RectInt(cell.x(), cell.x() + 1,
+                            cell.z(), cell.z() + 1));
+                }
+            }
+            current = current.difference(removed.build());
+        }
+        return current;
+    }
+
+    private static int neighbours(CellSet cells, int x, int z) {
+        int count = 0;
+        for (Direction side : SIDES) {
+            if (cells.contains(x + side.getStepX(), z + side.getStepZ())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static List<RectInt> decompose(CellSet clean, int limit) {
+        CellSet remaining = clean;
+        List<RectInt> rectangles = new ArrayList<>();
+        while (rectangles.size() < limit) {
+            RectInt rectangle = maximalRectangle(remaining);
+            if (rectangle == null) {
+                break;
+            }
+            rectangles.add(rectangle);
+            remaining = remaining.difference(CellSet.of(rectangle));
+        }
+        return Collections.unmodifiableList(rectangles);
+    }
+
+    private static RectInt maximalRectangle(CellSet cells) {
+        RectInt bounds = cells.bounds().orElse(null);
+        if (bounds == null) {
+            return null;
+        }
+        int width = bounds.width();
+        int[] heights = new int[width];
+        RectInt best = null;
+        int[] stack = new int[width + 1];
+        for (int z = bounds.z0(); z < bounds.z1(); z++) {
+            for (int i = 0; i < width; i++) {
+                int x = bounds.x0() + i;
+                heights[i] = cells.contains(x, z) ? heights[i] + 1 : 0;
+            }
+            int top = 0;
+            for (int i = 0; i <= width; i++) {
+                int height = i == width ? 0 : heights[i];
+                while (top > 0 && heights[stack[top - 1]] > height) {
+                    int popped = heights[stack[--top]];
+                    int left = top == 0 ? 0 : stack[top - 1] + 1;
+                    RectInt candidate = new RectInt(bounds.x0() + left,
+                            bounds.x0() + i, z - popped + 1, z + 1);
+                    if (better(candidate, best)) {
+                        best = candidate;
+                    }
+                }
+                stack[top++] = i;
+            }
+        }
+        return best;
+    }
+
+    private static boolean better(RectInt candidate, RectInt best) {
+        if (best == null) {
+            return true;
+        }
+        int byArea = Integer.compare(candidate.area(), best.area());
+        if (byArea != 0) {
+            return byArea > 0;
+        }
+        int byShort = Integer.compare(shortSide(candidate), shortSide(best));
+        if (byShort != 0) {
+            return byShort > 0;
+        }
+        int byLong = Integer.compare(longSide(candidate), longSide(best));
+        if (byLong != 0) {
+            return byLong > 0;
+        }
+        if (candidate.x0() != best.x0()) {
+            return candidate.x0() < best.x0();
+        }
+        return candidate.z0() < best.z0();
+    }
+
+    private static int shortSide(RectInt rect) {
+        return Math.min(rect.width(), rect.height());
+    }
+
+    private static int longSide(RectInt rect) {
+        return Math.max(rect.width(), rect.height());
+    }
+
+    private static RoofPlan.RidgeAxis longAxis(RectInt rect) {
+        return rect.width() >= rect.height() ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
+    }
+
+    }

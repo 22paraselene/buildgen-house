@@ -1,5 +1,12 @@
 # 改动记录
 
+- 2026-12-05 · 预览器可验收分辨率（t754）：状态=已完成（仅测试辅助，未实机）。
+  目标：在 t753 渲染器上提升到 6px/格顶视/等轴测、4px/格前视/侧视；新增 roof-top、roof-iso、cutaway、cutaway-front、cutaway-top，共 9 张图；不改生产屋顶/房间/2F/窗/命令。
+  范围：`mod/src/test/java/com/buildgen/preview/PlanPreviewRenderer.java`、`PlanPreviewTest.java`、本记录。
+  影响面：只跑 `PlanPreviewTest`；PNG 输出到 `mod/build/preview/seed-3`、`seed-12`，不提交。
+  结果：`top.png`/`iso.png` 用 6px/格，`front.png`/`side.png` 用 4px/格；`roof-top.png`/`roof-iso.png` 只保留精确 `roof`、`roof.lower`、`roof.upper` owner 的屋顶层；`cutaway.png` 按负 forward 近半切墙/屋顶/门/玻璃/栏杆，保留地板/楼梯/半砖/deck。每图带 seed、视角、比例标签和 7 色 legend。
+  验证：`./gradlew.bat test --tests com.buildgen.preview.PlanPreviewTest` BUILD SUCCESSFUL（1 test，0 失败）；9 张图均存在、尺寸 >0、paintedPixels >0。seed 3 PNG 尺寸 top 312×250、front 312×152、side 312×152、iso 312×304、roof-top 312×250、roof-iso 312×232、cutaway 312×283、cutaway-front 312×152、cutaway-top 312×244；seed 12 top 312×250、front 312×156、side 312×156、iso 312×292、roof-top 312×238、roof-iso 312×259、cutaway 312×280、cutaway-front 312×152、cutaway-top 312×250。未跑全量、未实机。渲染器无纹理/光照/方块模型/环境光遮蔽，仅用 block id 与 stairs/slab 的 facing/half 明暗，不能替代客户端截图。本批未提交。
+
 - 2026-12-05 · 恢复 t751 三角/多坡屋顶并修 5 类接缝/檐口缺陷（t750/t755）：状态=已完成（未实机）。
   目标：撤销 t754 的单 gable 缓坡设计（用户实机判定为改设计，不接受），以 `561d6ed`（t751）的 piece/valley/山墙拓扑为设计基准恢复三角/多坡外观；只修 bug，不改屋顶类型、坡面数量、山墙设计，不动 1F 房间、2F 125%、窗、楼梯主体。
   要修：① 多片接缝补实，不允许靠 1 格 `GABLE_OVERHANG` 鳍衔接；② 檐口高度跟随实际坡面而非固定 `wallTopY`，檐只正交、不悬空、不入墙；③ 删 `FLAT_COVER` 沉坑回退，缺列用屋面补齐；④ 露台 deck 洞补 eave/洞内檐，deck 周边不漏缝；⑤ 窄条 stair edge、2x2 西侧檐缺失、凸角檐朝向、SHA 断言、GABLE/RIDGE_OVERHANG 断言五项逐项修。

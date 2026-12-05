@@ -4,6 +4,10 @@ import com.buildgen.plan.BlockIntent;
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.HousePlan;
 import com.buildgen.plan.LocalPos;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,23 +31,32 @@ import javax.imageio.ImageIO;
  * identical states are deduplicated, and an equal-priority conflict is an
  * error. It never writes to a level and never calls production placement.</p>
  *
- * <p>One block is {@value #PIXELS_PER_BLOCK} pixels in every view. The renderer
- * shows block ids and stair/slab facing shades only; it has no textures,
- * lighting model, block model geometry, or ambient occlusion, so it is a
- * geometry check rather than a client screenshot.</p>
+ * <p>This is a geometry check rather than a client screenshot: it shows block
+ * ids, stairs/slab facing, and transparency; it has no textures, lighting
+ * model, block model geometry, or ambient occlusion. Different scales are used
+ * per view so that roof edges, deck undersides, and window columns can be
+ * inspected offline.</p>
  */
 public final class PlanPreviewRenderer {
-    /** One block edge in every orthographic view and one iso axis step. */
-    public static final int PIXELS_PER_BLOCK = 2;
-    private static final int MARGIN = 2;
+    /** One block edge in the top and isometric views. */
+    public static final int TOP_SCALE = 6;
+    /** One block edge in the isometric cutaway views. */
+    public static final int ISO_SCALE = 6;
+    /** One block edge in the front and side views. */
+    public static final int SIDE_SCALE = 4;
+
+    private static final int MARGIN = 8;
+    private static final int HEADER = 26;
+    private static final int LEGEND_HEIGHT = 38;
     private static final int BACKGROUND = 0xFFF5F5F2;
     private static final int GLASS = 0x99A8D8E8;
+    private static final int GLASS_OPAQUE = 0xFF7FA8C8;
 
     private PlanPreviewRenderer() {
     }
 
     /** One written PNG. */
-    public record PreviewImage(String name, Path path, int width, int height) {
+    public record PreviewImage(String name, Path path, int width, int height, int paintedPixels) {
     }
 
     /** Summary of one render call. */
@@ -59,8 +72,7 @@ public final class PlanPreviewRenderer {
     }
 
     /**
-     * Resolves the plan's local intents and writes {@code top.png},
-     * {@code front.png}, {@code side.png} and {@code iso.png} into
+     * Resolves the plan's local intents and writes the nine preview PNGs into
      * {@code outputDir}.
      */
     public static PreviewResult render(HousePlan plan, Path outputDir) throws IOException {
@@ -74,16 +86,44 @@ public final class PlanPreviewRenderer {
             throw new IllegalStateException("plan has no non-air block intents");
         }
 
-        Bounds bounds = Bounds.of(resolved);
+        List<BlockIntent> roof = resolved.stream()
+                .filter(PlanPreviewRenderer::isRoofLayer)
+                .toList();
+        if (roof.isEmpty()) {
+            throw new IllegalStateException("plan has no roof layer");
+        }
+
+        List<BlockIntent> cutaway = cutaway(resolved);
+        if (cutaway.isEmpty()) {
+            throw new IllegalStateException("plan has no cutaway blocks");
+        }
+
         Files.createDirectories(outputDir);
+        long seed = plan.resolvedSeed();
 
-        List<PreviewImage> images = new ArrayList<>(4);
-        images.add(write(outputDir, "top.png", renderTop(resolved, bounds)));
-        images.add(write(outputDir, "front.png", renderFront(resolved, bounds)));
-        images.add(write(outputDir, "side.png", renderSide(resolved, bounds)));
-        images.add(write(outputDir, "iso.png", renderIso(resolved)));
+        List<PreviewImage> images = new ArrayList<>(9);
+        images.add(write(outputDir, "top.png",
+                renderTop(resolved, TOP_SCALE, "top", seed)));
+        images.add(write(outputDir, "front.png",
+                renderFront(resolved, SIDE_SCALE, "front", seed)));
+        images.add(write(outputDir, "side.png",
+                renderSide(resolved, SIDE_SCALE, "side", seed)));
+        images.add(write(outputDir, "iso.png",
+                renderIso(resolved, ISO_SCALE, "iso", seed)));
 
-        return new PreviewResult(plan.resolvedSeed(), resolved.size(), histogram(resolved), images);
+        images.add(write(outputDir, "roof-top.png",
+                renderTop(roof, TOP_SCALE, "roof-top", seed)));
+        images.add(write(outputDir, "roof-iso.png",
+                renderIso(roof, ISO_SCALE, "roof-iso", seed)));
+
+        images.add(write(outputDir, "cutaway.png",
+                renderIso(cutaway, ISO_SCALE, "cutaway", seed)));
+        images.add(write(outputDir, "cutaway-front.png",
+                renderFront(cutaway, SIDE_SCALE, "cutaway-front", seed)));
+        images.add(write(outputDir, "cutaway-top.png",
+                renderTop(cutaway, TOP_SCALE, "cutaway-top", seed)));
+
+        return new PreviewResult(seed, resolved.size(), histogram(resolved), images);
     }
 
     /**
@@ -115,9 +155,16 @@ public final class PlanPreviewRenderer {
         return List.copyOf(byPosition.values());
     }
 
-    private static BufferedImage renderTop(List<BlockIntent> blocks, Bounds bounds) {
-        int width = bounds.widthX() * PIXELS_PER_BLOCK;
-        int height = bounds.widthZ() * PIXELS_PER_BLOCK;
+    /** Orthographic top view at {@code scale} pixels per block. */
+    private static BufferedImage renderTop(
+            List<BlockIntent> blocks, int scale, String view, long seed) {
+        Bounds bounds = Bounds.of(blocks);
+        int contentW = bounds.widthX() * scale;
+        int contentH = bounds.widthZ() * scale;
+        int width = imageWidth(contentW);
+        int height = imageHeight(contentH);
+        int contentX = (width - contentW) / 2;
+        int contentY = HEADER + MARGIN;
         int[] pixels = canvas(width, height);
 
         blocks.stream()
@@ -125,17 +172,24 @@ public final class PlanPreviewRenderer {
                         .thenComparingInt(intent -> intent.pos().right())
                         .thenComparingInt(intent -> intent.pos().forward()))
                 .forEach(intent -> {
-                    int x = (intent.pos().right() - bounds.minX()) * PIXELS_PER_BLOCK;
-                    int z = (intent.pos().forward() - bounds.minZ()) * PIXELS_PER_BLOCK;
-                    fillCell(pixels, width, x, z, color(intent.state()));
+                    int x = contentX + (intent.pos().right() - bounds.minX()) * scale;
+                    int y = contentY + (intent.pos().forward() - bounds.minZ()) * scale;
+                    fillCell(pixels, width, height, x, y, scale, color(intent.state()));
                 });
-        return image(pixels, width, height);
+        return finish(pixels, width, height,
+                title(seed, view, scale, blocks.size()), contentW, contentH);
     }
 
-    /** Looks at the entrance side: the camera sits at negative forward. */
-    private static BufferedImage renderFront(List<BlockIntent> blocks, Bounds bounds) {
-        int width = bounds.widthX() * PIXELS_PER_BLOCK;
-        int height = bounds.widthY() * PIXELS_PER_BLOCK;
+    /** Orthographic view from the entrance side at {@code scale} pixels per block. */
+    private static BufferedImage renderFront(
+            List<BlockIntent> blocks, int scale, String view, long seed) {
+        Bounds bounds = Bounds.of(blocks);
+        int contentW = bounds.widthX() * scale;
+        int contentH = bounds.widthY() * scale;
+        int width = imageWidth(contentW);
+        int height = imageHeight(contentH);
+        int contentX = (width - contentW) / 2;
+        int contentY = HEADER + MARGIN;
         int[] pixels = canvas(width, height);
 
         blocks.stream()
@@ -143,17 +197,24 @@ public final class PlanPreviewRenderer {
                         .thenComparingInt(intent -> intent.pos().right())
                         .thenComparingInt(intent -> intent.pos().y()))
                 .forEach(intent -> {
-                    int x = (intent.pos().right() - bounds.minX()) * PIXELS_PER_BLOCK;
-                    int y = (bounds.maxY() - intent.pos().y()) * PIXELS_PER_BLOCK;
-                    fillCell(pixels, width, x, y, color(intent.state()));
+                    int x = contentX + (intent.pos().right() - bounds.minX()) * scale;
+                    int y = contentY + (bounds.maxY() - intent.pos().y()) * scale;
+                    fillCell(pixels, width, height, x, y, scale, color(intent.state()));
                 });
-        return image(pixels, width, height);
+        return finish(pixels, width, height,
+                title(seed, view, scale, blocks.size()), contentW, contentH);
     }
 
-    /** Looks at the right side: the camera sits at positive right. */
-    private static BufferedImage renderSide(List<BlockIntent> blocks, Bounds bounds) {
-        int width = bounds.widthZ() * PIXELS_PER_BLOCK;
-        int height = bounds.widthY() * PIXELS_PER_BLOCK;
+    /** Orthographic view from the positive-right side at {@code scale} pixels per block. */
+    private static BufferedImage renderSide(
+            List<BlockIntent> blocks, int scale, String view, long seed) {
+        Bounds bounds = Bounds.of(blocks);
+        int contentW = bounds.widthZ() * scale;
+        int contentH = bounds.widthY() * scale;
+        int width = imageWidth(contentW);
+        int height = imageHeight(contentH);
+        int contentX = (width - contentW) / 2;
+        int contentY = HEADER + MARGIN;
         int[] pixels = canvas(width, height);
 
         blocks.stream()
@@ -161,73 +222,91 @@ public final class PlanPreviewRenderer {
                         .thenComparingInt(intent -> intent.pos().forward())
                         .thenComparingInt(intent -> intent.pos().y()))
                 .forEach(intent -> {
-                    int x = (intent.pos().forward() - bounds.minZ()) * PIXELS_PER_BLOCK;
-                    int y = (bounds.maxY() - intent.pos().y()) * PIXELS_PER_BLOCK;
-                    fillCell(pixels, width, x, y, color(intent.state()));
+                    int x = contentX + (intent.pos().forward() - bounds.minZ()) * scale;
+                    int y = contentY + (bounds.maxY() - intent.pos().y()) * scale;
+                    fillCell(pixels, width, height, x, y, scale, color(intent.state()));
                 });
-        return image(pixels, width, height);
+        return finish(pixels, width, height,
+                title(seed, view, scale, blocks.size()), contentW, contentH);
     }
 
     /**
      * A simple 2:1 isometric view from the negative-right, negative-forward,
      * positive-height corner. Cubes are painted far to near with three visible
-     * faces; no block model, texture, lighting, or ambient occlusion is used.
+     * faces; no textures, lighting, or ambient occlusion are used.
      */
-    private static BufferedImage renderIso(List<BlockIntent> blocks) {
+    private static BufferedImage renderIso(
+            List<BlockIntent> blocks, int scale, String view, long seed) {
         int minSx = Integer.MAX_VALUE;
         int maxSx = Integer.MIN_VALUE;
         int minSy = Integer.MAX_VALUE;
         int maxSy = Integer.MIN_VALUE;
         for (BlockIntent intent : blocks) {
-            int sx = isoX(intent.pos());
-            int sy = isoY(intent.pos());
-            minSx = Math.min(minSx, sx - PIXELS_PER_BLOCK);
-            maxSx = Math.max(maxSx, sx + PIXELS_PER_BLOCK);
-            minSy = Math.min(minSy, sy - PIXELS_PER_BLOCK / 2);
-            maxSy = Math.max(maxSy, sy + 3 * PIXELS_PER_BLOCK / 2);
+            int sx = isoX(intent.pos(), scale);
+            int sy = isoY(intent.pos(), scale);
+            minSx = Math.min(minSx, sx - scale);
+            maxSx = Math.max(maxSx, sx + scale);
+            minSy = Math.min(minSy, sy - scale);
+            maxSy = Math.max(maxSy, sy + scale * 2);
         }
 
-        int offsetX = MARGIN - minSx;
-        int offsetY = MARGIN - minSy;
-        int width = maxSx - minSx + 1 + 2 * MARGIN;
-        int height = maxSy - minSy + 1 + 2 * MARGIN;
+        int contentW = maxSx - minSx;
+        int contentH = maxSy - minSy;
+        int width = imageWidth(contentW);
+        int height = imageHeight(contentH);
+        int offsetX = (width - contentW) / 2 - minSx;
+        int offsetY = HEADER + MARGIN - minSy;
         int[] pixels = canvas(width, height);
-        int px = PIXELS_PER_BLOCK;
 
         blocks.stream()
-                .sorted(Comparator.comparingInt((BlockIntent intent) -> -isoDepth(intent.pos()))
-                        .thenComparingInt(intent -> intent.pos().y()))
+                .sorted(Comparator.comparingInt((BlockIntent intent) -> intent.pos().y())
+                        .thenComparingInt(intent -> -isoDepth(intent.pos())))
                 .forEach(intent -> {
-                    int sx = isoX(intent.pos()) + offsetX;
-                    int sy = isoY(intent.pos()) + offsetY;
+                    int sx = isoX(intent.pos(), scale) + offsetX;
+                    int sy = isoY(intent.pos(), scale) + offsetY;
                     int base = color(intent.state());
-                    int top = shade(base, 1.18);
-                    int left = shade(base, 0.66);
-                    int right = shade(base, 0.88);
+                    if (base == 0) {
+                        return;
+                    }
+                    int top = shade(base, 1.15);
+                    int left = shade(base, 0.72);
+                    int right = shade(base, 0.90);
 
                     fillPolygon(pixels, width, height,
-                            new int[] {sx - px, sx, sx, sx - px},
-                            new int[] {sy, sy + px / 2, sy + 3 * px / 2, sy + px},
+                            new int[] {sx - scale, sx, sx, sx - scale},
+                            new int[] {sy, sy + scale / 2, sy + 3 * scale / 2, sy + scale},
                             left);
                     fillPolygon(pixels, width, height,
-                            new int[] {sx, sx + px, sx + px, sx},
-                            new int[] {sy - px / 2, sy, sy + px, sy + px / 2},
+                            new int[] {sx, sx + scale, sx + scale, sx},
+                            new int[] {sy - scale / 2, sy, sy + scale, sy + scale / 2},
                             right);
                     fillPolygon(pixels, width, height,
-                            new int[] {sx, sx + px, sx, sx - px},
-                            new int[] {sy - px / 2, sy, sy + px / 2, sy},
+                            new int[] {sx, sx + scale, sx, sx - scale},
+                            new int[] {sy - scale / 2, sy, sy + scale / 2, sy},
                             top);
                 });
-        return image(pixels, width, height);
+        return finish(pixels, width, height,
+                title(seed, view, scale, blocks.size()), contentW, contentH);
     }
 
-    private static int isoX(LocalPos pos) {
-        return (pos.right() - pos.forward()) * PIXELS_PER_BLOCK;
+    private static int imageWidth(int contentW) {
+        return Math.max(contentW + 2 * MARGIN, 4 * 74 + 2 * MARGIN);
     }
 
-    private static int isoY(LocalPos pos) {
-        return (pos.right() + pos.forward()) * (PIXELS_PER_BLOCK / 2)
-                - pos.y() * PIXELS_PER_BLOCK;
+    private static int imageHeight(int contentH) {
+        return HEADER + MARGIN + contentH + 8 + LEGEND_HEIGHT + MARGIN;
+    }
+
+    private static String title(long seed, String view, int scale, int painted) {
+        return "seed=" + seed + " " + view + " " + scale + "px/block non-air=" + painted;
+    }
+
+    private static int isoX(LocalPos pos, int scale) {
+        return (pos.right() - pos.forward()) * scale;
+    }
+
+    private static int isoY(LocalPos pos, int scale) {
+        return (pos.right() + pos.forward()) * (scale / 2) - pos.y() * scale;
     }
 
     private static int isoDepth(LocalPos pos) {
@@ -240,10 +319,21 @@ public final class PlanPreviewRenderer {
         if (!ImageIO.write(image, "png", path.toFile())) {
             throw new IOException("no PNG image writer for " + path);
         }
-        return new PreviewImage(name, path, image.getWidth(), image.getHeight());
+        return new PreviewImage(name, path, image.getWidth(), image.getHeight(), countPainted(image));
     }
 
-    
+    /** Counts pixels changed from the flat canvas background, including the legend. */
+    private static int countPainted(BufferedImage image) {
+        int painted = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) != BACKGROUND) {
+                    painted++;
+                }
+            }
+        }
+        return painted;
+    }
 
     private static int[] canvas(int width, int height) {
         if (width <= 0 || height <= 0) {
@@ -260,11 +350,66 @@ public final class PlanPreviewRenderer {
         return image;
     }
 
-    /** A 2x2 block cell, or one block-sized strip in the iso projection. */
-    private static void fillCell(int[] pixels, int width, int x0, int y0, int argb) {
-        int height = pixels.length / width;
-        for (int dy = 0; dy < PIXELS_PER_BLOCK; dy++) {
-            for (int dx = 0; dx < PIXELS_PER_BLOCK; dx++) {
+    private static BufferedImage finish(
+            int[] pixels, int width, int height, String title,
+            int contentW, int contentH) {
+        BufferedImage image = image(pixels, width, height);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            int contentX = (width - contentW) / 2;
+            graphics.setColor(new Color(0x60A0A0A0, true));
+            graphics.drawRect(contentX - 1, HEADER + MARGIN - 1,
+                    contentW + 1, contentH + 1);
+            graphics.setFont(new Font("Dialog", Font.BOLD, 12));
+            graphics.setColor(new Color(0xFF202020));
+            graphics.drawString(title, MARGIN, 17);
+            drawLegend(graphics, width, height);
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+
+    private static void drawLegend(Graphics2D graphics, int width, int height) {
+        String[] labels = {"屋顶", "墙", "楼梯", "半砖", "玻璃", "门", "栏杆"};
+        int[] colors = {
+            0xFF6B4636,
+            0xFFB08050,
+            0xFFC58A4A,
+            0xFFD0A06A,
+            GLASS_OPAQUE,
+            0xFF9A6A38,
+            0xFFA87848
+        };
+        int columns = 4;
+        int cellW = 74;
+        int rowH = 16;
+        int swatch = 10;
+        int legendW = columns * cellW;
+        int x0 = (width - legendW) / 2;
+        int y0 = height - LEGEND_HEIGHT + 4;
+
+        graphics.setFont(new Font("Dialog", Font.PLAIN, 11));
+        for (int i = 0; i < labels.length; i++) {
+            int x = x0 + (i % columns) * cellW;
+            int y = y0 + (i / columns) * rowH;
+            graphics.setColor(new Color(colors[i], true));
+            graphics.fillRect(x, y, swatch, swatch);
+            graphics.setColor(new Color(0xFF505050));
+            graphics.drawRect(x, y, swatch, swatch);
+            graphics.setColor(new Color(0xFF303030));
+            graphics.drawString(labels[i], x + swatch + 4, y + swatch - 1);
+        }
+    }
+
+    /** A filled square block face, scaled to one block edge. */
+    private static void fillCell(
+            int[] pixels, int width, int height, int x0, int y0, int scale, int argb) {
+        for (int dy = 0; dy < scale; dy++) {
+            for (int dx = 0; dx < scale; dx++) {
                 blendPixel(pixels, width, height, x0 + dx, y0 + dy, argb);
             }
         }
@@ -338,9 +483,9 @@ public final class PlanPreviewRenderer {
     }
 
     /**
-     * Base ARGB by block id. Wall oak, roof spruce, stairs, slabs, glass and
-     * air stay distinct; unknown ids fall back to magenta so a new block cannot
-     * be mistaken for air.
+     * Base ARGB by block id. Wall oak, roof spruce, stairs, slabs, glass and air
+     * stay distinct; unknown ids fall back to magenta so a new block cannot be
+     * mistaken for air.
      */
     private static int baseColor(String id) {
         if (id.equals("minecraft:air")) {
@@ -380,7 +525,7 @@ public final class PlanPreviewRenderer {
             return 0xFFB98A58;
         }
         if (id.contains("spruce")) {
-            return 0xFF6B4A34;
+            return 0xFF6B4634;
         }
         if (id.contains("planks")) {
             return 0xFFB08050;
@@ -396,25 +541,28 @@ public final class PlanPreviewRenderer {
         return shade(base, propertyShade(spec));
     }
 
-    /** Brighter for north/top/upper, darker for south/west/bottom/lower. */
+    /**
+     * Stronger brightness for stairs and slabs by facing and half, so their
+     * orientation remains readable at four pixels per block.
+     */
     private static double propertyShade(BlockSpec spec) {
         double factor = 1.0;
         String facing = spec.property("facing").orElse("");
         factor *= switch (facing) {
-            case "north" -> 1.06;
-            case "south" -> 0.96;
-            case "east" -> 1.02;
-            case "west" -> 0.90;
+            case "north" -> 1.18;
+            case "south" -> 0.78;
+            case "east" -> 1.08;
+            case "west" -> 0.68;
             default -> 1.0;
         };
         String half = spec.property("half")
                 .or(() -> spec.property("type"))
                 .orElse("");
         factor *= switch (half) {
-            case "top" -> 1.08;
-            case "bottom" -> 0.92;
-            case "upper" -> 1.05;
-            case "lower" -> 0.95;
+            case "top" -> 1.15;
+            case "bottom" -> 0.78;
+            case "upper" -> 1.08;
+            case "lower" -> 0.88;
             default -> 1.0;
         };
         return factor;
@@ -439,6 +587,54 @@ public final class PlanPreviewRenderer {
         return spec.id().equals("minecraft:air");
     }
 
+    private static boolean isRoofLayer(BlockIntent intent) {
+        String owner = intent.owner();
+        return "roof".equals(owner)
+                || "roof.lower".equals(owner)
+                || "roof.upper".equals(owner);
+    }
+
+    private static boolean isWall(BlockIntent intent) {
+        String owner = intent.owner();
+        return owner != null && (owner.equals("wall") || owner.startsWith("wall."));
+    }
+
+    private static boolean isGlass(BlockIntent intent) {
+        return intent.state().id().contains("glass");
+    }
+
+    private static boolean isDoor(BlockIntent intent) {
+        return intent.state().id().contains("door");
+    }
+
+    private static boolean isFence(BlockIntent intent) {
+        return intent.state().id().contains("fence");
+    }
+
+    /**
+     * Removes the near-side half of walls, roofs, doors, glass and fences so the
+     * deck underside and stair well remain visible. Floors, stairs, slabs and
+     * other structure stay.
+     */
+    private static List<BlockIntent> cutaway(List<BlockIntent> blocks) {
+        int minForward = Integer.MAX_VALUE;
+        int maxForward = Integer.MIN_VALUE;
+        for (BlockIntent intent : blocks) {
+            minForward = Math.min(minForward, intent.pos().forward());
+            maxForward = Math.max(maxForward, intent.pos().forward());
+        }
+        int midForward = minForward + (maxForward - minForward) / 2;
+        return blocks.stream()
+                .filter(intent -> {
+                    if (intent.pos().forward() > midForward) {
+                        return true;
+                    }
+                    return !(isRoofLayer(intent) || isWall(intent)
+                            || isGlass(intent) || isDoor(intent) || isFence(intent));
+                })
+                .toList();
+    }
+
     private static Map<String, Integer> histogram(List<BlockIntent> blocks) {
         Map<String, Integer> counts = new TreeMap<>();
         for (BlockIntent block : blocks) {
@@ -448,7 +644,8 @@ public final class PlanPreviewRenderer {
     }
 
     /** Inclusive local bounds of all non-air intents. */
-    private record Bounds(int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
+    private record Bounds(
+            int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
         static Bounds of(List<BlockIntent> blocks) {
             int minX = Integer.MAX_VALUE;
             int maxX = Integer.MIN_VALUE;

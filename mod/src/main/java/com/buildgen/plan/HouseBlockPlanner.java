@@ -95,7 +95,7 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        addRoofPlan(out, topRoofPlanRectangular(solid, roofY, CellSet.of(),
+        addRoofPlan(out, topRoofPlanRectangular(solid, ground.floor().rooms(), roofY, CellSet.of(),
                 ground.rootSeed()), palette, orientation, "roof", floorY);
         return List.copyOf(out);
     }
@@ -226,7 +226,7 @@ public final class HouseBlockPlanner {
         CellSet lowerBlocked = upperSolid.union(upperPosts);
         CellSet lowerDeck = outdoor == null ? CellSet.of() : outdoor.deck();
         RoofPlan lowerPlan = RoofGenerator.lowerRectPlan(groundSolid,
-                lowerBlocked, lowerDeck, upperY - 1,
+                lowerBlocked, lowerDeck, ground.floor().rooms(), upperY - 1,
                 Math.max(1, roofY - 2 - (upperY - 1)));
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
@@ -262,7 +262,7 @@ public final class HouseBlockPlanner {
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
                 palette.glass(), orientation, ground.rootSeed(), "upper",
                 upper.rooms().rooms().size());
-        addRoofPlan(out, topRoofPlanRectangular(upperSolid, roofY,
+        addRoofPlan(out, topRoofPlanRectangular(upperSolid, upper.rooms().rooms(), roofY,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 ground.rootSeed()), palette, orientation, "roof.upper", floorY);
         return List.copyOf(out);
@@ -829,11 +829,12 @@ public final class HouseBlockPlanner {
                 structural, atticHoles, rootSeed);
     }
 
-    /** Production top roof: one rectangular envelope, no wall-ring strips. */
+    /** Production top roof: one piece per room/CSG segment of this storey. */
     static RoofPlan topRoofPlanRectangular(
-            CellSet structural, int roofY, CellSet atticHoles, long rootSeed) {
+            CellSet structural, List<RoomPlan> rooms, int roofY, CellSet atticHoles,
+            long rootSeed) {
         return RoofGenerator.generateRectangular(
-                structural, structural, atticHoles, roofY - 1, rootSeed);
+                structural, rooms, structural, atticHoles, roofY - 1, rootSeed);
     }
 
     static void addTopRoof(
@@ -963,7 +964,7 @@ public final class HouseBlockPlanner {
                 orientation.toWorldDirection(cell.facing()), false);
     }
 
-    
+
 
     /**
      * Reads the corner posts the rooms already carry. Each room wrote the four

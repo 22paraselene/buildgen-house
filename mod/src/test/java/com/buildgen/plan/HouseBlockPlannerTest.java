@@ -170,14 +170,14 @@ class HouseBlockPlannerTest {
     }
 
     /**
-     * The 1F roof is the ground CSG solid's bounding rectangle plus one eave.
-     * The upper body and its posts cut columns out of the interior, never the
-     * visible outer ring; the deck is a rectangular hole with an eave under
-     * its rim. Heights climb inward, so this is a hip-like surface, not a
-     * single-slope strip.
+     * The 1F and 2F roofs are divided by the rooms of their own storey, not by
+     * one building-wide bounding rectangle. Each room keeps its own footprint
+     * plus one eave row; notches and L/T corners stay open. The upper body and
+     * its posts cut columns out of the interior, and the deck keeps an eave
+     * under its rim.
      */
     @Test
-    void groundStoreyRoofIsARectangularEnvelopeWithAHip() {
+    void groundStoreyRoofIsDividedByRoomsWithAHip() {
         for (long seed : new long[] {3L, 12L}) {
             HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
                     "residential", "plains", seed, new GridPos(0, 64, 0),
@@ -230,15 +230,27 @@ class HouseBlockPlannerTest {
                     "seed " + seed + " lays a flat 1F roof: heights " + heights);
 
             RoofPlan top = HouseBlockPlanner.topRoofPlanRectangular(
-                    upperSolid, relUpper + ground.program().storeyHeight(),
+                    upperSolid, upper.rooms().rooms(), relUpper + ground.program().storeyHeight(),
                     CellSet.of(), seed);
-            RectInt upperBounds = upperSolid.bounds().orElseThrow();
-            for (int x = upperBounds.x0() - 1; x < upperBounds.x1() + 1; x++) {
-                for (int z = upperBounds.z0() - 1; z < upperBounds.z1() + 1; z++) {
-                    assertTrue(top.cells().containsKey(new RoofPlan.Column(x, z)),
-                            "seed " + seed + " top envelope has a hole at " + x + "," + z);
-                }
+            assertTrue(top.pieces().size() >= 2,
+                    "seed " + seed + " top collapsed into one roof piece: "
+                            + top.pieces().size());
+            for (CellSet.Cell cell : upperSolid) {
+                assertTrue(top.cells().containsKey(
+                                new RoofPlan.Column(cell.x(), cell.z())),
+                        "seed " + seed + " top leaves the CSG solid uncovered at "
+                                + cell.x() + "," + cell.z());
             }
+            RectInt upperBounds = upperSolid.bounds().orElseThrow();
+            long covered = top.cells().keySet().stream()
+                    .filter(column -> column.x() >= upperBounds.x0() - 1
+                            && column.x() < upperBounds.x1() + 1
+                            && column.z() >= upperBounds.z0() - 1
+                            && column.z() < upperBounds.z1() + 1)
+                    .count();
+            assertTrue(covered < (long) (upperBounds.x1() - upperBounds.x0() + 2)
+                            * (upperBounds.z1() - upperBounds.z0() + 2),
+                    "seed " + seed + " top is still one solid bounding rectangle");
 
             // Every visible outer ring cell is present at the eave row. Columns
             // inside the upper body are deliberately absent; the 2F wall hides
@@ -247,7 +259,8 @@ class HouseBlockPlannerTest {
                 for (int z = envelope.z0(); z < envelope.z1(); z++) {
                     boolean perimeter = x == envelope.x0() || x == envelope.x1() - 1
                             || z == envelope.z0() || z == envelope.z1() - 1;
-                    if (!perimeter || upperSolid.contains(x, z)) {
+                    if (!perimeter || upperSolid.contains(x, z)
+                            || !near(groundSolid, x, z)) {
                         continue;
                     }
                     long column = key(x, z);
@@ -818,7 +831,8 @@ class HouseBlockPlannerTest {
         // The placed stairs must keep the facing the plan chose for their own
         // slope cell. A second pass that flips one row of a ridge is caught here.
         RoofPlan plan = HouseBlockPlanner.topRoofPlanRectangular(
-                CsgBuilding.ofUpper(upper).solidXZ(), roofY, CellSet.of(), 0L);
+                CsgBuilding.ofUpper(upper).solidXZ(), upper.rooms().rooms(), roofY,
+                CellSet.of(), 0L);
         List<String> problems = new ArrayList<>();
         for (Map.Entry<LocalPos, BlockIntent> entry : roofs.entrySet()) {
             LocalPos pos = entry.getKey();
@@ -1258,7 +1272,8 @@ class HouseBlockPlannerTest {
         CellSet posts = CellSet.of(postRects.toArray(RectInt[]::new));
         CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
         return HouseBlockPlanner.topRoofPlanRectangular(
-                CsgBuilding.ofUpper(two.upper()).solidXZ(), roofY, holes, 0L);
+                CsgBuilding.ofUpper(two.upper()).solidXZ(), two.upper().rooms().rooms(),
+                roofY, holes, 0L);
     }
 
     @Test
@@ -1439,7 +1454,7 @@ class HouseBlockPlannerTest {
         CellSet flat = CellSet.of(new RectInt(0, 2, 0, 2));
         List<BlockIntent> out = new ArrayList<>();
         HouseBlockPlanner.addRoofPlan(out,
-                HouseBlockPlanner.topRoofPlanRectangular(flat, FLOOR_Y + 1,
+                HouseBlockPlanner.topRoofPlan(flat, CellSet.of(), FLOOR_Y + 1,
                         CellSet.of(), 0L),
                 PALETTE, NORTH, "roof", FLOOR_Y);
 
@@ -1458,10 +1473,17 @@ class HouseBlockPlannerTest {
         assertNotNull(west.state().property("facing").orElse(null),
                 "the gable overhang faces its slope");
 
-        BlockIntent corner = findIntent(out, -1, 0, -1);
-        assertNotNull(corner, "the rectangular envelope keeps its diagonal corner eave");
-        assertEquals(PALETTE.roofStairs().id(), corner.state().id(),
-                "the corner eave is a stair, not a slab");
+    }
+
+    private static boolean near(CellSet cells, int x, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (cells.contains(x + dx, z + dz)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static BlockIntent findIntent(

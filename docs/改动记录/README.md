@@ -5,6 +5,15 @@
   结果：脚本封装 `gradlew.bat test --offline --tests com.buildgen.preview.PlanPreviewTest`，先清旧 PNG，缓存命中无输出时补 `--rerun-tasks` 重跑，失败返回非 0，并校验两个输出目录至少各有 PNG；文档列出 9 图与“roof-top/roof-iso → cutaway-top”的读图顺序；AGENTS 增加必须看图条款。
   验证：`scripts/preview.ps1` 成功，seed-3/seed-12 各 9 张 PNG（共 18 张）；逐张目视 9 视图 × 2 seed。未跑全量、未实机。
 
+- 2026-12-05 · 屋顶按房间/CSG 结构分片（t758）：状态=已完成（未实机）。
+  目标：停止用整层 `solid.bounds()` 一块矩形；按每层 `RoomPlan` 的房间盒与 `CsgBuilding.of(...).solidXZ()` 实体轮廓拆成多块，房间间凹口、L/T 转角与露台缺口保留；每块矩形各自外扩 1 格檐后拼坡。
+  要改：`RoofGenerator.generateRectangular`、`lowerRectPlan`、新增房间分段辅助；`HouseBlockPlanner` 顶层/1F 传各自 `rooms()`；`HouseBlockPlannerTest` 的整栋矩形断言改为房间/实体分片断言。不改房间、2F 面积、窗、楼梯、命令、CSG。
+  影响面：`RoofGeneratorTest`、`HouseBlockPlannerTest`、`PlanPreviewTest`、`build -x test`；不跑全量，不实机。
+  结果：`RoofGenerator.generateRectangular` 与 `lowerRectPlan` 已改为逐 `RoomPlan` 取 `room.bounds()`/`room.envelopeCells()` 分段，矩形房间出空心盒+1 格檐，L/T 房间按 `decompose` 最多 16 块实体段，余下楼梯/柱用 `solid.difference(covered)` 补零碎段；`HouseBlockPlanner` 单层/双层各传 `ground.floor().rooms()` 与 `upper.rooms().rooms()`，不再传整层 `solid.bounds()`。测试断言改为逐 `upperSolid` 实体格覆盖 + `pieces>=2`，仍保留每房外圈檐与 deck 边檐断言。
+  验证：`HouseBlockPlannerTest` 32、`RoofGeneratorTest` 28、`PlanPreviewTest` 1，共 61 tests 0 失败；`seed 3/12` 的 `roof-top`/`roof-iso`/`top`/`cutaway-top` 18 张图已重出并逐张目视：top 不再是一整块大矩形，复杂 L/T 处有分段与凹口。未实机、未跑全量。
+  部署：`build -x test` 成功，jar 316705 bytes、sha256 `b47d511119b48677c8483e1f87a8ac03032688ffdd8c4667c8b79c02e42167fe`，已复制到 `mods/buildgen-1.0.0.jar`（源/目标 sha 一致）。旧 t755 jar 备份为 `mods/buildgen-1.0.0.t755.jar`（315963 bytes）。
+  推送：origin/main push 失败（本机代理 127.0.0.1:7897 未监听；直连无凭据，terminal prompts disabled），需手动 push；main 领先 origin/main 7 个提交。
+
 # 改动记录
 
 - 2026-12-05 · 矩形包络屋顶与露台收边（t755）：状态=已完成（未实机）。

@@ -1,3 +1,10 @@
+- 2026-12-05 · 预览器一键交付（t756）：状态=已完成（未实机）。
+  目标：补 `scripts/preview.ps1` 一键跑固定 seed 3/12 的 `PlanPreviewTest` 并打印 PNG 目录；补 `docs/预览器使用.md` 记录 9 视图、读图顺序与限制；在 `AGENTS.md` 规定屋顶/2F/露台改动必须跑预览并逐张看图。
+  范围：`scripts/preview.ps1`、`docs/预览器使用.md`、`AGENTS.md`、本记录；不改渲染器、不改生产屋顶/房间/CSG/命令。
+  影响面：只跑 `PlanPreviewTest`；不跑全量、不实机。
+  结果：脚本封装 `gradlew.bat test --offline --tests com.buildgen.preview.PlanPreviewTest`，先清旧 PNG，缓存命中无输出时补 `--rerun-tasks` 重跑，失败返回非 0，并校验两个输出目录至少各有 PNG；文档列出 9 图与“roof-top/roof-iso → cutaway-top”的读图顺序；AGENTS 增加必须看图条款。
+  验证：`scripts/preview.ps1` 成功，seed-3/seed-12 各 9 张 PNG（共 18 张）；逐张目视 9 视图 × 2 seed。未跑全量、未实机。
+
 # 改动记录
 
 - 2026-12-05 · 矩形包络屋顶与露台收边（t755）：状态=已完成（未实机）。

@@ -9,8 +9,9 @@ import java.util.List;
 
 /**
  * Supported overhang between the ground footprint and the upper storey: the
- * upper shell may grow exactly one cell beyond the ground structural ring and
- * no further.
+ * upper shell may grow beyond the ground structural ring by up to
+ * {@link #MAX_OVERHANG} cells, capped at {@link #AREA_CAP} of the ground
+ * structure.
  *
  * <p>Every overhang cell is directly beside a ground structural cell, so a
  * column standing in that same ground cell sits outdoors (never inside a room)

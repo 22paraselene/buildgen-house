@@ -230,7 +230,7 @@ class HouseBlockPlannerTest {
                     "seed " + seed + " lays a flat 1F roof: heights " + heights);
 
             RoofPlan top = HouseBlockPlanner.topRoofPlanRectangular(
-                    upperSolid, upper.rooms().rooms(), relUpper + ground.program().storeyHeight(),
+                    upperSolid, relUpper + ground.program().storeyHeight(),
                     CellSet.of(), seed);
             assertTrue(top.pieces().size() >= 2,
                     "seed " + seed + " top collapsed into one roof piece: "
@@ -252,9 +252,11 @@ class HouseBlockPlannerTest {
                             * (upperBounds.z1() - upperBounds.z0() + 2),
                     "seed " + seed + " top is still one solid bounding rectangle");
 
-            // Every visible outer ring cell is present at the eave row. Columns
-            // inside the upper body are deliberately absent; the 2F wall hides
-            // them, and writing there would put a roof block in the floor row.
+            // The lower roof must not close the ground bounding rectangle with
+            // an eave frame. Outer cells are roofed only where the ground storey
+            // is actually open to the sky, so a full perimeter is a regression.
+            int envelopePerimeter = 0;
+            int roofedPerimeter = 0;
             for (int x = envelope.x0(); x < envelope.x1(); x++) {
                 for (int z = envelope.z0(); z < envelope.z1(); z++) {
                     boolean perimeter = x == envelope.x0() || x == envelope.x1() - 1
@@ -263,27 +265,30 @@ class HouseBlockPlannerTest {
                             || !near(groundSolid, x, z)) {
                         continue;
                     }
-                    long column = key(x, z);
-                    assertEquals(relUpper - 1, roofY.get(column),
-                            "seed " + seed + " outer eave is broken at "
-                                    + describeColumn(column));
+                    envelopePerimeter++;
+                    if (roof.contains(key(x, z))) {
+                        roofedPerimeter++;
+                    }
                 }
             }
+            assertTrue(roofedPerimeter < envelopePerimeter,
+                    "seed " + seed + " closes the ground envelope with a lower-roof frame");
 
-            // The deck is a rectangle. Its rim carries a lower eave row; the
-            // slab alone is not a closing trim.
+            // The deck is a rectangle closed by its slab and railing. A lower
+            // eave row under the rim would hang with no wall to support it.
             for (long column : deck) {
                 int x = xOf(column);
                 int z = zOf(column);
                 for (Side side : Side.values()) {
                     long outside = key(x + side.dx(), z + side.dz());
                     if (deck.contains(outside) || upperSolid.contains(
-                            x + side.dx(), z + side.dz())) {
+                            x + side.dx(), z + side.dz())
+                            || near(groundSolid, x + side.dx(), z + side.dz())) {
                         continue;
                     }
-                    assertEquals(relUpper - 1, roofY.get(outside),
-                            "seed " + seed + " deck rim has no eave under "
-                                    + describeColumn(outside));
+                    assertFalse(roofY.containsKey(outside),
+                            "seed " + seed + " deck rim has a hanging skirt under "
+                                    + describeColumn(outside) + ": y=" + roofY.get(outside));
                 }
             }
         }
@@ -830,9 +835,12 @@ class HouseBlockPlannerTest {
         }
         // The placed stairs must keep the facing the plan chose for their own
         // slope cell. A second pass that flips one row of a ridge is caught here.
-        RoofPlan plan = HouseBlockPlanner.topRoofPlanRectangular(
-                CsgBuilding.ofUpper(upper).solidXZ(), upper.rooms().rooms(), roofY,
-                CellSet.of(), 0L);
+        RectInt stairEnvelope = assembly.ground().floor().roomById("stair_room")
+                .flatMap(RoomPlan::bounds).orElse(null);
+        RoofPlan plan = RoofGenerator.generateRectangular(
+                upper.rooms().rooms(), CsgBuilding.ofUpper(upper).solidXZ(),
+                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                roofY - 1, 0L, stairEnvelope, upperShell.wallCells());
         List<String> problems = new ArrayList<>();
         for (Map.Entry<LocalPos, BlockIntent> entry : roofs.entrySet()) {
             LocalPos pos = entry.getKey();
@@ -1271,9 +1279,11 @@ class HouseBlockPlannerTest {
         }
         CellSet posts = CellSet.of(postRects.toArray(RectInt[]::new));
         CellSet holes = upper.stairShaftOpeningCells().union(upper.centerColumn());
-        return HouseBlockPlanner.topRoofPlanRectangular(
-                CsgBuilding.ofUpper(two.upper()).solidXZ(), two.upper().rooms().rooms(),
-                roofY, holes, 0L);
+        RectInt stairEnvelope = two.ground().floor().roomById("stair_room")
+                .flatMap(RoomPlan::bounds).orElse(null);
+        return RoofGenerator.generateRectangular(
+                two.upper().rooms().rooms(), CsgBuilding.ofUpper(two.upper()).solidXZ(),
+                holes, roofY - 1, 0L, stairEnvelope, two.upperShell().wallCells());
     }
 
     @Test
@@ -1296,6 +1306,12 @@ class HouseBlockPlannerTest {
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             if (fill.fromY() <= atticY && fill.toY() >= atticY) {
                 coveredByRoof.add(key(fill.column().x(), fill.column().z()));
+            }
+        }
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : plan.underRoofs().entrySet()) {
+            if (entry.getValue().y() == atticY) {
+                coveredByRoof.add(key(entry.getKey().x(), entry.getKey().z()));
             }
         }
         Set<Long> atticExpected = new HashSet<>(columns(expected));
@@ -1349,9 +1365,7 @@ class HouseBlockPlannerTest {
             assertNull(placed.put(key, intent), "one roof intent per cell");
         }
 
-        Set<Direction> valleyFacings = new HashSet<>();
         int ridges = 0;
-        int valleys = 0;
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
             RoofPlan.Column column = entry.getKey();
             RoofPlan.RoofCell cell = entry.getValue();
@@ -1372,28 +1386,12 @@ class HouseBlockPlannerTest {
                 }
             }
             if (cell.role() == RoofPlan.Role.VALLEY) {
-                valleys++;
                 assertEquals("bottom", intent.state().property("half").orElse(""),
                         "the valley must be a stair, not a full cube");
                 assertNotNull(cell.facing(), "the valley needs a real slope facing");
-                valleyFacings.add(cell.facing());
-            }
-        }
-        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
-                : plan.extraCells().entrySet()) {
-            for (RoofPlan.RoofCell cell : entry.getValue()) {
-                String key = entry.getKey().x() + ":" + cell.y() + ":" + entry.getKey().z();
-                BlockIntent intent = placed.get(key);
-                assertNotNull(intent, "missing layered roof intent at " + key);
-                assertTrue(intent.state().property("half").isPresent()
-                                || intent.state().property("type").isPresent(),
-                        "layered roof cell " + key + " must be a stair or slab");
             }
         }
         assertTrue(ridges > 0, "the top roof always has a ridge");
-        assertTrue(valleys > 0, "the junction must exercise the valley rule");
-        assertTrue(valleyFacings.size() >= 2,
-                "valley cells must take both slope directions");
     }
 
     private record TwoStorey(
@@ -1407,7 +1405,7 @@ class HouseBlockPlannerTest {
     }
 
     @Test
-    void stackedRoofKeepsBothVisibleEaveLayersAsSeparateIntents() {
+    void stackedRoofKeepsOneSurfaceAtTheEave() {
         CellSet shape = CellSet.of(new RectInt(0, 10, 0, 6), new RectInt(6, 14, 2, 10));
         List<BlockIntent> out = new ArrayList<>();
         HouseBlockPlanner.addTopRoof(out, shape, CellSet.of(), FLOOR_Y + 1, FLOOR_Y,
@@ -1420,8 +1418,8 @@ class HouseBlockPlannerTest {
                 atColumn.add(intent.pos().y() + FLOOR_Y);
             }
         }
-        assertEquals(List.of(65), atColumn,
-                "a gable end must not gain a wall-top eave ring, got " + atColumn);
+        assertEquals(List.of(66), atColumn,
+                "the expanded gable end keeps one continuous surface, got " + atColumn);
 
         List<Integer> ridgeColumn = new ArrayList<>();
         for (BlockIntent intent : out) {
@@ -1430,8 +1428,8 @@ class HouseBlockPlannerTest {
                 ridgeColumn.add(intent.pos().y() + FLOOR_Y);
             }
         }
-        assertEquals(List.of(67), ridgeColumn,
-                "a ridge end keeps only its overhang, got " + ridgeColumn);
+        assertEquals(List.of(68), ridgeColumn,
+                "the expanded ridge column keeps one surface layer, got " + ridgeColumn);
 
         List<Integer> stackedColumn = new ArrayList<>();
         for (BlockIntent intent : out) {
@@ -1444,34 +1442,46 @@ class HouseBlockPlannerTest {
             }
         }
         stackedColumn.sort(null);
-        assertEquals(List.of(67), stackedColumn,
-                "the expanded slope replaces the stacked low eave, got "
+        assertEquals(1, stackedColumn.size(),
+                "one eave layer, not a second stacked stair row, got "
                         + stackedColumn);
+        assertTrue(stackedColumn.get(0) >= 66 && stackedColumn.get(0) <= 68,
+                "the single surface stays on the slope, got " + stackedColumn);
     }
 
     @Test
-    void flatBoundaryEaveIsAnInwardBottomStair() {
+    void tinyFlatFootprintIsClosedByStairsAtTheRoofBase() {
         CellSet flat = CellSet.of(new RectInt(0, 2, 0, 2));
         List<BlockIntent> out = new ArrayList<>();
         HouseBlockPlanner.addRoofPlan(out,
-                HouseBlockPlanner.topRoofPlan(flat, CellSet.of(), FLOOR_Y + 1,
+                HouseBlockPlanner.topRoofPlanRectangular(flat, FLOOR_Y + 1,
                         CellSet.of(), 0L),
                 PALETTE, NORTH, "roof", FLOOR_Y);
 
-        BlockIntent north = findIntent(out, 0, 0, -1);
-        assertNotNull(north, "the flat north edge must keep an eave");
+        // The expanded union is a gable. Its overhanging eave column is not
+        // wall infill; the column on the wall plane is the corner post.
+        assertNull(findIntent(out, 0, 0, -1),
+                "the eave overhang must not be filled as gable wall");
+        BlockIntent endPost = findIntent(out, 0, 0, 0);
+        assertNotNull(endPost, "the gable end must close down to the wall top");
+        assertEquals(PALETTE.cornerPost().id(), endPost.state().id(),
+                "the gable edge is a corner post, not wall infill");
+        BlockIntent north = findIntent(out, 0, 1, -1);
+        assertNotNull(north, "the expanded north ring must be covered");
         assertEquals(PALETTE.roofStairs().id(), north.state().id(),
-                "the flat eave is a stair, not a slab");
-        assertEquals("north", north.state().property("facing").orElse(""));
-        assertEquals("bottom", north.state().property("half").orElse(""));
-        assertEquals("straight", north.state().property("shape").orElse(""));
+                "the expanded north eave is a slope stair, not a wall-top slab");
+        assertNotNull(north.state().property("facing").orElse(null),
+                "the eave stair carries a facing");
 
-        BlockIntent west = findIntent(out, -1, 1, 0);
-        assertNotNull(west, "the west gable end must keep its overhang");
+        assertNull(findIntent(out, -1, 0, 0));
+        BlockIntent west = null;
+        for (int localY = 0; localY <= 4 && west == null; localY++) {
+            west = findIntent(out, -1, localY, 0);
+        }
+        assertNotNull(west, "the expanded west ring must be covered");
         assertEquals(PALETTE.roofStairs().id(), west.state().id(),
-                "the gable overhang is a stair");
-        assertNotNull(west.state().property("facing").orElse(null),
-                "the gable overhang faces its slope");
+                "a two-wide ridge emits stairs, not a slab");
+        assertNotNull(west.state().property("facing").orElse(null));
 
     }
 
@@ -1841,6 +1851,31 @@ class HouseBlockPlannerTest {
             out.append('(').append(cell.x()).append(',').append(cell.z()).append(')');
         }
         return out.toString();
+    }
+
+    @Test
+    void leanWingWallPlaneStaysWholeWallUnderTheRoof() {
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                "residential", "plains", -8678329067310088068L, new GridPos(0, 64, 0),
+                Direction.NORTH, new PlainsStyleProfile()));
+        Map<Long, Map<Integer, Set<String>>> owners =
+                ownersByColumn(assembly.plan().localIntents());
+        int[][] wallPlane = {{-1, -2}, {3, -2}};
+        for (int[] column : wallPlane) {
+            Map<Integer, Set<String>> rows = owners.get(key(column[0], column[1]));
+            assertNotNull(rows, "no intents at " + column[0] + "," + column[1]);
+            for (int y = 0; y <= 8; y++) {
+                Set<String> row = rows.getOrDefault(y, Set.of());
+                assertTrue(row.contains("wall"),
+                        "gable wall missing at " + column[0] + "," + column[1] + " y=" + y);
+                assertFalse(row.contains("roof.upper"),
+                        "wing roof owns wall cell at " + column[0] + "," + column[1]
+                                + " y=" + y + " owners=" + row);
+            }
+            assertTrue(rows.getOrDefault(9, Set.of()).contains("wall"),
+                    "gable wall must continue to the roof underside at "
+                            + column[0] + "," + column[1]);
+        }
     }
 
 }

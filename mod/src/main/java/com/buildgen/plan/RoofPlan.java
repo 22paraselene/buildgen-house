@@ -6,7 +6,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.TreeMap;
 import net.minecraft.core.Direction;
 
@@ -19,17 +18,17 @@ import net.minecraft.core.Direction;
  * material or the house orientation never changes the geometry.</p>
  *
  * <p>{@code wallTopY} is the last wall row. The slope foot therefore sits at
- * {@code wallTopY + 1}, while the outermost eave row is exactly
- * {@code wallTopY}; the eave is never one block above the wall top.</p>
+ * {@code wallTopY + 1}, while the slope eave row is exactly
+ * {@code wallTopY}. A flat fragment keeps its single roof layer at
+ * {@code wallTopY + 1}; it never adds a second stair layer below.</p>
  */
 public record RoofPlan(
         CellSet footprint,
         int wallTopY,
         List<Piece> pieces,
         Map<Column, RoofCell> cells,
-        Map<Column, List<RoofCell>> extraCells,
+        Map<Column, RoofCell> underRoofs,
         CellSet eaveCells,
-        CellSet flatEaveCells,
         CellSet flatCovers,
         CellSet atticFloor,
         List<GableFill> gableFills,
@@ -41,31 +40,22 @@ public record RoofPlan(
         }
         pieces = List.copyOf(pieces);
         cells = Collections.unmodifiableMap(new TreeMap<>(cells));
-        TreeMap<Column, List<RoofCell>> copied = new TreeMap<>();
-        for (Map.Entry<Column, List<RoofCell>> entry : extraCells.entrySet()) {
-            copied.put(entry.getKey(), List.copyOf(entry.getValue()));
-        }
-        extraCells = Collections.unmodifiableMap(copied);
+        underRoofs = Collections.unmodifiableMap(new TreeMap<>(underRoofs));
         gableFills = List.copyOf(gableFills);
         windows = List.copyOf(windows);
     }
 
     /**
-     * All roof layers at one column: the highest surface first, then visible
-     * lower eaves. {@link #cells} stays the authoritative top surface.
+     * All roof layers at one column, highest first. Normally one surface; a
+     * lower wing roof may stay under a higher eave at its contact seam.
      */
     public List<RoofCell> layersAt(int x, int z) {
-        Column column = new Column(x, z);
-        List<RoofCell> layers = new java.util.ArrayList<>();
-        RoofCell surface = cells.get(column);
-        if (surface != null) {
-            layers.add(surface);
+        RoofCell surface = cells.get(new Column(x, z));
+        RoofCell under = underRoofs.get(new Column(x, z));
+        if (surface == null) {
+            return under == null ? List.of() : List.of(under);
         }
-        List<RoofCell> extra = extraCells.get(column);
-        if (extra != null) {
-            layers.addAll(extra);
-        }
-        return List.copyOf(layers);
+        return under == null ? List.of(surface) : List.of(surface, under);
     }
 
     public int baseY() {
@@ -74,6 +64,10 @@ public record RoofPlan(
 
     public Optional<RoofCell> cellAt(int x, int z) {
         return Optional.ofNullable(cells.get(new Column(x, z)));
+    }
+
+    public Optional<RoofCell> underCellAt(int x, int z) {
+        return Optional.ofNullable(underRoofs.get(new Column(x, z)));
     }
 
     public boolean covers(int x, int z) {
@@ -97,19 +91,18 @@ public record RoofPlan(
         return Optional.empty();
     }
 
-    /** Original projection columns that have no legal roof at or above the base. */
-    public CellSet coverageHoles() {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : footprint) {
-            if (!covers(cell.x(), cell.z())) {
-                builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            }
-        }
-        return builder.build();
-    }
 
-    /** One gable fill column, inclusive in Y. */
-    public record GableFill(Column column, int fromY, int toY) {
+
+    /**
+     * One gable fill column, inclusive in Y. {@code cornerPost} marks the two
+     * outer columns of the gable wall plane: they are structural corner posts,
+     * not infill wall.
+     */
+    public record GableFill(Column column, int fromY, int toY, boolean cornerPost) {
+        public GableFill(Column column, int fromY, int toY) {
+            this(column, fromY, toY, false);
+        }
+
         public GableFill {
             if (fromY > toY) {
                 throw new IllegalArgumentException("empty gable fill: " + fromY + ".." + toY);
@@ -153,6 +146,18 @@ public record RoofPlan(
         WING
     }
 
+    /**
+     * Profile of a piece. GABLE is a plane sampled by perpendicular distance
+     * from its ridge. THREE_WAY is a hipped lean-to: the central part of the
+     * wall edge is the high ridge, and the roof drops one row per column
+     * towards the far edge and both ends. The ridge is shortened by the same
+     * slope at each end, and all three non-wall edges reach the base row.
+     */
+    public enum LeanShape {
+        GABLE,
+        THREE_WAY
+    }
+
     public enum Role {
         SLOPE,
         RIDGE,
@@ -168,9 +173,10 @@ public record RoofPlan(
     }
 
     /**
-     * One gable roof. The height function is defined only on {@link #domain};
-     * the domain is the rectangle plus slope-side eaves and, for a wing, the
-     * extension into the main roof up to (not past) the main ridge.
+     * One roof face. {@link #domain} is the columns this face may claim; a
+     * relative wing may include the main rectangle and the higher plane wins
+     * each overlap. {@link #leanShape} selects a perpendicular gable or the
+     * three-way lean-to profile.
      */
     public record Piece(
             RectInt rect,
@@ -180,7 +186,40 @@ public record RoofPlan(
             int baseY,
             double pitch,
             PieceRole role,
-            CellSet domain) {
+            CellSet domain,
+            LeanShape leanShape,
+            int contactEnd) {
+
+        /** No end of this piece is an internal contact; both gable ends close. */
+        public static final int NO_CONTACT_END = Integer.MIN_VALUE;
+
+        /** Plain gable plane; kept so existing callers stay source-compatible. */
+        public Piece(
+                RectInt rect,
+                RidgeAxis ridgeAxis,
+                double ridgeLine,
+                double halfSpan,
+                int baseY,
+                double pitch,
+                PieceRole role,
+                CellSet domain) {
+            this(rect, ridgeAxis, ridgeLine, halfSpan, baseY, pitch, role,
+                    domain, LeanShape.GABLE, NO_CONTACT_END);
+        }
+
+        public Piece(
+                RectInt rect,
+                RidgeAxis ridgeAxis,
+                double ridgeLine,
+                double halfSpan,
+                int baseY,
+                double pitch,
+                PieceRole role,
+                CellSet domain,
+                LeanShape leanShape) {
+            this(rect, ridgeAxis, ridgeLine, halfSpan, baseY, pitch, role,
+                    domain, leanShape, NO_CONTACT_END);
+        }
 
         public Piece {
             if (halfSpan < 0 || pitch <= 0) {
@@ -189,6 +228,12 @@ public record RoofPlan(
                             + " ridgeLine=" + ridgeLine + " halfSpan=" + halfSpan
                             + " pitch=" + pitch);
             }
+        }
+
+        /** Marks the end that abuts another plane; its gable face is internal. */
+        public Piece withContactEnd(int end) {
+            return new Piece(rect, ridgeAxis, ridgeLine, halfSpan, baseY, pitch,
+                    role, domain, leanShape, end);
         }
 
         public int ridgeY() {
@@ -205,29 +250,36 @@ public record RoofPlan(
             return perpendicular % 2 == 0 ? 2 : 1;
         }
 
-        public OptionalInt heightAt(int x, int z) {
-            if (!domain.contains(x, z)) {
-                return OptionalInt.empty();
-            }
-            int v = ridgeAxis == RidgeAxis.X ? z : x;
-            double distance = Math.abs(v - ridgeLine);
-            if (distance > halfSpan + 1.0 + 1e-9) {
-                return OptionalInt.empty();
-            }
-            return OptionalInt.of(baseY + (int) Math.floor((halfSpan - distance) * pitch + 1e-9));
-        }
-
         public boolean isRidge(int x, int z) {
+            if (leanShape == LeanShape.THREE_WAY) {
+                return threeWayDistance(x, z) == 0;
+            }
             int v = ridgeAxis == RidgeAxis.X ? z : x;
             return Math.abs(v - ridgeLine) <= 0.5 + 1e-9;
         }
 
-        /** Stairs ascend toward the ridge, so their low side meets the eave. */
-        public Direction slopeFacing(int x, int z) {
-            if (ridgeAxis == RidgeAxis.X) {
-                return z < ridgeLine ? Direction.SOUTH : Direction.NORTH;
+        /** Perpendicular distance from the wall ridge to the far side. */
+        public int wallDistance(int x, int z) {
+            if (ridgeAxis == RidgeAxis.Z) {
+                return ridgeLine <= rect.x0() + 1e-9
+                        ? x - rect.x0() : rect.x1() - 1 - x;
             }
-            return x < ridgeLine ? Direction.EAST : Direction.WEST;
+            return ridgeLine <= rect.z0() + 1e-9
+                    ? z - rect.z0() : rect.z1() - 1 - z;
+        }
+
+        /** Distance to the nearer of the two end eaves along the ridge. */
+        public int endDistance(int x, int z) {
+            if (ridgeAxis == RidgeAxis.Z) {
+                return Math.min(z - rect.z0(), rect.z1() - 1 - z);
+            }
+            return Math.min(x - rect.x0(), rect.x1() - 1 - x);
+        }
+
+        public int threeWayDistance(int x, int z) {
+            int peak = (int) Math.floor(halfSpan * pitch + 1e-9);
+            int outsideEnd = Math.max(0, peak - endDistance(x, z));
+            return Math.max(wallDistance(x, z), outsideEnd);
         }
     }
 }

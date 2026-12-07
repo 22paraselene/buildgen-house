@@ -4,6 +4,13 @@ mod/build/tmp/
 .gradle/
 mod/.gradle/
 
+# Local build artifacts at repo root (not source)
+/build/
+/com/
+
+# Local dsh-memory-delta store
+/memory/
+
 # Mod runtime and CurseForge instance files (not MOD source)
 mods/
 logs/

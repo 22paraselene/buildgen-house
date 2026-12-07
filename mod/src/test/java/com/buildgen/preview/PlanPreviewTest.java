@@ -1,6 +1,7 @@
 package com.buildgen.preview;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.plan.GenerationContext;
@@ -23,7 +24,8 @@ import org.junit.jupiter.api.Test;
  * or command logic.
  */
 class PlanPreviewTest {
-    private static final long[] SEEDS = {3L, 12L};
+    private static final long[] SEEDS = {0L, 3L, 12L, -8678329067310088068L,
+            -3666926356359618212L};
     private static final Path PREVIEW_ROOT = Path.of("build", "preview");
     private static final Set<String> VIEW_NAMES = Set.of(
             "top.png",
@@ -43,7 +45,7 @@ class PlanPreviewTest {
     }
 
     @Test
-    void rendersNineViewsForSeeds3And12() throws IOException {
+    void rendersNineViewsForSeeds0And3And12() throws IOException {
         for (long seed : SEEDS) {
             HousePlan plan = HouseGenerator.generate(context(seed));
             PlanPreviewRenderer.PreviewResult result =
@@ -52,6 +54,15 @@ class PlanPreviewTest {
             assertEquals(9, result.images().size(), "seed " + seed + " needs nine views");
             assertEquals(seed, result.seed());
             assertTrue(result.nonAir() > 0, "seed " + seed + " needs non-air blocks");
+            if (seed == 0L) {
+                assertEquals(1, plan.floors(), "seed0 is the fixed single-storey acceptance seed");
+                assertFalse(plan.localIntents().stream()
+                                .anyMatch(intent -> intent.owner().startsWith("stair")),
+                        "a single-storey plan must not contain stair blocks");
+                assertTrue(plan.localIntents().stream()
+                                .anyMatch(intent -> intent.owner().startsWith("roof")),
+                        "the single-storey plan must have top roof coverage");
+            }
 
             Set<String> names = result.images().stream()
                     .map(PlanPreviewRenderer.PreviewImage::name)

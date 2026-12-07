@@ -47,7 +47,7 @@ class HouseGeneratorTest {
         for (Map.Entry<LocalPos, BlockIntent> entry : byPosition.entrySet()) {
             LocalPos other = entry.getKey();
             if (other.right() == pos.right() && other.forward() == pos.forward()
-                    && other.y() > pos.y()
+                    && other.y() >= pos.y()
                     && entry.getValue().owner().startsWith("roof")) {
                 return true;
             }
@@ -85,6 +85,48 @@ class HouseGeneratorTest {
         }
         assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("door.entry")));
         assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().equals("window")));
+    }
+
+    @Test
+    void singleStoreySeed0HasNoUpperFloorOrStairBlocks() {
+        HousePlan plan = HouseGenerator.generate(context(0L));
+        assertEquals(1, plan.floors(), "seed0 is the fixed single-storey acceptance seed");
+        assertTrue(plan.notes().isEmpty(), "a one-storey target needs no downgrade note");
+        assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("stair")),
+                "a single-storey plan must not contain stair blocks");
+        assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().equals("floor.upper")),
+                "a single-storey plan must not contain an upper slab");
+        assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("roof.upper")),
+                "the single-storey roof is the top roof, not an upper roof layer");
+        assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("roof")),
+                "the single-storey plan must have top roof coverage");
+    }
+
+    /**
+     * The fixed seed must be checked through the production floor selector, not
+     * through a hand-built HousePlan. Seed 0 derives floorsRoll=31, so the
+     * production policy asks for one storey and the generated plan must be a
+     * genuinely single-storey command seed.
+     */
+    @Test
+    void singleStoreySeed0FloorsRoll31ThroughProduction() {
+        long seed = 0L;
+        long floorsSeed = SeedResolver.derive(seed, "program.floors");
+        assertEquals(31L, Math.floorMod(floorsSeed, 100L),
+                "seed0 floorsRoll must be 31");
+
+        RoomProgram program = RoomProgramPolicy.choose(seed);
+        assertEquals(1, program.targetFloors(),
+                "floorsRoll 31 < 50 must select a single storey");
+
+        HousePlan plan = HouseGenerator.generate(context(seed));
+        assertEquals(1, plan.floors(), "seed0 must be a single-storey command seed");
+        assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("stair")),
+                "a single-storey plan must not contain stair blocks");
+        assertFalse(plan.localIntents().stream().anyMatch(intent -> intent.owner().equals("floor.upper")),
+                "a single-storey plan must not contain an upper floor slab");
+        assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("roof")),
+                "the single-storey plan must have non-empty roof coverage");
     }
 
     @Test
@@ -149,6 +191,9 @@ class HouseGeneratorTest {
 
         Map<LocalPos, BlockIntent> byPosition = byPosition(plan);
         for (BlockIntent intent : plan.localIntents()) {
+            if (intent.pos().y() < upperY) {
+                continue;
+            }
             if (intent.owner().equals("wall") || intent.owner().equals("floor.ground")
                     || intent.owner().equals("floor.upper")) {
                 // A 1F-only corner post column runs up the open 1F wall top; it no longer

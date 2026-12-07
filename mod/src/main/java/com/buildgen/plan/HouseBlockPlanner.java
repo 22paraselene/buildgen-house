@@ -74,7 +74,8 @@ public final class HouseBlockPlanner {
         Objects.requireNonNull(orientation, "orientation");
         int floorY = ground.floor().floorY();
         int storey = ground.program().storeyHeight();
-        int roofY = floorY + storey;
+        StoreyLevels levels = StoreyLevels.singleStorey(floorY, storey);
+        int roofY = levels.roofBaseY();
         Set<Long> doorColumns = doorColumnKeys(doors.doorWallCells(), doors.doorHeadCells());
         Set<Long> passageColumns = passageColumns(doors);
         CellSet posts = usableCornerPosts(ground.floor(),
@@ -95,8 +96,10 @@ public final class HouseBlockPlanner {
                 keys(posts), floorY, storey, floorY, palette.glass(), orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        addRoofPlan(out, topRoofPlanRectangular(solid, ground.floor().rooms(), roofY, CellSet.of(),
-                ground.rootSeed()), palette, orientation, "roof", floorY);
+        addRoofPlan(out, RoofGenerator.generateRectangular(
+                ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
+                ground.rootSeed(), null, shell.wallCells()),
+                palette, orientation, "roof", floorY);
         return List.copyOf(out);
     }
 
@@ -128,7 +131,8 @@ public final class HouseBlockPlanner {
             throw new PlanValidationException("block_plan",
                     "楼梯层高 " + flight.floorRise() + " 与楼层高度 " + storey + " 不一致");
         }
-        int roofY = upperY + storey;
+        StoreyLevels levels = StoreyLevels.twoStorey(floorY, upperY, storey);
+        int roofY = levels.roofBaseY();
 
         List<BlockIntent> out = new ArrayList<>();
 
@@ -164,7 +168,6 @@ public final class HouseBlockPlanner {
         // of the deck reads as a floating column top, and the deck cell above it
         // is exactly the cap that makes the column end under a cover. Only the
         // upper shell is cut out, so the deck never overwrites upper floor.
-        CellSet groundSolid = CsgBuilding.of(ground.floor()).solidXZ();
         CellSet upperSolid = CsgBuilding.ofUpper(upper).solidXZ();
         // D1 supported overhang: the upper shell may sit one cell outside the
         // ground ring. Each such cell gets an outdoor column and a beam under the
@@ -183,12 +186,15 @@ public final class HouseBlockPlanner {
                 ? supportColumns
                 : supportColumns.difference(outdoor.deck());
         upperPosts = upperPosts.union(supportPosts);
+        BuildingDomains domains = BuildingDomains.twoStorey(
+                ground, groundShell, upperShell, upper, upperPosts);
+        domains = domains.withDeck(outdoor == null ? CellSet.of() : outdoor.deck());
         if (!overhang.intersection(groundShell.floorCells()).isEmpty()) {
             throw new PlanValidationException("block_plan",
                     "overhang support enters a ground room clear cell at "
                             + describeFirst(overhang.intersection(groundShell.floorCells())));
         }
-        addFoundation(out, groundShell.structuralCells().union(groundPosts)
+        addFoundation(out, domains.structuralCells().union(groundPosts)
                 .union(supportColumns).union(overhang),
                 ground.entryLanding(), floorY, palette);
         addLayer(out, groundShell.floorCells(), floorY, palette.floor(), "floor.ground",
@@ -218,15 +224,11 @@ public final class HouseBlockPlanner {
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
-        // Lower roof: the ground CSG solid's bounding rectangle plus one eave
-        // cell on each side. The 2F body is cut out only inside that rectangle;
-        // the outer eave row is still written, so the upper floor cannot turn
-        // the outline into a cross. The terrace deck is a rectangular hole and
-        // keeps a wall-top eave under its rim.
-        CellSet lowerBlocked = upperSolid.union(upperPosts);
-        CellSet lowerDeck = outdoor == null ? CellSet.of() : outdoor.deck();
-        RoofPlan lowerPlan = RoofGenerator.lowerRectPlan(groundSolid,
-                lowerBlocked, lowerDeck, ground.floor().rooms(), upperY - 1,
+        // Lower roof: only the weather-required 1F cells and the one-cell ring
+        // on their real open-air or deck edges. The upper floor, stair shaft,
+        // and deck are cut out; no building-wide rectangle is added, so no
+        // floating frame can survive where the ground outline has no weather.
+        RoofPlan lowerPlan = RoofGenerator.lowerRectPlan(domains, upperY - 1,
                 Math.max(1, roofY - 2 - (upperY - 1)));
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         if (outdoor != null) {
@@ -253,8 +255,8 @@ public final class HouseBlockPlanner {
                 stairCells(ground), keys(groundPosts), floorY, storey, floorY,
                 palette.glass(), orientation, ground.rootSeed(), "ground",
                 ground.floor().rooms().size());
-        // A window is only legal where its rows still face open air once the 1F apron
-        // is in place: the apron climbs to the 2F wall and hides the lower wall
+        // A window is only legal where its rows still face open air once the 1F lower roof
+        // is in place: the lower roof climbs to the 2F wall and hides the lower wall
         // rows, so those columns are dropped instead of leaving panes buried
         // under the roof.
         addWindows(out, upperShell, upperDoorWalls,
@@ -262,9 +264,14 @@ public final class HouseBlockPlanner {
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
                 palette.glass(), orientation, ground.rootSeed(), "upper",
                 upper.rooms().rooms().size());
-        addRoofPlan(out, topRoofPlanRectangular(upperSolid, upper.rooms().rooms(), roofY,
+        RectInt stairEnvelope = ground.floor().roomById("stair_room")
+                .flatMap(RoomPlan::bounds).orElse(null);
+        RoofPlan upperPlan = RoofGenerator.generateRectangular(
+                upper.rooms().rooms(), upperSolid,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
-                ground.rootSeed()), palette, orientation, "roof.upper", floorY);
+                roofY - 1, ground.rootSeed(), stairEnvelope,
+                upperShell.wallCells());
+        addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
         return List.copyOf(out);
     }
 
@@ -809,32 +816,12 @@ public final class HouseBlockPlanner {
         return "(" + first.x() + ", " + first.z() + ")";
     }
 
-    /**
-     * Places the top gable roof over one storey.
-     *
-     * <p>The footprint is the structural ring plus the planned corner posts, so
-     * free-standing posts are covered by the eave. The roof surface itself never
-     * fills the attic: only the outer eave, the boundary gables and the covered
-     * top cells receive blocks.</p>
-     */
-    /** Package-visible plan so tests can check the exact production geometry. */
-    static RoofPlan topRoofPlan(CellSet structural, CellSet posts, int roofY, CellSet atticHoles) {
-        return topRoofPlan(structural, posts, roofY, atticHoles, 0L);
-    }
-
-    static RoofPlan topRoofPlan(
-            CellSet structural, CellSet posts, int roofY, CellSet atticHoles,
-            long rootSeed) {
-        return RoofGenerator.generate(structural.union(posts), roofY - 1,
-                structural, atticHoles, rootSeed);
-    }
-
-    /** Production top roof: one piece per room/CSG segment of this storey. */
+    /** Fixture adapter: projects only the wall cells, not the room rectangles. */
     static RoofPlan topRoofPlanRectangular(
-            CellSet structural, List<RoomPlan> rooms, int roofY, CellSet atticHoles,
+            CellSet structural, int roofY, CellSet atticHoles,
             long rootSeed) {
         return RoofGenerator.generateRectangular(
-                structural, rooms, structural, atticHoles, roofY - 1, rootSeed);
+                structural, atticHoles, roofY - 1, rootSeed);
     }
 
     static void addTopRoof(
@@ -849,7 +836,8 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, CellSet structural, CellSet posts, int roofY, int floorY,
             MaterialPalette palette, Orientation orientation, String owner,
             CellSet atticHoles, long rootSeed) {
-        addRoofPlan(out, topRoofPlan(structural, posts, roofY, atticHoles, rootSeed),
+        addRoofPlan(out, topRoofPlanRectangular(structural.union(posts), roofY,
+                        atticHoles, rootSeed),
                 palette, orientation, owner, floorY);
     }
 
@@ -863,31 +851,24 @@ public final class HouseBlockPlanner {
             Orientation orientation, String owner, int floorY) {
         int atticY = plan.baseY();
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
-        // Floor first, roof surface second and gable wall last: a later put
-        // replaces the same position, so a wall gable always closes the row and
-        // a roof tile always covers the attic slab where they coincide.
-        for (CellSet.Cell cell : plan.atticFloor()) {
-            BlockIntent floor = intent(cell.x(), atticY, cell.z(),
-                    BlockSpec.slab(palette.roofSlab().id(), false),
-                    owner + ".attic", ROOF_PRIORITY, floorY);
-            cells.put(floor.pos(), floor);
-        }
-        for (Map.Entry<RoofPlan.Column, List<RoofPlan.RoofCell>> entry
-                : plan.extraCells().entrySet()) {
-            for (RoofPlan.RoofCell cell : entry.getValue()) {
-                BlockSpec state = roofState(plan, entry.getKey(), cell,
-                        palette, orientation);
-                BlockIntent extra = intent(entry.getKey().x(), cell.y(),
-                        entry.getKey().z(), state, owner, ROOF_PRIORITY, floorY);
-                cells.put(extra.pos(), extra);
-            }
-        }
+        // Roof surface first, gable wall second, attic floor last: the roof
+        // and the wall own the attic row where they close it, and the slab is
+        // only laid on columns no final roof cell uses. A flat cover is an
+        // ordinary roof cell, so it replaces the slab by being written first
+        // and by being the only cell on that column.
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
-            BlockSpec state = roofState(plan, column, cell, palette, orientation);
+            BlockSpec state = roofState(cell, palette, orientation);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
             cells.put(roof.pos(), roof);
+        }
+        for (RoofPlan.Column column : plan.underRoofs().keySet()) {
+            RoofPlan.RoofCell cell = plan.underRoofs().get(column);
+            BlockSpec state = roofState(cell, palette, orientation);
+            BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
+                    owner, ROOF_PRIORITY, floorY);
+            cells.putIfAbsent(roof.pos(), roof);
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
@@ -895,11 +876,21 @@ public final class HouseBlockPlanner {
                         .orElse(null);
                 BlockSpec state = window != null
                         ? gableWindowState(window)
-                        : palette.wall();
+                        : fill.cornerPost() ? palette.cornerPost() : palette.wall();
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner, ROOF_PRIORITY, floorY);
                 cells.put(gable.pos(), gable);
             }
+        }
+        for (CellSet.Cell cell : plan.atticFloor()) {
+            BlockIntent attic = intent(cell.x(), atticY, cell.z(),
+                    BlockSpec.slab(palette.roofSlab().id(), false),
+                    owner + ".attic", ROOF_PRIORITY, floorY);
+            LocalPos pos = attic.pos();
+            if (cells.containsKey(pos)) {
+                continue;
+            }
+            cells.put(pos, attic);
         }
         out.addAll(cells.values());
     }
@@ -919,14 +910,7 @@ public final class HouseBlockPlanner {
     }
 
     private static BlockSpec roofState(
-            RoofPlan plan, RoofPlan.Column column, RoofPlan.RoofCell cell,
-            MaterialPalette palette, Orientation orientation) {
-        if (cell.role() == RoofPlan.Role.EAVE
-                && plan.flatEaveCells().contains(column.x(), column.z())) {
-            return BlockSpec.stair(palette.roofStairs().id(),
-                    orientation.toWorldDirection(flatEaveFacing(plan.footprint(),
-                            column.x(), column.z())), false);
-        }
+            RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
         return switch (cell.role()) {
             case SLOPE, EAVE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
                     palette.roofStairs().id(),
@@ -943,21 +927,17 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * The flat eave stair's high side must face the flat surface. The ring cell
-     * sits outside the footprint, so the first footprint neighbour is inward.
-     */
-    private static Direction flatEaveFacing(CellSet footprint, int x, int z) {
-        return RoofGenerator.flatEaveFacing(footprint, x, z);
-    }
-
-    /**
      * Odd ridge widths use a bottom slab on the ridge and on the whole gable-end
      * overhang. Even widths keep two stair columns, each facing its own slope,
      * and the end overhang keeps the same stair shape.
      */
     private static BlockSpec ridgeEdgeState(
             RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
-        if (cell.owner() != null && cell.owner().ridgeWidth() == 1) {
+        // A one-column ridge has no slope to face: an odd-width gable and a
+        // lean-to whose high edge lies on its own rectangle boundary both land
+        // here. The slab is the only stable shape for such a ridge.
+        if (cell.owner() != null
+                && (cell.owner().ridgeWidth() == 1 || cell.facing() == null)) {
             return BlockSpec.slab(palette.roofSlab().id(), false);
         }
         return BlockSpec.stair(palette.roofStairs().id(),
@@ -1364,10 +1344,10 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Wall columns whose window row would sit at or under the 1F apron.
+     * Wall columns whose window row would sit at or under the 1F lower roof.
      *
      * <p>A wall column qualifies only when one of its four neighbours is
-     * outside the upper structure and that neighbour's apron block reaches the
+     * outside the upper structure and that neighbour's lower roof block reaches the
      * sill row: the pane would look into a roof block instead of open air.</p>
      */
     private static Set<Long> roofCoveredWallColumns(

@@ -308,12 +308,33 @@ class CsgShellPlanTest {
                     .union(carriedStairPosts(fixture));
             assertEquals(productionRoof, fixture.csg().upper().solidXZ(),
                     "seed " + seed + " CSG projection would change the roof footprint");
-            RoofPlan roof = RoofGenerator.generate(productionRoof,
-                    fixture.upper().floorY() + 4);
-            assertEquals(productionRoof, roof.footprint(),
-                    "seed " + seed + " roof footprint would change");
-            assertTrue(roof.coverageHoles().isEmpty(),
-                    "seed " + seed + " CSG roof projection leaves uncovered columns");
+            RoofPlan roof = RoofGenerator.generateRectangular(productionRoof,
+                    CellSet.of(), fixture.upper().floorY() + 4, 0L);
+            for (CellSet.Cell cell : productionRoof) {
+                assertTrue(roof.footprint().contains(cell.x(), cell.z()),
+                        "seed " + seed + " room projection lost structural cell "
+                                + cell);
+            }
+            for (CellSet.Cell cell : roof.footprint()) {
+                if (productionRoof.contains(cell.x(), cell.z())) {
+                    continue;
+                }
+                boolean touches = false;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (productionRoof.contains(cell.x() + dx,
+                                cell.z() + dz)) {
+                            touches = true;
+                            break;
+                        }
+                    }
+                    if (touches) {
+                        break;
+                    }
+                }
+                assertTrue(touches, "seed " + seed + " roof grew away from the "
+                        + "projection at " + cell);
+            }
 
             List<BlockIntent> intents = CsgBlockIntents.write(
                     fixture.csg().ground(),

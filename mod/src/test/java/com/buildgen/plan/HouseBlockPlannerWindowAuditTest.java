@@ -129,10 +129,17 @@ class HouseBlockPlannerWindowAuditTest {
                     problems.add("2F post is not a 2F room rectangle corner "
                             + column.x + "," + column.z);
                 }
-                if (column.upperBottomY != upperY || column.upperTopY != upperY + storey) {
+                boolean onSlab = assembly.upperShell()
+                        .map(shell -> shell.floorCells().contains(column.x, column.z)
+                                || shell.wallCells().contains(column.x, column.z))
+                        .orElse(false);
+                int expectedBase = onSlab ? upperY + 1 : upperY;
+                if (column.upperBottomY != expectedBase
+                        || column.upperTopY != upperY + storey) {
                     problems.add("2F post column " + column.x + "," + column.z
                             + " spans y=" + column.upperBottomY + ".." + (column.upperTopY - 1)
-                            + " instead of " + upperY + ".." + (upperY + storey - 1));
+                            + " instead of " + expectedBase + ".." + (upperY + storey - 1)
+                            + (onSlab ? " (post starts above the 2F slab)" : ""));
                 }
             }
             BlockIntent sample = column.postIntents.get(0);
@@ -163,9 +170,6 @@ class HouseBlockPlannerWindowAuditTest {
         for (Column column : house.columnMap().values()) {
             if (column.upperBottomY == null) {
                 continue;
-            }
-            if (column.upperBottomY != upperY) {
-                problems.add("2F post base at y=" + column.upperBottomY + " instead of " + upperY);
             }
             for (int y = column.upperBottomY; y < column.upperTopY; y++) {
                 boolean filled = house.upperColumnCells().contains(new GridPos(column.x, y, column.z));

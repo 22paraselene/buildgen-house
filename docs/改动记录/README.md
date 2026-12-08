@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，338,976B，SHA256 `9f6d3d403b3a2a792be4289b41b966444cf1371506a9f2160108cecddd3d8edb`（t890）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，339,323B，SHA256 `76acd9f304d994a6a48e604c0636b9012715ec12f1f37f8ccec9de24e5a6b17f`（t891）。
 - t887：取消 2F 25% 投影上限；`roof.terrace.eave` 高于 lower roof；D1 空面不再落墙。t889 修正为只有 1–2 格宽屋顶基准下移一格并顶替墙格，其他 1F 屋顶回到 `upperY`；B4/C4 方案 2 外一格补墙。t890 把下移屋面的 cells/fills 提到 `ROOF_PRIORITY+3`，顶掉同一格的横木/墙。未提交。
 - 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
 - 房间顶只有一条生产路径：`RoomPlan` 创建时生成 `RoomCeilingPlan` → `HouseBlockPlanner.addRoomCeilings`；外圈横木、内圈倒置楼梯、内部上半砖，楼梯井按 `stairOpen` 扣除。

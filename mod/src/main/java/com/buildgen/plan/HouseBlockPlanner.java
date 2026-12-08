@@ -242,6 +242,19 @@ public final class HouseBlockPlanner {
         // and deck are cut out; no building-wide rectangle is added, so no
         // floating frame can survive where the ground outline has no weather.
         RoofPlan lowerPlan = platform.lowerRoof();
+        Set<Long> descendingRoof = new HashSet<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : lowerPlan.cells().entrySet()) {
+            if (entry.getValue().y() < upperY) {
+                descendingRoof.add(key(entry.getKey().x(), entry.getKey().z()));
+            }
+        }
+        // A descending narrow roof owns the cell below the ceiling; the ceiling
+        // beam/slab above it must not remain as a horizontal log over the stair.
+        out.removeIf(intent -> intent.pos().y() == upperY
+                && descendingRoof.contains(key(intent.pos().right(), intent.pos().forward()))
+                && (intent.owner().startsWith("ceiling.")
+                        || intent.owner().startsWith("floor.upper")));
         addLayer(out, platform.floor(), upperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);

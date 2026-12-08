@@ -246,6 +246,25 @@ public final class HouseBlockPlanner {
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
+        // A one- or two-cell-wide lower roof descends to upperY-1; its stairs
+        // must eat the wall/log row instead of losing to ceiling beams there.
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : lowerPlan.cells().entrySet()) {
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.y() >= upperY) {
+                continue;
+            }
+            out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
+                    roofState(cell, palette, orientation), "roof.lower",
+                    ROOF_PRIORITY + 3, floorY));
+        }
+        for (RoofPlan.GableFill fill : lowerPlan.gableFills()) {
+            for (int y = Math.max(fill.fromY(), upperY - 1); y < upperY; y++) {
+                out.add(intent(fill.column().x(), y, fill.column().z(),
+                        fill.cornerPost() ? palette.cornerPost() : palette.wall(),
+                        "roof.lower", ROOF_PRIORITY + 3, floorY));
+            }
+        }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
             out.add(intent(column.x(), upperY, column.z(),

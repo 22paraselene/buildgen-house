@@ -12,7 +12,7 @@
 - 屋顶只有一条生产路径：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`；旧 `lowerRectPlan`/`BuildingDomains`/旧测试已删除。
 - 房间投影用创建时 `envelope`（`RoomPlan.envelopeBounds()`），不用切角后的净空格反推。
 - 实机：t885 用户 2026-12-08 21:18 确认当前检查项全部正确；未覆盖单层房屋、2F 房间自身顶部、楼梯间顶部的 cap。
-- 未提交状态：本批源码、文档、测试和 BUG 报告尚未 commit/push。
+- 已提交/推送：`92dfcde t885: close 2F platform/ceiling fixes and distill docs`；远端 `origin/main` 已对齐。
 
 ## 最近收口
 

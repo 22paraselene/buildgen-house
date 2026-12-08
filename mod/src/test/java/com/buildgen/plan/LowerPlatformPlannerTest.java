@@ -66,6 +66,22 @@ class LowerPlatformPlannerTest {
     }
 
     @Test
+    void everyExposedPlatformColumnGetsALowerRoofCell() {
+        long seed = -857647304325170318L;
+        LowerPlatformPlanner.PlatformPlan plan = plan(seed);
+        CellSet roofArea = plan.outdoor().difference(plan.deck());
+        for (RoofPlan.Column eave : plan.eaveStairs().keySet()) {
+            roofArea = roofArea.difference(CellSet.of(new RectInt(
+                    eave.x(), eave.x() + 1, eave.z(), eave.z() + 1)));
+        }
+        for (CellSet.Cell cell : roofArea) {
+            assertTrue(plan.lowerRoof().cells().containsKey(
+                            new RoofPlan.Column(cell.x(), cell.z())),
+                    "seed " + seed + " leaves exposed platform column without roof at " + cell);
+        }
+    }
+
+    @Test
     void deckIsOutsideUpperWallsAndHasOneDoor() {
         for (long seed : SEEDS) {
             LowerPlatformPlanner.PlatformPlan plan = plan(seed);

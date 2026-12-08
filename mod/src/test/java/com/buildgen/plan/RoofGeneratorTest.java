@@ -49,6 +49,25 @@ class RoofGeneratorTest {
     }
 
     @Test
+    void sideLeaningGableDoesNotStandOneCellOutsideTheWallPlane() {
+        long seed = 4665667935005930965L;
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                new GenerationContext("residential", "plains", seed,
+                        new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+        UpperFloorPlan upper = assembly.upper().orElseThrow();
+        int roofY = upper.rooms().floorY() + 5;
+        RectInt stairEnvelope = assembly.ground().floor().roomById("stair_room")
+                .flatMap(RoomPlan::bounds).orElse(null);
+        RoofPlan plan = RoofGenerator.generateRectangular(
+                upper.rooms().rooms(), CsgBuilding.ofUpper(upper).solidXZ(),
+                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                roofY - 1, seed, stairEnvelope, assembly.upperShell().orElseThrow().wallCells());
+        assertTrue(plan.gableFills().stream().noneMatch(fill ->
+                        fill.column().x() == 13 && fill.column().z() >= -1 && fill.column().z() <= 9),
+                "the side-leaning gable must stay on the wall plane, not x=13");
+    }
+
+    @Test
     void singleRectangleIsOneSlopeCoveringTheExpandedFootprint() {
         CellSet outline = rect(0, 6, 0, 8);
         RoofPlan plan = plan(outline);

@@ -6,16 +6,17 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，340,759B，SHA256 `d17f9b82199f1aaaec231fb72065326f3f87634b68e3c576f89d1269286652c1`（t885）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，340,917B，SHA256 `905d3c0a2214f7bee953eecbdf301e884fd4f948e5afee38769b6b50e89c25ec`（t886）。
 - 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
 - 房间顶只有一条生产路径：`RoomPlan` 创建时生成 `RoomCeilingPlan` → `HouseBlockPlanner.addRoomCeilings`；外圈横木、内圈倒置楼梯、内部上半砖，楼梯井按 `stairOpen` 扣除。
 - 屋顶只有一条生产路径：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`；旧 `lowerRectPlan`/`BuildingDomains`/旧测试已删除。
 - 房间投影用创建时 `envelope`（`RoomPlan.envelopeBounds()`），不用切角后的净空格反推。
 - 实机：t885 用户 2026-12-08 21:18 确认当前检查项全部正确；未覆盖单层房屋、2F 房间自身顶部、楼梯间顶部的 cap。
-- 已提交/推送：`92dfcde t885: close 2F platform/ceiling fixes and distill docs`；远端 `origin/main` 已对齐。
+- 已提交：`c85d2d8 t886`；`push origin/main` 失败（github.com:443 连接被重置/超时），待网络恢复后重推。
 
 ## 最近收口
 
+- t886 平台窄残差/侧墙/限高/侧靠山墙：`LowerPlatformPlanner.roof` 用 `mergedRectangles(remainder, true)` 保留单格矩形，1F 单格突出不再整列无屋顶；`shed` 侧墙从 `baseY` 起补；`narrow/shed/gable` 用未截断 `raw` 判定 `FLAT_COVER`，只有越限列换半砖；`RoofGenerator` 的 2 格 `contactEnd` 附属片不再把檐口列当山墙，`perpendicular<=2` 改 lean；新增 B3/D1 断言。
 - t885 吊顶角楼梯按贴边判定：内圈只看贴 `innerBounds` 的哪条边，角格同时贴 x/z 时固定 x 边；部署 340,759B，测试 31/31。
 - t884 子房间咬入母房间：房间按面积升序 + `ceilingSeen` 先到先得；1F 角柱不再扣 `floorCells`，只扣门列；吊顶楼梯本地朝向写世界时 `.getOpposite()`。
 - t883 房间顶创建期化：新增 `RoomCeilingPlan`，`RoomPlan` 保存 `ceilingPlan`，`withCells` 不丢；`HouseBlockPlanner` 只写 plan。
@@ -38,4 +39,4 @@ gradlew.bat test --offline --no-daemon --tests com.buildgen.plan.HouseBlockPlann
 gradlew.bat build -x test --offline --no-daemon
 ```
 
-预览：`mod/build/preview/seed-0/`、`seed-3/`、`seed-12/`、`seed--8678329067310088068/`、`seed--3666926356359618212/`、`seed-6284605438433549558/`；`PlanPreviewTest` 生成 54 张。预览只定位，不作为验收。
+预览：`mod/build/preview/seed-0/`、`seed-3/`、`seed-12/`、`seed--8678329067310088068/`、`seed--3666926356359618212/`、`seed-6284605438433549558/`、`seed--857647304325170318/`、`seed-4665667935005930965/`；`PlanPreviewTest` 生成 72 张。预览只定位，不作为验收。

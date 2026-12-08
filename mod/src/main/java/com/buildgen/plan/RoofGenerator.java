@@ -577,6 +577,14 @@ public final class RoofGenerator {
                 ? RoofPlan.RidgeAxis.Z : RoofPlan.RidgeAxis.X;
         int perpendicular = axis == RoofPlan.RidgeAxis.Z
                 ? region.width() : region.height();
+        if (perpendicular <= 2) {
+            // A two-cell-wide residual cannot carry a cross ridge: its far
+            // "gable" plane would sit one cell outside the main wall. Lean it
+            // on the main slope instead; if no slope is high enough it falls
+            // back to the flat cover.
+            addLeanToPiece(region, baseY, pieces);
+            return;
+        }
         int peak = baseY + (perpendicular - 1) / 2;
         if (peak <= mainRidgeY) {
             // The relative wing may extend its ridge across the main rectangle
@@ -901,6 +909,15 @@ public final class RoofGenerator {
 
     /** The kept maximal rectangles: disjoint, each short side at least two. */
     static List<RectInt> mergedRectangles(CellSet cells) {
+        return mergedRectangles(cells, false);
+    }
+
+    /**
+     * The kept maximal rectangles. A platform roof must also keep one-cell-wide
+     * residuals so they can be built as narrow roofs; dropping them leaves the
+     * last exposed cells with no roof at all.
+     */
+    static List<RectInt> mergedRectangles(CellSet cells, boolean keepNarrow) {
         Objects.requireNonNull(cells, "cells");
         CellSet remaining = cells;
         List<RectInt> rectangles = new ArrayList<>();
@@ -910,10 +927,14 @@ public final class RoofGenerator {
                 return List.copyOf(rectangles);
             }
             remaining = remaining.difference(CellSet.of(rectangle));
-            if (shortSide(rectangle) >= 2 && rectangle.area() >= 4) {
+            if (keepNarrow || largeEnough(rectangle)) {
                 rectangles.add(rectangle);
             }
         }
+    }
+
+    private static boolean largeEnough(RectInt rectangle) {
+        return shortSide(rectangle) >= 2 && rectangle.area() >= 4;
     }
 
     private static RectInt unit(CellSet.Cell cell) {
@@ -1738,13 +1759,17 @@ public final class RoofGenerator {
                     // A two-cell span has no interior: the two end cells are the
                     // two wall faces. The usual low+1/high-2 pair crosses, so
                     // fill the far end explicitly instead of dropping both.
-                    if (!lowContact) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                low, inner0, sweep1);
-                    }
-                    if (!highContact) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                high - 1, inner0, sweep1);
+                    // A lean/contact piece has a wall only at the contact seam;
+                    // its far cell is the eave and must not become a gable wall.
+                    if (piece.contactEnd() == RoofPlan.Piece.NO_CONTACT_END) {
+                        if (!lowContact) {
+                            addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                    low, inner0, sweep1);
+                        }
+                        if (!highContact) {
+                            addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                    high - 1, inner0, sweep1);
+                        }
                     }
                 } else {
                     if (!lowContact && lowPlane < highPlane) {

@@ -341,7 +341,8 @@ public final class LowerPlatformPlanner {
         Set<RoofPlan.Column> eaveCols = new TreeSet<>();
         Set<RoofPlan.Column> capCols = new TreeSet<>();
         CellSet footprint = CellSet.of();
-        List<RectInt> rectangles = new ArrayList<>(RoofGenerator.mergedRectangles(remainder));
+        List<RectInt> rectangles = new ArrayList<>(
+                RoofGenerator.mergedRectangles(remainder, true));
         rectangles.sort(Comparator
                 .comparingInt((RectInt rect) -> fullWallEdge(rect, upperWalls) != null ? 1 : 0)
                 .thenComparing(Comparator.comparingInt(RectInt::area).reversed()));
@@ -410,12 +411,9 @@ public final class LowerPlatformPlanner {
                 case EAST -> cell.x() - shape.x0();
                 default -> 0;
             };
-            int rise = Math.min(fromLow, maxRise);
-            int y = baseY + rise;
-            boolean cap = y > maxY;
-            if (cap) {
-                y = maxY;
-            }
+            int raw = baseY + fromLow;
+            boolean cap = raw > maxY;
+            int y = cap ? maxY : raw;
             RoofPlan.Role role = cap ? RoofPlan.Role.FLAT_COVER
                     : fromLow == 0 ? RoofPlan.Role.EAVE
                     : depth > 1 && fromLow == depth - 1 ? RoofPlan.Role.RIDGE
@@ -500,12 +498,9 @@ public final class LowerPlatformPlanner {
                 case EAST -> cell.x() - shape.x0();
                 default -> 0;
             };
-            int rise = Math.min(fromLow, maxRise);
-            int y = baseY + rise;
-            boolean cap = y > maxY;
-            if (cap) {
-                y = maxY;
-            }
+            int raw = baseY + fromLow;
+            boolean cap = raw > maxY;
+            int y = cap ? maxY : raw;
             Direction facing = wall;
             RoofPlan.Role role = cap ? RoofPlan.Role.FLAT_COVER
                     : fromLow == 0 ? RoofPlan.Role.EAVE
@@ -533,13 +528,14 @@ public final class LowerPlatformPlanner {
                 int x = alongZ ? side : w;
                 int z = alongZ ? w : side;
                 RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(x, z));
-                if (surface == null || surface.y() <= baseY) {
-                    continue;
-                }
-                int top = Math.min(surface.y() - 1, maxY - 1);
-                if (top >= baseY) {
-                    gableTops.merge(new RoofPlan.Column(x, z), top, Math::max);
-                }
+                // A side column at the eave height still needs its wall block.
+                // The roof surface there is the eave plane; without this merge
+                // the whole side column disappears and the slope is open.
+                int top = surface == null
+                        ? baseY
+                        : Math.min(surface.y() - 1, maxY - 1);
+                gableTops.merge(new RoofPlan.Column(x, z),
+                        Math.max(baseY, top), Math::max);
             }
         }
     }
@@ -558,13 +554,11 @@ public final class LowerPlatformPlanner {
         int maxRise = Math.max(0, maxY - baseY);
         for (CellSet.Cell cell : shapeCells) {
             int v = alongX ? cell.z() : cell.x();
-            int rise = Math.min(maxRise,
+            int rise = Math.max(0,
                     (int) Math.floor(halfSpan - Math.abs(v - ridgeLine)));
-            int y = baseY + Math.max(0, rise);
-            boolean cap = y > maxY;
-            if (cap) {
-                y = maxY;
-            }
+            int raw = baseY + rise;
+            boolean cap = raw > maxY;
+            int y = cap ? maxY : raw;
             Direction facing = alongX
                     ? (v < ridgeLine ? Direction.SOUTH : Direction.NORTH)
                     : (v < ridgeLine ? Direction.EAST : Direction.WEST);
@@ -610,8 +604,13 @@ public final class LowerPlatformPlanner {
                 continue;
             }
             RoofPlan.RoofCell surface = cells.get(column);
-            int top = surface == null || surface.y() <= baseY
-                    ? maxY - 1
+            if (surface == null) {
+                // A column with no roof cell is outside the surface; filling it
+                // to maxY would put a gable wall one cell beyond the roof edge.
+                continue;
+            }
+            int top = surface.y() <= baseY
+                    ? baseY
                     : Math.min(surface.y() - 1, maxY - 1);
             if (top >= baseY) {
                 gableTops.merge(column, top, Math::max);

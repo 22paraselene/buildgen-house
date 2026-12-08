@@ -1,43 +1,41 @@
 # 改动记录
 
-> 状态：现行施工账 · 2026-12-07
-> 只保留当前批次、最近收口与里程碑；逐轮失败尝试不再展开，细节查 git 历史。
-> 屋顶算法以 `docs/屋顶合并-设计方案.md` 为准；执行落点与未结事项见 `docs/屋顶修复任务指导书-2026-12-05.md`。
+> 状态：现行施工账 · 2026-12-08
+> 只保留当前状态、最近收口与未结事项；旧批次细节查 git 历史。
+> 屋顶算法以 `docs/屋顶合并-设计方案.md` 为准；2F 平台/吊顶以 `docs/2F平台-BUG报告-2026-12-08.md` 为准；执行落点和测试命令见 `docs/屋顶修复任务指导书-2026-12-05.md`。
 
 ## 当前状态
 
-- 生产路径：墙/外壳走 `CsgShellPlan` → `ShellBuilder.wallCells` → `HouseBlockPlanner`；顶层屋顶走 `RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`；下层屋顶走 `RoofGenerator.lowerRectPlan(BuildingDomains, …)`。
-- 当前部署：`mods/buildgen-1.0.0.jar` 326,194B，sha256 `0eb254bc63c65597467eabe1ffb28e040c80a611b9ddcba0b4854f9737ab54c5`（t855）。
-- 当前实机口径：用户 2026-12-07 确认“没有发现屋顶 bug”；此前缺块、山墙、楼梯朝向、屋檐下叠层问题已通过。
-- 当前测试：`RoofGeneratorTest` 20、`HouseBlockPlannerTest`、`TopRoofCoverageTest`、`RoofCoverageContractTest`、`LowerRoofEaveTest`、`PlanPreviewTest`（5 种子/45 图）；受影响套件全过，未跑全量。
-- 已知未结：主山墙对独立片的 `maxAdjacentStep=6` 接缝按算法层保留；未逐格覆盖所有种子。
+- 当前部署：`mods/buildgen-1.0.0.jar`，340,759B，SHA256 `d17f9b82199f1aaaec231fb72065326f3f87634b68e3c576f89d1269286652c1`（t885）。
+- 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
+- 房间顶只有一条生产路径：`RoomPlan` 创建时生成 `RoomCeilingPlan` → `HouseBlockPlanner.addRoomCeilings`；外圈横木、内圈倒置楼梯、内部上半砖，楼梯井按 `stairOpen` 扣除。
+- 屋顶只有一条生产路径：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`；旧 `lowerRectPlan`/`BuildingDomains`/旧测试已删除。
+- 房间投影用创建时 `envelope`（`RoomPlan.envelopeBounds()`），不用切角后的净空格反推。
+- 实机：t885 用户 2026-12-08 21:18 确认当前检查项全部正确；未覆盖单层房屋、2F 房间自身顶部、楼梯间顶部的 cap。
+- 未提交状态：本批源码、文档、测试和 BUG 报告尚未 commit/push。
 
-## 2026-12-07 · 屋顶收口
+## 最近收口
 
-- 2026-12-07 · 屋顶九步核对与抽象验收清理（t848）：只改文档；删除“不漏雨/不能漏方块”等验收指标，改为按九步算法核对；T19-02“并集重切最大矩形”不采用。
-- 2026-12-07 · 山墙翼移一格 + 片端山墙 + 相对翼内部端（t849）：`addLeanAgainstMain` 接触面 +1，`contactEnd` 标记内部端，`gableFills` 改为 piece 端面；51/51 + 14/14，部署 324,277B sha `f87e…`。
-- 2026-12-07 · 山墙边缘内收与角柱（t850）：gable 墙平面四边各内收 1 格，外缘列 `cornerPost`；修复高位端 `high-1` 误取檐口为 `high-2`；66/66，部署 324,638B sha `3098…`。
-- 2026-12-07 · 翼片接触面 +2、WING 楼梯同向、偶数脊接触（t851）：+2 实测无效，t852 已回退；保留 WING 朝同一脊线、偶数脊平手归属；部署 326,105B sha `7bc1…`。
-- 2026-12-07 · 接触面回退 +1、gable 归属检查、接触 2 列叠层（t852）：`gableFills` 不再用别片更高的面生成墙；`RoofPlan` 加 `underRoofs`；部署 325,750B sha `00f0…`。
-- 2026-12-07 · 屋檐下通用叠层 eave-row（t853）：只在上层檐口行叠最高下层，内部跳过；部署 325,946B sha `8b7a…`；实机仍有缺块。
-- 2026-12-07 · 四边檐口 + 主山墙不被截断（t854）：`isEaveColumn` 扩到屋顶矩形四边，`underRoofs` 去掉高主面排除；部署 326,117B sha `7359…`。
-- 2026-12-07 · 屋檐下允许补墙 + 3 格长端面退化（t855）：MAIN 山墙始终补自身坡面，WING 只在上层四边檐口下补墙；`lowPlane==highPlane` 时填唯一平面；特殊种子 `-3666926356359618212` 整面山墙恢复；20/20 + 其余套件全过，45 张预览；部署 326,194B sha `0eb254bc…`；用户实机通过。
+- t885 吊顶角楼梯按贴边判定：内圈只看贴 `innerBounds` 的哪条边，角格同时贴 x/z 时固定 x 边；部署 340,759B，测试 31/31。
+- t884 子房间咬入母房间：房间按面积升序 + `ceilingSeen` 先到先得；1F 角柱不再扣 `floorCells`，只扣门列；吊顶楼梯本地朝向写世界时 `.getOpposite()`。
+- t883 房间顶创建期化：新增 `RoomCeilingPlan`，`RoomPlan` 保存 `ceilingPlan`，`withCells` 不丢；`HouseBlockPlanner` 只写 plan。
+- t876 投影改创建时矩形：`RoomPlan.envelope`，`envelopeBounds()`；平台/屋顶/楼梯包络不再用 `bounds()`。
+- t855 屋顶九步收口：山墙翼移一格、片端山墙、相对翼内部端；顶层 `RoofGeneratorTest` 20 条为回归基线。
 
-## 2026-12-07 · 清理（t856）
+## 未结与边界
 
-- 删除过期文档：`屋顶T08验收报告-2026-12-05.md`、`屋顶修复经过与BUG报告-2026-12-05.md`、`屋顶修复交接报告-2026-12-07.md`、`屋顶修复交接报告-2026-12-07-第二轮.md`、`楼梯翼端墙修复记录-2026-12-07.md`、`docs/evidence-roof-2026-12-07/`。
-- 更新：`屋顶合并-设计方案.md` 按 t855 代码同步 gableFills/underRoofs/种子实证/测试；`最终设计指标-房间与屋顶.md` 改为当前实现范围（1～2 层、受支撑 2F、楼梯并 LIVING、屋顶按设计方案验收）；`预览器使用.md` 改为 5 种子/45 图（脚本 4 种子/36 图）。
-- 清理：项目根 `build/`、`com/`、`mod/build/tmp` 非 Gradle 临时物、`mods/_old_buildgen`、旧 jar 备份（保留 t843 基线与最近 5 份）、`CON`、`.paihuo-worktrees/`（t680 已合并、t720 仅 CRLF 差异与旧合并脚本，worktree 与分支均已移除）；`memory/` 保留为本地记忆库。
-- 结果：文档/临时物批次，未跑 Gradle/test；代码未改。git 提交与推送在本批次收口。
+- 单层房屋 cap、2F 房间顶、楼梯间顶未做；当前只补 1F 房间的顶。
+- BUG 报告里 A3/A4 等未单独复测项保留为跟踪项，不因为当前实机通过就标“已修”。
+- 不再保留 `BuildingDomains`、`lowerRectPlan`、`outdoorArea/terrace/balcony` 等旧路径；不要再加回退开关或第二套实现。
+- 露天平台/屋顶的坐标问题必须先拿到种子和坐标，按 `PlatformPlan`/`RoofPlan` 列检查，不按截图猜。
 
-## 历史里程碑
+## 验证命令
 
-- 2026-12-03～12-05：CSG 接管墙/外壳（S1 t690/t691）；预览器 9 视图（t753/t754）；屋顶按房间/CSG 分片（t758）。
-- 2026-12-05～12-06：1F/2F 屋顶与露台收边、下层屋顶、山墙/檐口/谷线多轮重构（t768～t837）；详细过程见 git；其中 t839～t847 的反复尝试与回退已被 t849～t855 取代，不再保留逐条记录。
-- 2026-12-07：屋顶九步方案核对与收口（t848～t855）；实机通过。
+```bash
+cd mod
+set JAVA_HOME=C:\Program Files\Java\jdk-21
+gradlew.bat test --offline --no-daemon --tests com.buildgen.plan.HouseBlockPlannerTest --tests com.buildgen.plan.LowerPlatformPlannerTest --tests com.buildgen.plan.RoomPlanTest --tests com.buildgen.preview.PlanPreviewTest
+gradlew.bat build -x test --offline --no-daemon
+```
 
-## 追溯
-
-- 当前算法细节：`docs/屋顶合并-设计方案.md`。
-- 执行落点、未结事项与验证命令：`docs/屋顶修复任务指导书-2026-12-05.md`。
-- 更早逐批记录：git 历史中的本文件旧版本；不再在当前工作树保留。
+预览：`mod/build/preview/seed-0/`、`seed-3/`、`seed-12/`、`seed--8678329067310088068/`、`seed--3666926356359618212/`、`seed-6284605438433549558/`；`PlanPreviewTest` 生成 54 张。预览只定位，不作为验收。

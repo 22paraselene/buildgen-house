@@ -6,7 +6,8 @@
 - 当前只设计住宅，不参考其他建筑类型；详细施工流程见 `设计/住宅详细施工流程方案.md`。
 - 当前已实现：命令、种子/复现、B1 户型、A2 净空间事务、外壳、门图与 `Passage`、真实直/旋梯、二层基础、窗、顶层坡屋顶、2F 受支撑悬挑、露台/deck 与正式下层坡屋顶。目标仍是小型/中型、1～3 层中世纪住宅，常见 1～2 层；三层当前降级为两层或一层。
 - 墙/外壳只有一条生产路径：`RoomPlan`/`FloorPlan` → `CsgShellPlan.wallColumns` → `ShellBuilder.wallCells` → `HouseBlockPlanner`。旧 `structural - floor - shaft` 墙公式、按包围盒反推角柱和旧测试路径已删除，不留第二套实现或回退开关。
-- 屋顶只有一条生产路径：`RoofGenerator.generateRectangular`（外轮廓 + 阁楼洞 + 墙顶）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。旧 `generate(CellSet,int)`、`lowerRectPlan(CellSet,...)`、`apron` 与旧测试路径已删除，不留第二套实现或回退开关。
+- 屋顶只有一条生产路径：`RoofGenerator.generateRectangular`（外轮廓 + 阁楼洞 + 墙顶）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。旧 `generate(CellSet,int)`、`lowerRectPlan(BuildingDomains,...)`、`apron` 与旧测试路径已删除，不留第二套实现或回退开关。
+- 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。旧 `outdoorArea`/`terrace`/`balcony`/`lowerRectPlan`、`BuildingDomains` 的 deck/weather 语义与旧测试已删除。
 - S1（CSG 接管墙/外壳）已完成；S2/S3 未做且不默认推进。当前 2F 允许范围是整层 1F 结构投影加 `UpperSupport` 的受支撑外扩（最多 `MAX_OVERHANG` 格、25% 面积上限），没有 2F 客厅/1F 一一对应；2F 支撑柱/梁、露台/deck 与正式下层坡屋顶已进入生产路径。
 - 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `docs/屋顶合并-设计方案.md` 的现行算法核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。
 - 风格由 `StyleProfile`/`MaterialPalette` 注册，当前只保证原版材质；CSG 与住宅算法不得写死 `plains`，新增样式不复制生成器。

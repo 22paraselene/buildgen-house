@@ -180,7 +180,7 @@ public final class RoofGenerator {
         }
         List<RectInt> baseRects = new ArrayList<>();
         for (RoomPlan room : rooms) {
-            RectInt bounds = room.bounds().orElse(null);
+            RectInt bounds = room.envelopeBounds().orElse(null);
             if (bounds == null) {
                 continue;
             }
@@ -888,123 +888,6 @@ public final class RoofGenerator {
      * area. One strict outer ring is the eave; no ring is grown around exposed
      * structure under the 2F, the deck, or a non-weather wall.
      */
-    public static RoofPlan lowerRectPlan(
-            BuildingDomains domains, int wallTopY, int maxRise) {
-        Objects.requireNonNull(domains, "domains");
-        if (maxRise < 1) {
-            throw new IllegalArgumentException("maxRise must be positive: " + maxRise);
-        }
-        CellSet weather = domains.weatherRequiredCells();
-        CellSet deck = domains.deckCells();
-        if (weather.isEmpty()) {
-            return emptyPlan(wallTopY);
-        }
-        CellSet upper = domains.upperOccupiedCells();
-        CellSet wallBand = domains.structuralCells()
-                .difference(domains.clearCells())
-                .difference(upper)
-                .difference(deck);
-        CellSet weatherWalls = wallBand.intersection(dilate(weather));
-        CellSet roofArea = weather.union(weatherWalls);
-        // The ring is taken strictly outside the room+wall rectangle and then
-        // stripped of structural, upper and deck cells. Expanding the whole
-        // exposed structure instead would add a wallTopY frame under the 2F and
-        // around the deck, and that frame has no wall top to sit on.
-        CellSet eaveRing = expandProjection(roofArea)
-                .difference(roofArea)
-                .difference(domains.structuralCells())
-                .difference(upper)
-                .difference(deck);
-        CellSet footprint = roofArea.union(eaveRing)
-                .difference(upper).difference(deck);
-        if (footprint.isEmpty()) {
-            return emptyPlan(wallTopY);
-        }
-
-        TreeMap<RoofPlan.Column, Integer> depth = new TreeMap<>();
-        List<RoofPlan.Column> queue = new ArrayList<>();
-        for (CellSet.Cell cell : weather) {
-            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
-            boolean boundary = false;
-            for (Direction side : SIDES) {
-                if (!weather.contains(cell.x() + side.getStepX(),
-                        cell.z() + side.getStepZ())) {
-                    boundary = true;
-                    break;
-                }
-            }
-            if (boundary) {
-                depth.put(column, 0);
-                queue.add(column);
-            }
-        }
-        for (int i = 0; i < queue.size(); i++) {
-            RoofPlan.Column column = queue.get(i);
-            int next = depth.get(column) + 1;
-            for (Direction side : SIDES) {
-                int x = column.x() + side.getStepX();
-                int z = column.z() + side.getStepZ();
-                if (!weather.contains(x, z)) {
-                    continue;
-                }
-                RoofPlan.Column neighbour = new RoofPlan.Column(x, z);
-                if (depth.containsKey(neighbour)) {
-                    continue;
-                }
-                depth.put(neighbour, next);
-                queue.add(neighbour);
-            }
-        }
-
-        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
-        CellSet.Builder eaves = CellSet.builder();
-        for (CellSet.Cell cell : weather) {
-            int x = cell.x();
-            int z = cell.z();
-            int distance = depth.getOrDefault(new RoofPlan.Column(x, z), 0);
-            int rise = Math.min(maxRise - 1, distance);
-            mergeCell(cells, new RoofPlan.Column(x, z), new RoofPlan.RoofCell(
-                    wallTopY + 2 + rise, RoofPlan.Role.SLOPE, null,
-                    higherDepthFacing(weather, depth, x, z)));
-        }
-        for (CellSet.Cell cell : weatherWalls) {
-            mergeCell(cells, new RoofPlan.Column(cell.x(), cell.z()),
-                    new RoofPlan.RoofCell(wallTopY + 1, RoofPlan.Role.SLOPE,
-                            null, weatherFacing(weather, cell.x(), cell.z())));
-        }
-        for (CellSet.Cell cell : eaveRing) {
-            mergeCell(cells, new RoofPlan.Column(cell.x(), cell.z()),
-                    new RoofPlan.RoofCell(wallTopY, RoofPlan.Role.EAVE, null,
-                            flatEaveFacing(roofArea, cell.x(), cell.z())));
-            eaves.add(unit(cell));
-        }
-        return new RoofPlan(footprint, wallTopY, List.of(), cells, Map.of(),
-                eaves.build(), CellSet.of(), CellSet.of(),
-                List.of(), List.of());
-    }
-
-    private static Direction higherDepthFacing(CellSet weather,
-            Map<RoofPlan.Column, Integer> depth, int x, int z) {
-        int current = depth.getOrDefault(new RoofPlan.Column(x, z), 0);
-        for (Direction side : SIDES) {
-            int nx = x + side.getStepX();
-            int nz = z + side.getStepZ();
-            if (weather.contains(nx, nz)
-                    && depth.getOrDefault(new RoofPlan.Column(nx, nz), 0) > current) {
-                return side;
-            }
-        }
-        return Direction.NORTH;
-    }
-
-    private static Direction weatherFacing(CellSet weather, int x, int z) {
-        for (Direction side : SIDES) {
-            if (weather.contains(x + side.getStepX(), z + side.getStepZ())) {
-                return side;
-            }
-        }
-        return Direction.NORTH;
-    }
 
     /** Keeps the highest surface when two room segments overlap on a wall. */
     private static void mergeCell(
@@ -1842,22 +1725,35 @@ public final class RoofGenerator {
             // become a gable wall, otherwise one direction has no setback.
             int lowPlane = low + 1;
             int highPlane = high - 2;
-            if (inner0 < inner1) {
+            if (inner0 <= inner1) {
+                int sweep1 = inner0 == inner1 ? inner0 + 1 : inner1;
                 if (lowPlane == highPlane) {
                     // A three-wide piece has one interior column that is both
                     // end planes. Fill it unless both ends are contact seams.
                     if (!(lowContact && highContact)) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                lowPlane, inner0, inner1);
+                                lowPlane, inner0, sweep1);
+                    }
+                } else if (lowPlane > highPlane) {
+                    // A two-cell span has no interior: the two end cells are the
+                    // two wall faces. The usual low+1/high-2 pair crosses, so
+                    // fill the far end explicitly instead of dropping both.
+                    if (!lowContact) {
+                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                low, inner0, sweep1);
+                    }
+                    if (!highContact) {
+                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                high - 1, inner0, sweep1);
                     }
                 } else {
                     if (!lowContact && lowPlane < highPlane) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                lowPlane, inner0, inner1);
+                                lowPlane, inner0, sweep1);
                     }
                     if (!highContact && highPlane > lowPlane) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                highPlane, inner0, inner1);
+                                highPlane, inner0, sweep1);
                     }
                 }
             }

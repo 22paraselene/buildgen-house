@@ -38,7 +38,9 @@ public record RoomPlan(
         CellSet reservedCells,
         Set<String> doorIds,
         CellSet cornerPostCells,
-        Set<String> openRoomIds) {
+        Set<String> openRoomIds,
+        RectInt envelope,
+        RoomCeilingPlan ceilingPlan) {
 
     public RoomPlan {
         if (id == null || id.isBlank()) {
@@ -57,9 +59,52 @@ public record RoomPlan(
         Objects.requireNonNull(cornerPostCells, "cornerPostCells");
         openRoomIds = Collections.unmodifiableSet(
                 new LinkedHashSet<>(Objects.requireNonNull(openRoomIds, "openRoomIds")));
+        Objects.requireNonNull(envelope, "envelope");
+        Objects.requireNonNull(ceilingPlan, "ceilingPlan");
+        RectInt clearBounds = cells.bounds()
+                .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
+        if (envelope.x0() > clearBounds.x0()
+                || envelope.z0() > clearBounds.z0()
+                || envelope.x1() < clearBounds.x1()
+                || envelope.z1() < clearBounds.z1()) {
+            throw new IllegalArgumentException("envelope must contain the clear cells");
+        }
         if (openRoomIds.contains(id)) {
             throw new IllegalArgumentException("a room cannot be open to itself: " + id);
         }
+    }
+
+    /**
+     * Creates a room whose envelope is the current clear-cell rectangle. This
+     * is the constructor planners use before any carve; {@link #withCells}
+     * keeps the original envelope.
+     */
+    public RoomPlan(
+            String id,
+            RoomSpec spec,
+            boolean required,
+            CellSet cells,
+            CellSet reservedCells,
+            Set<String> doorIds,
+            CellSet cornerPostCells,
+            Set<String> openRoomIds) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                openRoomIds, cells.bounds().orElseThrow(),
+                RoomCeilingPlan.of(cells.bounds().orElseThrow()));
+    }
+
+    public RoomPlan(
+            String id,
+            RoomSpec spec,
+            boolean required,
+            CellSet cells,
+            CellSet reservedCells,
+            Set<String> doorIds,
+            CellSet cornerPostCells,
+            Set<String> openRoomIds,
+            RectInt envelope) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                openRoomIds, envelope, RoomCeilingPlan.of(envelope));
     }
 
     /**
@@ -100,6 +145,15 @@ public record RoomPlan(
 
     public Optional<RectInt> bounds() {
         return cells.bounds();
+    }
+
+    /**
+     * The planned rectangle recorded when the room was created. It does not
+     * shrink when {@link #withCells} carves a corner; projections must use this
+     * instead of {@link #bounds()}.
+     */
+    public Optional<RectInt> envelopeBounds() {
+        return Optional.of(envelope);
     }
 
     /**
@@ -150,8 +204,15 @@ public record RoomPlan(
      * cells are kept on purpose; a carve must not relocate a post.
      */
     public RoomPlan withCells(CellSet newCells) {
+        RectInt clear = newCells.bounds()
+                .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
+        RectInt nextEnvelope = new RectInt(
+                Math.min(envelope.x0(), clear.x0()),
+                Math.max(envelope.x1(), clear.x1()),
+                Math.min(envelope.z0(), clear.z0()),
+                Math.max(envelope.z1(), clear.z1()));
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerPostCells, openRoomIds);
+                cornerPostCells, openRoomIds, nextEnvelope, ceilingPlan);
     }
 
     /**
@@ -167,7 +228,7 @@ public record RoomPlan(
         Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                cornerPostCells, next);
+                cornerPostCells, next, envelope, ceilingPlan);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -177,6 +238,6 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners, openRoomIds);
+                corners, openRoomIds, envelope, ceilingPlan);
     }
 }

@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
  */
 class PlanPreviewTest {
     private static final long[] SEEDS = {0L, 3L, 12L, -8678329067310088068L,
-            -3666926356359618212L};
+            -3666926356359618212L, 6284605438433549558L};
     private static final Path PREVIEW_ROOT = Path.of("build", "preview");
     private static final Set<String> VIEW_NAMES = Set.of(
             "top.png",

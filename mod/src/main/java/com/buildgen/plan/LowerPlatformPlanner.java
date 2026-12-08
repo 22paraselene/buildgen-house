@@ -91,7 +91,7 @@ public final class LowerPlatformPlanner {
         // structures replace it at the same height by priority.
         CellSet floor = outdoor;
         CellSet roofArea = outdoor.difference(deck).difference(eave);
-        RoofGeometry lower = roof(roofArea, w2, eave, upperY - 1, roofY,
+        RoofGeometry lower = roof(roofArea, w2, eave, upperY, roofY,
                 centerX(outdoor), centerZ(outdoor));
         Map<RoofPlan.Column, Direction> doors = door == null
                 ? Map.of()
@@ -338,6 +338,7 @@ public final class LowerPlatformPlanner {
         int maxY = Math.max(baseY, roofY - 1);
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
         TreeMap<RoofPlan.Column, Integer> gableTops = new TreeMap<>();
+        TreeMap<RoofPlan.Column, Integer> gableBottoms = new TreeMap<>();
         Set<RoofPlan.Column> eaveCols = new TreeSet<>();
         Set<RoofPlan.Column> capCols = new TreeSet<>();
         CellSet footprint = CellSet.of();
@@ -359,15 +360,18 @@ public final class LowerPlatformPlanner {
                 fullWall = fullWallEdge(shape, upperWalls);
             }
             Direction nearestWall = fullWall != null ? fullWall : bestWallEdge(shape, upperWalls);
-            if (rect.width() <= 2 || rect.height() <= 2
-                    || shape.width() <= 2 || shape.height() <= 2) {
+            boolean narrowRoof = rect.width() <= 2 || rect.height() <= 2
+                    || shape.width() <= 2 || shape.height() <= 2;
+            int pieceBase = narrowRoof ? baseY - 1 : baseY;
+            if (narrowRoof) {
                 narrow(expanded, shape, nearestWall, centerX, centerZ,
-                        baseY, maxY, cells, eaveCols, capCols);
+                        pieceBase, maxY, cells, eaveCols, capCols);
             } else if (fullWall != null) {
-                shed(expanded, shape, fullWall, baseY, maxY,
-                        cells, gableTops, eaveCols, capCols);
+                shed(expanded, shape, fullWall, pieceBase, maxY,
+                        cells, gableTops, gableBottoms, eaveCols, capCols);
             } else {
-                gable(expanded, shape, baseY, maxY, cells, gableTops, eaveCols, capCols);
+                gable(expanded, shape, pieceBase, maxY,
+                        cells, gableTops, gableBottoms, eaveCols, capCols);
             }
         }
         List<RoofPlan.GableFill> fills = new ArrayList<>();
@@ -375,9 +379,10 @@ public final class LowerPlatformPlanner {
             if (entry.getKey() == null) {
                 continue;
             }
+            int bottom = gableBottoms.getOrDefault(entry.getKey(), baseY);
             int to = Math.min(entry.getValue(), maxY - 1);
-            if (to >= baseY) {
-                fills.add(new RoofPlan.GableFill(entry.getKey(), baseY, to, false));
+            if (to >= bottom) {
+                fills.add(new RoofPlan.GableFill(entry.getKey(), bottom, to, false));
             }
         }
         RoofPlan plan = new RoofPlan(footprint, baseY - 1, List.of(), cells, Map.of(),
@@ -486,6 +491,7 @@ public final class LowerPlatformPlanner {
             CellSet shapeCells, RectInt shape, Direction wall, int baseY, int maxY,
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
             TreeMap<RoofPlan.Column, Integer> gableTops,
+            TreeMap<RoofPlan.Column, Integer> gableBottoms,
             Set<RoofPlan.Column> eaves, Set<RoofPlan.Column> caps) {
         boolean alongZ = wall == Direction.NORTH || wall == Direction.SOUTH;
         int depth = alongZ ? shape.height() : shape.width();
@@ -540,12 +546,13 @@ public final class LowerPlatformPlanner {
                                 : (z <= shape.z0() ? z - 1 : z + 1);
                         int ox = alongZ ? outer : x;
                         int oz = alongZ ? z : outer;
-                        gableTops.merge(new RoofPlan.Column(ox, oz), maxY - 1, Math::max);
+                        putGableTop(gableTops, gableBottoms,
+                                new RoofPlan.Column(ox, oz), maxY - 1, baseY);
                     }
                     continue;
                 }
-                gableTops.merge(new RoofPlan.Column(x, z),
-                        Math.min(surface.y() - 1, maxY - 1), Math::max);
+                putGableTop(gableTops, gableBottoms, new RoofPlan.Column(x, z),
+                        Math.min(surface.y() - 1, maxY - 1), baseY);
             }
         }
     }
@@ -554,6 +561,7 @@ public final class LowerPlatformPlanner {
             CellSet shapeCells, RectInt shape, int baseY, int maxY,
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
             TreeMap<RoofPlan.Column, Integer> gableTops,
+            TreeMap<RoofPlan.Column, Integer> gableBottoms,
             Set<RoofPlan.Column> eaves, Set<RoofPlan.Column> caps) {
         boolean alongX = shape.width() >= shape.height();
         int v0 = alongX ? shape.z0() : shape.x0();
@@ -594,7 +602,7 @@ public final class LowerPlatformPlanner {
                         : new int[]{v0 + 1, v1 - 2};
         for (int plane : planes) {
             addGablePlane(plane, shapeCells, shape, alongX, baseY, maxY,
-                    cells, gableTops);
+                    cells, gableTops, gableBottoms);
         }
     }
 
@@ -602,7 +610,8 @@ public final class LowerPlatformPlanner {
             int plane, CellSet shapeCells, RectInt shape, boolean alongX,
             int baseY, int maxY,
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            TreeMap<RoofPlan.Column, Integer> gableTops) {
+            TreeMap<RoofPlan.Column, Integer> gableTops,
+            TreeMap<RoofPlan.Column, Integer> gableBottoms) {
         int perp0 = alongX ? shape.x0() + 1 : shape.z0() + 1;
         int perp1 = alongX ? shape.x1() - 1 : shape.z1() - 1;
         int sweepEnd = perp0 == perp1 ? perp1 + 1 : perp1;
@@ -623,8 +632,16 @@ public final class LowerPlatformPlanner {
                     ? baseY
                     : Math.min(surface.y() - 1, maxY - 1);
             if (top >= baseY) {
-                gableTops.merge(column, top, Math::max);
+                putGableTop(gableTops, gableBottoms, column, top, baseY);
             }
         }
+    }
+
+    private static void putGableTop(
+            TreeMap<RoofPlan.Column, Integer> tops,
+            TreeMap<RoofPlan.Column, Integer> bottoms,
+            RoofPlan.Column column, int top, int bottom) {
+        tops.merge(column, top, Math::max);
+        bottoms.merge(column, bottom, Math::min);
     }
 }

@@ -91,7 +91,7 @@ public final class LowerPlatformPlanner {
         // structures replace it at the same height by priority.
         CellSet floor = outdoor;
         CellSet roofArea = outdoor.difference(deck).difference(eave);
-        RoofGeometry lower = roof(roofArea, w2, eave, upperY, roofY,
+        RoofGeometry lower = roof(roofArea, w2, eave, upperY - 1, roofY,
                 centerX(outdoor), centerZ(outdoor));
         Map<RoofPlan.Column, Direction> doors = door == null
                 ? Map.of()
@@ -528,14 +528,24 @@ public final class LowerPlatformPlanner {
                 int x = alongZ ? side : w;
                 int z = alongZ ? w : side;
                 RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(x, z));
-                // A side column at the eave height still needs its wall block.
-                // The roof surface there is the eave plane; without this merge
-                // the whole side column disappears and the slope is open.
-                int top = surface == null
-                        ? baseY
-                        : Math.min(surface.y() - 1, maxY - 1);
+                if (surface == null || surface.y() <= baseY) {
+                    // A two-cell-wide slope has no room for an interior side
+                    // wall; put that wall one cell outside the roof edge so it
+                    // cannot replace the eave stair.
+                    boolean narrowAlong = alongZ
+                            ? shape.width() <= 2 : shape.height() <= 2;
+                    if (narrowAlong) {
+                        int outer = alongZ
+                                ? (x <= shape.x0() ? x - 1 : x + 1)
+                                : (z <= shape.z0() ? z - 1 : z + 1);
+                        int ox = alongZ ? outer : x;
+                        int oz = alongZ ? z : outer;
+                        gableTops.merge(new RoofPlan.Column(ox, oz), maxY - 1, Math::max);
+                    }
+                    continue;
+                }
                 gableTops.merge(new RoofPlan.Column(x, z),
-                        Math.max(baseY, top), Math::max);
+                        Math.min(surface.y() - 1, maxY - 1), Math::max);
             }
         }
     }

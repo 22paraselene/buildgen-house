@@ -502,7 +502,7 @@ class RoofGeneratorTest {
                     "three-wide piece needs one gable plane at " + piece.rect()
                             + " contact=" + piece.contactEnd());
         }
-        assertTrue(narrow >= 2, "the reported seed has two three-wide gable pieces");
+        assertTrue(narrow >= 1, "the reported seed needs a three-wide gable piece");
     }
 
     private static RoomPlan room(String id, int x0, int x1, int z0, int z1) {

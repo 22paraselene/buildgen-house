@@ -251,7 +251,7 @@ public final class HouseBlockPlanner {
             out.add(intent(column.x(), upperY, column.z(),
                     BlockSpec.stair(palette.roofStairs().id(),
                             orientation.toWorldDirection(stair.getValue()), false),
-                    "roof.terrace.eave", ROOF_PRIORITY, floorY));
+                    "roof.terrace.eave", ROOF_PRIORITY + 2, floorY));
         }
         addLayer(out, platform.railing(), upperY + 1, palette.fence(),
                 "roof.terrace.railing", ROOF_PRIORITY, floorY);

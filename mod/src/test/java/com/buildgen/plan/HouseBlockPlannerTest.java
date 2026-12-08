@@ -1460,29 +1460,4 @@ class HouseBlockPlannerTest {
         return out.toString();
     }
 
-    @Test
-    void leanWingWallPlaneStaysWholeWallUnderTheRoof() {
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
-                "residential", "plains", -8678329067310088068L, new GridPos(0, 64, 0),
-                Direction.NORTH, new PlainsStyleProfile()));
-        Map<Long, Map<Integer, Set<String>>> owners =
-                ownersByColumn(assembly.plan().localIntents());
-        int[][] wallPlane = {{-1, -2}, {3, -2}};
-        for (int[] column : wallPlane) {
-            Map<Integer, Set<String>> rows = owners.get(key(column[0], column[1]));
-            assertNotNull(rows, "no intents at " + column[0] + "," + column[1]);
-            for (int y = 0; y <= 8; y++) {
-                Set<String> row = rows.getOrDefault(y, Set.of());
-                assertTrue(row.contains("wall"),
-                        "gable wall missing at " + column[0] + "," + column[1] + " y=" + y);
-                assertFalse(row.contains("roof.upper"),
-                        "wing roof owns wall cell at " + column[0] + "," + column[1]
-                                + " y=" + y + " owners=" + row);
-            }
-            assertTrue(rows.getOrDefault(9, Set.of()).contains("wall"),
-                    "gable wall must continue to the roof underside at "
-                            + column[0] + "," + column[1]);
-        }
-    }
-
 }

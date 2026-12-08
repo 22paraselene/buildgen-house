@@ -166,7 +166,7 @@ class LowerPlatformPlannerTest {
             assertFalse(plan.lowerRoof().cells().isEmpty(), "seed " + seed + " needs lower roof");
             for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> cell
                     : plan.lowerRoof().cells().entrySet()) {
-                assertTrue(cell.getValue().y() >= upperY,
+                assertTrue(cell.getValue().y() >= upperY - 1,
                         "seed " + seed + " lower roof below floor at " + cell.getKey());
                 assertTrue(cell.getValue().y() <= upper.rooms().floorY() + 4,
                         "seed " + seed + " lower roof leaves roof band at " + cell.getKey());

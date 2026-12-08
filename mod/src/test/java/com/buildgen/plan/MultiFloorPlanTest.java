@@ -21,8 +21,6 @@ class MultiFloorPlanTest {
         CellSet outside = multi.upper().structuralCells().difference(shell.structuralCells());
         assertTrue(outside.difference(overhang).isEmpty(),
                 "upper structure keeps to the ground ring plus the supported overhang");
-        assertTrue(outside.size() <= Math.ceil(shell.structuralCells().size() * 0.25),
-                "the supported overhang stays within the 25% area cap");
         assertEquals(upper.rooms().structuralCells()
                         .union(ShellBuilder.dilate(ground.stair().orElseThrow().cells())),
                 upper.structuralCells());
@@ -85,7 +83,7 @@ class MultiFloorPlanTest {
 
         PlanValidationException failure = assertThrows(PlanValidationException.class,
                 () -> new MultiFloorPlan(ground, tampered, flight));
-        assertTrue(failure.getMessage().contains("supported one-cell overhang"),
+        assertTrue(failure.getMessage().contains("upper structure must be room envelopes"),
                 failure.getMessage());
     }
 

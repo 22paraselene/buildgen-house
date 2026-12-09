@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
@@ -181,4 +182,110 @@ class LowerPlatformPlannerTest {
         assertFalse(plan.lowerRoof().gableFills().isEmpty(),
                 "the lower roof needs side/gable wall fills");
     }
+
+    /**
+     * Every cell's height follows its piece: a narrow piece starts one row
+     * below the floor, a shed/gable piece at the floor, and a cap sits at the
+     * band top. A cell that breaks this is a piece using another piece's base.
+     */
+    @Test
+    void roofCellHeightsMatchTheirRoleAndPieceBase() {
+        long[] seeds = {3L, 12L, -8678329067310088068L,
+                6284605438433549558L, -857647304325170318L, 4665667935005930965L};
+        for (long seed : seeds) {
+            LowerPlatformPlanner.PlatformPlan plan = plan(seed);
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+            int upperY = assembly.flight().orElseThrow().upperY();
+            int maxY = assembly.upper().orElseThrow().rooms().floorY() + 4;
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                    : plan.lowerRoof().cells().entrySet()) {
+                RoofPlan.RoofCell cell = entry.getValue();
+                String at = "seed " + seed + " at " + entry.getKey() + " " + cell.role();
+                switch (cell.role()) {
+                    case EAVE -> assertTrue(cell.y() == upperY || cell.y() == upperY - 1,
+                            at + ": eave must sit at the piece base");
+                    case SLOPE, RIDGE -> assertTrue(cell.y() > upperY - 1 && cell.y() <= maxY,
+                            at + ": rising cell must stay in the band");
+                    case FLAT_COVER -> assertEquals(maxY, cell.y(),
+                            at + ": cap must sit at the band top");
+                    default -> {
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A gable face is a triangle: its top follows the slope cell by cell. The
+     * one allowed flat fill is a narrow piece's outer column, which has no roof
+     * cell over it and sits one row under the cap.
+     */
+    @Test
+    void gableFillsFollowTheRoofSurfaceOrCloseANarrowEnd() {
+        long[] seeds = {3L, 12L, -8678329067310088068L,
+                6284605438433549558L, -857647304325170318L, 4665667935005930965L};
+        int total = 0;
+        boolean triangle = false;
+        for (long seed : seeds) {
+            LowerPlatformPlanner.PlatformPlan plan = plan(seed);
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+            int maxY = assembly.upper().orElseThrow().rooms().floorY() + 4;
+            for (RoofPlan.GableFill fill : plan.lowerRoof().gableFills()) {
+                total++;
+                assertTrue(fill.toY() >= fill.fromY(),
+                        "seed " + seed + " fill is empty at " + fill.column());
+                assertEquals(assembly.flight().orElseThrow().upperY(), fill.fromY(),
+                        "seed " + seed + " fill must start at the floor row");
+                RoofPlan.RoofCell surface = plan.lowerRoof().cells().get(fill.column());
+                if (surface != null) {
+                    assertEquals(surface.y() - 1, fill.toY(),
+                            "seed " + seed + " fill does not follow the surface at "
+                                    + fill.column());
+                } else {
+                    assertEquals(maxY - 1, fill.toY(),
+                            "seed " + seed + " open-end fill must sit under the cap");
+                }
+                triangle |= fill.toY() > fill.fromY();
+            }
+        }
+        assertTrue(total > 0, "the lower roof needs side/gable fills on sample seeds");
+        assertTrue(triangle, "fills stay on one row: that is a band, not a gable");
+    }
+
+    /**
+     * The lower roof is a set of independent pieces (narrow band, shed, gable),
+     * so neighbours may differ or be missing; what must hold is that no cell
+     * leaves the band and every exposed platform column still has a cell.
+     */
+    @Test
+    void lowerRoofPiecesStayInTheBandAndCoverEveryRoofColumn() {
+        long[] seeds = {3L, 12L, -8678329067310088068L,
+                6284605438433549558L, -857647304325170318L, 4665667935005930965L};
+        for (long seed : seeds) {
+            LowerPlatformPlanner.PlatformPlan plan = plan(seed);
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+            int upperY = assembly.flight().orElseThrow().upperY();
+            int maxY = assembly.upper().orElseThrow().rooms().floorY() + 4;
+            assertFalse(plan.lowerRoof().cells().isEmpty(), "seed " + seed + " needs lower roof");
+            CellSet roofArea = plan.outdoor().difference(plan.deck());
+            for (RoofPlan.Column eave : plan.eaveStairs().keySet()) {
+                roofArea = roofArea.difference(CellSet.of(new RectInt(
+                        eave.x(), eave.x() + 1, eave.z(), eave.z() + 1)));
+            }
+            for (CellSet.Cell cell : roofArea) {
+                RoofPlan.RoofCell roofCell = plan.lowerRoof().cells().get(
+                        new RoofPlan.Column(cell.x(), cell.z()));
+                assertNotNull(roofCell, "seed " + seed + " roof column uncovered at " + cell);
+                assertTrue(roofCell.y() >= upperY - 1 && roofCell.y() <= maxY,
+                        "seed " + seed + " roof leaves band at " + cell);
+            }
+        }
+    }
+
 }

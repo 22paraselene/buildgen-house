@@ -22,13 +22,25 @@ public final class BlockIntentCompiler {
 
         for (BlockIntent intent : plan.localIntents()) {
             GridPos worldPos = orientation.toWorld(context.origin(), intent.pos());
-            WorldIntent candidate = new WorldIntent(worldPos, intent.state(), intent.owner(), intent.priority());
+            WorldIntent candidate = new WorldIntent(worldPos, intent.state(), intent.owner(),
+                    intent.priority(), intent.onlyIfAir());
             WorldIntent existing = resolved.get(worldPos);
             if (existing == null) {
                 resolved.put(worldPos, candidate);
                 continue;
             }
             if (existing.state().equals(candidate.state())) {
+                if (existing.onlyIfAir() && !candidate.onlyIfAir()) {
+                    resolved.put(worldPos, candidate);
+                }
+                continue;
+            }
+            // Decoration never displaces anything, whatever its priority says.
+            if (candidate.onlyIfAir()) {
+                continue;
+            }
+            if (existing.onlyIfAir()) {
+                resolved.put(worldPos, candidate);
                 continue;
             }
             if (existing.priority() != candidate.priority()) {

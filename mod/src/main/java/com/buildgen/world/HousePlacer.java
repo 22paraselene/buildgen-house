@@ -41,7 +41,7 @@ public final class HousePlacer {
         try {
             for (WorldIntent intent : intents) {
                 resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
-                        intent.owner()));
+                        intent.owner(), intent.onlyIfAir()));
             }
         } catch (RuntimeException e) {
             return PlacementResult.failed(0, 0, 0, "方块解析失败，未写入世界: " + e.getMessage());
@@ -56,6 +56,9 @@ public final class HousePlacer {
         int placed = 0;
         try {
             for (Resolved block : resolved) {
+                if (block.onlyIfAir() && !level.getBlockState(block.pos()).isAir()) {
+                    continue;
+                }
                 level.setBlock(block.pos(), block.state(), 3);
                 placed++;
             }
@@ -202,6 +205,6 @@ public final class HousePlacer {
         return (Property<T>) block.getStateDefinition().getProperty(name);
     }
 
-    private record Resolved(BlockPos pos, BlockState state, String owner) {
+    private record Resolved(BlockPos pos, BlockState state, String owner, boolean onlyIfAir) {
     }
 }

@@ -242,29 +242,43 @@ public final class HouseBlockPlanner {
         // and deck are cut out; no building-wide rectangle is added, so no
         // floating frame can survive where the ground outline has no weather.
         RoofPlan lowerPlan = platform.lowerRoof();
-        Set<Long> descendingRoof = new HashSet<>();
+        // Lowest roof row per column in local Y, including the eave row that
+        // lands exactly on the ceiling row. Columns are keyed in the intent
+        // frame (forward already carries FORWARD_OFFSET); keying them in plan z
+        // shifted the lookup one row and matched nothing, so the ceiling frame
+        // survived above a dropped roof as a horizontal log.
+        Map<Long, Integer> lowerRoofFoot = new HashMap<>();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
                 : lowerPlan.cells().entrySet()) {
-            if (entry.getValue().y() < upperY) {
-                descendingRoof.add(key(entry.getKey().x(), entry.getKey().z()));
+            if (entry.getValue().y() <= upperY) {
+                lowerRoofFoot.merge(key(entry.getKey().x(),
+                        entry.getKey().z() + FORWARD_OFFSET),
+                        entry.getValue().y() - floorY, Math::min);
             }
         }
-        // A descending narrow roof owns the cell below the ceiling; the ceiling
-        // beam/slab above it must not remain as a horizontal log over the stair.
-        out.removeIf(intent -> intent.pos().y() == upperY
-                && descendingRoof.contains(key(intent.pos().right(), intent.pos().forward()))
-                && (intent.owner().startsWith("ceiling.")
-                        || intent.owner().startsWith("floor.upper")));
+        // A ceiling cell strictly above the roof surface is not a ceiling: the
+        // roof is the visible skin there, so the cell would read as a log
+        // floating over the eave. A ceiling below the surface is the room's own
+        // ceiling and stays.
+        out.removeIf(intent -> {
+            Integer foot = lowerRoofFoot.get(key(intent.pos().right(), intent.pos().forward()));
+            if (foot == null || !intent.owner().startsWith("ceiling.")) {
+                return false;
+            }
+            return intent.pos().y() > foot && intent.pos().y() <= upperY - floorY;
+        });
         addLayer(out, platform.floor(), upperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
-        // A one- or two-cell-wide lower roof descends to upperY-1; its stairs
-        // must eat the wall/log row instead of losing to ceiling beams there.
+        // A lower roof owns the ceiling row in its own columns: its stairs/slabs
+        // must eat the wall/log row instead of losing to the ceiling frame, both
+        // where the roof descends one row below the ceiling (narrow pieces) and
+        // where its eave row sits exactly on it (wide pieces).
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
                 : lowerPlan.cells().entrySet()) {
             RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.y() >= upperY) {
+            if (cell.y() > upperY) {
                 continue;
             }
             out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
@@ -272,11 +286,32 @@ public final class HouseBlockPlanner {
                     ROOF_PRIORITY + 3, floorY));
         }
         for (RoofPlan.GableFill fill : lowerPlan.gableFills()) {
-            for (int y = Math.max(fill.fromY(), upperY - 1); y < upperY; y++) {
+            // The gable wall stands in the storey above the deck floor: its
+            // triangle spans the whole fill, not just the row under the floor.
+            // Above the floor it must still lose to an opening, so a door in
+            // that face stays a door.
+            for (int y = fill.fromY(); y <= fill.toY(); y++) {
                 out.add(intent(fill.column().x(), y, fill.column().z(),
                         fill.cornerPost() ? palette.cornerPost() : palette.wall(),
-                        "roof.lower", ROOF_PRIORITY + 3, floorY));
+                        "roof.lower",
+                        y <= upperY ? ROOF_PRIORITY + 3 : WALL_PRIORITY,
+                        floorY));
             }
+        }
+        // A flat eave cover leaves a walkable surface on the roof, which is a
+        // spawn pad. One wire on top closes it. The wire is decoration: it takes
+        // a cell only if nothing else wants it, and any future roof decoration
+        // may still replace it.
+        for (CellSet.Cell cell : lowerPlan.flatCovers()) {
+            RoofPlan.RoofCell cover = lowerPlan.cellAt(cell.x(), cell.z())
+                    .filter(c -> c.role() == RoofPlan.Role.FLAT_COVER)
+                    .orElse(null);
+            if (cover == null) {
+                continue;
+            }
+            out.add(intent(cell.x(), cover.y() + 1, cell.z(),
+                    BlockSpec.of("minecraft:tripwire"), "roof.lower.eave-string", 0, floorY)
+                    .airOnly());
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
@@ -321,7 +356,25 @@ public final class HouseBlockPlanner {
                 roofY - 1, ground.rootSeed(), stairEnvelope,
                 upperShell.wallCells());
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
-        return List.copyOf(out);
+        // The wire above a flat cover is decoration, not structure: if any other
+        // intent already owns that local cell the wire is dropped here, so the
+        // plan never holds two blocks for one cell and the "only on air" rule
+        // does not have to be relied on at compile time.
+        Set<LocalPos> occupied = new HashSet<>();
+        for (BlockIntent intent : out) {
+            if (!intent.owner().equals("roof.lower.eave-string")) {
+                occupied.add(intent.pos());
+            }
+        }
+        List<BlockIntent> kept = new ArrayList<>(out.size());
+        for (BlockIntent intent : out) {
+            if (intent.owner().equals("roof.lower.eave-string")
+                    && occupied.contains(intent.pos())) {
+                continue;
+            }
+            kept.add(intent);
+        }
+        return List.copyOf(kept);
     }
 
     private static void addFoundation(

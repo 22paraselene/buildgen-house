@@ -1428,6 +1428,65 @@ class HouseBlockPlannerTest {
         assertTrue(placed > 0, "no upper storey window survives the 1F slope");
     }
 
+    /**
+     * The lower roof surface is the visible skin of its own columns, so no
+     * ceiling frame cell may win at or above the lowest roof-surface cell of a
+     * column: a beam or an upside-down stair there reads as a horizontal log
+     * over the eave with the roof stairs interleaved between logs. A ceiling
+     * strictly below the surface is the room's own ceiling and stays.
+     */
+    @Test
+    void noCeilingFrameSurvivesAtOrAboveTheLowerRoofSurface() {
+        int exercised = 0;
+        for (long seed : new long[] {4L, -3666926356359618212L,
+                6284605438433549558L, -857647304325170318L, 4665667935005930965L}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "residential", "plains", seed, new GridPos(0, 64, 0),
+                    Direction.NORTH, new PlainsStyleProfile()));
+            int floorY = assembly.ground().floor().floorY();
+            int upperY = assembly.flight().orElseThrow().upperY();
+            int relUpper = upperY - floorY;
+            int storey = assembly.ground().program().storeyHeight();
+            RoofPlan lower = LowerPlatformPlanner.plan(
+                    assembly.ground(), assembly.upper().orElseThrow(),
+                    assembly.upperShell().orElseThrow(), upperY,
+                    StoreyLevels.twoStorey(floorY, upperY, storey).roofBaseY(),
+                    assembly.ground().rootSeed()).lowerRoof();
+            Map<Long, Integer> foot = new HashMap<>();
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : lower.cells().entrySet()) {
+                if (entry.getValue().y() <= upperY) {
+                    foot.merge(key(entry.getKey().x(), entry.getKey().z()),
+                            entry.getValue().y() - floorY, Math::min);
+                }
+            }
+            Map<Long, Map<Integer, BlockIntent>> winner = new HashMap<>();
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                long column = key(intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+                winner.computeIfAbsent(column, ignored -> new HashMap<>())
+                        .merge(intent.pos().y(), intent,
+                                (a, b) -> a.priority() >= b.priority() ? a : b);
+            }
+            for (Map.Entry<Long, Integer> entry : foot.entrySet()) {
+                Map<Integer, BlockIntent> rows = winner.get(entry.getKey());
+                for (int y = entry.getValue(); y <= relUpper && rows != null; y++) {
+                    BlockIntent cell = rows.get(y);
+                    assertFalse(cell != null && cell.owner().startsWith("ceiling."),
+                            "seed " + seed + " keeps " + (cell == null ? "" : cell.owner())
+                                    + " at " + describeColumn(entry.getKey()) + " y=" + (y + floorY)
+                                    + " while the lower roof surface is at "
+                                    + (entry.getValue() + floorY));
+                }
+                BlockIntent atRow = rows == null ? null : rows.get(relUpper);
+                if (atRow != null && atRow.owner().startsWith("roof.lower")) {
+                    exercised++;
+                }
+            }
+        }
+        assertTrue(exercised > 0,
+                "no seed exercises a lower roof surface cell on the ceiling row");
+    }
+
     private static String describeColumn(long column) {
         return "(" + xOf(column) + "," + zOf(column) + ")";
     }

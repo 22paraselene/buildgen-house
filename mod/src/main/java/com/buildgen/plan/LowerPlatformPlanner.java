@@ -400,7 +400,7 @@ public final class LowerPlatformPlanner {
             }
         }
         RoofPlan plan = new RoofPlan(footprint, baseY - 1, List.of(), cells, Map.of(),
-                cellsOf(eaveCols), cellsOf(capCols), CellSet.of(), fills, List.of());
+                cellsOf(eaveCols), cellsOf(capCols), fills, List.of());
         return new RoofGeometry(plan, footprint);
     }
 

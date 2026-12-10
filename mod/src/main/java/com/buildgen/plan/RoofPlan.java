@@ -30,7 +30,6 @@ public record RoofPlan(
         Map<Column, RoofCell> underRoofs,
         CellSet eaveCells,
         CellSet flatCovers,
-        CellSet atticFloor,
         List<GableFill> gableFills,
         List<GableWindow> windows) {
 

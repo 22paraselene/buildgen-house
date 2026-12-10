@@ -241,7 +241,7 @@ public final class RoofGenerator {
         List<RoofPlan.Piece> pieces = buildPieces(
                 candidates, expanded, wallProjection, baseY);
         return assemble(expanded, wallProjection, pieces,
-                wallProjection, atticHoles, wallTopY, rootSeed, gableWalls);
+                atticHoles, wallTopY, rootSeed, gableWalls);
     }
 
     /**
@@ -886,8 +886,7 @@ public final class RoofGenerator {
 
     private static RoofPlan emptyPlan(int wallTopY) {
         return new RoofPlan(CellSet.of(), wallTopY, List.of(), Map.of(), Map.of(),
-                CellSet.of(), CellSet.of(), CellSet.of(),
-                List.of(), List.of());
+                CellSet.of(), CellSet.of(), List.of(), List.of());
     }
 
     /**
@@ -943,8 +942,7 @@ public final class RoofGenerator {
 
     private static RoofPlan assemble(
             CellSet footprint, CellSet core, List<RoofPlan.Piece> pieces,
-            CellSet atticArea, CellSet atticHoles,
-            int wallTopY, long rootSeed, CellSet gableWalls) {
+            CellSet atticHoles, int wallTopY, long rootSeed, CellSet gableWalls) {
         int baseY = wallTopY + 1;
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
 
@@ -1012,7 +1010,6 @@ public final class RoofGenerator {
             }
         }
 
-        CellSet atticFloor = atticArea.difference(atticHoles).intersection(footprint);
         // Windows belong on the projected wall plane, not on the structural
         // solid: the solid also contains floor overhangs and posts, so a window
         // started there stands one cell outside the real wall.
@@ -1023,8 +1020,7 @@ public final class RoofGenerator {
         Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs =
                 underRoofs(footprint, cells, pieces, wallTopY, atticHoles);
         return new RoofPlan(footprint, wallTopY, pieces, cells, underRoofs,
-                eaveBuilder.build(), flatCoverBuilder.build(),
-                atticFloor, gableFills, windows);
+                eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows);
     }
 
     /**
@@ -1072,9 +1068,7 @@ public final class RoofGenerator {
                 if (best != null && y <= best.y()) {
                     continue;
                 }
-                Direction facing = piece.role() == RoofPlan.PieceRole.WING
-                        ? wingSlopeFacing(piece, column)
-                        : null;
+                Direction facing = slopeFacing(piece, column);
                 if (facing == null) {
                     facing = eaveFacing(cells, footprint, column, y);
                 }
@@ -1266,23 +1260,18 @@ public final class RoofGenerator {
             role = RoofPlan.Role.SLOPE;
         }
         Direction facing;
-        if (role == RoofPlan.Role.EAVE) {
-            facing = owner.role() == RoofPlan.PieceRole.WING
-                    ? wingSlopeFacing(owner, column)
-                    : null;
-            if (facing == null) {
-                facing = eaveFacing(cells, footprint, column, y);
-            }
-        } else if (role == RoofPlan.Role.RIDGE) {
+        if (role == RoofPlan.Role.RIDGE) {
             facing = ridgeFacing(owner, column, y);
         } else {
-            // A wing is one plane. Its slope, valley and eave stairs all face
-            // along the wing ridge; letting the junction pick a neighbour-
-            // driven facing flips a row at the contact seam.
-            facing = owner.role() == RoofPlan.PieceRole.WING
-                    ? wingSlopeFacing(owner, column)
-                    : null;
-            if (facing == null) {
+            // A stair belongs to its own piece's plane: its rise direction comes
+            // from that piece's ridge line, never from a neighbour of another
+            // piece. Neighbour-driven facing is only the fallback for a column
+            // that lies exactly on the ridge line.
+            facing = slopeFacing(owner, column);
+            if (facing == null && role == RoofPlan.Role.EAVE) {
+                facing = eaveFacing(cells, footprint, column, y);
+            }
+            if (facing == null && role != RoofPlan.Role.EAVE) {
                 facing = insideFacing(cells, column, y, role, owner);
             }
             if (facing == null) {
@@ -1293,11 +1282,13 @@ public final class RoofGenerator {
     }
 
     /**
-     * Stairs open down the slope, away from their ridge. The roof is
-     * walked from the eave, so the open side must point outside rather than
-     * back into the house. This stays defined for a one-row ridge.
+     * Rise direction of one piece's plane at one column: the stairs open down
+     * the slope, away from the piece's own ridge, so {@code facing} points at
+     * the ridge. Every piece uses this, not only a wing: a main piece can sit
+     * next to a wing whose higher cells would otherwise pull the seam stairs
+     * sideways. This stays defined for a one-row ridge.
      */
-    private static Direction wingSlopeFacing(
+    private static Direction slopeFacing(
             RoofPlan.Piece owner, RoofPlan.Column column) {
         if (owner.ridgeAxis() == RoofPlan.RidgeAxis.X) {
             if (column.z() < owner.ridgeLine()) {
@@ -1441,10 +1432,10 @@ public final class RoofGenerator {
         for (RoofPlan.Column column : valleys) {
             RoofPlan.RoofCell valley = cells.get(column);
             if (valley.owner() != null
-                    && valley.owner().role() == RoofPlan.PieceRole.WING) {
-                // A wing valley keeps the wing-slope facing chosen at
-                // describeCell. Retargeting it to the highest neighbour flips
-                // one row at the contact seam and makes the stair row turn.
+                    && slopeFacing(valley.owner(), column) != null) {
+                // A valley keeps the slope facing chosen at describeCell:
+                // retargeting it to the highest neighbour flips one row at the
+                // contact seam and makes the stair row turn.
                 continue;
             }
             int highest = valley.y();
@@ -1770,6 +1761,14 @@ public final class RoofGenerator {
                             addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
                                     high - 1, inner0, sweep1);
                         }
+                    } else if (lowContact) {
+                        // The contact is on the main slope; the free end keeps
+                        // its own wall plane, one cell in from its eave cell.
+                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                high - 2, inner0, sweep1);
+                    } else if (highContact) {
+                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                                low + 1, inner0, sweep1);
                     }
                 } else {
                     if (!lowContact && lowPlane < highPlane) {

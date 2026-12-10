@@ -100,6 +100,8 @@ public final class HouseBlockPlanner {
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
                 ground.rootSeed(), null, shell.wallCells()),
                 palette, orientation, "roof", floorY);
+        addRoomCeilings(out, ground.floor().rooms(), CellSet.of(), roofY, floorY,
+                palette, orientation);
         return List.copyOf(out);
     }
 
@@ -181,22 +183,21 @@ public final class HouseBlockPlanner {
         // foundation instead of floating. Columns stand outside every room's
         // clear cells; corner posts are planned from room corners and never
         // double as support.
-        CellSet overhang = supportedOverhang(groundShell, upperShell);
-        CellSet supportColumns = supportColumns(upper, groundShell);
-        // A support column is a load path, so it also carries the upper post
-        // above the beam. Without this union a column that is not a planned 2F
-        // room corner ends at the beam and the 2F post above it is missing.
-        // A column that lands on the terrace stops at the beam: the deck slab
-        // caps it, and a post there would stand in the middle of the walkway.
-        CellSet supportPosts = supportColumns;
-        upperPosts = upperPosts.union(supportPosts);
+        CellSet groundSolid = CsgBuilding.of(ground.floor()).solidXZ();
+        CellSet overhang = upperSolid.difference(groundSolid);
         if (!overhang.intersection(groundShell.floorCells()).isEmpty()) {
             throw new PlanValidationException("block_plan",
                     "overhang support enters a ground room clear cell at "
                             + describeFirst(overhang.intersection(groundShell.floorCells())));
         }
+        // Corner posts, brackets and corbels for the projection: one planner so
+        // the block writer and the tests share the same rules. The region is the
+        // solid projection difference, not the wall band.
+        OverhangSupport.Plan support = OverhangSupport.plan(groundShell.structuralCells(),
+                upperSolid);
+        CellSet supportColumns = support.posts();
         addFoundation(out, groundShell.structuralCells().union(groundPosts)
-                .union(supportColumns).union(overhang),
+                .union(supportColumns),
                 ground.entryLanding(), floorY, palette);
         addLayer(out, groundShell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
@@ -209,14 +210,12 @@ public final class HouseBlockPlanner {
         // ceiling and the floor slab shows as the post top.
         addPostColumns(out, groundPosts, floorY, upperY + 1,
                 palette.cornerPost(), "corner.post", floorY);
-        CellSet beams = supportBeams(groundShell, upperShell).union(supportColumns);
-        addLayer(out, beams, upperY - 1, palette.cornerPost(),
-                "support.beam", SUPPORT_BEAM_PRIORITY, floorY);
-        // Every beam column needs its own post. Writing posts only for the deep
-        // projection corners left the remaining beams standing in mid air with
-        // an open hole underneath, which is the visible column gap.
-        addSupportColumns(out, beams, floorY, upperY - 1,
-                floorY, palette);
+        // A post runs from the foundation to the row under the 2F floor. The
+        // bracket band sits on that same row: no beam covers the whole overhang
+        // any more, so the inverted stairs lean directly under the slab.
+        addSupportColumns(out, supportColumns, floorY, upperY, floorY, palette);
+        addOverhangDecor(out, support, supportColumns, overhang, upperY, floorY,
+                palette, orientation);
         addLayer(out, upperShell.floorCells(), upperY, palette.floor(), "floor.upper",
                 FLOOR_PRIORITY, floorY);
         // The stair room is one open shaft in plan terms, but only the tread
@@ -356,6 +355,11 @@ public final class HouseBlockPlanner {
                 roofY - 1, ground.rootSeed(), stairEnvelope,
                 upperShell.wallCells());
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
+        // The upper storey uses the ground floor's ceiling cap instead of an
+        // attic slab: same beams/trim/fill, at the row where the roof starts.
+        addRoomCeilings(out, upper.rooms().rooms(),
+                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                roofY, floorY, palette, orientation);
         // The wire above a flat cover is decoration, not structure: if any other
         // intent already owns that local cell the wire is dropped here, so the
         // plan never holds two blocks for one cell and the "only on air" rule
@@ -451,50 +455,44 @@ public final class HouseBlockPlanner {
                 .difference(groundShell.structuralCells());
     }
 
-    /** The beam under the overhang occupies the same ground cells as its column. */
-    static CellSet supportBeams(BuildingShell groundShell, BuildingShell upperShell) {
-        return supportedOverhang(groundShell, upperShell);
-    }
-
     /**
-     * Only a room that projects at least three cells beyond the ground structure
-     * gets support columns. They stand on the room's own corner-post cells, i.e.
-     * in the wall band, never in any floor's clear space.
+     * Brackets (inverted stairs) and corner corbels (short horizontal logs) for
+     * the overhang: written on the row under the 2F floor.
      */
-    static CellSet supportColumns(UpperFloorPlan upper, BuildingShell groundShell) {
-        CellSet groundStructural = groundShell.structuralCells();
-        CellSet columns = CellSet.builder().build();
-        for (RoomPlan room : upper.rooms().rooms()) {
-            CellSet outside = room.cells().difference(groundStructural);
-            if (outside.isEmpty() || depth(outside, groundStructural) < 3) {
+    private static void addOverhangDecor(
+            List<BlockIntent> out, OverhangSupport.Plan support, CellSet posts,
+            CellSet overhang, int floorRow, int floorY, MaterialPalette palette,
+            Orientation orientation) {
+        // The bracket band sits directly under the floor-and-beam row, one cell
+        // below the upper slab.
+        int row = floorRow - 1;
+        for (Map.Entry<CellSet.Cell, Direction> brace : support.braces().entrySet()) {
+            CellSet.Cell cell = brace.getKey();
+            out.add(intent(cell.x(), row, cell.z(),
+                    BlockSpec.stair(palette.stairs().id(),
+                            orientation.toWorldDirection(brace.getValue()), true),
+                    "support.brace", SUPPORT_BEAM_PRIORITY, floorY));
+        }
+        // The floor row carries one horizontal log ring around the projection,
+        // the same rule the room ceiling uses: a beam runs along the edge it
+        // closes, and the wall-adjacent cells stay free.
+        for (CellSet.Cell cell : overhang) {
+            boolean xSide = !overhang.contains(cell.x() - 1, cell.z())
+                    || !overhang.contains(cell.x() + 1, cell.z());
+            boolean zSide = !overhang.contains(cell.x(), cell.z() - 1)
+                    || !overhang.contains(cell.x(), cell.z() + 1);
+            if (!xSide && !zSide) {
                 continue;
             }
-            CellSet usable = room.cornerPostCells()
-                    .difference(upper.floorCells())
-                    .difference(upper.rooms().floorCells())
-                    .difference(groundShell.floorCells());
-            columns = columns.union(usable);
+            Direction localAxis = xSide ? Direction.SOUTH : Direction.EAST;
+            Direction worldAxis = orientation.toWorldDirection(localAxis);
+            out.add(intent(cell.x(), floorRow, cell.z(),
+                    BlockSpec.with(palette.cornerPost().id(),
+                            Map.of("axis", worldAxis.getAxis().getName())),
+                    "support.beam", SUPPORT_BEAM_PRIORITY, floorY));
         }
-        return columns;
     }
 
-
-    private static int depth(CellSet cells, CellSet structural) {
-        CellSet reachable = structural;
-        for (int depth = 1; depth <= 6; depth++) {
-            reachable = reachable.union(ShellBuilder.dilate(reachable));
-            if (cells.difference(reachable).isEmpty()) {
-                return depth;
-            }
-        }
-        return 7;
-    }
-
-    /**
-     * A support column runs from the foundation to the beam below the upper
-     * slab. It is a street-side/outdoor member, never a room column, and it
-     * never reaches into the upper storey.
-     */
     private static void addSupportColumns(
             List<BlockIntent> out, CellSet columns, int baseY, int topExclusive, int floorY,
             MaterialPalette palette) {
@@ -537,14 +535,14 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Writes one roof plan. Both roof paths share this writer so a plan's attic
-     * slab, surface and gable fills can never be placed by two competing
-     * implementations.
+     * Writes one roof plan. Both roof paths share this writer so a plan's
+     * surface and gable fills can never be placed by two competing
+     * implementations. The attic slab is gone: the storey below gets the same
+     * room-ceiling cap the ground floor uses.
      */
     static void addRoofPlan(
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY) {
-        int atticY = plan.baseY();
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Roof surface first, gable wall second, attic floor last: the roof
         // and the wall own the attic row where they close it, and the slab is
@@ -576,16 +574,6 @@ public final class HouseBlockPlanner {
                         state, owner, ROOF_PRIORITY, floorY);
                 cells.put(gable.pos(), gable);
             }
-        }
-        for (CellSet.Cell cell : plan.atticFloor()) {
-            BlockIntent attic = intent(cell.x(), atticY, cell.z(),
-                    BlockSpec.slab(palette.roofSlab().id(), false),
-                    owner + ".attic", ROOF_PRIORITY, floorY);
-            LocalPos pos = attic.pos();
-            if (cells.containsKey(pos)) {
-                continue;
-            }
-            cells.put(pos, attic);
         }
         out.addAll(cells.values());
     }
@@ -1273,9 +1261,26 @@ public final class HouseBlockPlanner {
             int floorY,
             MaterialPalette palette,
             Orientation orientation) {
-        CellSet stairOpen = flight.openingCells().union(flight.centerColumn());
+        addRoomCeilings(out, ground.floor().rooms(),
+                flight.openingCells().union(flight.centerColumn()),
+                upperY, floorY, palette, orientation);
+    }
+
+    /**
+     * The same ceiling cap for any storey's rooms at {@code ceilingY}: the outer
+     * ring is horizontal log beams, the ring under it is the hanging trim, the
+     * rest is a top slab; {@code stairOpen} keeps the stair mouth clear.
+     */
+    private static void addRoomCeilings(
+            List<BlockIntent> out,
+            List<RoomPlan> rooms,
+            CellSet stairOpen,
+            int ceilingY,
+            int floorY,
+            MaterialPalette palette,
+            Orientation orientation) {
         Set<Long> ceilingSeen = new HashSet<>();
-        List<RoomPlan> ceilingRooms = new java.util.ArrayList<>(ground.floor().rooms());
+        List<RoomPlan> ceilingRooms = new java.util.ArrayList<>(rooms);
         ceilingRooms.sort((a, b) -> Integer.compare(a.area(), b.area()));
         for (RoomPlan room : ceilingRooms) {
             RoomCeilingPlan ceiling = room.ceilingPlan();
@@ -1287,7 +1292,7 @@ public final class HouseBlockPlanner {
                     continue;
                 }
                 Direction axis = orientation.toWorldDirection(toMinecraft(beam.axis()));
-                out.add(intent(beam.column().x(), upperY, beam.column().z(),
+                out.add(intent(beam.column().x(), ceilingY, beam.column().z(),
                         BlockSpec.with(palette.cornerPost().id(),
                                 Map.of("axis", axis.getAxis().getName())),
                         "ceiling.beam", ROOF_PRIORITY + 1, floorY));
@@ -1301,7 +1306,7 @@ public final class HouseBlockPlanner {
                 }
                 RoomCeilingPlan.Direction local = ceiling.trimFacing()
                         .get(new RoomCeilingPlan.Column(cell.x(), cell.z()));
-                out.add(intent(cell.x(), upperY, cell.z(),
+                out.add(intent(cell.x(), ceilingY, cell.z(),
                         BlockSpec.stair(palette.stairs().id(),
                                 orientation.toWorldDirection(toMinecraft(local)).getOpposite(), true),
                         "ceiling.trim", ROOF_PRIORITY + 2, floorY));
@@ -1313,7 +1318,7 @@ public final class HouseBlockPlanner {
                 if (!ceilingSeen.add(key(cell.x(), cell.z()))) {
                     continue;
                 }
-                out.add(intent(cell.x(), upperY, cell.z(),
+                out.add(intent(cell.x(), ceilingY, cell.z(),
                         BlockSpec.slab(palette.slab().id(), true),
                         "ceiling.fill", ROOF_PRIORITY + 2, floorY));
             }

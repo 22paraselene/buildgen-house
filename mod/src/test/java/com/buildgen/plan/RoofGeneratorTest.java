@@ -9,6 +9,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.csg.CsgBuilding;
 import com.buildgen.style.PlainsStyleProfile;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -198,6 +199,44 @@ class RoofGeneratorTest {
                 "the wing keeps its whole rectangle: " + plan.pieces());
         assertTrue(plan.pieces().stream().anyMatch(piece -> piece.role()
                 == RoofPlan.PieceRole.MAIN));
+    }
+
+    @Test
+    void everyRoofStairFacesItsOwnPieceRise() {
+        // A main rectangle and an overlapping wing: the wing's higher cells used
+        // to pull the main piece's seam stairs sideways, so the stair faced a
+        // direction its own plane never rises in.
+        RoomPlan main = room("main", 2, 16, 2, 16);
+        RoomPlan wing = room("wing", -5, 5, -3, 7);
+        CellSet structural = CellSet.of(main.bounds().orElseThrow().expand(1))
+                .union(CellSet.of(wing.bounds().orElseThrow().expand(1)));
+        RoofPlan plan = RoofGenerator.generateRectangular(
+                List.of(main, wing), structural, CellSet.of(), WALL_TOP, 0L, null, null);
+        int checked = 0;
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : plan.cells().entrySet()) {
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.facing() == null || !cell.facing().getAxis().isHorizontal()) {
+                continue;
+            }
+            List<Direction> rise = new ArrayList<>();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                RoofPlan.RoofCell neighbour = plan.cells().get(new RoofPlan.Column(
+                        entry.getKey().x() + side.getStepX(),
+                        entry.getKey().z() + side.getStepZ()));
+                if (neighbour != null && neighbour.owner() == cell.owner()
+                        && neighbour.y() == cell.y() + 1) {
+                    rise.add(side);
+                }
+            }
+            if (rise.isEmpty()) {
+                continue;
+            }
+            checked++;
+            assertTrue(rise.contains(cell.facing()),
+                    "stair at " + entry.getKey() + " faces " + cell.facing()
+                            + " but its own piece rises " + rise);
+        }
+        assertTrue(checked > 10, "expected slope stairs, got " + checked);
     }
 
     @Test

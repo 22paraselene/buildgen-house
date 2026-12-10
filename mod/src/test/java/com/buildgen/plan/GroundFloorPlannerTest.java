@@ -294,7 +294,9 @@ class GroundFloorPlannerTest {
                 Optional.empty(),
                 oneFloor.entryLanding(),
                 oneFloor.entranceAnchor(),
-                oneFloor.rootSeed()));
+                oneFloor.rootSeed(),
+                oneFloor.skewSide(),
+                oneFloor.corridorCells()));
     }
 
     @Test

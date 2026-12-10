@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.geom.Side;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -10,7 +11,9 @@ import java.util.Optional;
 
 /**
  * Result of B1: one-floor clear-space layout plus the stair reservation. Walls,
- * doors, treads and upper floors are not part of this record.
+ * doors, treads and upper floors are not part of this record. {@code skewSide}
+ * is the side the layout leaves free of rooms (25% of houses); null means a
+ * symmetric plan and the upper floor may use every side.
  */
 public record GroundFloorPlan(
         FloorPlan floor,
@@ -19,7 +22,9 @@ public record GroundFloorPlan(
         Optional<StairReservation> stair,
         CellSet entryLanding,
         BoundaryEdge entranceAnchor,
-        long rootSeed) {
+        long rootSeed,
+        Side skewSide,
+        CellSet corridorCells) {
 
     public GroundFloorPlan {
         Objects.requireNonNull(floor, "floor");
@@ -27,6 +32,7 @@ public record GroundFloorPlan(
         Objects.requireNonNull(stair, "stair");
         Objects.requireNonNull(entryLanding, "entryLanding");
         Objects.requireNonNull(entranceAnchor, "entranceAnchor");
+        Objects.requireNonNull(corridorCells, "corridorCells");
 
         if (effectiveFloors < 1 || effectiveFloors > 3) {
             throw new IllegalArgumentException("effectiveFloors must be 1..3: " + effectiveFloors);

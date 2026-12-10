@@ -161,12 +161,21 @@ public final class CsgShellPlan {
         }
 
         CellSet stairPosts = stairCornerPosts(groundPlan, upperPlan, flight);
+        CellSet stairOpen = flight.openingCells()
+                .union(flight.centerColumn())
+                .union(flight.entryLanding())
+                .union(flight.exitLanding());
+        // Free-standing corner posts live outside the room envelopes, so the CSG
+        // mass has to carry them explicitly or the wall columns lose them.
+        CellSet groundPosts = usablePosts(groundPlan.floor(),
+                doors.doorWallCells().union(doors.doorHeadCells()));
+        CellSet upperPosts = usablePosts(upperPlan.rooms(), stairOpen);
         CsgBuilding ground = CsgBuilding.of(groundPlan)
-                .withExtraSolid(stairPosts)
+                .withExtraSolid(stairPosts.union(groundPosts))
                 .withOpenings(toOpenings(groundOpenings))
                 .withSlabOpenings(toOpenings(groundSlab));
         CsgBuilding upper = CsgBuilding.ofUpper(upperPlan)
-                .withExtraSolid(stairPosts)
+                .withExtraSolid(stairPosts.union(upperPosts))
                 .withOpenings(toOpenings(upperOpenings))
                 .withSlabOpenings(toOpenings(upperSlab));
 
@@ -289,5 +298,17 @@ public final class CsgShellPlan {
         out.addAll(groundOpenings);
         out.addAll(upperOpenings);
         return out;
+    }
+
+    /** Room rectangle corners that still stand after floor cells and blocked columns. */
+    private static CellSet usablePosts(FloorPlan floor, CellSet blocked) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RoomPlan room : floor.rooms()) {
+            for (CellSet.Cell cell : room.cornerPostCells()) {
+                builder.add(new com.buildgen.geom.RectInt(
+                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+            }
+        }
+        return builder.build().difference(floor.floorCells()).difference(blocked);
     }
 }

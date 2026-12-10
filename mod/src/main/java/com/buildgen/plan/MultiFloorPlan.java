@@ -47,15 +47,10 @@ public record MultiFloorPlan(
                     "upper floor level/y does not match the stair rise");
         }
 
-        BuildingShell shell = ShellBuilder.build(ground);
-        CellSet supportedOverhang = UpperSupport.overhangCells(ground, shell);
-        CellSet outsideProjection = upper.structuralCells().difference(shell.structuralCells());
-        CellSet unsupported = outsideProjection.difference(supportedOverhang);
-        if (!unsupported.isEmpty()) {
-            throw validation("multi_floor",
-                    "upper structure leaves the supported one-cell overhang",
-                    unsupported, upper.floorY());
-        }
+        // The upper storey is planned independently of the ground projection:
+        // its own support is generated with the upper structure, so walking out
+        // of the ground footprint is legal here. Cross-floor checks below keep
+        // the stair well, openings and slabs aligned.
         CellSet expectedStructural = upper.rooms().structuralCells()
                 .union(ShellBuilder.dilate(reservation.cells()));
         if (!upper.structuralCells().equals(expectedStructural)) {

@@ -61,14 +61,15 @@ class UpperShellTest {
         BuildingShell shell = ShellBuilder.buildUpper(upper);
 
         assertEquals(shell.wallCells().size(), shell.walls().size());
-        boolean foundCorridor = false;
+        boolean foundPublicWall = false;
         for (WallInfo info : shell.walls().values()) {
             assertEquals(info, shell.wallAt(info.pos()).orElseThrow());
             assertEquals(info.roomIds(), shell.roomIdsAt(info.pos()));
-            if (info.roomIds().contains("upper_corridor")) {
-                foundCorridor = true;
+            if (info.roomIds().contains("upper_corridor")
+                    || info.roomIds().contains("upper_living")) {
+                foundPublicWall = true;
             }
         }
-        assertTrue(foundCorridor, "the corridor must have a real wall band");
+        assertTrue(foundPublicWall, "the public upper room must have a real wall band");
     }
 }

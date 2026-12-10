@@ -15,16 +15,15 @@ class MultiFloorPlanTest {
         UpperFloorPlan upper = TestPlans.upper(ground);
 
         MultiFloorPlan multi = new MultiFloorPlan(ground, upper, flight);
-        BuildingShell shell = ShellBuilder.build(ground);
         assertEquals(ground.floor().floorY() + 5, upper.floorY());
-        CellSet overhang = UpperSupport.overhangCells(ground, shell);
-        CellSet outside = multi.upper().structuralCells().difference(shell.structuralCells());
-        assertTrue(outside.difference(overhang).isEmpty(),
-                "upper structure keeps to the ground ring plus the supported overhang");
+        // The upper rooms are planned independently of the ground projection:
+        // leaving it is legal, only the stair and slab alignment is checked.
         assertEquals(upper.rooms().structuralCells()
                         .union(ShellBuilder.dilate(ground.stair().orElseThrow().cells())),
                 upper.structuralCells());
-        assertEquals(upper.rooms().floorCells().union(flight.exitLanding()),
+        assertEquals(upper.rooms().floorCells()
+                        .union(flight.exitLanding())
+                        .union(flight.exitApproach()),
                 upper.floorCells());
         assertTrue(upper.stairShaftOpeningCells().equals(flight.openingCells()));
     }
@@ -51,7 +50,9 @@ class MultiFloorPlanTest {
                 ground.stair(),
                 ground.entryLanding(),
                 ground.entranceAnchor(),
-                ground.rootSeed());
+                ground.rootSeed(),
+                ground.skewSide(),
+                ground.corridorCells());
 
         PlanValidationException failure = assertThrows(PlanValidationException.class,
                 () -> new MultiFloorPlan(three, upper, flight));
@@ -60,7 +61,7 @@ class MultiFloorPlanTest {
     }
 
     @Test
-    void upperStructureOutsideTheGroundProjectionIsRejected() {
+    void upperStructureOutsideTheGroundProjectionIsAllowed() {
         GroundFloorPlan ground = TestPlans.straight(12L, 5);
         BuildingShell shell = ShellBuilder.build(ground);
         StairFlight flight = TestPlans.flight(ground);

@@ -1601,19 +1601,43 @@ public final class RoofGenerator {
         for (RoofPlan.Piece piece : pieces) {
             RectInt rect = piece.rect();
             boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            // Along the ridge axis the end planes are x0/x1 for an X ridge and
+            // z0/z1 for a Z ridge; the perpendicular span uses the other pair.
+            int lo = alongX ? rect.x0() : rect.z0();
+            int hi = alongX ? rect.x1() : rect.z1();
             int perp0 = alongX ? rect.z0() : rect.x0();
             int perp1 = alongX ? rect.z1() : rect.x1();
+            boolean lowContact = piece.contactEnd() == lo;
+            boolean highContact = piece.contactEnd() == hi;
             for (int end = 0; end < 2; end++) {
                 boolean low = end == 0;
+                // A gable window only belongs on an exposed end. The end that
+                // touches the main roof is internal, and an end whose outside is
+                // covered by another roof cell faces into the roof, not the air.
+                if (low ? lowContact : highContact) {
+                    continue;
+                }
+                int probe = low ? lo - 1 : hi;
+                boolean covered = false;
+                for (int v = perp0; v < perp1; v++) {
+                    RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(
+                            alongX ? probe : v, alongX ? v : probe));
+                    if (surface != null && surface.y() >= baseY) {
+                        covered = true;
+                        break;
+                    }
+                }
+                if (covered) {
+                    continue;
+                }
                 // The piece rect already carries the gable overhang, so the wall
                 // plane is the first column inside the overhang that actually
                 // holds wall cells. Scanning keeps windows on the wall face for
                 // both split ring strips and fully expanded rectangles.
                 int fixed = Integer.MIN_VALUE;
-                int first = low ? rect.x0() + 1 : rect.x1() - 2;
+                int first = low ? lo + 1 : hi - 2;
                 int step = low ? 1 : -1;
-                for (int candidate = first;
-                        candidate > rect.x0() && candidate < rect.x1();
+                for (int candidate = first; candidate > lo && candidate < hi;
                         candidate += step) {
                     int walls = 0;
                     for (int v = perp0; v < perp1; v++) {
@@ -1686,7 +1710,7 @@ public final class RoofGenerator {
                 long decision = SeedResolver.derive(rootSeed,
                         "roof.gable.window." + piece.ridgeAxis() + "." + fixed
                                 + "." + perp0 + "." + perp1);
-                if (Long.remainderUnsigned(decision, 100L) >= 55L) {
+                if (Long.remainderUnsigned(decision, 100L) >= 25L) {
                     continue;
                 }
                 windows.add(new RoofPlan.GableWindow(

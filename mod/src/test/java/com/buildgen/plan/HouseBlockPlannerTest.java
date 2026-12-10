@@ -383,7 +383,12 @@ class HouseBlockPlannerTest {
         TwoStorey two = twoStorey(StairKind.STRAIGHT);
         int upperY = two.flight().upperY();
         Set<Long> groundDoors = new HashSet<>();
-        groundDoors.addAll(columns(two.doors().doorWallCells()));
+        // Door plan cells are plan-frame columns; window intents carry
+        // forward = plan z + FORWARD_OFFSET, so the door set needs the same shift
+        // before the Chebyshev comparison.
+        for (CellSet.Cell cell : two.doors().doorWallCells()) {
+            groundDoors.add(key(cell.x(), cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
+        }
         Set<Long> upperDoors = new HashSet<>();
         for (BlockIntent door : two.intents()) {
             if (door.owner().startsWith("door") && door.pos().y() + FLOOR_Y >= upperY) {

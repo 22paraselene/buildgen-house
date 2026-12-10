@@ -67,6 +67,17 @@ class CsgShellPlanTest {
                 .union(fixture.flight().exitLanding());
     }
 
+    private static java.util.List<CellSet.Cell> cellsSix(CellSet set) {
+        java.util.List<CellSet.Cell> out = new java.util.ArrayList<>();
+        for (CellSet.Cell cell : set) {
+            if (out.size() >= 6) {
+                break;
+            }
+            out.add(cell);
+        }
+        return out;
+    }
+
     private static CellSet carriedStairPosts(Fixture fixture) {
         RoomPlan stair = null;
         for (RoomPlan room : fixture.ground().floor().rooms()) {
@@ -77,6 +88,22 @@ class CsgShellPlanTest {
         assertTrue(stair != null, "seed " + fixture.seed() + " has no stair_room");
         return stair.cornerPostCells()
                 .difference(fixture.upperShell().floorCells())
+                .difference(stairOpen(fixture));
+    }
+
+    /** Stair corner posts that still stand on the ground storey. */
+    private static CellSet groundStairPosts(Fixture fixture) {
+        RoomPlan stair = null;
+        for (RoomPlan room : fixture.ground().floor().rooms()) {
+            if ("stair_room".equals(room.id())) {
+                stair = room;
+            }
+        }
+        assertTrue(stair != null, "seed " + fixture.seed() + " has no stair_room");
+        return stair.cornerPostCells()
+                .difference(fixture.ground().floor().floorCells())
+                .difference(fixture.doors().doorWallCells())
+                .difference(fixture.doors().doorHeadCells())
                 .difference(stairOpen(fixture));
     }
 
@@ -124,7 +151,7 @@ class CsgShellPlanTest {
             assertEquals(CellSet.of(), ground.missing(),
                     "seed " + seed + " lost 1F wall columns: " + ground.missing());
             assertEquals(CellSet.of(), upper.missing(),
-                    "seed " + seed + " lost 2F wall columns: " + upper.missing());
+                    "seed " + seed + " lost 2F wall columns: " + cellsSix(upper.missing()) + " extra=" + cellsSix(upper.extra()));
             assertEquals(CellSet.of(), ground.extra(),
                     "seed " + seed + " 1F wall columns not in the production shell: "
                             + ground.extra());
@@ -143,12 +170,15 @@ class CsgShellPlanTest {
         for (long seed : SEEDS) {
             Fixture fixture = fixture(seed);
             CellSet posts = fixture.csg().stairCornerPosts();
+            CellSet groundPosts = groundStairPosts(fixture);
             assertEquals(carriedStairPosts(fixture), posts, "seed " + seed + " stair posts");
-            assertEquals(CellSet.of(), posts.difference(fixture.csg().ground().wallColumns()),
-                    "seed " + seed + " 1F does not carry the stair posts");
+            assertEquals(CellSet.of(), groundPosts.difference(
+                            fixture.csg().ground().wallColumns()),
+                    "seed " + seed + " 1F does not carry the stair posts: "
+                            + cellsSix(groundPosts));
             assertEquals(CellSet.of(), posts.difference(fixture.csg().upper().wallColumns()),
-                    "seed " + seed + " 2F does not carry the stair posts");
-            for (CellSet.Cell post : posts) {
+                    "seed " + seed + " 2F does not carry the stair posts: " + cellsSix(posts));
+            for (CellSet.Cell post : groundPosts) {
                 for (int y = FLOOR_Y; y < fixture.csg().ground().ceilingY(); y++) {
                     if (carvedByOpening(fixture.csg(), post.x(), y, post.z())) {
                         continue;
@@ -156,6 +186,8 @@ class CsgShellPlanTest {
                     assertTrue(fixture.csg().ground().solid().contains(post.x(), y, post.z()),
                             "seed " + seed + " 1F post is not continuous at " + post + " y=" + y);
                 }
+            }
+            for (CellSet.Cell post : posts) {
                 for (int y = fixture.csg().upperY(); y < fixture.csg().upper().ceilingY(); y++) {
                     if (carvedByOpening(fixture.csg(), post.x(), y, post.z())) {
                         continue;
@@ -307,7 +339,7 @@ class CsgShellPlanTest {
                     .union(usablePosts(fixture.upper().rooms(), stairOpen(fixture)))
                     .union(carriedStairPosts(fixture));
             assertEquals(productionRoof, fixture.csg().upper().solidXZ(),
-                    "seed " + seed + " CSG projection would change the roof footprint");
+                    "seed " + seed + " CSG projection would change the roof footprint: csg=" + fixture.csg().upper().solidXZ() + " expected=" + productionRoof);
             RoofPlan roof = RoofGenerator.generateRectangular(productionRoof,
                     CellSet.of(), fixture.upper().floorY() + 4, 0L);
             for (CellSet.Cell cell : productionRoof) {

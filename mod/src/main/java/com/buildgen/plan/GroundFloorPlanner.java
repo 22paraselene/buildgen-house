@@ -67,19 +67,25 @@ public final class GroundFloorPlanner {
     private static final int SCORE_JITTER = 12;
     /** Percentage of attempts that grow a corridor into the living room. */
     private static final int CORRIDOR_CHANCE_PERCENT = 50;
+    /** Percentage of houses whose plan leaves one side of the entrance free. */
+    private static final int SKEW_CHANCE_PERCENT = 25;
+    /** Attempts that keep the skew rule before the planner relaxes it. */
+    private static final int SKEW_RELAX_FROM_ATTEMPT = 6;
 
     /** Largest possible living root (MEDIUM 10x10); the site must hold it. */
     private static final RectInt MAX_ROOT_RECT = new RectInt(0, 14, 0, 12);
     /**
-     * One attempt's front door: the anchor cell sits on the middle of the living
-     * room's north wall, so the door never ends up in a wall corner. The porch
-     * strip is the three wide, two deep landing outside that wall.
+     * One attempt's front door: the anchor cell is a seeded position on the
+     * living room's north wall, at least two cells away from either corner. The
+     * porch strip is the three wide, two deep landing outside that wall.
      */
     record Entrance(BoundaryEdge anchor, CellSet landing, CellSet wallCells) {
     }
 
-    private static Entrance entranceFor(int rootWidth) {
-        return entranceFor(new BoundaryEdge(rootWidth / 2, 0, Side.NORTH));
+    private static Entrance entranceFor(RectInt root, StableRandom random) {
+        int positions = Math.max(1, root.width() - 3);
+        int anchorX = root.x0() + 2 + random.nextInt(positions);
+        return entranceFor(new BoundaryEdge(anchorX, 0, Side.NORTH));
     }
 
     private static Entrance entranceFor(BoundaryEdge anchor) {
@@ -202,7 +208,9 @@ public final class GroundFloorPlanner {
                     livingRequest.spec().minHeight(), livingAreaMax / rootWidth);
         }
         RectInt root = new RectInt(0, rootWidth, 0, rootHeight);
-        Entrance entrance = entranceFor(rootWidth);
+        SkewRule skew = skewRule(rootSeed, attemptIndex, root);
+        Entrance entrance = entranceFor(root,
+                new StableRandom(SeedResolver.derive(attemptSeed, "ground.entrance")));
         if (!entrance.landing().difference(site).isEmpty()) {
             throw new AttemptFailed("entry landing must be inside site");
         }
@@ -238,14 +246,18 @@ public final class GroundFloorPlanner {
         // The door position, its wall run and the porch are fixed here, before
         // any other room grows: later candidates are rejected against these
         // protected cells, and the door graph reuses this position unchanged.
-        floor = withProtected(floor, entrance.landing().union(entrance.wallCells()));
+        CellSet doorstep = ShellBuilder.dilate(entrance.landing().union(entrance.wallCells()))
+                .difference(living.cells());
+        floor = withProtected(floor,
+                entrance.landing().union(entrance.wallCells()).union(doorstep));
 
         Optional<StairReservation> stair = Optional.empty();
         int effectiveFloors = 1;
         CellSet stairGuard = empty();
         if (program.targetFloors() > 1) {
             StairPlacement placement = placeStairRoom(
-                    floor, program, site, attemptSeed, forcedStairOrNull, forcedTreadCountOrNull);
+                    floor, program, site, attemptSeed, forcedStairOrNull, forcedTreadCountOrNull,
+                    skew);
             if (placement != null) {
                 floor = placement.floor();
                 stair = Optional.of(placement.reservation());
@@ -256,12 +268,15 @@ public final class GroundFloorPlanner {
             }
         }
 
-        floor = extendLivingWithCorridor(floor, program, attemptSeed, stairGuard);
-        floor = placeMainRooms(floor, program, attemptSeed, stairGuard);
-        floor = placeBathroom(floor, program, attemptSeed, stairGuard);
+        CorridorExtension corridorExtension =
+                extendLivingWithCorridor(floor, program, attemptSeed, stairGuard, skew);
+        floor = corridorExtension.plan();
+        floor = placeMainRooms(floor, program, attemptSeed, stairGuard, skew);
+        floor = placeBathroom(floor, program, attemptSeed, stairGuard, skew);
         floor = carveIrregular(floor, program, attemptSeed);
         floor = finalAlign(floor, program, attemptSeed);
         floor = weldGaps(floor, program);
+        validateSkew(floor, skew);
         validateDoorGraph(floor, stair);
 
         // The porch is outdoor ground: no later stage may grow a wall band into
@@ -277,13 +292,16 @@ public final class GroundFloorPlanner {
                 stair,
                 entrance.landing(),
                 entrance.anchor(),
-                rootSeed);
+                rootSeed,
+                skew == null ? null : skew.side(),
+                corridorExtension.cells());
     }
 
     // ---------------------------------------------------------------- stages
 
     private static FloorPlan placeMainRooms(
-            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard) {
+            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
+            SkewRule skew) {
         List<RoomRequest> requiredMain = new ArrayList<>();
         requiredMain.addAll(requiredOfType(program, RoomType.KITCHEN));
         requiredMain.addAll(requiredOfType(program, RoomType.BEDROOM));
@@ -301,13 +319,13 @@ public final class GroundFloorPlanner {
                     floor, request, limits(request, program.size(), 25, 2),
                     dimensionOptions(request), Set.of("living"),
                     true, PRIVATE_TYPES.contains(request.type()),
-                    stairGuard, attemptSeed, "ground.room." + request.type());
+                    stairGuard, skew, attemptSeed, "ground.room." + request.type());
             if (placed.isEmpty()) {
                 placed = tryPlace(
                         floor, request, limits(request, program.size(), 25, 2),
                         dimensionOptions(request), null,
                         true, PRIVATE_TYPES.contains(request.type()),
-                        stairGuard, attemptSeed, "ground.room2." + request.type());
+                        stairGuard, skew, attemptSeed, "ground.room2." + request.type());
             }
             if (placed.isPresent()) {
                 floor = placed.get();
@@ -319,7 +337,8 @@ public final class GroundFloorPlanner {
     }
 
     private static FloorPlan placeBathroom(
-            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard) {
+            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
+            SkewRule skew) {
         List<RoomRequest> requests = requiredOfType(program, RoomType.BATHROOM);
         if (requests.isEmpty()) {
             return floor;
@@ -334,7 +353,7 @@ public final class GroundFloorPlanner {
         Optional<FloorPlan> placed = tryPlace(
                 floor, request, limits(request, program.size(), 0, 1),
                 dimensionOptions(request), hosts, false, true,
-                stairGuard, attemptSeed, "ground.bathroom");
+                stairGuard, skew, attemptSeed, "ground.bathroom");
         if (placed.isEmpty()) {
             throw new AttemptFailed("required BATHROOM could not be placed");
         }
@@ -346,15 +365,16 @@ public final class GroundFloorPlanner {
      * its own. The extension is attempted on a non-entry side and only when the
      * merged living room stays within its area cap and keeps the wall band.
      */
-    private static FloorPlan extendLivingWithCorridor(
-            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard) {
+    private static CorridorExtension extendLivingWithCorridor(
+            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
+            SkewRule skew) {
         StableRandom random = new StableRandom(SeedResolver.derive(attemptSeed, "ground.corridor"));
         if (random.nextInt(100) >= CORRIDOR_CHANCE_PERCENT) {
-            return floor;
+            return new CorridorExtension(floor, CellSet.builder().build());
         }
         Optional<RoomPlan> livingOptional = floor.roomById("living");
         if (livingOptional.isEmpty()) {
-            return floor;
+            return new CorridorExtension(floor, CellSet.builder().build());
         }
         RoomPlan living = livingOptional.get();
         RectInt bounds = living.cells().bounds().orElseThrow();
@@ -362,6 +382,9 @@ public final class GroundFloorPlanner {
         CellSet stairCells = stairRoomCells(floor);
         int length = 4 + random.nextInt(3);
         for (Side side : List.of(Side.EAST, Side.WEST, Side.SOUTH)) {
+            if (skew != null && side == skew.side()) {
+                continue;
+            }
             for (int span = length; span >= 3; span--) {
                 RectInt corridor = switch (side) {
                     case EAST -> new RectInt(bounds.x1(), bounds.x1() + 2,
@@ -410,10 +433,14 @@ public final class GroundFloorPlanner {
                 if (!layoutLegal(extended)) {
                     continue;
                 }
-                return extended;
+                return new CorridorExtension(extended, corridorCells);
             }
         }
-        return floor;
+        return new CorridorExtension(floor, CellSet.builder().build());
+    }
+
+    /** The committed corridor extension; empty when this attempt grew no corridor. */
+    private record CorridorExtension(FloorPlan plan, CellSet cells) {
     }
 
     // ------------------------------------------------------- room placement
@@ -427,6 +454,7 @@ public final class GroundFloorPlanner {
             boolean allowBite,
             boolean requirePublicWall,
             CellSet stairGuard,
+            SkewRule skew,
             long attemptSeed,
             String stage) {
         StableRandom random = new StableRandom(SeedResolver.derive(attemptSeed, stage));
@@ -446,6 +474,7 @@ public final class GroundFloorPlanner {
                         stairGuard, random));
             }
         }
+        candidates.removeIf(candidate -> skewViolates(skew, candidate.rect()));
         candidates.sort(Comparator
                 .comparingInt(Candidate::score)
                 .reversed()
@@ -456,10 +485,12 @@ public final class GroundFloorPlanner {
                 .thenComparing(Candidate::hostId));
 
         int attempts = 0;
-        for (Candidate candidate : candidates) {
+        int head = candidates.size() < 2 ? 0 : random.nextInt(Math.min(3, candidates.size()));
+        for (int index = 0; index < candidates.size(); index++) {
             if (attempts++ >= CANDIDATE_BUDGET) {
                 break;
             }
+            Candidate candidate = candidates.get((head + index) % candidates.size());
             RoomPlan room = new RoomPlan(
                     roomId(floor, request.type()),
                     request.spec(),
@@ -511,7 +542,9 @@ public final class GroundFloorPlanner {
         List<Candidate> result = new ArrayList<>();
         CellSet floorCells = floor.floorCells();
         CellSet stairCells = stairRoomCells(floor);
-        for (RoomPlan host : floor.rooms()) {
+        List<RoomPlan> hosts = rotate(new ArrayList<>(floor.rooms()),
+                random.nextInt(Math.max(1, floor.rooms().size())));
+        for (RoomPlan host : hosts) {
             if (hostIds != null && !hostIds.contains(host.id())) {
                 continue;
             }
@@ -836,7 +869,8 @@ public final class GroundFloorPlanner {
             CellSet site,
             long rootSeed,
             StairKind forcedKindOrNull,
-            Integer forcedTreadCountOrNull) {
+            Integer forcedTreadCountOrNull,
+            SkewRule skew) {
         List<StairKind> kinds = new ArrayList<>();
         if (forcedKindOrNull != null) {
             kinds.add(forcedKindOrNull);
@@ -848,7 +882,7 @@ public final class GroundFloorPlanner {
             for (int treads : treadOptions(
                     kind, program.storeyHeight(), forcedTreadCountOrNull)) {
                 StairPlacement placement =
-                        tryStairRoom(floor, program, site, kind, treads, rootSeed);
+                        tryStairRoom(floor, program, site, kind, treads, rootSeed, skew);
                 if (placement != null) {
                     return placement;
                 }
@@ -877,13 +911,23 @@ public final class GroundFloorPlanner {
             CellSet site,
             StairKind kind,
             int treads,
-            long rootSeed) {
+            long rootSeed,
+            SkewRule skew) {
         RoomPlan host = floor.roomById("living").orElse(null);
         if (host == null) {
             return null;
         }
         RectInt bounds = host.bounds().orElseThrow();
-        for (Side side : Side.values()) {
+        // The side order is seeded: a fixed N-E-S-W sweep used to tie the stair
+        // kind to one side of the entrance, so every straight flight sat right of
+        // the door and every spiral one left of it.
+        List<Side> sides = new ArrayList<>(List.of(Side.values()));
+        new StableRandom(SeedResolver.derive(rootSeed, "ground.stair.sides." + kind))
+                .shuffle(sides);
+        for (Side side : sides) {
+            if (skew != null && side == skew.side()) {
+                continue;
+            }
             List<RectInt> rects = kind == StairKind.STRAIGHT
                     ? straightRoomRects(bounds, treads, side)
                     : spiralRoomRects(bounds, side);
@@ -1819,6 +1863,9 @@ public final class GroundFloorPlanner {
             for (int j = i + 1; j < floor.rooms().size(); j++) {
                 RoomPlan a = floor.rooms().get(i);
                 RoomPlan b = floor.rooms().get(j);
+                if (a.openRoomIds().contains(b.id()) || b.openRoomIds().contains(a.id())) {
+                    continue;
+                }
                 if (!ring(a.cells()).intersection(b.cells()).isEmpty()
                         || !ring(b.cells()).intersection(a.cells()).isEmpty()) {
                     return false;
@@ -2048,5 +2095,63 @@ public final class GroundFloorPlanner {
         private AttemptFailed(String message) {
             super(message);
         }
+    }
+
+    /** One house's skew rule: the side of the entry that never joins a room. */
+    private record SkewRule(Side side, RectInt root) {
+    }
+
+    /**
+     * A quarter of the houses keep one side of the entrance free of rooms. The
+     * rule is relaxed on later attempts so a tight site still yields a legal
+     * layout instead of failing the whole seed.
+     */
+    private static SkewRule skewRule(long rootSeed, int attemptIndex, RectInt root) {
+        if (attemptIndex >= SKEW_RELAX_FROM_ATTEMPT) {
+            return null;
+        }
+        StableRandom chance = new StableRandom(SeedResolver.derive(rootSeed, "ground.skew"));
+        if (chance.nextInt(100) >= SKEW_CHANCE_PERCENT) {
+            return null;
+        }
+        StableRandom side = new StableRandom(SeedResolver.derive(rootSeed, "ground.skew.side"));
+        return new SkewRule(side.nextInt(2) == 0 ? Side.EAST : Side.WEST, root);
+    }
+
+    /** True when a candidate crosses the skew side beyond the living root edge. */
+    private static boolean skewViolates(SkewRule skew, RectInt rect) {
+        if (skew == null) {
+            return false;
+        }
+        return skew.side() == Side.WEST
+                ? rect.x0() < skew.root().x0()
+                : rect.x1() > skew.root().x1();
+    }
+
+    /** Final gate: carving, aligning and welding may move rooms after placement. */
+    private static void validateSkew(FloorPlan floor, SkewRule skew) {
+        if (skew == null) {
+            return;
+        }
+        for (RoomPlan room : floor.rooms()) {
+            if (room.id().equals("living")) {
+                continue;
+            }
+            if (skewViolates(skew, room.bounds().orElseThrow())) {
+                throw new AttemptFailed(
+                        "room " + room.id() + " crosses the free side " + skew.side());
+            }
+        }
+    }
+
+    private static <T> List<T> rotate(List<T> values, int offset) {
+        if (values.isEmpty()) {
+            return values;
+        }
+        int shift = Math.floorMod(offset, values.size());
+        List<T> out = new ArrayList<>(values.size());
+        out.addAll(values.subList(shift, values.size()));
+        out.addAll(values.subList(0, shift));
+        return out;
     }
 }

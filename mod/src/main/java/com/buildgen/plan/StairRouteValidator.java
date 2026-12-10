@@ -121,17 +121,21 @@ public final class StairRouteValidator {
             }
         }
 
-        CellSet corridorCells = CellSet.of();
+        // The copied upper living room is circulation as well; when the ground
+        // floor had no corridor extension the stair opens directly into it.
+        CellSet publicCells = CellSet.of();
         for (RoomPlan room : upper.rooms().rooms()) {
-            if (room.spec().type() == RoomType.CORRIDOR) {
-                corridorCells = corridorCells.union(room.cells());
+            if (room.spec().type() == RoomType.CORRIDOR
+                    || room.spec().type() == RoomType.LIVING) {
+                publicCells = publicCells.union(room.cells());
             }
         }
-        if (corridorCells.isEmpty()) {
-            throw failure("upper floor has no corridor to reach", upperBehind);
+        if (publicCells.isEmpty()) {
+            throw failure("upper floor has no living room to reach", upperBehind);
         }
-        if (!corridorCells.contains(upperBehind.x(), upperBehind.z())) {
-            throw failure("stair upper door does not open onto the corridor", upperBehind);
+        if (!publicCells.contains(upperBehind.x(), upperBehind.z())) {
+            throw failure("stair upper door does not open onto the upper living room",
+                    upperBehind);
         }
 
         Set<GridPos> nodes = new TreeSet<>(NODE_ORDER);
@@ -196,7 +200,7 @@ public final class StairRouteValidator {
         queue.add(lowerBehind);
         while (!queue.isEmpty()) {
             GridPos current = queue.poll();
-            if (corridorCells.contains(current.x(), current.z())
+            if (publicCells.contains(current.x(), current.z())
                     && current.y() == flight.upperY()) {
                 return new StairRoute(reconstruct(parent, current));
             }
@@ -208,8 +212,8 @@ public final class StairRouteValidator {
             }
         }
 
-        CellSet.Cell firstTarget = corridorCells.iterator().next();
-        throw failure("no stair route from the public room reaches the upper corridor",
+        CellSet.Cell firstTarget = publicCells.iterator().next();
+        throw failure("no stair route from the public room reaches the upper public room",
                 new GridPos(firstTarget.x(), flight.upperY(), firstTarget.z()));
     }
 

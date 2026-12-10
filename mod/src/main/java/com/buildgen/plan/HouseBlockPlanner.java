@@ -697,6 +697,10 @@ public final class HouseBlockPlanner {
         Map<Long, Set<String>> owners = upperRoomOwners(upper);
         Set<String> publicIds = new HashSet<>();
         publicIds.add(UPPER_CORRIDOR_ID);
+        // The copied upper living room is open circulation as well; a private
+        // room may take its door from the living room when the ground floor had
+        // no corridor extension.
+        publicIds.add("upper_living");
         for (RoomPlan room : upper.rooms().rooms()) {
             if (room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
                 publicIds.add(room.id());
@@ -855,8 +859,8 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Exterior windows are sparse: a seeded roll decides per straight wall
-     * segment whether it gets one, a floor never exceeds one window per room
+     * Exterior windows are frequent: a seeded roll gives a straight wall
+     * segment a window with 75% probability, a floor never exceeds one window per room
      * plus one, and neighbours on the same facade line keep at least three
      * cells between them. A segment without a window is legal.
      *
@@ -945,7 +949,7 @@ public final class HouseBlockPlanner {
             // A door does not close the whole wall: a window may sit further along
             // the same facade as long as it keeps two cells of clearance, which
             // leaves at least one solid cell between the pane and the doorway.
-            if (floorRng.nextInt(100) >= 30) {
+            if (floorRng.nextInt(100) >= 75) {
                 continue;
             }
             int width = segment.length() >= 2

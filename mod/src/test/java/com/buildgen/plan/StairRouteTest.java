@@ -21,9 +21,18 @@ class StairRouteTest {
         assertEquals(ground.floor().floorY(), route.start().y());
         assertEquals(upper.floorY(), route.end().y());
         assertTrue(ground.floor().floorCells().contains(route.start().x(), route.start().z()));
-        RoomPlan corridor = upper.rooms().roomById("upper_corridor").orElseThrow();
-        assertTrue(corridor.cells().contains(route.end().x(), route.end().z()));
+        assertTrue(upperLivingOrCorridor(upper).contains(route.end().x(), route.end().z()));
         assertConsecutive(route);
+    }
+
+    private static CellSet upperLivingOrCorridor(UpperFloorPlan upper) {
+        CellSet cells = CellSet.of();
+        for (RoomPlan room : upper.rooms().rooms()) {
+            if (room.id().equals("upper_living") || room.id().equals("upper_corridor")) {
+                cells = cells.union(room.cells());
+            }
+        }
+        return cells;
     }
 
     @Test
@@ -34,13 +43,12 @@ class StairRouteTest {
 
         StairRouteValidator.StairRoute route = StairRouteValidator.validate(ground, flight, upper);
         assertEquals(upper.floorY(), route.end().y());
-        RoomPlan corridor = upper.rooms().roomById("upper_corridor").orElseThrow();
-        assertTrue(corridor.cells().contains(route.end().x(), route.end().z()));
+        assertTrue(upperLivingOrCorridor(upper).contains(route.end().x(), route.end().z()));
         assertConsecutive(route);
     }
 
     @Test
-    void upperFloorWithoutACorridorFailsWithABlockingCell() {
+    void upperFloorWithoutAPublicRoomFailsWithABlockingCell() {
         GroundFloorPlan ground = TestPlans.straight(12L, 5);
         StairFlight flight = TestPlans.flight(ground);
         UpperFloorPlan real = TestPlans.upper(ground);
@@ -72,7 +80,7 @@ class StairRouteTest {
         PlanValidationException failure = assertThrows(PlanValidationException.class,
                 () -> StairRouteValidator.validate(ground, flight, upper));
         assertTrue(failure.getMessage().contains("no stair route")
-                || failure.getMessage().contains("no corridor"),
+                || failure.getMessage().contains("no living room"),
                 failure.getMessage());
         assertTrue(failure.getMessage().contains("at ("), failure.getMessage());
     }

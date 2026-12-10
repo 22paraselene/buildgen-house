@@ -9,7 +9,7 @@
 - 屋顶只有一条生产路径：`RoofGenerator.generateRectangular`（外轮廓 + 阁楼洞 + 墙顶）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。旧 `generate(CellSet,int)`、`lowerRectPlan(BuildingDomains,...)`、`apron` 与旧测试路径已删除，不留第二套实现或回退开关。
 - 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。旧 `outdoorArea`/`terrace`/`balcony`/`lowerRectPlan`、`BuildingDomains` 的 deck/weather 语义与旧测试已删除。
 - S1（CSG 接管墙/外壳）已完成；S2/S3 未做且不默认推进。2F 口径（t909 已实现并实机确认）：客厅/楼梯间/走廊与 1F 一一对应，其他房间自由生成、不受 1F 投影范围限制，支撑随 2F 生成追加。露台/deck 与正式下层坡屋顶已进入生产路径。
-- 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `docs/屋顶合并-设计方案.md` 的现行算法核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。
+- 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `RoofGenerator`/`LowerPlatformPlanner` 的现行代码与受影响测试核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。
 - 风格由 `StyleProfile`/`MaterialPalette` 注册，当前只保证原版材质；CSG 与住宅算法不得写死 `plains`，新增样式不复制生成器。
 - 只做结构式命令放置，不做自然生成、地形选址或地形修整；家具、照明、挑空、三层仍未实现；露台/deck、受支撑 2F 悬挑的柱/梁与正式下层坡屋顶已实现。
 
@@ -20,7 +20,7 @@
 - `开发参考/`：概念稿与外部参考，保持只读参考属性；唯一例外是用户明确要求修正的概念稿。
 - `设计/`：住宅方案与参考代码索引。
 - `docs/改动记录/README.md`：施工批次账；修改文件前先写批次，完成后补结果与验证口径。当前只保留当前批次、最近收口与里程碑，旧批次查 git 历史。
-- `docs/屋顶合并-设计方案.md`：屋顶唯一现行算法标准。`docs/最终设计指标-房间与屋顶.md`：房间/整体验收范围。两者冲突时以设计方案为准，房间指标不复制屋顶算法。
+- 屋顶以 `RoofGenerator.generateRectangular`（顶层）与 `LowerPlatformPlanner`（下层/平台）的代码及受影响测试为标准，没有单独的屋顶方案文档；`docs/最终设计指标-房间与屋顶.md` 只记房间/整体验收范围。
 - 实例自身的 `config/`、`logs/`、`options.txt` 等不是 MOD 源文件，不因设计任务修改。
 
 ## 工程事实
@@ -38,4 +38,4 @@
 - 只运行与改动匹配的验证；没有实现代码时不编造构建或测试结果。
 - 屋顶、2F、露台改动后用 `scripts/preview.ps1` 观察 `mod/build/preview/seed-0/`、`seed-3/`、`seed-12/`、`seed--8678329067310088068/` 的预览图（脚本 4 种子/36 张；`PlanPreviewTest` 共 8 个种子、72 张）；预览用于定位，不作为验收标准。验收以算法输出与受影响测试为准。使用说明见 `docs/预览器使用.md`。
 - 文档批次不跑 Gradle/test；代码改动只跑受影响套件 + `build -x test`，全量测试仅在用户明确要求时跑一次。
-- 屋顶标准以 `docs/屋顶合并-设计方案.md` 现行版本为准；历史口径只作对照；改动前先读头块状态。
+- 屋顶标准以当前代码与受影响测试为准；已删除的旧方案只在 git 历史里，不作为改动依据。

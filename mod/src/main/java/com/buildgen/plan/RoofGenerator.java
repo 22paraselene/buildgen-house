@@ -984,6 +984,7 @@ public final class RoofGenerator {
             cells.put(entry.getKey(), describeCell(rawCells, footprint, wallTopY,
                     entry.getKey(), entry.getValue()));
         }
+        turnOverlappedCells(cells, pieces);
         retargetValleyFacings(cells);
         flatArea = flatArea.intersection(footprint);
 
@@ -1112,6 +1113,42 @@ public final class RoofGenerator {
         return neighbour != null && neighbour.role() == RoofPlan.Role.SLOPE
                 && neighbour.facing() == side
                 && neighbour.y() == cells.get(column).y() + 1;
+    }
+
+    /**
+     * Where two corner planes meet, the higher plane is the main slope and the
+     * lower one is the attached wing. The surviving cell belongs to the higher
+     * plane and turns its stair toward the lower plane's facing, so the seam
+     * reads as one continuous rise. Only overlaps one or two rows deep take
+     * part; a deeper gap is a step, not an overlap.
+     */
+    private static void turnOverlappedCells(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces) {
+        for (RoofPlan.Column column : new ArrayList<>(cells.keySet())) {
+            RoofPlan.RoofCell cell = cells.get(column);
+            if (cell.owner() == null || cell.role() != RoofPlan.Role.SLOPE
+                    || cell.facing() == null) {
+                continue;
+            }
+            for (RoofPlan.Piece piece : pieces) {
+                if (piece == cell.owner()
+                        || !piece.domain().contains(column.x(), column.z())) {
+                    continue;
+                }
+                int otherY = surfaceHeight(piece, column.x(), column.z()).orElse(-1);
+                int drop = cell.y() - otherY;
+                if (drop < 1 || drop > 2) {
+                    continue;
+                }
+                Direction turn = slopeFacing(piece, column);
+                if (turn != null && turn != cell.facing()) {
+                    cells.put(column, new RoofPlan.RoofCell(
+                            cell.y(), cell.role(), cell.owner(), turn));
+                }
+                break;
+            }
+        }
     }
 
     /**
@@ -1249,7 +1286,7 @@ public final class RoofGenerator {
      * reach across the main rectangle until the two planes meet. Across the
      * slope it ends at the base row of the rectangle.
      */
-    private static OptionalInt surfaceHeight(
+    static OptionalInt surfaceHeight(
             RoofPlan.Piece piece, int x, int z) {
         if (piece.leanShape() == RoofPlan.LeanShape.THREE_WAY) {
             int peak = (int) Math.floor(piece.halfSpan() * piece.pitch() + 1e-9);

@@ -66,6 +66,21 @@ final class RoofEaves {
                         continue;
                     }
                     if (existing.y() == y) {
+                        if (existing.role() == RoofPlan.Role.RIDGE
+                                && existing.facing() != null
+                                && existing.owner() != null && surface != null
+                                && surface.owner() != null
+                                && existing.owner() != surface.owner()
+                                && atRidgeAxisEnd(existing.owner(), column)
+                                && isRidgeLineEnd(cells, column, existing)) {
+                            // The eave line runs into the end of another piece's
+                            // ridge stair: that end cell becomes the eave. An
+                            // interior ridge cell and a facing-less ridge slab
+                            // keep their shape.
+                            cells.put(column, eaveCell);
+                            eaveCols.add(column);
+                            continue;
+                        }
                         if (existing.role() == RoofPlan.Role.EAVE
                                 && existing.facing() != null && facing != null
                                 && existing.facing().getOpposite() == facing) {
@@ -111,6 +126,33 @@ final class RoofEaves {
      * gable or a merged roof reads as cut off there, so the corner takes the
      * lower of the two rows and that row's facing.
      */
+    /** The column sits on the piece rect's end row along its ridge axis. */
+    private static boolean atRidgeAxisEnd(RoofPlan.Piece piece, RoofPlan.Column column) {
+        RectInt rect = piece.rect();
+        return piece.ridgeAxis() == RoofPlan.RidgeAxis.X
+                ? column.x() == rect.x0() || column.x() == rect.x1() - 1
+                : column.z() == rect.z0() || column.z() == rect.z1() - 1;
+    }
+
+    /** The ridge stair sits at the end of its ridge line, not inside it. */
+    private static boolean isRidgeLineEnd(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            RoofPlan.RoofCell cell) {
+        RoofPlan.Piece piece = cell.owner();
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        RoofPlan.RoofCell back = cells.get(alongX
+                ? new RoofPlan.Column(column.x() - 1, column.z())
+                : new RoofPlan.Column(column.x(), column.z() - 1));
+        RoofPlan.RoofCell forward = cells.get(alongX
+                ? new RoofPlan.Column(column.x() + 1, column.z())
+                : new RoofPlan.Column(column.x(), column.z() + 1));
+        boolean a = back != null && back.owner() == piece
+                && back.role() == RoofPlan.Role.RIDGE;
+        boolean b = forward != null && forward.owner() == piece
+                && forward.role() == RoofPlan.Role.RIDGE;
+        return !(a && b);
+    }
+
     /** The column lies on its piece's gable-end row for this outward side. */
     private static boolean isGableEndSide(
             RoofPlan.Piece piece, int x, int z, Direction side) {

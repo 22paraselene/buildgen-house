@@ -1095,16 +1095,17 @@ public final class RoofGenerator {
                 continue;
             }
             int rising = 0;
-            boolean oppositeValley = risingTowards(layer, column, Direction.WEST)
-                    && risingTowards(layer, column, Direction.EAST)
-                    || risingTowards(layer, column, Direction.NORTH)
-                    && risingTowards(layer, column, Direction.SOUTH);
+            boolean oppositeValley = plateauTowards(layer, column, Direction.WEST)
+                    && plateauTowards(layer, column, Direction.EAST)
+                    || plateauTowards(layer, column, Direction.NORTH)
+                    && plateauTowards(layer, column, Direction.SOUTH);
             for (Direction side : Direction.Plane.HORIZONTAL) {
-                if (risingTowards(layer, column, side)) {
+                if (plateauTowards(layer, column, side)) {
                     rising++;
                 }
             }
-            boolean valley = oppositeValley || rising >= 3;
+            boolean valley = cell.role() != RoofPlan.Role.EAVE
+                    && (oppositeValley || rising >= 3);
             if (!valley && cell.role() == RoofPlan.Role.EAVE
                     && cell.facing() != null
                     && risingTowards(layer, column, cell.facing())
@@ -1151,6 +1152,25 @@ public final class RoofGenerator {
             }
         }
         return false;
+    }
+
+    /**
+     * The neighbour on {@code side} is a roof surface one row up facing away:
+     * a slope, a valley floor, or an eave row. A slope wedged between such
+     * surfaces on opposite sides is the bottom of a valley that includes an
+     * eave plane.
+     */
+    private static boolean plateauTowards(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> layer, RoofPlan.Column column,
+            Direction side) {
+        RoofPlan.RoofCell neighbour = layer.get(new RoofPlan.Column(
+                column.x() + side.getStepX(), column.z() + side.getStepZ()));
+        return neighbour != null
+                && (neighbour.role() == RoofPlan.Role.SLOPE
+                        || neighbour.role() == RoofPlan.Role.VALLEY
+                        || neighbour.role() == RoofPlan.Role.EAVE)
+                && neighbour.facing() == side
+                && neighbour.y() == layer.get(column).y() + 1;
     }
 
     /** The neighbour on {@code side} is a slope/valley one row up, rising away. */

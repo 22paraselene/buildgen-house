@@ -1,6 +1,7 @@
 package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -56,13 +57,19 @@ final class RoofEaves {
                         ? side.getOpposite()
                         : surface.facing();
                 if (sources.contains(nx, nz)) {
-                    // Two eaves may overlap: the upper one hangs above the lower
-                    // eave row and both layers stay. A contact with a slope is
-                    // not an eave and gets nothing, otherwise every seam would
-                    // grow an extra stair.
+                    // Over an occupied column only two cases keep the eave:
+                    // two eaves overlapping (upper hangs above lower eave), and
+                    // a gable-end rake hanging past a lower roof. A slope
+                    // contact along the eave side gets nothing, otherwise every
+                    // seam would grow an extra stair.
                     RoofPlan.RoofCell below = cells.get(column);
-                    if (below == null || below.role() != RoofPlan.Role.EAVE
-                            || below.y() >= (surface == null ? eaveY : surface.y())) {
+                    if (below == null || below.y() >= y) {
+                        continue;
+                    }
+                    boolean lowerEave = below.role() == RoofPlan.Role.EAVE;
+                    boolean gableEnd = surface != null && surface.owner() != null
+                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
+                    if (!lowerEave && !gableEnd) {
                         continue;
                     }
                 }
@@ -104,6 +111,23 @@ final class RoofEaves {
      * gable or a merged roof reads as cut off there, so the corner takes the
      * lower of the two rows and that row's facing.
      */
+    /** The column lies on its piece's gable-end row for this outward side. */
+    private static boolean isGableEndSide(
+            RoofPlan.Piece piece, int x, int z, Direction side) {
+        RectInt rect = piece.rect();
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        if (alongX) {
+            if (side.getAxis() != Direction.Axis.X) {
+                return false;
+            }
+            return x == rect.x0() || x == rect.x1() - 1;
+        }
+        if (side.getAxis() != Direction.Axis.Z) {
+            return false;
+        }
+        return z == rect.z0() || z == rect.z1() - 1;
+    }
+
     static void addCorners(
             CellSet sources, CellSet walls, CellSet blocked,
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,

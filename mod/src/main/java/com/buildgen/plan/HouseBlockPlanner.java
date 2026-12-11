@@ -914,20 +914,20 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Cell on the viewer's left. Vanilla authors a door's facing as the
-     * direction the placing player looks, and {@code hinge=left} is defined
-     * from that player's point of view, so the left jamb is the player's left
-     * when looking along {@code facing}. With facing north that left side is
-     * west, i.e. {@code (dz, -dx)} in plan coordinates.
+     * Cell on the leaf that takes {@code hinge=left}. In game the authored
+     * facing reads as the direction the door front points, so the left jamb is
+     * on the {@code (-dz, dx)} side; the 2026-12-12 in-game check showed the
+     * mirrored assignment from the placing-player reading, so this side is the
+     * one that matches vanilla's default double-door look.
      */
     private static GridPos leftCell(GridPos wall, Direction facing) {
-        return new GridPos(wall.x() + facing.getStepZ(), wall.y(),
-                wall.z() - facing.getStepX());
+        return new GridPos(wall.x() - facing.getStepZ(), wall.y(),
+                wall.z() + facing.getStepX());
     }
 
     private static GridPos rightCell(GridPos wall, Direction facing) {
-        return new GridPos(wall.x() - facing.getStepZ(), wall.y(),
-                wall.z() + facing.getStepX());
+        return new GridPos(wall.x() + facing.getStepZ(), wall.y(),
+                wall.z() - facing.getStepX());
     }
 
     private static CellSet wideDoorCells(Map<Long, WideDoor> wide) {

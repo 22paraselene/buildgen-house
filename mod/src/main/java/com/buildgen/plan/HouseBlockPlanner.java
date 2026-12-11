@@ -543,6 +543,14 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY) {
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
+        // Placed roof blocks from earlier plans (the lower roof is written
+        // before the upper one). The crossing rule looks here for the cell.
+        Map<LocalPos, BlockIntent> placedRoof = new HashMap<>();
+        for (BlockIntent earlier : out) {
+            if (earlier.owner().startsWith("roof")) {
+                placedRoof.put(earlier.pos(), earlier);
+            }
+        }
         // Roof surface first, gable wall second, attic floor last: the roof
         // and the wall own the attic row where they close it, and the slab is
         // only laid on columns no final roof cell uses. A flat cover is an
@@ -553,7 +561,27 @@ public final class HouseBlockPlanner {
             BlockSpec state = roofState(cell, palette, orientation);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
+            BlockIntent crossing = oppositeEaveAt(placedRoof, cell, roof);
+            if (crossing != null) {
+                // Rule 2: an eave landing on an opposite-facing eave at the
+                // same cell becomes one full roof block, and the row above
+                // carries a string so the crossing never spawns mobs.
+                roof = intent(column.x(), cell.y(), column.z(), palette.roof(),
+                        owner, ROOF_PRIORITY + 1, floorY);
+                cells.put(roof.pos(), roof);
+                placedRoof.put(roof.pos(), roof);
+                BlockSpec string = BlockSpec.with("minecraft:tripwire", Map.of(
+                        "attached", "false", "disarmed", "false", "powered", "false",
+                        "north", "false", "east", "false", "south", "false",
+                        "west", "false"));
+                BlockIntent line = intent(column.x(), cell.y() + 1, column.z(), string,
+                        "roof.line", ROOF_PRIORITY + 4, floorY);
+                cells.put(line.pos(), line);
+                placedRoof.put(line.pos(), line);
+                continue;
+            }
             cells.put(roof.pos(), roof);
+            placedRoof.put(roof.pos(), roof);
         }
         for (RoofPlan.Column column : plan.underRoofs().keySet()) {
             RoofPlan.RoofCell cell = plan.underRoofs().get(column);
@@ -561,6 +589,7 @@ public final class HouseBlockPlanner {
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
             cells.putIfAbsent(roof.pos(), roof);
+            placedRoof.putIfAbsent(roof.pos(), roof);
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
@@ -574,16 +603,12 @@ public final class HouseBlockPlanner {
                 cells.put(gable.pos(), gable);
             }
         }
-        out.addAll(cells.values());
         for (CellSet.Cell cell : plan.tripwires()) {
             RoofPlan.RoofCell surface = plan.cells().get(
                     new RoofPlan.Column(cell.x(), cell.z()));
             if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
                 continue;
             }
-            // A string above the solid seam: no lighting, but it stops mobs
-            // from spawning on the roof without adding a full block. No hook is
-            // placed and every connection is off, so it never triggers.
             BlockSpec state = BlockSpec.with("minecraft:tripwire", Map.of(
                     "attached", "false", "disarmed", "false", "powered", "false",
                     "north", "false", "east", "false", "south", "false",
@@ -591,6 +616,7 @@ public final class HouseBlockPlanner {
             out.add(intent(cell.x(), surface.y() + 1, cell.z(), state,
                     "roof.line", ROOF_PRIORITY + 4, floorY));
         }
+        out.addAll(cells.values());
     }
 
     /**
@@ -624,6 +650,32 @@ public final class HouseBlockPlanner {
             throw new IllegalStateException("roof stair without facing: " + cell);
         }
         return cell.facing();
+    }
+
+    /**
+     * Rule 2 lookup: an eave cell about to be written where an earlier roof
+     * already placed the opposite-facing eave stair at the same block.
+     */
+    private static BlockIntent oppositeEaveAt(
+            Map<LocalPos, BlockIntent> placedRoof, RoofPlan.RoofCell cell,
+            BlockIntent roof) {
+        if (cell.role() != RoofPlan.Role.EAVE) {
+            return null;
+        }
+        BlockIntent earlier = placedRoof.get(roof.pos());
+        if (earlier == null || !earlier.owner().startsWith("roof")) {
+            return null;
+        }
+        String mine = roof.state().property("facing").orElse(null);
+        String theirs = earlier.state().property("facing").orElse(null);
+        if (mine == null || theirs == null) {
+            return null;
+        }
+        boolean opposite = (mine.equals("north") && theirs.equals("south"))
+                || (mine.equals("south") && theirs.equals("north"))
+                || (mine.equals("east") && theirs.equals("west"))
+                || (mine.equals("west") && theirs.equals("east"));
+        return opposite ? earlier : null;
     }
 
     private static boolean isRoofStair(RoofPlan.Role role) {

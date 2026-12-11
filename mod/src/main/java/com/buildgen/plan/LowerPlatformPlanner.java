@@ -467,7 +467,7 @@ public final class LowerPlatformPlanner {
         CellSet eaveSources = footprint.union(overhang);
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
-                cells, underRoofs, eaveCols, wrappedCols, false, tripwireCols);
+                cells, underRoofs, eaveCols, wrappedCols, tripwireCols);
         RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : gableTops.entrySet()) {

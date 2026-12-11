@@ -1014,7 +1014,7 @@ public final class RoofGenerator {
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
-                cells, eaveUnder, addedEaveCols, Set.of(), true, tripwireCols);
+                cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         CellSet.Builder tripwireCells = CellSet.builder();
         for (RoofPlan.Column column : tripwireCols) {

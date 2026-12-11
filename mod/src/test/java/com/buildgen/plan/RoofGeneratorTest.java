@@ -195,7 +195,7 @@ class RoofGeneratorTest {
         assertTrue(plan.pieces().size() >= 2);
         assertTrue(plan.pieces().stream().anyMatch(piece -> piece.role()
                         == RoofPlan.PieceRole.WING
-                        && piece.rect().equals(new RectInt(14, 26, 0, 12))),
+                        && piece.rect().equals(new RectInt(15, 25, 1, 11))),
                 "the wing keeps its whole rectangle: " + plan.pieces());
         assertTrue(plan.pieces().stream().anyMatch(piece -> piece.role()
                 == RoofPlan.PieceRole.MAIN));
@@ -252,7 +252,8 @@ class RoofGeneratorTest {
         CellSet shape = rect(0, 10, 0, 6).union(rect(0, 4, 6, 14));
         RoofPlan plan = plan(shape);
         for (RoofPlan.Piece piece : plan.pieces()) {
-            assertEquals(plan.baseY(), piece.baseY());
+            assertEquals(plan.baseY() + 1, piece.baseY(),
+                    "the cube edge row sits one row above the eave base");
         }
     }
 
@@ -272,15 +273,16 @@ class RoofGeneratorTest {
                 .filter(piece -> piece.role() == RoofPlan.PieceRole.WING)
                 .findFirst().orElseThrow();
         assertEquals(RoofPlan.RidgeAxis.X, restored.ridgeAxis());
-        assertEquals(new RectInt(17, 26, 0, 10), restored.rect(), lean.pieces().toString());
-        assertEquals(WALL_TOP + 1 + 4, restored.ridgeY());
+        assertEquals(new RectInt(16, 25, 1, 9), restored.rect(), lean.pieces().toString());
+        assertEquals(WALL_TOP + 1 + 4, restored.ridgeY(),
+                "base +1 and the shallower cube keep the ridge height");
 
         RoofPlan independent = RoofGenerator.generateRectangular(
                 List.of(main, partial), partialStructural, CellSet.of(), WALL_TOP, 0L, null, null);
         RoofPlan.Piece whole = independent.pieces().stream()
                 .filter(piece -> piece.role() == RoofPlan.PieceRole.WING)
                 .findFirst().orElseThrow();
-        assertEquals(new RectInt(14, 26, 0, 14), whole.rect(),
+        assertEquals(new RectInt(15, 25, 1, 13), whole.rect(),
                 "partial contact must keep the whole rectangle and go independent");
         assertEquals(RoofPlan.RidgeAxis.Z, whole.ridgeAxis());
     }
@@ -324,8 +326,8 @@ class RoofGeneratorTest {
                 .filter(piece -> piece.role() == RoofPlan.PieceRole.WING)
                 .findFirst().orElseThrow();
 
-        assertEquals(new RectInt(4, 12, 10, 14), wingPiece.rect(), plan.pieces().toString());
-        assertEquals(10, wingPiece.contactEnd(),
+        assertEquals(new RectInt(5, 11, 9, 13), wingPiece.rect(), plan.pieces().toString());
+        assertEquals(9, wingPiece.contactEnd(),
                 "the shared eave is an internal end");
         assertTrue(plan.gableFills().stream().anyMatch(fill ->
                         fill.column().equals(new RoofPlan.Column(8, 12))),
@@ -366,20 +368,23 @@ class RoofGeneratorTest {
                 .filter(piece -> piece.role() == RoofPlan.PieceRole.WING)
                 .findFirst().orElseThrow();
 
-        assertEquals(new RectInt(-10, -1, 0, 8), wingPiece.rect(),
-                "the contact face stops at the eave cell, one row short of the wall plane");
-        assertEquals(-1, wingPiece.contactEnd(),
+        assertEquals(new RectInt(-9, 0, 1, 7), wingPiece.rect(),
+                "the contact face stops at the cube edge; the eave hangs outside it");
+        assertEquals(0, wingPiece.contactEnd(),
                 "the contact end is internal and is not a gable face");
-        assertTrue(plan.underCellAt(-2, 4).isPresent(),
-                "the lower wing surface under the main eave overhang is kept");
+        // The wing cube owns its own columns; where the main cube overlaps it,
+        // the higher main surface stays primary and the wing surface is kept
+        // below instead of being dropped.
+        assertTrue(plan.underCellAt(-1, 4).isPresent(),
+                "the lower wing surface under the main roof is kept");
         assertEquals(RoofPlan.PieceRole.WING,
-                plan.underCellAt(-2, 4).orElseThrow().owner().role(),
+                plan.underCellAt(-1, 4).orElseThrow().owner().role(),
                 "the lower surface belongs to the wing");
-        assertTrue(plan.underCellAt(-2, 4).orElseThrow().y()
-                        < plan.cellAt(-2, 4).orElseThrow().y(),
+        assertTrue(plan.underCellAt(-1, 4).orElseThrow().y()
+                        < plan.cellAt(-1, 4).orElseThrow().y(),
                 "the lower surface stays below the main roof");
-        assertEquals(2, plan.layersAt(-2, 4).size(),
-                "the eave overhang carries the primary and the lower wing");
+        assertEquals(2, plan.layersAt(-1, 4).size(),
+                "the overlap column carries the primary and the lower wing");
         assertTrue(plan.gableFills().stream().anyMatch(fill ->
                         fill.column().equals(new RoofPlan.Column(-9, 4))),
                 "the far end still gets its own gable: " + plan.gableFills());
@@ -421,28 +426,29 @@ class RoofGeneratorTest {
             int ridge0 = alongX ? rect.x0() : rect.z0();
             int ridge1 = alongX ? rect.x1() : rect.z1();
 
+            // The cube edge is the wall plane; the eave ring hangs outside it,
+            // so nothing outside the rect may be a gable wall.
             assertTrue(plan.gableFills().stream().noneMatch(fill ->
-                            (alongX ? fill.column().z() : fill.column().x()) == perp0
+                            (alongX ? fill.column().z() : fill.column().x()) == perp0 - 1
                                     || (alongX ? fill.column().z()
-                                            : fill.column().x()) == perp1 - 1),
-                    "the eave overhang is not part of the gable wall: "
+                                            : fill.column().x()) == perp1),
+                    "the eave ring outside the cube is not a gable wall: "
                             + plan.gableFills());
             assertTrue(plan.gableFills().stream().noneMatch(fill ->
-                            (alongX ? fill.column().x() : fill.column().z()) == ridge0
+                            (alongX ? fill.column().x() : fill.column().z()) == ridge0 - 1
                                     || (alongX ? fill.column().x()
-                                            : fill.column().z()) == ridge1 - 1),
-                    "the ridge-axis end eave is not a gable wall: "
-                            + plan.gableFills());
+                                            : fill.column().z()) == ridge1),
+                    "no gable wall sits outside the cube end: " + plan.gableFills());
             assertTrue(plan.gableFills().stream().anyMatch(fill ->
                             fill.column().equals(new RoofPlan.Column(
-                                    alongX ? rect.x0() + 1 : perp0 + 1,
-                                    alongX ? perp0 + 1 : rect.z0() + 1))
+                                    alongX ? rect.x0() : perp0,
+                                    alongX ? perp0 : rect.z0()))
                                     && fill.cornerPost()),
                     "the low wall-plane edge is a corner post: " + plan.gableFills());
             assertTrue(plan.gableFills().stream().anyMatch(fill ->
                             fill.column().equals(new RoofPlan.Column(
-                                    alongX ? rect.x1() - 2 : perp0 + 1,
-                                    alongX ? perp0 + 1 : rect.z1() - 2))
+                                    alongX ? rect.x1() - 1 : perp1 - 1,
+                                    alongX ? perp1 - 1 : rect.z1() - 1))
                                     && fill.cornerPost()),
                     "the high wall-plane edge is a corner post: " + plan.gableFills());
         }
@@ -531,8 +537,8 @@ class RoofGeneratorTest {
             narrow++;
             int low = alongX ? rect.x0() : rect.z0();
             int high = alongX ? rect.x1() : rect.z1();
-            int lowPlane = low + 1;
-            int highPlane = high - 2;
+            int lowPlane = low;
+            int highPlane = high - 1;
             boolean hasLow = plan.gableFills().stream()
                     .anyMatch(fill -> (alongX ? fill.column().x() : fill.column().z()) == lowPlane);
             boolean hasHigh = plan.gableFills().stream()

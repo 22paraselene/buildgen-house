@@ -146,9 +146,9 @@ public record RoomPlan(
     }
 
     /**
-     * The room rectangle the walls are derived from. It follows
-     * {@link #withCells(CellSet)}, so a carve or a growth moves the projection
-     * with the wall lines instead of leaving phantom roof columns behind.
+     * The room's clear rectangle recorded at creation. Projections add the wall
+     * band as one rectangle (the cube, design §2.4) and never carve it into an
+     * L: a growth extends this rectangle, a carve does not shrink it.
      */
     public Optional<RectInt> envelopeBounds() {
         return Optional.of(envelope);
@@ -198,20 +198,20 @@ public record RoomPlan(
     }
 
     /**
-     * Returns a copy with a different clear-cell set. The rectangle, the
-     * corner posts and the ceiling are all rewritten from the new cells so the
-     * wall lines, the posts and the overhead beams keep agreeing.
+     * Returns a copy with a different clear-cell set. The cube may grow with an
+     * extension but never shrinks to a carved L; corner posts and the ceiling
+     * are the ones written when the room was created, as the design says.
      */
     public RoomPlan withCells(CellSet newCells) {
         RectInt clear = newCells.bounds()
                 .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
-        // The envelope is the room's current rectangle: a neighbour's commit
-        // moves the room's edges, and keeping the creation rectangle made the
-        // lower roof cover columns the room no longer owns. The ceiling and the
-        // corner posts are tied to the same rectangle the walls now follow.
+        RectInt nextCube = new RectInt(
+                Math.min(envelope.x0(), clear.x0()),
+                Math.max(envelope.x1(), clear.x1()),
+                Math.min(envelope.z0(), clear.z0()),
+                Math.max(envelope.z1(), clear.z1()));
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerCellsOf(newCells), openRoomIds, clear,
-                RoomCeilingPlan.of(newCells));
+                cornerPostCells, openRoomIds, nextCube, ceilingPlan);
     }
 
     /**

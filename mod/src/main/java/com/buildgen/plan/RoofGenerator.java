@@ -6,6 +6,7 @@ import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -224,15 +225,20 @@ public final class RoofGenerator {
         if (projections.isEmpty()) {
             return emptyPlan(wallTopY);
         }
-        int baseY = wallTopY + 1;
+        // The cube keeps the wall row; the eave pass hangs the ring one row
+        // below. Starting pieces one row higher keeps the ridge height equal,
+        // because the cube is two cells shallower than the old footprint.
+        int baseY = wallTopY + 2;
         Set<RectInt> unique = new HashSet<>();
         List<RectInt> candidates = new ArrayList<>();
         CellSet.Builder expandedBuilder = CellSet.builder();
         for (RectInt rect : projections) {
-            RectInt expanded = rect.expand(1);
-            expandedBuilder.add(expanded);
-            if (unique.add(expanded)) {
-                candidates.add(expanded);
+            // The projection is the room cube already (§2.4): no second +1.
+            // Growing it again here made every piece one cell bigger than the
+            // cube and hid the eave inside the piece geometry.
+            expandedBuilder.add(rect);
+            if (unique.add(rect)) {
+                candidates.add(rect);
             }
         }
         CellSet expanded = expandedBuilder.build();
@@ -1000,6 +1006,22 @@ public final class RoofGenerator {
             }
         }
 
+        // Eaves are a later pass: every surface exists, then the shared code
+        // hangs one row outside the piece footprint. Flat leftovers keep their
+        // own cover and are not eave sources.
+        CellSet eaveSources = footprint.difference(flatArea);
+        Set<RoofPlan.Column> addedEaveCols = new HashSet<>();
+        Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
+        RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
+                cells, eaveUnder, addedEaveCols, Set.of());
+        RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
+        CellSet.Builder eaveFootprint = CellSet.builder();
+        for (RoofPlan.Column column : addedEaveCols) {
+            eaveFootprint.add(new RectInt(column.x(), column.x() + 1,
+                    column.z(), column.z() + 1));
+        }
+        CellSet footprintWithEaves = footprint.union(eaveFootprint.build());
+
         CellSet.Builder eaveBuilder = CellSet.builder();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
             RoofPlan.Column column = entry.getKey();
@@ -1018,8 +1040,15 @@ public final class RoofGenerator {
         List<RoofPlan.GableWindow> windows = gableWindows(
                 wallPlane, cells, pieces, baseY, rootSeed);
         Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs =
-                underRoofs(footprint, cells, pieces, wallTopY, atticHoles);
-        return new RoofPlan(footprint, wallTopY, pieces, cells, underRoofs,
+                underRoofs(footprintWithEaves, cells, pieces, wallTopY, atticHoles);
+        if (!eaveUnder.isEmpty()) {
+            Map<RoofPlan.Column, RoofPlan.RoofCell> mergedUnder = new TreeMap<>(underRoofs);
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : eaveUnder.entrySet()) {
+                mergedUnder.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+            underRoofs = mergedUnder;
+        }
+        return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows);
     }
 
@@ -1247,11 +1276,10 @@ public final class RoofGenerator {
             return raw;
         }
         int y = raw.y();
-        boolean outer = isOuterColumn(footprint, column.x(), column.z());
         RoofPlan.Role role;
-        if (y <= wallTopY + 1 && outer) {
-            role = RoofPlan.Role.EAVE;
-        } else if (owner.isRidge(column.x(), column.z())
+        // The cube's own edge rows are slope, not eave: the eave ring is hung
+        // afterwards by RoofEaves, outside the cube.
+        if (owner.isRidge(column.x(), column.z())
                 && y == owner.ridgeY()) {
             role = RoofPlan.Role.RIDGE;
         } else if (higherNeighbours(cells, column, y) >= 2) {
@@ -1754,52 +1782,28 @@ public final class RoofGenerator {
             int perp1 = alongX ? rect.z1() : rect.x1();
             boolean lowContact = piece.contactEnd() == low;
             boolean highContact = piece.contactEnd() == high;
-            int inner0 = perp0 + 1;
+            // The gable wall spans the piece's whole end row, corners included:
+            // the cube edge is the wall plane and the eave hangs outside it.
+            int inner0 = perp0;
             int inner1 = perp1 - 1;
-            // RectInt.x1/z1 is exclusive: low+1 is the wall plane, high-2 is the
-            // wall plane at the high end. high-1 is the eave cell and must not
-            // become a gable wall, otherwise one direction has no setback.
-            int lowPlane = low + 1;
-            int highPlane = high - 2;
+            // The piece is the room cube: its own end rows are the wall planes,
+            // and the eave ring is hung outside them afterwards.
+            int lowPlane = low;
+            int highPlane = high - 1;
             if (inner0 <= inner1) {
-                int sweep1 = inner0 == inner1 ? inner0 + 1 : inner1;
+                int sweep1 = inner1 + 1;
                 if (lowPlane == highPlane) {
-                    // A three-wide piece has one interior column that is both
-                    // end planes. Fill it unless both ends are contact seams.
+                    // A one-cell ridge span has one wall row for both ends.
                     if (!(lowContact && highContact)) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
                                 lowPlane, inner0, sweep1);
                     }
-                } else if (lowPlane > highPlane) {
-                    // A two-cell span has no interior: the two end cells are the
-                    // two wall faces. The usual low+1/high-2 pair crosses, so
-                    // fill the far end explicitly instead of dropping both.
-                    // A lean/contact piece has a wall only at the contact seam;
-                    // its far cell is the eave and must not become a gable wall.
-                    if (piece.contactEnd() == RoofPlan.Piece.NO_CONTACT_END) {
-                        if (!lowContact) {
-                            addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                    low, inner0, sweep1);
-                        }
-                        if (!highContact) {
-                            addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                    high - 1, inner0, sweep1);
-                        }
-                    } else if (lowContact) {
-                        // The contact is on the main slope; the free end keeps
-                        // its own wall plane, one cell in from its eave cell.
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                high - 2, inner0, sweep1);
-                    } else if (highContact) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
-                                low + 1, inner0, sweep1);
-                    }
                 } else {
-                    if (!lowContact && lowPlane < highPlane) {
+                    if (!lowContact) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
                                 lowPlane, inner0, sweep1);
                     }
-                    if (!highContact && highPlane > lowPlane) {
+                    if (!highContact) {
                         addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
                                 highPlane, inner0, sweep1);
                     }

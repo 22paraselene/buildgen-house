@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，351,301B，SHA256 `a64f1e09…`（t913，2026-12-11 实机确认）；回滚备份 `mods/buildgen-1.0.0.jar.bak-t909-20261210-1629b`（t909 原版）与 `.bak-t913d-20261211-1422`（t913）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，353,132B，SHA256 `2d16f598…`（t914，待实机确认）；回滚备份 `.bak-t913d-20261211-1422`（t913）与 `.bak-t909-20261210-1629b`（t909 原版）。
 - 已实机确认：E1、B2/C2、D1、B5、F5（不处理）、F6 楼梯朝向、F7 斜面翼端山墙、t901 的 2F 天花板与去阁楼、t907 的 2F 外挑柱/托架、t910–t913 的 1F 下层屋顶重做（2026-12-11 用户“没问题，总算对了”）。
 - 生产路径（唯一）：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；屋顶**没有**阁楼板。
@@ -17,19 +17,23 @@
 - 未结（讨论中，未开工）：主屋顶檐口重构——投影不 +1、檐口后置、与 1F 共用檐代码、檐角、山墙坡檐、两条反方向檐规则、附属坡与主坡重叠格的转向规则；先与挂起 BUG 清单做对照。
 - 挂起 BUG：以 `docs/BUG报告-住宅-1F与2F-2026-12-08.md` 的挂起清单为准；本轮只对照，不施工。
 
-## 本批（t914）：主屋顶檐口重构（檐后置，1F/主屋顶共用）
+## 本批（t914）：主屋顶立方体投影与后置檐
 
-- 要改什么：
-  - A 共享檐阶段：新增 `RoofEaves`（外侧檐 + 檐角 + 薄 L 全边降），`LowerPlatformPlanner` 委托调用，行为不变（本步已完成）。
-  - B 主屋顶"投影不 +1"：`RoofGenerator.generateFromProjections` 去掉第二层 `expand(1)`，主体面按墙带；主体基行 +1 补偿（矩形缩 2 后脊高不变），檐由共享阶段补。
-  - C 两条交叉檐规则（后置阶段）：①补檐时若正上方 1~2 格有反方向檐（N/S 或 E/W 朝向），本格檐不加；②所在格已有反方向檐占据时，该格檐换完整方块并在上方一格放 `minecraft:tripwire`（防刷怪，无绊线钩、不连钩）。
-  - D 转向规则（后置阶段）：一对相对朝向上，高的为主坡、低的为附属坡；重叠格楼梯转向附属坡朝向。
-  - E 1F 檐也移入同一后置阶段，跨屋顶判"被更高檐/坡覆盖即删"（A3/§3.1）。
-- 影响面：`RoofGenerator`（投影/基行/檐环）、`RoofEaves`、`HouseBlockPlanner.addRoofPlan`；受影响套件 `RoofGeneratorTest`、`TopRoofCoverageTest`、`HouseBlockPlannerTest`、`LowerPlatformPlannerTest`、`MultiFloorPlanTest`、`PlanPreviewTest`。
-- 状态：进行中（A 已完成；B–E 未开工）
+- 改什么（按 `docs/工单-主屋顶立方体投影与后置檐-2026-12-12.md` 执行）：
+  - `RoofGenerator.generateFromProjections`：投影不再二次 `expand(1)`，片 = 房间立方体（§2.4）；footprint = 立方体并集；檐改为后置。
+  - 主体基行 `wallTopY+2`（立方体缩 2、基行 +1，脊高不变）；flat 区保持 `wallTopY+1` 与自身平檐。
+  - `describeCell` 不再把主体边缘判成 EAVE；`assemble` 末尾用 `RoofEaves.addOutside/addCorners` 补檐（sources = footprint − flatArea，檐行 `wallTopY+1`），footprint 并入檐列，`underRoofs` 合并檐下层。
+  - 山墙填充端面改 `low / high-1`、填充扫掠覆盖整个端行（含角柱）；山墙窗平面同步。
+  - `RoomPlan.withCells` 回退 t912：角柱与天花板保持创建时，`envelope` 保持初始立方体（可随扩展开长、不因裁剪缩小）。
+  - `GENERATOR_VERSION` 5→6。
+- 影响面：`RoofGenerator`、`RoomPlan`、`RoofEaves`；断言更新 `RoofGeneratorTest`（片 rect / baseY / 平面 / 檐不参与主体）、`TopRoofCoverageTest`（footprint 不再是行扩展，改为"覆盖 outline 且不超一圈"）、`RoomPlanTest`、`HouseBlockPlannerTest`（山墙端面）。
+- 状态：代码完成（待实机确认）
 - 结果：
-  - A：`LowerPlatformPlannerTest` 11/11、`HouseBlockPlannerTest` 29/29、`RoofGeneratorTest` 22/22、`MultiFloorPlanTest` 5/5 全绿（行为不变）。
-  - 撤回/未定：B 的基行补偿与 gable fill/flat cover 的高度口径需在 B 步用受影响测试固定。
+  - 测试：`com.buildgen.plan.*` + `csg.*` + `preview.*` 全绿，只剩预存在 T1/T3（`HouseGeneratorTest.openingsNeverLeaveHollowFrames`、`HouseBlockPlannerWindowAuditTest`）。
+  - 预览：8 种子 72 张重渲染；目视 seed-0 `iso`、seed-3 `roof-iso`：主屋顶轮廓、脊高、山墙端与檐环正常，无缺口。
+  - 部署：`mods/buildgen-1.0.0.jar` 353,132B，SHA256 `2d16f598…`；备份 t913 于 `.bak-t913d-20261211-1422`。
+  - 未做：规则 1/2（反方向檐交叉、tripwire）、转向规则、1F 檐并入同一后置阶段（A3 覆盖删除）——下一批。
+- 工单：`docs/工单-主屋顶立方体投影与后置檐-2026-12-12.md`，执行完成；实机确认后删除（不留第三份账）。
 
 ## 最近收口（一行一条，细节查 git 历史）
 

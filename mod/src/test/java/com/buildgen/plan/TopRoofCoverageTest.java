@@ -87,9 +87,15 @@ class TopRoofCoverageTest {
             assertEquals(roof, HouseBlockPlanner.topRoofPlanRectangular(
                             outline, roofY, holes, seed),
                     "seed " + seed + " must repeat the same top roof");
+            // The eave ring is hung after the surfaces exist, and flat leftover
+            // columns keep their own cover (no eave ring around them), so the
+            // footprint is no longer the row-run expansion. What must hold: the
+            // outline is covered, and nothing sticks out beyond one ring.
             CellSet expanded = expanded(outline);
-            assertEquals(expanded, roof.footprint(),
-                    "seed " + seed + " must split the expanded outline");
+            assertTrue(outline.difference(roof.footprint()).isEmpty(),
+                    "seed " + seed + " must cover the outline itself");
+            assertTrue(roof.footprint().difference(expanded).isEmpty(),
+                    "seed " + seed + " roof footprint must stay within one ring");
             for (CellSet.Cell cell : roof.footprint()) {
                 assertTrue(roof.cellAt(cell.x(), cell.z()).isPresent(),
                         "seed " + seed + " must keep one primary roof owner at " + cell);
@@ -112,7 +118,7 @@ class TopRoofCoverageTest {
                 }
             }
 
-            for (CellSet.Cell cell : expanded) {
+            for (CellSet.Cell cell : roof.footprint()) {
                 assertTrue(roofed.contains(key(cell.x(), cell.z())),
                         "seed " + seed + " expanded cell " + cell.x() + "," + cell.z()
                                 + " has no roof column");

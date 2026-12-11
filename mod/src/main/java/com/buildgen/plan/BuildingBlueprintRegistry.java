@@ -1,6 +1,8 @@
 package com.buildgen.plan;
 
-import java.util.List;
+import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ConfigLoader;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -17,10 +19,11 @@ import java.util.Set;
  */
 public final class BuildingBlueprintRegistry {
     public static final String HOUSE_ID = "house";
-    private static final BuildingBlueprint HOUSE = house();
+    private static final BuildingConfig HOUSE_CONFIG =
+            ConfigLoader.loadBundledBuilding(HOUSE_ID);
+    private static final BuildingBlueprint HOUSE = HOUSE_CONFIG.toBlueprint();
     private static final Map<String, BuildingBlueprint> BY_ID = Map.of(HOUSE_ID, HOUSE);
-    private static final Map<String, String> CATEGORY_TO_BLUEPRINT =
-            Map.of("residential", HOUSE_ID);
+    private static final Map<String, String> CATEGORY_TO_BLUEPRINT = categories();
 
     private BuildingBlueprintRegistry() {
     }
@@ -52,23 +55,17 @@ public final class BuildingBlueprintRegistry {
         return BY_ID.keySet();
     }
 
-    private static BuildingBlueprint house() {
-        return new BuildingBlueprint(
-                HOUSE_ID,
-                RoomProgram.DEFAULT_STOREY_HEIGHT,
-                List.of(
-                        new BuildingBlueprint.FloorWeight(1, 50),
-                        new BuildingBlueprint.FloorWeight(2, 40),
-                        new BuildingBlueprint.FloorWeight(3, 10)),
-                List.of(
-                        new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 55),
-                        new BuildingBlueprint.SizeWeight(HouseSize.MEDIUM, 45)),
-                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM),
-                List.of(
-                        new BuildingBlueprint.OptionalRoomRule(RoomType.STORAGE, 100, 1),
-                        new BuildingBlueprint.OptionalRoomRule(RoomType.DINING, 100, 1),
-                        new BuildingBlueprint.OptionalRoomRule(RoomType.STUDY, 100, 1),
-                        new BuildingBlueprint.OptionalRoomRule(
-                                RoomType.BEDROOM, 100, 1, Set.of(HouseSize.MEDIUM))));
+    /** The loaded structure config behind a registered blueprint. */
+    public static BuildingConfig configFor(String blueprintId) {
+        if (!HOUSE_ID.equals(blueprintId)) {
+            throw new IllegalArgumentException("unknown building config: " + blueprintId);
+        }
+        return HOUSE_CONFIG;
+    }
+
+    private static Map<String, String> categories() {
+        Map<String, String> categories = new LinkedHashMap<>();
+        categories.put(HOUSE_CONFIG.category(), HOUSE_ID);
+        return Map.copyOf(categories);
     }
 }

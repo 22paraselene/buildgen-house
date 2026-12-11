@@ -108,7 +108,8 @@ class MaterialResolverTest {
     @Test
     void slotRulesRejectAmbiguousData() {
         assertThrows(IllegalArgumentException.class,
-                () -> new SlotRule(BlockSpec.of("minecraft:stone"), List.of("a:b"), FALLBACK));
+                () -> new SlotRule(BlockSpec.of("minecraft:stone"), List.of("a:b"), null,
+                        Map.of(), FALLBACK));
         assertThrows(IllegalArgumentException.class,
                 () -> SlotRule.tagged(List.of(), FALLBACK));
         assertThrows(IllegalArgumentException.class,

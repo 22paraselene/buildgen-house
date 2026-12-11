@@ -1,0 +1,73 @@
+{
+  "id": "house",
+  "category": "residential",
+  "style": "plains",
+  "content": "house_content",
+  "roof": "default",
+  "floors": [
+    {
+      "floors": 1,
+      "weight": 50
+    },
+    {
+      "floors": 2,
+      "weight": 40
+    },
+    {
+      "floors": 3,
+      "weight": 10
+    }
+  ],
+  "sizes": [
+    {
+      "size": "SMALL",
+      "weight": 55
+    },
+    {
+      "size": "MEDIUM",
+      "weight": 45
+    }
+  ],
+  "rooms": {
+    "required": [
+      {
+        "type": "LIVING"
+      },
+      {
+        "type": "KITCHEN"
+      },
+      {
+        "type": "BATHROOM"
+      },
+      {
+        "type": "BEDROOM"
+      }
+    ],
+    "optional": [
+      {
+        "type": "STORAGE",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "DINING",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "STUDY",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "BEDROOM",
+        "weight": 100,
+        "maxCount": 1,
+        "sizes": [
+          "MEDIUM"
+        ]
+      }
+    ]
+  },
+  "components": []
+}

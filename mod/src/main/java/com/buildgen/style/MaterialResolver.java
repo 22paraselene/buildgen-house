@@ -39,6 +39,11 @@ public final class MaterialResolver {
                 sources.put(slot, "pinned");
                 continue;
             }
+            if (rule.isWeighted()) {
+                resolved.put(slot, weightedPick(seed, slot, rule.weights()));
+                sources.put(slot, "weights");
+                continue;
+            }
             BlockSpec pick = null;
             String source = null;
             for (String tag : rule.tags()) {
@@ -46,8 +51,11 @@ public final class MaterialResolver {
                 if (candidates.isEmpty()) {
                     continue;
                 }
-                int index = pickIndex(seed, slot, tag, candidates.size());
-                pick = candidates.get(index);
+                long derived = rule.family() != null
+                        ? SeedResolver.derive(seed, "materials.family." + rule.family() + "." + tag)
+                        : SeedResolver.derive(seed, "materials."
+                                + slot.name().toLowerCase(Locale.ROOT) + "." + tag);
+                pick = candidates.get((int) Math.floorMod(derived, candidates.size()));
                 source = "tag:" + tag;
                 break;
             }
@@ -61,9 +69,20 @@ public final class MaterialResolver {
         return new MaterialPalette(resolved, sources);
     }
 
-    private static int pickIndex(long seed, MaterialSlot slot, String tag, int size) {
-        long derived = SeedResolver.derive(seed,
-                "materials." + slot.name().toLowerCase(Locale.ROOT) + "." + tag);
-        return (int) Math.floorMod(derived, size);
+    private static BlockSpec weightedPick(
+            long seed, MaterialSlot slot, Map<BlockSpec, Integer> weights) {
+        int total = weights.values().stream().mapToInt(Integer::intValue).sum();
+        int roll = (int) Math.floorMod(
+                SeedResolver.derive(seed,
+                        "materials." + slot.name().toLowerCase(Locale.ROOT) + ".weights"),
+                total);
+        int cumulative = 0;
+        for (Map.Entry<BlockSpec, Integer> entry : weights.entrySet()) {
+            cumulative += entry.getValue();
+            if (roll < cumulative) {
+                return entry.getKey();
+            }
+        }
+        throw new IllegalStateException("palette weights do not cover roll " + roll);
     }
 }

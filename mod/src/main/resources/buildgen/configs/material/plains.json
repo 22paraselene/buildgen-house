@@ -1,0 +1,63 @@
+{
+  "id": "plains",
+  "prototype": true,
+  "slots": {
+    "FOUNDATION": {
+      "mode": "fixed",
+      "id": "minecraft:cobblestone"
+    },
+    "FLOOR": {
+      "mode": "fixed",
+      "id": "minecraft:oak_planks"
+    },
+    "WALL": {
+      "mode": "fixed",
+      "id": "minecraft:oak_planks"
+    },
+    "CORNER_POST": {
+      "mode": "fixed",
+      "id": "minecraft:oak_log"
+    },
+    "ROOF_SURFACE": {
+      "mode": "fixed",
+      "id": "minecraft:spruce_planks"
+    },
+    "ROOF_STAIRS": {
+      "mode": "fixed",
+      "id": "minecraft:spruce_stairs"
+    },
+    "ROOF_SLAB": {
+      "mode": "fixed",
+      "id": "minecraft:spruce_slab"
+    },
+    "GLASS": {
+      "mode": "fixed",
+      "id": "minecraft:glass"
+    },
+    "DOOR": {
+      "mode": "fixed",
+      "id": "minecraft:oak_door"
+    },
+    "STAIRS": {
+      "mode": "fixed",
+      "id": "minecraft:oak_stairs"
+    },
+    "SLAB": {
+      "mode": "fixed",
+      "id": "minecraft:oak_slab"
+    },
+    "FENCE": {
+      "mode": "fixed",
+      "id": "minecraft:oak_fence"
+    },
+    "GLASS_PANE": {
+      "mode": "fixed",
+      "id": "minecraft:glass_pane"
+    },
+    "VALLEY_MARKER": {
+      "mode": "fixed",
+      "id": "minecraft:tripwire"
+    }
+  },
+  "biomes": []
+}

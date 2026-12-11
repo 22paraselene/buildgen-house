@@ -82,6 +82,22 @@
   - 同种子输出不变（样板全 pinned，不消耗 tag 随机数），`GENERATOR_VERSION` 仍 18。
   - 测试：新增 `MaterialResolverTest` 6 条、`StyleRegistryTest` 2 条；`HousePlanTest.planUsesMaterialsFromTheStyleProfile` 改为槽规则构造；`plan.* + csg.* + preview.* + style.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。
 
+## 本批（t919）：M2.5 JSON 配置层（结构/材料/内容）
+
+- 要改什么：
+  - 新增 `config` 包：`MaterialConfig`（槽规则 fixed/tag/palette/family + 群系标签）、`BuildingConfig`（楼层/尺寸权重、必选/可选房间、屋顶 kind、构建件列表、引用 style/content）、`ContentConfig`（战利品表/实体 tag/家具 tag），`ConfigLoader` 严格解析与校验（未知槽、缺槽、权重和、未知房间/构件/引用一律报错）。
+  - `SlotRule` 增加 family 与加权候选；`MaterialResolver` 支持家族共享挑选与加权挑选。
+  - 默认数据改为 JSON 资源：`buildgen/configs/material/plains.json`、`buildings/house.json`、`content/house_content.json`；`PlainsStyleProfile` 与 `BuildingBlueprintRegistry` 从配置加载（数值与硬编码一致，输出不变）。
+  - 测试：`ConfigLoaderTest`（默认配置装载、全部校验失败路径、配置→蓝图/槽解析一致）；现有套件回归。
+- 影响面：`style/`、`config/`、`BuildingBlueprintRegistry`；不改几何与生成输出。
+- 状态：已完成（2026-12-12 02:14）
+- 结果：
+  - `config` 包：`MaterialConfig`（14 槽规则 fixed/tag/palette/family + `biomes`、`prototype`）、`BuildingConfig`（类别、style/content 引用、roof kind、楼层/尺寸权重、必选/可选房间、build 组件列表）、`ContentConfig`（战利品表/实体 tag/家具 tag，空壳）、`ComponentCatalog`（当前仅 roof=`default`，构件集合为空，M3 扩）。
+  - `ConfigLoader` 严格解析与校验：未知字段/槽/模式、缺槽、权重合计 ≠100、未知房间/尺寸/roof/构件、跨文件引用不一致，全部加载期抛 `ConfigException`；`SlotRule` 错误统一转成 `ConfigException`。
+  - 默认数据改为 JSON：`buildgen/configs/material/plains.json`、`building/house.json`、`content/house_content.json`；`PlainsStyleProfile` 从 material 配置加载，`BuildingBlueprintRegistry` 从 building 配置投影蓝图（数值/顺序与原硬编码一致）。
+  - `SlotRule` 增加 `family` 与加权 `weights`；`MaterialResolver` 支持家族共享挑选（同一 family + 同 tag 取同一候选位）与加权挑选，来源仍记录为 pinned/tag:<id>/weights/fallback。
+  - 测试：`ConfigLoaderTest` 7 条（默认配置 vs 蓝图/材质一致、配置驱动解析、tag/family/palette 投影、材料与结构校验失败路径、跨文件引用）；`config.* + style.* + plan.* + csg.* + preview.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。同种子输出不变。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

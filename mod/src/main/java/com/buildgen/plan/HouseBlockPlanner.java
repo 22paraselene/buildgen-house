@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.Direction;
 
@@ -83,6 +84,17 @@ public final class HouseBlockPlanner {
             DoorPlan doors,
             MaterialPalette palette,
             Orientation orientation) {
+        return singleFloor(ground, shell, doors, palette, orientation, List.of());
+    }
+
+    static List<BlockIntent> singleFloor(
+            GroundFloorPlan ground,
+            BuildingShell shell,
+            DoorPlan doors,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components) {
+        Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(shell, "shell");
         Objects.requireNonNull(doors, "doors");
@@ -102,6 +114,7 @@ public final class HouseBlockPlanner {
                 doors.doorHeadCells().union(wideDoorCells(wide)));
 
         List<BlockIntent> out = new ArrayList<>();
+        List<PlacedWindow> windows = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
@@ -115,7 +128,7 @@ public final class HouseBlockPlanner {
         addWindows(out, shell, doorColumns, passageColumns,
                 stairCells(ground),
                 keys(posts), floorY, storey, floorY, palette, orientation,
-                ground.rootSeed(), "ground", ground.floor().rooms().size());
+                ground.rootSeed(), "ground", ground.floor().rooms().size(), windows);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
         addRoofPlan(out, RoofGenerator.generateRectangular(
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
@@ -123,6 +136,10 @@ public final class HouseBlockPlanner {
                 palette, orientation, "roof", floorY);
         addRoomCeilings(out, ground.floor().rooms(), CellSet.of(), roofY, floorY,
                 palette, orientation);
+        HouseComponents.applyAll(new ComponentContext(
+                ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
+                palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
+                windows, List.of()), components, out);
         return List.copyOf(out);
     }
 
@@ -135,6 +152,21 @@ public final class HouseBlockPlanner {
             StairFlight flight,
             MaterialPalette palette,
             Orientation orientation) {
+        return twoFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
+                palette, orientation, List.of());
+    }
+
+    static List<BlockIntent> twoFloors(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan groundDoors,
+            UpperFloorPlan upper,
+            BuildingShell upperShell,
+            StairFlight flight,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components) {
+        Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
         Objects.requireNonNull(groundDoors, "groundDoors");
@@ -158,6 +190,8 @@ public final class HouseBlockPlanner {
         int roofY = levels.roofBaseY();
 
         List<BlockIntent> out = new ArrayList<>();
+        List<PlacedWindow> groundWindows = new ArrayList<>();
+        List<PlacedWindow> upperWindows = new ArrayList<>();
 
         Set<Long> passageColumns = passageColumns(groundDoors);
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
@@ -363,7 +397,7 @@ public final class HouseBlockPlanner {
         addWindows(out, groundShell, groundDoorColumns, passageColumns,
                 stairCells(ground), keys(groundPosts), floorY, storey, floorY,
                 palette, orientation, ground.rootSeed(), "ground",
-                ground.floor().rooms().size());
+                ground.floor().rooms().size(), groundWindows);
         // A window is only legal where its rows still face open air once the 1F lower roof
         // is in place: the lower roof climbs to the 2F wall and hides the lower wall
         // rows, so those columns are dropped instead of leaving panes buried
@@ -372,7 +406,7 @@ public final class HouseBlockPlanner {
                 roofCoveredWallColumns(upperShell, lowerPlan, upperY + 2),
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
                 palette, orientation, ground.rootSeed(), "upper",
-                upper.rooms().rooms().size());
+                upper.rooms().rooms().size(), upperWindows);
         RectInt stairEnvelope = ground.floor().roomById("stair_room")
                 .flatMap(RoomPlan::envelopeBounds).orElse(null);
         RoofPlan upperPlan = RoofGenerator.generateRectangular(
@@ -404,6 +438,11 @@ public final class HouseBlockPlanner {
             }
             kept.add(intent);
         }
+        HouseComponents.applyAll(new ComponentContext(
+                ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
+                Optional.of(flight), palette, orientation, ground.rootSeed(),
+                floorY, storey, upperY, roofY, groundWindows, upperWindows),
+                components, kept);
         return List.copyOf(kept);
     }
 
@@ -1237,7 +1276,8 @@ public final class HouseBlockPlanner {
             Orientation orientation,
             long seed,
             String floorLabel,
-            int roomCount) {
+            int roomCount,
+            List<PlacedWindow> windowSink) {
         CellSet guard = stairGuardCells.isEmpty()
                 ? stairGuardCells
                 : ShellBuilder.dilate(stairGuardCells);
@@ -1372,6 +1412,7 @@ public final class HouseBlockPlanner {
                 int coord = placement.from() + i;
                 int x = placement.alongX() ? coord : placement.fixed();
                 int z = placement.alongX() ? placement.fixed() : coord;
+                windowSink.add(new PlacedWindow(x, z, sill));
                 Map<String, String> props = paneConnections(
                         orientation, x, z, windowCells, shell.wallCells(), doorCells);
                 BlockSpec pane = BlockSpec.with(palette.glassPane().id(), props);

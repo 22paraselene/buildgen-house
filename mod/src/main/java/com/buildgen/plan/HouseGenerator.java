@@ -61,12 +61,14 @@ public final class HouseGenerator {
         Objects.requireNonNull(context, "context");
         long seed = context.resolvedSeed();
         BuildingBlueprint blueprint = BuildingBlueprintRegistry.forCategory(context.categoryId());
+        List<ComponentSetting> components = componentSettings(
+                BuildingBlueprintRegistry.configFor(blueprint.id()));
         RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
         List<RoomProgram> attempts = attempts(policy);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {
             try {
-                return assemble(context, attempt, policy.targetFloors());
+                return assemble(context, attempt, policy.targetFloors(), components);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -95,11 +97,22 @@ public final class HouseGenerator {
         return unique;
     }
 
+    private static List<ComponentSetting> componentSettings(
+            com.buildgen.config.BuildingConfig config) {
+        List<ComponentSetting> settings = new ArrayList<>();
+        for (com.buildgen.config.BuildingConfig.ComponentConfig component
+                : config.components()) {
+            settings.add(new ComponentSetting(component.id(), component.parameters()));
+        }
+        return settings;
+    }
+
     private static HouseAssembly assemble(
-            GenerationContext context, RoomProgram program, int requestedFloors) {
+            GenerationContext context, RoomProgram program, int requestedFloors,
+            List<ComponentSetting> components) {
         long seed = context.resolvedSeed();
         if (program.targetFloors() <= 1) {
-            return assembleWithKind(context, program, requestedFloors, null);
+            return assembleWithKind(context, program, requestedFloors, null, components);
         }
         // The seed-preferred kind may not fit the grown rooms or the upper plan.
         // Retrying the other kind keeps the storey count without touching the
@@ -109,7 +122,7 @@ public final class HouseGenerator {
         PlanValidationException lastFailure = null;
         for (StairKind kind : List.of(preferred, other)) {
             try {
-                return assembleWithKind(context, program, requestedFloors, kind);
+                return assembleWithKind(context, program, requestedFloors, kind, components);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -119,7 +132,7 @@ public final class HouseGenerator {
 
     private static HouseAssembly assembleWithKind(
             GenerationContext context, RoomProgram program, int requestedFloors,
-            StairKind stairKind) {
+            StairKind stairKind, List<ComponentSetting> components) {
         long seed = context.resolvedSeed();
         GroundFloorPlan ground = GroundFloorPlanner.plan(seed, program, SITE, stairKind);
         int builtFloors = ground.effectiveFloors();
@@ -139,10 +152,10 @@ public final class HouseGenerator {
             new MultiFloorPlan(ground, upper, flight);
             intents = HouseBlockPlanner.twoFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
-                    context.orientation());
+                    context.orientation(), components);
         } else {
             intents = HouseBlockPlanner.singleFloor(
-                    ground, groundShell, groundDoors, palette, context.orientation());
+                    ground, groundShell, groundDoors, palette, context.orientation(), components);
         }
 
         List<String> notes = new ArrayList<>();

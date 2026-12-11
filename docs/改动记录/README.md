@@ -98,6 +98,24 @@
   - `SlotRule` 增加 `family` 与加权 `weights`；`MaterialResolver` 支持家族共享挑选（同一 family + 同 tag 取同一候选位）与加权挑选，来源仍记录为 pinned/tag:<id>/weights/fallback。
   - 测试：`ConfigLoaderTest` 7 条（默认配置 vs 蓝图/材质一致、配置驱动解析、tag/family/palette 投影、材料与结构校验失败路径、跨文件引用）；`config.* + style.* + plan.* + csg.* + preview.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。同种子输出不变。
 
+## 本批（t920）：M3 构件接缝 + 第一个构件（窗台）
+
+- 要改什么：
+  - `plan` 包新增构件 API：`HouseComponent`（id + attach）、`ComponentContext`（两层结构/门图/材质/朝向/种子/窗口记录）、`ComponentSetting`、`HouseComponents` 注册表；`ComponentCatalog` 支持 `window_sill`。
+  - 窗：`addWindows` 记录 `PlacedWindow`（列 + 窗底行）供构件消费；单层/双层入口新增带构件列表的重载（旧签名委托空列表，行为不变）。
+  - 新构件 `WindowSillComponent`：在窗列外侧、窗底行放一块下半砖（`SLAB` 槽），`owner=component.window_sill`；2F 窗同样处理。
+  - `HouseGenerator` 从建筑配置取构件列表传给方块层。
+  - 测试：新增 `WindowSillTest`（有/无构件的列数对比、外侧位置、2F）；`ConfigLoaderTest` 增加构件合法/非法 id 断言；现有套件回归（默认配置无构件，输出不变）。
+- 影响面：`plan/` 窗与方块编排、`component` API、配置装配；不改几何算法与屋顶。
+- 状态：已完成（2026-12-12 05:40）
+- 结果：
+  - 构件 API：`HouseComponent`/`ComponentContext`/`ComponentSetting`/`HouseComponents`（注册表）；`ComponentCatalog` 的构件集合改为读注册表，配置与代码不可能不一致。
+  - `addWindows` 记录 `PlacedWindow`（窗列 + 窗底行）；单层/双层新增带 `components` 的重载，旧签名委托空列表 → 默认输出不变。
+  - `WindowSillComponent`：窗列外侧、窗底行放 `SLAB` 槽下半砖，`owner=component.window_sill`；1F/2F 窗都处理；纯追加，不删任何已有方块。
+  - `HouseGenerator` 从 `BuildingConfig.components` 映射成 `ComponentSetting` 传入方块层；默认 `house.json` 的 `components: []`，所以样板输出与之前逐字节一致。
+  - 测试：新增 `WindowSillTest`（无构件无窗台 / 有构件每列都有 / 2F 也有 / 不删方块）、`ConfigLoaderTest` 增已注册构件可配置断言；`plan.* + csg.* + preview.* + config.* + style.*` 除预存在 T1/T3 外全绿；`build -x test` 通过（jar 422,593B，未部署，默认配置无可见变化）。
+  - 新文档：`docs/配置说明-结构材料内容.md`（三类文件字段、模式、校验规则、加构件的步骤）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

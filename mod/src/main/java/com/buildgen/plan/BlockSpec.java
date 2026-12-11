@@ -71,6 +71,15 @@ public record BlockSpec(String id, Map<String, String> properties) {
 
     /** A 1x2 door half; {@code upper} selects the second block of the door. */
     public static BlockSpec door(String id, Direction facing, boolean upper) {
+        return door(id, facing, upper, false);
+    }
+
+    /**
+     * A 1x2 door half with an explicit hinge. A mirrored pair uses one
+     * {@code left} leaf and one {@code right} leaf with the same facing so the
+     * two handles meet and the hinges sit on the outer edges.
+     */
+    public static BlockSpec door(String id, Direction facing, boolean upper, boolean rightHinge) {
         Objects.requireNonNull(facing, "facing");
         if (!facing.getAxis().isHorizontal()) {
             throw new IllegalArgumentException("door facing must be horizontal: " + facing);
@@ -78,7 +87,7 @@ public record BlockSpec(String id, Map<String, String> properties) {
         Map<String, String> properties = new LinkedHashMap<>();
         properties.put("facing", facing.getSerializedName());
         properties.put("half", upper ? "upper" : "lower");
-        properties.put("hinge", "left");
+        properties.put("hinge", rightHinge ? "right" : "left");
         return new BlockSpec(id, properties);
     }
 

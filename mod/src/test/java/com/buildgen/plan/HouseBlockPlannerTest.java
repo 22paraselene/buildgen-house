@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1521,5 +1522,128 @@ class HouseBlockPlannerTest {
         }
         return out.toString();
     }
+
+
+    /**
+     * A widened door must be two adjacent leaves with one facing and mirrored
+     * hinges: hinges on the outer edges, handles meeting on the seam. The plan
+     * stage is checked against the built intents, so a widening that forgets the
+     * hinge or the second column fails here.
+     */
+    @Test
+    void widenedDoorsFormMirroredPairsInAdjacentColumns() {
+        int widened = 0;
+        int entryWide = 0;
+        int plans = 0;
+        for (long seed = 1L; seed <= 12L; seed++) {
+            GroundFloorPlan ground;
+            try {
+                ground = TestPlans.straight(seed, 5);
+            } catch (RuntimeException ex) {
+                continue;
+            }
+            BuildingShell shell = ShellBuilder.build(ground);
+            DoorPlan doors = DoorPlanner.plan(ground);
+            CellSet posts = HouseBlockPlanner.plannedCornerPosts(ground.floor());
+            Map<Long, HouseBlockPlanner.WideDoor> wide = HouseBlockPlanner.planWideDoors(
+                    ground.floor(), shell, doors, ground.rootSeed(), posts);
+            Map<Long, Door> byWall = new HashMap<>();
+            for (Door door : doors.doors()) {
+                byWall.put(key(door.wallCell().x(), door.wallCell().z()), door);
+            }
+            List<BlockIntent> intents = HouseBlockPlanner.singleFloor(
+                    ground, shell, doors, PALETTE, NORTH);
+            plans++;
+            for (Map.Entry<Long, HouseBlockPlanner.WideDoor> entry : wide.entrySet()) {
+                Door door = byWall.get(entry.getKey());
+                assertNotNull(door, "a widened cell must be a planned door");
+                if (door.kind() == DoorKind.ENTRY) {
+                    entryWide++;
+                }
+                widened++;
+                assertMirroredPair(intents, door.wallCell(), entry.getValue());
+            }
+        }
+        assertTrue(plans >= 8, "too few straight plans generated: " + plans);
+        assertTrue(widened > 0, "no door widened in the sample");
+        assertTrue(entryWide > 0, "the entry door should widen at least once");
+    }
+
+    /** Every widened pair on the upper storey is adjacent, same-facing and mirrored. */
+    @Test
+    void twoStoreyWidenedDoorsKeepTheMirrorRule() {
+        int widenedRooms = 0;
+        for (StairKind kind : StairKind.values()) {
+            TwoStorey two = twoStorey(kind);
+            Map<String, List<BlockIntent>> upperByOwner = new HashMap<>();
+            for (BlockIntent intent : two.intents()) {
+                if (intent.pos().y() == two.upper().floorY() + 1 - FLOOR_Y
+                        && intent.owner().startsWith("door.")) {
+                    upperByOwner
+                            .computeIfAbsent(intent.owner(), ignored -> new ArrayList<>())
+                            .add(intent);
+                }
+            }
+            for (Map.Entry<String, List<BlockIntent>> entry : upperByOwner.entrySet()) {
+                List<BlockIntent> leaves = entry.getValue();
+                assertTrue(leaves.size() <= 2,
+                        "an upper door has more than two leaves: " + entry.getKey());
+                if (leaves.size() != 2) {
+                    continue;
+                }
+                widenedRooms++;
+                BlockIntent first = leaves.get(0);
+                BlockIntent second = leaves.get(1);
+                assertEquals(1,
+                        Math.abs(first.pos().right() - second.pos().right())
+                                + Math.abs(first.pos().forward() - second.pos().forward()),
+                        "upper widened leaves must be adjacent: " + entry.getKey());
+                assertEquals(first.state().property("facing"),
+                        second.state().property("facing"),
+                        "upper widened leaves must face the same way: " + entry.getKey());
+                assertNotEquals(first.state().property("hinge").orElse("left"),
+                        second.state().property("hinge").orElse("left"),
+                        "upper widened leaves must mirror their hinges: " + entry.getKey());
+            }
+        }
+        assertTrue(widenedRooms > 0, "no upper door widened in the fixed test seeds");
+    }
+
+    private static void assertMirroredPair(
+            List<BlockIntent> intents, GridPos wall, HouseBlockPlanner.WideDoor leaf) {
+        GridPos second = leaf.second();
+        assertEquals(1, Math.abs(second.x() - wall.x()) + Math.abs(second.z() - wall.z()),
+                "second leaf must continue the same wall run");
+        BlockIntent lower = doorLeaf(intents, wall.x(), wall.z(), FLOOR_Y + 1);
+        BlockIntent upper = doorLeaf(intents, second.x(), second.z(), FLOOR_Y + 1);
+        assertNotNull(lower, "no door leaf at the planned wall cell " + wall);
+        assertNotNull(upper, "no door leaf at the widened cell " + second);
+        assertEquals(lower.state().property("facing"), upper.state().property("facing"),
+                "widened leaves must face the same way");
+        assertNotEquals(lower.state().property("hinge").orElse("left"),
+                upper.state().property("hinge").orElse("left"),
+                "widened leaves must mirror their hinges");
+        BlockIntent upperHalfFirst = doorLeaf(intents, wall.x(), wall.z(), FLOOR_Y + 2);
+        BlockIntent upperHalfSecond = doorLeaf(intents, second.x(), second.z(), FLOOR_Y + 2);
+        assertNotNull(upperHalfFirst, "no upper half at the planned wall cell");
+        assertNotNull(upperHalfSecond, "no upper half at the widened cell");
+        assertEquals(lower.state().property("hinge"), upperHalfFirst.state().property("hinge"),
+                "a leaf keeps one hinge across both halves");
+    }
+
+    private static BlockIntent doorLeaf(List<BlockIntent> intents, int x, int z, int y) {
+        for (BlockIntent intent : intents) {
+            if (intent.pos().right() == x
+                    && intent.pos().forward() == z + HouseBlockPlanner.FORWARD_OFFSET
+                    && intent.pos().y() == y - FLOOR_Y
+                    && intent.owner().startsWith("door.")) {
+                return intent;
+            }
+        }
+        return null;
+    }
+
+
+
 
 }

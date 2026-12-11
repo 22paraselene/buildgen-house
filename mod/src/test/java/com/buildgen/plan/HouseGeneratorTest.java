@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.buildgen.geom.CellSet;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.PlainsStyleProfile;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -418,4 +419,6 @@ class HouseGeneratorTest {
                 PlanValidationException.class, () -> BlockIntentCompiler.compile(conflicting, context));
         assertEquals("conflict", failure.stage());
     }
+
+
 }

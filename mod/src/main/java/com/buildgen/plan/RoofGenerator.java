@@ -1016,6 +1016,7 @@ public final class RoofGenerator {
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
                 cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
+        markValleyConflicts(cells, tripwireCols);
         CellSet.Builder tripwireCells = CellSet.builder();
         for (RoofPlan.Column column : tripwireCols) {
             tripwireCells.add(new RectInt(column.x(), column.x() + 1,
@@ -1057,6 +1058,53 @@ public final class RoofGenerator {
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
+    }
+
+    /**
+     * Rule 2 on roof cells: a valley bottom column can be claimed by the slope
+     * on either side. When both opposite neighbours are slopes that rise away
+     * from this column (each one row higher), the two planes both reach this
+     * row, so one stair facing cannot represent both. The column becomes one
+     * full roof block and the row above carries a string.
+     */
+    private static void markValleyConflicts(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Set<RoofPlan.Column> tripwires) {
+        List<RoofPlan.Column> hits = new ArrayList<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.owner() == null || cell.facing() == null) {
+                continue;
+            }
+            if (contended(cells, column, Direction.WEST, Direction.EAST)
+                    || contended(cells, column, Direction.NORTH, Direction.SOUTH)) {
+                hits.add(column);
+            }
+        }
+        for (RoofPlan.Column column : hits) {
+            RoofPlan.RoofCell cell = cells.get(column);
+            cells.put(column, new RoofPlan.RoofCell(
+                    cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
+            tripwires.add(column);
+        }
+    }
+
+    /** Both neighbours are slopes at one row above, each rising away from us. */
+    private static boolean contended(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            Direction left, Direction right) {
+        RoofPlan.RoofCell a = cells.get(new RoofPlan.Column(
+                column.x() + left.getStepX(), column.z() + left.getStepZ()));
+        RoofPlan.RoofCell b = cells.get(new RoofPlan.Column(
+                column.x() + right.getStepX(), column.z() + right.getStepZ()));
+        if (a == null || b == null) {
+            return false;
+        }
+        int self = cells.get(column).y();
+        return a.role() == RoofPlan.Role.SLOPE && b.role() == RoofPlan.Role.SLOPE
+                && a.facing() == left && b.facing() == right
+                && a.y() == self + 1 && b.y() == self + 1;
     }
 
     /**

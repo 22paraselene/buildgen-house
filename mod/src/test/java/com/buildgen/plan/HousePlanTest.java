@@ -89,6 +89,7 @@ class HousePlanTest {
                         || intent.state().id().equals(palette.roofSlab().id())
                         || intent.state().id().equals(palette.wall().id())
                         || intent.state().id().equals(palette.cornerPost().id())
+                        || intent.state().id().equals("minecraft:tripwire")
                         || intent.state().id().equals("minecraft:glass_pane")));
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("stair.tread"))

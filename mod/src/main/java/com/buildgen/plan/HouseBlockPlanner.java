@@ -659,7 +659,7 @@ public final class HouseBlockPlanner {
     private static BlockIntent oppositeEaveAt(
             Map<LocalPos, BlockIntent> placedRoof, RoofPlan.RoofCell cell,
             BlockIntent roof) {
-        if (cell.role() != RoofPlan.Role.EAVE) {
+        if (!isRoofStair(cell.role())) {
             return null;
         }
         BlockIntent earlier = placedRoof.get(roof.pos());

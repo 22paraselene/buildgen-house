@@ -434,7 +434,11 @@ public final class LowerPlatformPlanner {
             if (cellsOfSliver.isEmpty()) {
                 continue;
             }
-            if (touches(cellsOfSliver, footprint)) {
+            // Only a short fragment becomes part of the neighbour's eave. A
+            // long thin strip running along a slope is a piece of its own: it
+            // gets split and judged independently instead of being merged in.
+            boolean shortFragment = Math.max(rect.width(), rect.height()) <= 2;
+            if (shortFragment && touches(cellsOfSliver, footprint)) {
                 overhang = overhang.union(cellsOfSliver);
             } else {
                 isolated.add(rect);

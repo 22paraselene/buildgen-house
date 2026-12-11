@@ -56,17 +56,9 @@ final class RoofEaves {
                         ? side.getOpposite()
                         : surface.facing();
                 if (sources.contains(nx, nz)) {
-                    // Inside one roof no eave is needed. Only a piece edge that
-                    // overhangs a *different*, lower piece gets one: there the
-                    // lower surface moves under and the eave stays above it.
-                    RoofPlan.RoofCell neighbour = cells.get(column);
-                    boolean overLowerPiece = surface != null && neighbour != null
-                            && surface.owner() != null && neighbour.owner() != null
-                            && surface.owner() != neighbour.owner()
-                            && neighbour.y() < y;
-                    if (!overLowerPiece) {
-                        continue;
-                    }
+                    // Another roof already owns that column: this edge is a
+                    // contact, not a free overhang, so no eave is hung here.
+                    continue;
                 }
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);

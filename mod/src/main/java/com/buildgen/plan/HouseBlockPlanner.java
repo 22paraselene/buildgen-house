@@ -103,12 +103,13 @@ public final class HouseBlockPlanner {
                 doors.doorHeadCells().union(wideDoorCells(wide)));
 
         List<BlockIntent> out = new ArrayList<>();
-        addFoundation(out, shell.structuralCells().union(posts), ground.entryLanding(),
-                floorY, palette);
+        addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
-        addLayer(out, ground.entryLanding(), floorY, palette.floor(), "porch",
-                FLOOR_PRIORITY, floorY);
+        // The entry landing stays a plan-only reserved area: no floor blocks are
+        // written outside the walls. Road/path material will decide that surface
+        // later, so the generator leaves the outer cell untouched.
+
         addWalls(out, shell.wallCells(), floorY, roofY, palette.wall(), floorY, passageColumns);
         addPostColumns(out, posts, floorY, roofY, palette.cornerPost(), "corner.post", floorY);
         addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
@@ -227,11 +228,8 @@ public final class HouseBlockPlanner {
                 upperSolid);
         CellSet supportColumns = support.posts();
         addFoundation(out, groundShell.structuralCells().union(groundPosts)
-                .union(supportColumns),
-                ground.entryLanding(), floorY, palette);
+                .union(supportColumns), floorY, palette);
         addLayer(out, groundShell.floorCells(), floorY, palette.floor(), "floor.ground",
-                FLOOR_PRIORITY, floorY);
-        addLayer(out, ground.entryLanding(), floorY, palette.floor(), "porch",
                 FLOOR_PRIORITY, floorY);
         addWalls(out, groundShell.wallCells(), floorY, upperY, palette.wall(), floorY,
                 passageColumns);
@@ -411,11 +409,9 @@ public final class HouseBlockPlanner {
     }
 
     private static void addFoundation(
-            List<BlockIntent> out, CellSet structural, CellSet landing, int floorY,
+            List<BlockIntent> out, CellSet structural, int floorY,
             MaterialPalette palette) {
         addLayer(out, structural, floorY - 1, palette.foundation(), "foundation",
-                FOUNDATION_PRIORITY, floorY);
-        addLayer(out, landing, floorY - 1, palette.foundation(), "foundation.porch",
                 FOUNDATION_PRIORITY, floorY);
     }
 

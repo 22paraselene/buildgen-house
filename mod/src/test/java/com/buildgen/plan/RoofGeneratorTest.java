@@ -231,17 +231,6 @@ class RoofGeneratorTest {
             if (rise.isEmpty()) {
                 continue;
             }
-            RoofPlan.Column here = entry.getKey();
-            // Rule: at a 1..2 row corner overlap the higher plane's stair
-            // turns toward the lower attached plane's facing on purpose.
-            boolean turnedAtOverlap = plan.pieces().stream().anyMatch(piece ->
-                    piece != cell.owner()
-                            && piece.domain().contains(here.x(), here.z())
-                            && RoofGenerator.surfaceHeight(piece, here.x(), here.z())
-                                    .stream().anyMatch(y -> y >= cell.y() - 2 && y < cell.y()));
-            if (turnedAtOverlap) {
-                continue;
-            }
             checked++;
             assertTrue(rise.contains(cell.facing()),
                     "stair at " + entry.getKey() + " faces " + cell.facing()

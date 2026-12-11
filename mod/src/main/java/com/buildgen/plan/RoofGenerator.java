@@ -984,7 +984,6 @@ public final class RoofGenerator {
             cells.put(entry.getKey(), describeCell(rawCells, footprint, wallTopY,
                     entry.getKey(), entry.getValue()));
         }
-        turnOverlappedCells(cells, pieces);
         retargetValleyFacings(cells);
         flatArea = flatArea.intersection(footprint);
 
@@ -1062,11 +1061,11 @@ public final class RoofGenerator {
     }
 
     /**
-     * Rule 2 on roof cells: a valley bottom column is claimed by two
-     * symmetric slopes falling into it (opposite walls) or by a three-way
-     * valley. One stair facing cannot represent both planes there. The column
-     * becomes one full roof block and the row above carries a string. This
-     * runs after the eave pass, so eave cells are judged the same way.
+     * Rule 2 on roof cells: a valley bottom column can be claimed by the slope
+     * on either side. When both opposite neighbours are slopes that rise away
+     * from this column (each one row higher), the two planes both reach this
+     * row, so one stair facing cannot represent both. The column becomes one
+     * full roof block and the row above carries a string.
      */
     private static void markValleyConflicts(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
@@ -1075,24 +1074,11 @@ public final class RoofGenerator {
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
             RoofPlan.Column column = entry.getKey();
             RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.role() == RoofPlan.Role.FLAT_COVER
-                    || cell.role() == RoofPlan.Role.SOLID) {
+            if (cell.owner() == null || cell.facing() == null) {
                 continue;
             }
-            int rising = 0;
-            boolean oppositeValley = risingTowards(cells, column, Direction.WEST)
-                    && risingTowards(cells, column, Direction.EAST)
-                    || risingTowards(cells, column, Direction.NORTH)
-                    && risingTowards(cells, column, Direction.SOUTH);
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                if (risingTowards(cells, column, side)) {
-                    rising++;
-                }
-            }
-            // A valley is two symmetric slopes falling into the column (or a
-            // three-way valley). A corner where two *adjacent* slopes meet is a
-            // hip, not a valley: its stair facing is unambiguous.
-            if (oppositeValley || rising >= 3) {
+            if (contended(cells, column, Direction.WEST, Direction.EAST)
+                    || contended(cells, column, Direction.NORTH, Direction.SOUTH)) {
                 hits.add(column);
             }
         }
@@ -1104,51 +1090,21 @@ public final class RoofGenerator {
         }
     }
 
-    /** The neighbour on {@code side} is a slope one row up that rises away. */
-    private static boolean risingTowards(
+    /** Both neighbours are slopes at one row above, each rising away from us. */
+    private static boolean contended(
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
-            Direction side) {
-        RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
-                column.x() + side.getStepX(), column.z() + side.getStepZ()));
-        return neighbour != null && neighbour.role() == RoofPlan.Role.SLOPE
-                && neighbour.facing() == side
-                && neighbour.y() == cells.get(column).y() + 1;
-    }
-
-    /**
-     * Where two corner planes meet, the higher plane is the main slope and the
-     * lower one is the attached wing. The surviving cell belongs to the higher
-     * plane and turns its stair toward the lower plane's facing, so the seam
-     * reads as one continuous rise. Only overlaps one or two rows deep take
-     * part; a deeper gap is a step, not an overlap.
-     */
-    private static void turnOverlappedCells(
-            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            List<RoofPlan.Piece> pieces) {
-        for (RoofPlan.Column column : new ArrayList<>(cells.keySet())) {
-            RoofPlan.RoofCell cell = cells.get(column);
-            if (cell.owner() == null || cell.role() != RoofPlan.Role.SLOPE
-                    || cell.facing() == null) {
-                continue;
-            }
-            for (RoofPlan.Piece piece : pieces) {
-                if (piece == cell.owner()
-                        || !piece.domain().contains(column.x(), column.z())) {
-                    continue;
-                }
-                int otherY = surfaceHeight(piece, column.x(), column.z()).orElse(-1);
-                int drop = cell.y() - otherY;
-                if (drop < 1 || drop > 2) {
-                    continue;
-                }
-                Direction turn = slopeFacing(piece, column);
-                if (turn != null && turn != cell.facing()) {
-                    cells.put(column, new RoofPlan.RoofCell(
-                            cell.y(), cell.role(), cell.owner(), turn));
-                }
-                break;
-            }
+            Direction left, Direction right) {
+        RoofPlan.RoofCell a = cells.get(new RoofPlan.Column(
+                column.x() + left.getStepX(), column.z() + left.getStepZ()));
+        RoofPlan.RoofCell b = cells.get(new RoofPlan.Column(
+                column.x() + right.getStepX(), column.z() + right.getStepZ()));
+        if (a == null || b == null) {
+            return false;
         }
+        int self = cells.get(column).y();
+        return a.role() == RoofPlan.Role.SLOPE && b.role() == RoofPlan.Role.SLOPE
+                && a.facing() == left && b.facing() == right
+                && a.y() == self + 1 && b.y() == self + 1;
     }
 
     /**
@@ -1286,7 +1242,7 @@ public final class RoofGenerator {
      * reach across the main rectangle until the two planes meet. Across the
      * slope it ends at the base row of the rectangle.
      */
-    static OptionalInt surfaceHeight(
+    private static OptionalInt surfaceHeight(
             RoofPlan.Piece piece, int x, int z) {
         if (piece.leanShape() == RoofPlan.LeanShape.THREE_WAY) {
             int peak = (int) Math.floor(piece.halfSpan() * piece.pitch() + 1e-9);

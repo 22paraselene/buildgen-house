@@ -17,6 +17,20 @@
 - 未结（讨论中，未开工）：主屋顶檐口重构——投影不 +1、檐口后置、与 1F 共用檐代码、檐角、山墙坡檐、两条反方向檐规则、附属坡与主坡重叠格的转向规则；先与挂起 BUG 清单做对照。
 - 挂起 BUG：以 `docs/BUG报告-住宅-1F与2F-2026-12-08.md` 的挂起清单为准；本轮只对照，不施工。
 
+## 本批（t914）：主屋顶檐口重构（檐后置，1F/主屋顶共用）
+
+- 要改什么：
+  - A 共享檐阶段：新增 `RoofEaves`（外侧檐 + 檐角 + 薄 L 全边降），`LowerPlatformPlanner` 委托调用，行为不变（本步已完成）。
+  - B 主屋顶"投影不 +1"：`RoofGenerator.generateFromProjections` 去掉第二层 `expand(1)`，主体面按墙带；主体基行 +1 补偿（矩形缩 2 后脊高不变），檐由共享阶段补。
+  - C 两条交叉檐规则（后置阶段）：①补檐时若正上方 1~2 格有反方向檐（N/S 或 E/W 朝向），本格檐不加；②所在格已有反方向檐占据时，该格檐换完整方块并在上方一格放 `minecraft:tripwire`（防刷怪，无绊线钩、不连钩）。
+  - D 转向规则（后置阶段）：一对相对朝向上，高的为主坡、低的为附属坡；重叠格楼梯转向附属坡朝向。
+  - E 1F 檐也移入同一后置阶段，跨屋顶判"被更高檐/坡覆盖即删"（A3/§3.1）。
+- 影响面：`RoofGenerator`（投影/基行/檐环）、`RoofEaves`、`HouseBlockPlanner.addRoofPlan`；受影响套件 `RoofGeneratorTest`、`TopRoofCoverageTest`、`HouseBlockPlannerTest`、`LowerPlatformPlannerTest`、`MultiFloorPlanTest`、`PlanPreviewTest`。
+- 状态：进行中（A 已完成；B–E 未开工）
+- 结果：
+  - A：`LowerPlatformPlannerTest` 11/11、`HouseBlockPlannerTest` 29/29、`RoofGeneratorTest` 22/22、`MultiFloorPlanTest` 5/5 全绿（行为不变）。
+  - 撤回/未定：B 的基行补偿与 gable fill/flat cover 的高度口径需在 B 步用受影响测试固定。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t913 1F 下层屋顶四轮实机反馈收口：薄 L 合并（贴墙行按臂宽定级——1 格降 1、2 格不降；拐角两平面取低；自由边全部降檐）、檐角补齐、单坡端墙不内缩、房间矩形/角柱/天花板随裁剪、删除屋面以上结构、去掉架空层（`platform.floor` 露台板上的 L 必须从 70 起）。（实机确认）

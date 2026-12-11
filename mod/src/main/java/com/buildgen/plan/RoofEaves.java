@@ -1,0 +1,124 @@
+package com.buildgen.plan;
+
+import com.buildgen.geom.CellSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import net.minecraft.core.Direction;
+
+/**
+ * The one eave pass every roof uses. It runs after the roof surfaces exist: an
+ * eave is the next step of the surface it hangs from, so it needs the finished
+ * heights, the free edges and, for the crossing rules, the other roof layers.
+ *
+ * <p>Main roof and 1F lower roof must both come through here; a rule that only
+ * exists in one of them (a missing corner, a barge that sits one row high) is
+ * the same bug twice.</p>
+ */
+final class RoofEaves {
+
+    private RoofEaves() {
+    }
+
+    /**
+     * Adds one eave row around every free side of {@code sources}. A low edge
+     * drops one row; a rake edge stays on the surface row so the roof protrudes
+     * along the slope instead of hanging below it. A wrapped L passes its cells
+     * in {@code dropAllSides}: every free side of it drops.
+     */
+    static void addOutside(
+            CellSet sources, CellSet walls, CellSet blocked, int eaveY,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
+            Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides) {
+        for (CellSet.Cell cell : sources) {
+            RoofPlan.RoofCell surface = cells.get(
+                    new RoofPlan.Column(cell.x(), cell.z()));
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                int nx = cell.x() + side.getStepX();
+                int nz = cell.z() + side.getStepZ();
+                if (sources.contains(nx, nz) || walls.contains(nx, nz)
+                        || blocked.contains(nx, nz)) {
+                    continue;
+                }
+                RoofPlan.Column column = new RoofPlan.Column(nx, nz);
+                boolean downslope = surface != null && surface.facing() != null
+                        && side == surface.facing().getOpposite();
+                if (dropAllSides.contains(new RoofPlan.Column(cell.x(), cell.z()))) {
+                    downslope = true;
+                }
+                int y = surface == null ? eaveY
+                        : surface.y() - (downslope ? 1 : 0);
+                Direction facing = downslope || surface == null || surface.facing() == null
+                        ? side.getOpposite()
+                        : surface.facing();
+                if (cells.containsKey(column)) {
+                    RoofPlan.RoofCell existing = cells.get(column);
+                    if (existing.y() == y) {
+                        continue;
+                    }
+                    eaveCols.add(column);
+                    RoofPlan.RoofCell eaveCell = new RoofPlan.RoofCell(
+                            y, RoofPlan.Role.EAVE, null, facing);
+                    if (existing.y() > y) {
+                        underRoofs.putIfAbsent(column, eaveCell);
+                    } else {
+                        underRoofs.putIfAbsent(column, existing);
+                        cells.put(column, eaveCell);
+                    }
+                    continue;
+                }
+                eaveCols.add(column);
+                cells.put(column, new RoofPlan.RoofCell(
+                        y, RoofPlan.Role.EAVE, null, facing));
+            }
+        }
+    }
+
+    /**
+     * Two eave rows meeting at a free corner leave the diagonal cell empty; a
+     * gable or a merged roof reads as cut off there, so the corner takes the
+     * lower of the two rows and that row's facing.
+     */
+    static void addCorners(
+            CellSet sources, CellSet walls, CellSet blocked,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Set<RoofPlan.Column> eaveCols) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> eaves = new HashMap<>();
+        for (RoofPlan.Column column : eaveCols) {
+            eaves.put(column, cells.get(column));
+        }
+        List<Direction> sides = List.of(Direction.NORTH, Direction.EAST,
+                Direction.SOUTH, Direction.WEST);
+        for (CellSet.Cell cell : sources) {
+            for (int i = 0; i < sides.size(); i++) {
+                Direction a = sides.get(i);
+                Direction b = sides.get((i + 1) % sides.size());
+                RoofPlan.RoofCell first = eaves.get(new RoofPlan.Column(
+                        cell.x() + a.getStepX(), cell.z() + a.getStepZ()));
+                RoofPlan.RoofCell second = eaves.get(new RoofPlan.Column(
+                        cell.x() + b.getStepX(), cell.z() + b.getStepZ()));
+                if (first == null || second == null) {
+                    continue;
+                }
+                int x = cell.x() + a.getStepX() + b.getStepX();
+                int z = cell.z() + a.getStepZ() + b.getStepZ();
+                if (sources.contains(x, z) || walls.contains(x, z)
+                        || blocked.contains(x, z)) {
+                    continue;
+                }
+                RoofPlan.Column corner = new RoofPlan.Column(x, z);
+                if (cells.containsKey(corner)) {
+                    continue;
+                }
+                RoofPlan.RoofCell lower = first.y() <= second.y() ? first : second;
+                cells.put(corner, new RoofPlan.RoofCell(
+                        lower.y(), RoofPlan.Role.EAVE, null, lower.facing()));
+                eaveCols.add(corner);
+            }
+        }
+    }
+}

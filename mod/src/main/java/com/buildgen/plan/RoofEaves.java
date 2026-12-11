@@ -56,25 +56,18 @@ final class RoofEaves {
                 Direction facing = downslope || surface == null || surface.facing() == null
                         ? side.getOpposite()
                         : surface.facing();
-                if (sources.contains(nx, nz)) {
-                    // Over an occupied column only two cases keep the eave:
-                    // two eaves overlapping (upper hangs above lower eave), and
-                    // a gable-end rake hanging past a lower roof. A slope
-                    // contact along the eave side gets nothing, otherwise every
-                    // seam would grow an extra stair.
-                    RoofPlan.RoofCell below = cells.get(column);
-                    if (below == null || below.y() >= y) {
-                        continue;
-                    }
-                    boolean lowerEave = below.role() == RoofPlan.Role.EAVE;
-                    boolean gableEnd = surface != null && surface.owner() != null
-                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
-                    if (!lowerEave && !gableEnd) {
-                        continue;
-                    }
-                }
+                RoofPlan.RoofCell eaveCell = new RoofPlan.RoofCell(
+                        y, RoofPlan.Role.EAVE, null, facing);
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
+                    boolean samePiece = existing.owner() != null && surface != null
+                            && existing.owner() == surface.owner();
+                    if (samePiece) {
+                        continue;
+                    }
+                    boolean bodySurface = existing.role() == RoofPlan.Role.SLOPE
+                            || existing.role() == RoofPlan.Role.RIDGE
+                            || existing.role() == RoofPlan.Role.VALLEY;
                     if (existing.y() == y) {
                         if (existing.role() == RoofPlan.Role.EAVE
                                 && existing.facing() != null && facing != null
@@ -88,15 +81,24 @@ final class RoofEaves {
                         }
                         continue;
                     }
-                    eaveCols.add(column);
-                    RoofPlan.RoofCell eaveCell = new RoofPlan.RoofCell(
-                            y, RoofPlan.Role.EAVE, null, facing);
                     if (existing.y() > y) {
+                        // The other surface is above: the eave stays below it.
                         underRoofs.putIfAbsent(column, eaveCell);
-                    } else {
-                        underRoofs.putIfAbsent(column, existing);
-                        cells.put(column, eaveCell);
+                        continue;
                     }
+                    boolean lowerEave = existing.role() == RoofPlan.Role.EAVE;
+                    // Only a main-roof piece may overwrite another piece's slope
+                    // stair or ridge slab: the lower roof's cells have no piece
+                    // and keep their own eave rules.
+                    boolean mainPiece = surface != null && surface.owner() != null;
+                    boolean gableEnd = mainPiece
+                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
+                    if (!(lowerEave || gableEnd || (bodySurface && mainPiece))) {
+                        continue;
+                    }
+                    underRoofs.putIfAbsent(column, existing);
+                    cells.put(column, eaveCell);
+                    eaveCols.add(column);
                     continue;
                 }
                 eaveCols.add(column);

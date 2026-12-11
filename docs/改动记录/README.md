@@ -6,35 +6,35 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，357,131B，SHA256 `607cbdf7…`（v14 + 檐沿/坡谷补齐，GENERATOR_VERSION 15，待实机确认）；回滚 `.bak-v14-20261211-2325`、`.bak-v13-20261211-2310`、`.bak-v12-20261211-2252`。
-- 已实机确认：E1、B2/C2、D1、B5、F5（不处理）、F6 楼梯朝向、F7 斜面翼端山墙、t901 的 2F 天花板与去阁楼、t907 的 2F 外挑柱/托架、t910–t913 的 1F 下层屋顶重做（2026-12-11 用户“没问题，总算对了”）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，357,131B，SHA256 `607cbdf7…`，`GENERATOR_VERSION 15`（2026-12-11 23:35 用户实机确认“没问题了”）；回滚 `.bak-v14-20261211-2325`、`.bak-v13-20261211-2310`、`.bak-v12-20261211-2252`。
+- 已实机确认：E1、B2/C2、D1、B5、F5（不处理）、F6 楼梯朝向、F7 斜面翼端山墙、t901 的 2F 天花板与去阁楼、t907 的 2F 外挑柱/托架、t910–t913 的 1F 下层屋顶重做（2026-12-11“没问题，总算对了”）、t914 主屋顶立方体投影+后置檐、t915 角柱/天花板随裁剪对齐与屋顶规则2（2026-12-11 23:35“没问题了”）。
 - 生产路径（唯一）：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；屋顶**没有**阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan`（矩形分解 + 薄 L 包裹 + 局部檐 + 檐角）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 主屋顶：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`（矩形分解；楼梯朝向按片自身脊线）。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 体块外凸角 − 1F 结构膨胀 2 格 → 柱；角柱两条外边界各一托架，背面贴柱）。
 - 测试口径：`com.buildgen.plan.*`/`com.buildgen.csg.*`/`com.buildgen.preview.*` 共 206 个用例，仅 2 个预存在失败（`HouseGeneratorTest.openingsNeverLeaveHollowFrames`、`HouseBlockPlannerWindowAuditTest`，见 BUG 报告 §10 T1/T3）。
-- 未结（讨论中，未开工）：主屋顶檐口重构——投影不 +1、檐口后置、与 1F 共用檐代码、檐角、山墙坡檐、两条反方向檐规则、附属坡与主坡重叠格的转向规则；先与挂起 BUG 清单做对照。
-- 挂起 BUG：以 `docs/BUG报告-住宅-1F与2F-2026-12-08.md` 的挂起清单为准；本轮只对照，不施工。
+- 现行屋顶规则（t915 收口，代码为准）：
+  - 投影：房间初始立方体（§2.4）；主屋顶片=立方体矩形，`baseY = wallTopY + 2`；檐由 `RoofEaves.addOutside/addCorners` 后置补。
+  - 并檐：目标格已有屋面时，同格同高檐对檐反向 → 规则2；更低的**檐** → 叠檐两层次；山墙端（脊轴端行）可越到更低屋面（博风）；同一片内部与一般坡/脊接触不补。
+  - 转角转向：`describeCell` 仍按本片坡向；两片重叠 1~2 格时保持现状（v12 行为，用户 2026-12-11 确认“转角转向是正确的”）。
+  - 规则2（谷底）：分层判定（`cells` 与 `underRoofs` 各自独立）；非檐格用 `plateauTowards`（SLOPE/VALLEY/EAVE 高 1 格、朝外）判对称/三面谷；檐格用 `risingTowards`（SLOPE/VALLEY）+ 背后有面 + 非檐角；命中 → `SOLID` + 上方 `minecraft:tripwire`（不接钩、连接全关）。
+  - 脊端跨檐：`replaceRidgeAtEaveCrossings`——脊格（含单宽脊）与高 1 格、垂直脊轴的檐相邻时，改为该檐的楼梯。
+- 未结（讨论/待实机汇总）：规则1（正上方 1~2 格有反方向檐 → 下方不补）、1F 檐并入全局后置阶段（A3 覆盖删除）、A3 屋檐保留/删除判据；挂起清单见 `docs/BUG报告-住宅-1F与2F-2026-12-08.md` §3。
 
-## 本批（t915）：角柱/天花板对齐 + 屋顶并檐与反方向檐规则 2
+## 本批（t915）：角柱/天花板对齐 + 屋顶规则2（已收口）
 
-- 改什么：
-  - 角柱与天花板随房间当前净格重算（`RoomPlan.withCells`）：裁成 L/T 后角柱/梁跟着现有墙走，不再留在创建矩形上（种子 `-857647304325170318` 探针：全部房间 posts 匹配 `cornerCellsOf(cells)`、梁不在墙带邻接数 0）。投影立方体仍不缩小（§2.4）。
-  - 主屋顶并檐判断（最终口径）：目标格已被占用时——同格同高且是檐 → 规则2；同格有主体坡/脊时不再替换（同高替换会翻转楼梯朝向）；目标更低（`existing.y() < y`）时只放行两种：**下面是檐**（叠檐）或**源格在该片脊轴端行**（博风）；不再允许檐把对面片的一般坡/脊楼梯替换成檐（上一版这样做，复现了"附属坡接主坡多出楼梯"）。同一片内部格不补；1F 低层屋顶（格子无 owner）保持原逻辑。
-  - 规则2（修正）：谷底=**对称的两坡**落入同一列（东西或南北一对邻格都是比本列高 1、朝向朝外的 `SLOPE`），或**三面坡谷底**（3 个上升邻格）；相邻两坡的普通拐角（hip）不替换。本格角色不参与判断，檐格同样参与（檐下贴山墙的双坡谷底可命中）。命中 → `SOLID` + 上方一格 `minecraft:tripwire`。
-  - 规则 2（实现）：①檐与檐：同格同高反方向檐 → SOLID + tripwire；②**屋顶谷底**：某列左右（或南北）各是 SLOPE、都比本列高 1 且楼梯朝向各自朝外（即本列同时是左坡和右坡的谷底）→ 该列被判为"两片都声称拥有"，换 SOLID + 上方一格 `minecraft:tripwire`。用户图4 的世界坐标 `(-510,-50,649)`（WEST 朝向 → 本地 `(3,-2)`，y=75）正是这种谷底：东西两邻为 76 的 SLOPE、朝向相反，现已被换成整块+线（探针复核）。
-  - 1F 碎片合并收紧（保持）：只有长边 ≤2 的碎片并入相邻檐（不再把 1×3/2×3 这类沿坡细长条并入），1 格与 3 格突出各自切分独立判断。
-  - `GENERATOR_VERSION` 6→14（本批多次改动）。
-- 影响面：`RoomPlan`、`RoofEaves`、`RoofPlan`、`RoofGenerator`、`LowerPlatformPlanner`、`HouseBlockPlanner`；断言更新 `RoomPlanTest`、`HouseBlockPlannerTest`（SOLID 例外）。
-- 状态：代码完成（待实机确认）
+- 要改什么：`RoomPlan.withCells` 随裁剪重算角柱/天花板（投影立方体不缩）；`RoofEaves` 并檐只放行叠檐与山墙端博风；`RoofGenerator` 规则2 改为分层判定（顶/under），新增 `plateauTowards` 与檐/坡谷判据、脊端跨檐替换；`HouseBlockPlanner` 的 tripwire 回查 underRoofs；`isEaveCorner` 排除檐角。
+- 影响面：`RoofGenerator`、`RoofEaves`、`RoofPlan`、`HouseBlockPlanner`、`LowerPlatformPlanner`、`RoomPlan`；断言更新 `RoofGeneratorTest`、`HouseBlockPlannerTest`、`HousePlanTest`。
+- 状态：已完成（2026-12-11 23:35 实机确认）
 - 结果：
-  - 测试：`plan.* + csg.* + preview.*` 全绿，只剩预存在 T1/T3；`HouseBlockPlannerTest` 形状检查允许 `SOLID`（只此一处整块）。
-  - 部署：`mods/buildgen-1.0.0.jar` 355,976B，SHA256 `a0e3e113…`；备份 t915 七版于 `.bak-t915g-20261211-2123`。
-  - 未做：规则 1（正上方 1~2 格有反方向檐 → 下方不补）、附属坡转向规则（含奇数脊排除）、1F 檐并入全局后置阶段（A3 覆盖删除）。规则 2 的谷底判据只覆盖"左右/南北各一个 SLOPE 且都 +1"的形状，其他交叠形态（对角、不同高差）未覆盖。
+  - 测试：`plan.* + csg.* + preview.*` 全绿，仅预存在 T1/T3；rule2 线的数量 0~18/栋（v12 baseline 0~16）。
+  - 验收种子 `184492299545572472`（三处羊毛点，EAST/NORTH 朝向分别验证）：脊端跨檐格变檐楼梯、under 层檐谷变 SOLID、檐/坡谷变 SOLID、坡面夹在两坡之间变 SOLID；檐转角不再被换块。
+  - 部署：`mods/buildgen-1.0.0.jar` 357,131B，SHA256 `607cbdf7…`。
 
 ## 最近收口（一行一条，细节查 git 历史）
 
+- t915 角柱/天花板随裁剪对齐；屋顶规则2 分层（顶/under）、檐/坡谷、脊端跨檐、檐角排除（实机确认）。
 - t914 主屋顶投影 = 房间立方体、檐改后置共享阶段（实机确认：轮廓/脊高一致、山墙端正常、檐口完整）。
 - t913 1F 下层屋顶四轮实机反馈收口：薄 L 合并（贴墙行按臂宽定级——1 格降 1、2 格不降；拐角两平面取低；自由边全部降檐）、檐角补齐、单坡端墙不内缩、房间矩形/角柱/天花板随裁剪、删除屋面以上结构、去掉架空层（`platform.floor` 露台板上的 L 必须从 70 起）。（实机确认）
 - t912 檐口取局部坡面高度、薄片基行回檐口行、房间矩形/角柱/天花板随裁剪重算。

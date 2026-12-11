@@ -1,13 +1,13 @@
 package com.buildgen.plan;
 
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * Immutable room program for one house attempt. Required/optional order is the
- * placement order; a required type must appear at least once.
+ * placement order. Which types are required belongs to the
+ * {@link BuildingBlueprint}; a program only carries the resulting requests, so
+ * a non-residential function can require a different room set.
  *
  * <p>A storey is five rows including its floor slab, which leaves four clear
  * rows above it. The slab counts inside the storey, so no taller storey is
@@ -57,18 +57,8 @@ public record RoomProgram(
             }
         }
 
-        Set<RoomType> requiredTypes = EnumSet.noneOf(RoomType.class);
-        for (RoomRequest request : required) {
-            requiredTypes.add(request.type());
-        }
-        for (RoomType type : List.of(
-                RoomType.LIVING,
-                RoomType.KITCHEN,
-                RoomType.BATHROOM,
-                RoomType.BEDROOM)) {
-            if (!requiredTypes.contains(type)) {
-                throw new IllegalArgumentException("required type missing: " + type);
-            }
+        if (required.isEmpty()) {
+            throw new IllegalArgumentException("a room program needs at least one required room");
         }
     }
 

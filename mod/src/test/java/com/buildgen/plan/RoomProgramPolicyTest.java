@@ -211,4 +211,90 @@ class RoomProgramPolicyTest {
         assertEquals(width, spec.minWidth(), size + " " + type);
         assertEquals(height, spec.minHeight(), size + " " + type);
     }
+
+    @Test
+    void aBlueprintControlsFloorsSizeAndRoomSet() {
+        BuildingBlueprint cottage = new BuildingBlueprint(
+                "cottage",
+                RoomProgram.DEFAULT_STOREY_HEIGHT,
+                List.of(new BuildingBlueprint.FloorWeight(1, 100)),
+                List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100)),
+                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BEDROOM),
+                List.of());
+        for (long seed = 0; seed < 50; seed++) {
+            RoomProgram program = RoomProgramPolicy.choose(seed, cottage);
+            assertEquals(1, program.targetFloors(), "seed " + seed);
+            assertEquals(HouseSize.SMALL, program.size(), "seed " + seed);
+            assertEquals(
+                    List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BEDROOM),
+                    program.required().stream().map(RoomRequest::type).toList(),
+                    "seed " + seed);
+            assertTrue(program.optional().isEmpty(), "seed " + seed);
+            assertEquals(RoomProgram.DEFAULT_STOREY_HEIGHT, program.storeyHeight());
+        }
+    }
+
+    @Test
+    void optionalRulesHonourTheSizeFilterAndCopyLimit() {
+        BuildingBlueprint blueprint = new BuildingBlueprint(
+                "half-and-half",
+                RoomProgram.DEFAULT_STOREY_HEIGHT,
+                List.of(new BuildingBlueprint.FloorWeight(1, 100)),
+                List.of(
+                        new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 50),
+                        new BuildingBlueprint.SizeWeight(HouseSize.MEDIUM, 50)),
+                List.of(RoomType.LIVING),
+                List.of(
+                        new BuildingBlueprint.OptionalRoomRule(RoomType.STORAGE, 100, 2),
+                        new BuildingBlueprint.OptionalRoomRule(
+                                RoomType.DINING, 100, 1, java.util.Set.of(HouseSize.MEDIUM))));
+        int small = 0;
+        int medium = 0;
+        for (long seed = 0; seed < 60; seed++) {
+            RoomProgram program = RoomProgramPolicy.choose(seed, blueprint);
+            long storage = program.optional().stream()
+                    .filter(request -> request.type() == RoomType.STORAGE)
+                    .count();
+            long dining = program.optional().stream()
+                    .filter(request -> request.type() == RoomType.DINING)
+                    .count();
+            assertEquals(2, storage, "seed " + seed + " takes both storage copies");
+            if (program.size() == HouseSize.MEDIUM) {
+                medium++;
+                assertEquals(1, dining, "seed " + seed + " gets the medium-only dining room");
+            } else {
+                small++;
+                assertEquals(0, dining, "seed " + seed + " never gets dining");
+            }
+        }
+        assertTrue(small > 0, "the sample must cover the small bucket");
+        assertTrue(medium > 0, "the sample must cover the medium bucket");
+    }
+
+
+
+    @Test
+    void aWeightedOptionalRuleRollsAndCanBeSkipped() {
+        BuildingBlueprint blueprint = new BuildingBlueprint(
+                "weighted",
+                RoomProgram.DEFAULT_STOREY_HEIGHT,
+                List.of(new BuildingBlueprint.FloorWeight(1, 100)),
+                List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100)),
+                List.of(RoomType.LIVING),
+                List.of(new BuildingBlueprint.OptionalRoomRule(RoomType.DINING, 50, 1)));
+        int withDining = 0;
+        for (long seed = 0; seed < 80; seed++) {
+            RoomProgram program = RoomProgramPolicy.choose(seed, blueprint);
+            if (program.optional().size() == 1) {
+                assertEquals(RoomType.DINING, program.optional().get(0).type());
+                withDining++;
+            } else {
+                assertTrue(program.optional().isEmpty(), "seed " + seed);
+            }
+        }
+        assertTrue(withDining > 0 && withDining < 80,
+                "a 50% rule must sometimes add and sometimes skip: " + withDining);
+    }
+
+
 }

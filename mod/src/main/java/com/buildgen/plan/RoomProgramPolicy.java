@@ -3,63 +3,81 @@ package com.buildgen.plan;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * Current B1 tuning policy. Floor weights are 50/40/10 and SMALL/MEDIUM is
- * 55/45; these are not final product semantics and may be overridden by a style
- * profile later. Every decision comes from a named subseed.
+ * Turns a {@link BuildingBlueprint} plus a seed into one {@link RoomProgram}.
+ * This class only selects: room sizes come from {@link RoomCatalog}, and which
+ * rooms are required or optional comes from the blueprint, so a new building
+ * function needs no new branch here.
+ *
+ * <p>Every decision comes from a named subseed, so the same seed reproduces the
+ * same program. The default blueprint is the B1 house tuning.</p>
  */
 public final class RoomProgramPolicy {
     private RoomProgramPolicy() {
     }
 
     public static RoomProgram choose(long rootSeed) {
-        long programSeed = SeedResolver.derive(rootSeed, "program");
-        long floorsSeed = SeedResolver.derive(rootSeed, "program.floors");
-        long sizeSeed = SeedResolver.derive(rootSeed, "program.size");
-        long optionalSeed = SeedResolver.derive(rootSeed, "program.optional");
+        return choose(rootSeed, BuildingBlueprintRegistry.defaultBlueprint());
+    }
 
-        int floorsRoll = (int) Math.floorMod(floorsSeed, 100L);
-        int targetFloors = floorsRoll < 50 ? 1 : floorsRoll < 90 ? 2 : 3;
-
-        // Every storey is five rows including the floor slab, leaving four clear
-        // rows; the slab counts inside the storey.
-        int storeyHeight = RoomProgram.DEFAULT_STOREY_HEIGHT;
-
-        HouseSize size = Math.floorMod(sizeSeed, 100L) < 55
-                ? HouseSize.SMALL
-                : HouseSize.MEDIUM;
+    public static RoomProgram choose(long rootSeed, BuildingBlueprint blueprint) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        int floorsRoll = percent(SeedResolver.derive(rootSeed, "program.floors"));
+        int targetFloors = blueprint.chooseFloors(floorsRoll);
+        int sizeRoll = percent(SeedResolver.derive(rootSeed, "program.size"));
+        HouseSize size = blueprint.chooseSize(sizeRoll);
 
         List<RoomRequest> required = new ArrayList<>();
-        required.add(request(RoomType.LIVING, size, true));
-        required.add(request(RoomType.KITCHEN, size, true));
-        required.add(request(RoomType.BATHROOM, size, true));
-        required.add(request(RoomType.BEDROOM, size, true));
-
-        List<RoomType> optionalTypes = new ArrayList<>();
-        optionalTypes.add(RoomType.DINING);
-        optionalTypes.add(RoomType.STUDY);
-        if (size == HouseSize.MEDIUM) {
-            optionalTypes.add(RoomType.BEDROOM);
+        for (RoomType type : blueprint.requiredRooms()) {
+            required.add(request(type, size, true));
         }
-        StableRandom random = new StableRandom(optionalSeed ^ Long.rotateLeft(programSeed, 17));
-        random.shuffle(optionalTypes);
 
+        // Optional rules: the first applicable rule is tried first (the storage
+        // room in the house blueprint), the rest are shuffled. This keeps the
+        // per-seed program of the shipped blueprint identical to the pre-catalog
+        // policy, whose optional list was "storage + shuffled rest"; the planner
+        // re-shuffles the list, so leaving the historical order out would change
+        // every seed's house. Weight 100 means "always, consume no roll".
+        List<BuildingBlueprint.OptionalRoomRule> applicable = new ArrayList<>();
+        for (BuildingBlueprint.OptionalRoomRule rule : blueprint.optionalRooms()) {
+            if (rule.appliesTo(size)) {
+                applicable.add(rule);
+            }
+        }
+        StableRandom optionalRandom = new StableRandom(
+                SeedResolver.derive(rootSeed, "program.optional")
+                        ^ Long.rotateLeft(SeedResolver.derive(rootSeed, "program"), 17));
+        if (applicable.size() > 1) {
+            optionalRandom.shuffle(applicable.subList(1, applicable.size()));
+        }
         List<RoomRequest> optional = new ArrayList<>();
-        optional.add(request(RoomType.STORAGE, size, false));
-        for (RoomType type : optionalTypes) {
-            optional.add(request(type, size, false));
+        for (BuildingBlueprint.OptionalRoomRule rule : applicable) {
+            if (rule.weight() == 100) {
+                for (int copy = 0; copy < rule.maxCount(); copy++) {
+                    optional.add(request(rule.type(), size, false));
+                }
+                continue;
+            }
+            for (int copy = 0; copy < rule.maxCount(); copy++) {
+                if (optionalRandom.nextInt(100) < rule.weight()) {
+                    optional.add(request(rule.type(), size, false));
+                }
+            }
         }
-        return new RoomProgram(targetFloors, size, storeyHeight, required, optional);
+        return new RoomProgram(
+                targetFloors, size, blueprint.storeyHeight(), required, optional);
+    }
+
+    private static int percent(long derivedSeed) {
+        return (int) Math.floorMod(derivedSeed, 100L);
     }
 
     private static RoomRequest request(RoomType type, HouseSize size, boolean required) {
-        RoomDimensions target = GroundFloorSizing.target(type, size);
+        RoomDimensions target = RoomCatalog.DEFAULT.target(type, size);
         return new RoomRequest(
-                type,
-                GroundFloorSizing.spec(type, size),
-                target.width(),
-                target.height(),
+                type, RoomCatalog.DEFAULT.spec(type, size), target.width(), target.height(),
                 required);
     }
 }

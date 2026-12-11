@@ -49,6 +49,22 @@
   - 入户地板：用户 2026-12-12 决定删掉门外入户地板与 porch 地基（生成器不写门外表面，以后由道路材质决定）；`addFoundation` 只铺结构体，`porch`/`foundation.porch` 两个 owner 已删除。
   - 部署：`mods/buildgen-1.0.0.jar` 361,683B，SHA256 `ba7eb17e…`，`GENERATOR_VERSION 18`；回滚备份 `.bak-v15-20261212-0018`、`.bak-v16-20261212-0031`、`.bak-v17-20261212-0035`。
 
+## 本批（t917）：M1 房间目录 + 功能蓝图数据化
+
+- 要改什么：
+  - 新增 `RoomDefinition`/`RoomCatalog`：房间类型由数据表定义尺寸（SMALL/MEDIUM 目标、spec、面积/最小边），`GroundFloorSizing` 的 `switch` 删除，改为目录查询（保留 API 供调用方）。
+  - 新增 `BuildingBlueprint`/`BuildingBlueprintRegistry`：楼层权重、尺寸权重、必选房间、可选房间规则（类型/权重/上限/尺寸限制）；`RoomProgramPolicy.choose(seed, blueprint)` 由蓝图生成 `RoomProgram`，默认 `house` 蓝图；`residential` 类别映射到 `house`。
+  - `RoomProgram` 移除“必须含 LIVING/KITCHEN/BATHROOM/BEDROOM”硬校验，该口径移到蓝图校验（允许未来 smithy 等不同必选集）。
+  - 测试：新增 `RoomCatalogTest`、`BuildingBlueprintTest`；`RoomProgramPolicyTest` 增蓝图驱动断言；现有 sizing 断言走目录仍需全绿。
+- 影响面：`plan/` 的房间程序与尺寸表；不动平面拼接、屋顶、方块放置。受影响套件：`RoomProgramPolicyTest`、`plan.*` 回归 + `preview.*`。
+- 状态：已完成（2026-12-12 01:01）
+- 结果：
+  - 尺寸表全部迁到 `RoomCatalog.DEFAULT`；`GroundFloorSizing` 只剩目录查询（无 switch）。房间定义含 SMALL/MEDIUM 目标与按类型扩展位（`RoomDefinition.functions`）。
+  - `BuildingBlueprint` 定义楼层权重（50/40/10）、尺寸权重（55/45）、必选/可选房间规则（权重、上限、尺寸限制）；`BuildingBlueprintRegistry` 把 `residential` 映射到 `house`。`RoomProgram` 不再硬校验“四类必选”，该口径在蓝图校验（要求含 LIVING 作入户锚点）。
+  - 同种子输出不变：默认蓝图复刻旧可选房间的构造顺序（首条固定+其余 shuffle，权重 100 不吃随机数），`GENERATOR_VERSION` 仍 18；`RoofGeneratorTest` 的种子夹具仍命中三宽山墙。
+  - 测试：新增 `RoomCatalogTest` 3 条、`BuildingBlueprintTest` 4 条、`RoomProgramPolicyTest` 3 条（蓝图控楼层/尺寸/房间集、尺寸过滤与数量上限、50% 权重可跳过）；`plan.* + csg.* + preview.*` 全绿，仅预存在 T1/T3。
+  - 扩展点：新房间类型=目录加一条；新功能建筑=注册蓝图 + 类别映射；两者都不改编排代码。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

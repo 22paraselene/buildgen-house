@@ -59,7 +59,8 @@ public final class HouseGenerator {
     static HouseAssembly assemble(GenerationContext context) {
         Objects.requireNonNull(context, "context");
         long seed = context.resolvedSeed();
-        RoomProgram policy = RoomProgramPolicy.choose(seed);
+        BuildingBlueprint blueprint = BuildingBlueprintRegistry.forCategory(context.categoryId());
+        RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
         List<RoomProgram> attempts = attempts(policy);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {

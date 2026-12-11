@@ -65,9 +65,6 @@ final class RoofEaves {
                     if (samePiece) {
                         continue;
                     }
-                    boolean bodySurface = existing.role() == RoofPlan.Role.SLOPE
-                            || existing.role() == RoofPlan.Role.RIDGE
-                            || existing.role() == RoofPlan.Role.VALLEY;
                     if (existing.y() == y) {
                         if (existing.role() == RoofPlan.Role.EAVE
                                 && existing.facing() != null && facing != null
@@ -87,13 +84,14 @@ final class RoofEaves {
                         continue;
                     }
                     boolean lowerEave = existing.role() == RoofPlan.Role.EAVE;
-                    // Only a main-roof piece may overwrite another piece's slope
-                    // stair or ridge slab: the lower roof's cells have no piece
-                    // and keep their own eave rules.
+                    // A main-roof piece may hang a gable-end rake past a lower
+                    // roof body. Its eave and any other lower body do not
+                    // overwrite a slope or ridge stair: that would turn a roof
+                    // cell into a second stair with a foreign facing.
                     boolean mainPiece = surface != null && surface.owner() != null;
                     boolean gableEnd = mainPiece
                             && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
-                    if (!(lowerEave || gableEnd || (bodySurface && mainPiece))) {
+                    if (!(lowerEave || gableEnd)) {
                         continue;
                     }
                     underRoofs.putIfAbsent(column, existing);

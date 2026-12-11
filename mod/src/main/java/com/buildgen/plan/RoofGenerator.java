@@ -1061,12 +1061,11 @@ public final class RoofGenerator {
     }
 
     /**
-     * Rule 2 on roof cells: a valley bottom column is claimed by every slope
-     * that rises away from it. Two or more such neighbours mean the column
-     * could be either plane (opposite walls, a corner crease, a three-way
-     * valley), so one stair facing cannot represent it. The column becomes one
-     * full roof block and the row above carries a string. This runs after the
-     * eave pass, so eave cells are judged the same way.
+     * Rule 2 on roof cells: a valley bottom column is claimed by two
+     * symmetric slopes falling into it (opposite walls) or by a three-way
+     * valley. One stair facing cannot represent both planes there. The column
+     * becomes one full roof block and the row above carries a string. This
+     * runs after the eave pass, so eave cells are judged the same way.
      */
     private static void markValleyConflicts(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
@@ -1080,16 +1079,19 @@ public final class RoofGenerator {
                 continue;
             }
             int rising = 0;
+            boolean oppositeValley = risingTowards(cells, column, Direction.WEST)
+                    && risingTowards(cells, column, Direction.EAST)
+                    || risingTowards(cells, column, Direction.NORTH)
+                    && risingTowards(cells, column, Direction.SOUTH);
             for (Direction side : Direction.Plane.HORIZONTAL) {
-                RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
-                        column.x() + side.getStepX(), column.z() + side.getStepZ()));
-                if (neighbour != null && neighbour.role() == RoofPlan.Role.SLOPE
-                        && neighbour.facing() == side
-                        && neighbour.y() == cell.y() + 1) {
+                if (risingTowards(cells, column, side)) {
                     rising++;
                 }
             }
-            if (rising >= 2) {
+            // A valley is two symmetric slopes falling into the column (or a
+            // three-way valley). A corner where two *adjacent* slopes meet is a
+            // hip, not a valley: its stair facing is unambiguous.
+            if (oppositeValley || rising >= 3) {
                 hits.add(column);
             }
         }
@@ -1099,6 +1101,17 @@ public final class RoofGenerator {
                     cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
             tripwires.add(column);
         }
+    }
+
+    /** The neighbour on {@code side} is a slope one row up that rises away. */
+    private static boolean risingTowards(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            Direction side) {
+        RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                column.x() + side.getStepX(), column.z() + side.getStepZ()));
+        return neighbour != null && neighbour.role() == RoofPlan.Role.SLOPE
+                && neighbour.facing() == side
+                && neighbour.y() == cells.get(column).y() + 1;
     }
 
     /**

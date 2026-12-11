@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，355,831B，SHA256 `5aa4481c…`（**回滚到 v12 / 0713af3**，用户判定为 BUG 最少的一版）；后续 t915 的 S1~S4 尝试均视为回退，备份留在 `.bak-t915*`；注意 `mods/` 里还残留一份 `buildgen-1.0.0-S3only.jar`（游戏占用，关掉后删除，避免双 jar 加载）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，356,546B，SHA256 `2358e166…`（baseline v12 + 三处定向修复，GENERATOR_VERSION 13，待实机确认）；回滚 `mods/buildgen-1.0.0.jar.bak-v12-20261211-2252`。
 - 已实机确认：E1、B2/C2、D1、B5、F5（不处理）、F6 楼梯朝向、F7 斜面翼端山墙、t901 的 2F 天花板与去阁楼、t907 的 2F 外挑柱/托架、t910–t913 的 1F 下层屋顶重做（2026-12-11 用户“没问题，总算对了”）。
 - 生产路径（唯一）：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；屋顶**没有**阁楼板。

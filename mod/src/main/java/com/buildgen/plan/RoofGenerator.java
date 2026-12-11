@@ -1016,7 +1016,8 @@ public final class RoofGenerator {
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
                 cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
-        markValleyConflicts(cells, tripwireCols);
+        replaceRidgeAtEaveCrossings(cells);
+        markValleyConflicts(cells, eaveUnder, tripwireCols);
         CellSet.Builder tripwireCells = CellSet.builder();
         for (RoofPlan.Column column : tripwireCols) {
             tripwireCells.add(new RectInt(column.x(), column.x() + 1,
@@ -1061,50 +1062,107 @@ public final class RoofGenerator {
     }
 
     /**
-     * Rule 2 on roof cells: a valley bottom column can be claimed by the slope
-     * on either side. When both opposite neighbours are slopes that rise away
-     * from this column (each one row higher), the two planes both reach this
-     * row, so one stair facing cannot represent both. The column becomes one
-     * full roof block and the row above carries a string.
+     * Rule 2 runs after the eave pass and on every layer. A valley bottom is a
+     * column with two symmetric rising slopes (or a three-way valley) falling
+     * into it; an eave with a rising slope on the side it faces is a valley
+     * between that eave and another plane. Layers are judged separately so a
+     * top eave never hides the lower eave that forms the valley.
      */
     private static void markValleyConflicts(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> under,
+            Set<RoofPlan.Column> tripwires) {
+        markValleyConflictsInLayer(cells, tripwires);
+        markValleyConflictsInLayer(under, tripwires);
+    }
+
+    private static void markValleyConflictsInLayer(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> layer,
             Set<RoofPlan.Column> tripwires) {
         List<RoofPlan.Column> hits = new ArrayList<>();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : layer.entrySet()) {
             RoofPlan.Column column = entry.getKey();
             RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.owner() == null || cell.facing() == null) {
+            if (cell.role() == RoofPlan.Role.FLAT_COVER
+                    || cell.role() == RoofPlan.Role.SOLID) {
                 continue;
             }
-            if (contended(cells, column, Direction.WEST, Direction.EAST)
-                    || contended(cells, column, Direction.NORTH, Direction.SOUTH)) {
+            int rising = 0;
+            boolean oppositeValley = risingTowards(layer, column, Direction.WEST)
+                    && risingTowards(layer, column, Direction.EAST)
+                    || risingTowards(layer, column, Direction.NORTH)
+                    && risingTowards(layer, column, Direction.SOUTH);
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (risingTowards(layer, column, side)) {
+                    rising++;
+                }
+            }
+            boolean valley = oppositeValley || rising >= 3;
+            if (!valley && cell.role() == RoofPlan.Role.EAVE
+                    && cell.facing() != null
+                    && risingTowards(layer, column, cell.facing())
+                    && layer.containsKey(new RoofPlan.Column(
+                            column.x() - cell.facing().getStepX(),
+                            column.z() - cell.facing().getStepZ()))) {
+                // The eave is wedged between the rising slope it faces and
+                // another surface behind it: a real eave/roof valley.
+                valley = true;
+            }
+            if (valley) {
                 hits.add(column);
             }
         }
         for (RoofPlan.Column column : hits) {
-            RoofPlan.RoofCell cell = cells.get(column);
-            cells.put(column, new RoofPlan.RoofCell(
+            RoofPlan.RoofCell cell = layer.get(column);
+            layer.put(column, new RoofPlan.RoofCell(
                     cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
             tripwires.add(column);
         }
     }
 
-    /** Both neighbours are slopes at one row above, each rising away from us. */
-    private static boolean contended(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
-            Direction left, Direction right) {
-        RoofPlan.RoofCell a = cells.get(new RoofPlan.Column(
-                column.x() + left.getStepX(), column.z() + left.getStepZ()));
-        RoofPlan.RoofCell b = cells.get(new RoofPlan.Column(
-                column.x() + right.getStepX(), column.z() + right.getStepZ()));
-        if (a == null || b == null) {
-            return false;
+    /** The neighbour on {@code side} is a slope/valley one row up, rising away. */
+    private static boolean risingTowards(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> layer, RoofPlan.Column column,
+            Direction side) {
+        RoofPlan.RoofCell neighbour = layer.get(new RoofPlan.Column(
+                column.x() + side.getStepX(), column.z() + side.getStepZ()));
+        return neighbour != null
+                && (neighbour.role() == RoofPlan.Role.SLOPE
+                        || neighbour.role() == RoofPlan.Role.VALLEY)
+                && neighbour.facing() == side
+                && neighbour.y() == layer.get(column).y() + 1;
+    }
+
+    /**
+     * An eave line crossing a one-width ridge ends on the ridge stair. That
+     * block is the eave's step, not a ridge slab: the ridge cell takes the eave
+     * row and its facing. Only a crossing (an eave one row above and
+     * perpendicular to the ridge) is replaced, so no ridge grows decoration.
+     */
+    private static void replaceRidgeAtEaveCrossings(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
+        for (RoofPlan.Column column : new ArrayList<>(cells.keySet())) {
+            RoofPlan.RoofCell cell = cells.get(column);
+            if (cell.role() != RoofPlan.Role.RIDGE || cell.owner() == null) {
+                continue;
+            }
+            boolean alongX = cell.owner().ridgeAxis() == RoofPlan.RidgeAxis.X;
+            Direction[] sides = alongX
+                    ? new Direction[]{Direction.NORTH, Direction.SOUTH}
+                    : new Direction[]{Direction.WEST, Direction.EAST};
+            for (Direction side : sides) {
+                RoofPlan.RoofCell neighbour = cells.get(new RoofPlan.Column(
+                        column.x() + side.getStepX(), column.z() + side.getStepZ()));
+                if (neighbour == null || neighbour.role() != RoofPlan.Role.EAVE
+                        || neighbour.y() != cell.y() + 1
+                        || neighbour.facing() == null) {
+                    continue;
+                }
+                cells.put(column, new RoofPlan.RoofCell(
+                        cell.y(), RoofPlan.Role.EAVE, null, neighbour.facing()));
+                break;
+            }
         }
-        int self = cells.get(column).y();
-        return a.role() == RoofPlan.Role.SLOPE && b.role() == RoofPlan.Role.SLOPE
-                && a.facing() == left && b.facing() == right
-                && a.y() == self + 1 && b.y() == self + 1;
     }
 
     /**

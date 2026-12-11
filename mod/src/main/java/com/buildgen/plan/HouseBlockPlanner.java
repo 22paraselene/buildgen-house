@@ -604,8 +604,13 @@ public final class HouseBlockPlanner {
             }
         }
         for (CellSet.Cell cell : plan.tripwires()) {
-            RoofPlan.RoofCell surface = plan.cells().get(
-                    new RoofPlan.Column(cell.x(), cell.z()));
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.RoofCell surface = plan.cells().get(column);
+            if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
+                // A valley formed by the lower eave layer has its solid seam
+                // in the under layer, not in the visible top surface.
+                surface = plan.underRoofs().get(column);
+            }
             if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
                 continue;
             }

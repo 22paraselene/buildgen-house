@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，356,546B，SHA256 `2358e166…`（baseline v12 + 三处定向修复，GENERATOR_VERSION 13，待实机确认）；回滚 `mods/buildgen-1.0.0.jar.bak-v12-20261211-2252`。
+- 当前部署：`mods/buildgen-1.0.0.jar`，357,073B，SHA256 `856a69a8…`（v13 三修 + 檐角不换块，GENERATOR_VERSION 14，待实机确认）；回滚 `mods/buildgen-1.0.0.jar.bak-v12-20261211-2252`、`.bak-v13-20261211-2310`。
 - 已实机确认：E1、B2/C2、D1、B5、F5（不处理）、F6 楼梯朝向、F7 斜面翼端山墙、t901 的 2F 天花板与去阁楼、t907 的 2F 外挑柱/托架、t910–t913 的 1F 下层屋顶重做（2026-12-11 用户“没问题，总算对了”）。
 - 生产路径（唯一）：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；屋顶**没有**阁楼板。

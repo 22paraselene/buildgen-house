@@ -29,7 +29,7 @@ import net.minecraft.core.Direction;
  */
 public final class HouseGenerator {
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 13;
+    public static final int GENERATOR_VERSION = 14;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 

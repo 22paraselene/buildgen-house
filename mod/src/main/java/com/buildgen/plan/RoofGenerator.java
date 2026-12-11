@@ -1087,6 +1087,13 @@ public final class RoofGenerator {
                     || cell.role() == RoofPlan.Role.SOLID) {
                 continue;
             }
+            if (cell.role() == RoofPlan.Role.EAVE
+                    && isEaveCorner(layer, column, cell)) {
+                // A corner where two eave rows meet is still one eave step;
+                // the valley test below would otherwise turn every such
+                // corner into a full block.
+                continue;
+            }
             int rising = 0;
             boolean oppositeValley = risingTowards(layer, column, Direction.WEST)
                     && risingTowards(layer, column, Direction.EAST)
@@ -1118,6 +1125,32 @@ public final class RoofGenerator {
                     cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
             tripwires.add(column);
         }
+    }
+
+    /** Two perpendicular neighbours are eaves on the same row as this cell. */
+    private static boolean isEaveCorner(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> layer, RoofPlan.Column column,
+            RoofPlan.RoofCell cell) {
+        Direction[] sides = Direction.Plane.HORIZONTAL.stream()
+                .toArray(Direction[]::new);
+        for (int i = 0; i < sides.length; i++) {
+            Direction a = sides[i];
+            Direction b = sides[(i + 1) % sides.length];
+            if (a.getAxis() == b.getAxis()) {
+                continue;
+            }
+            RoofPlan.RoofCell first = layer.get(new RoofPlan.Column(
+                    column.x() + a.getStepX(), column.z() + a.getStepZ()));
+            RoofPlan.RoofCell second = layer.get(new RoofPlan.Column(
+                    column.x() + b.getStepX(), column.z() + b.getStepZ()));
+            if (first != null && second != null
+                    && first.role() == RoofPlan.Role.EAVE
+                    && second.role() == RoofPlan.Role.EAVE
+                    && first.y() == cell.y() && second.y() == cell.y()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The neighbour on {@code side} is a slope/valley one row up, rising away. */

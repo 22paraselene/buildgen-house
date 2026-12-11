@@ -11,9 +11,10 @@ import java.util.Objects;
 /**
  * Ceiling geometry created together with the room's initial cube.
  *
- * <p>The room rectangle is the only source of directions: the beam axis follows
- * the ring edge, and the hanging stair faces the rectangle center. Later carving
- * must not move these cells or re-derive their facing from the carved outline.</p>
+ * <p>The room's current clear cells are the only source: the beam ring hugs the
+ * wall band, the remainder of the room is the slab, and the inner trim faces
+ * away from the wall it touches. {@link RoomPlan#withCells} rebuilds the plan
+ * whenever a commit moves the room's edges.</p>
  */
 public record RoomCeilingPlan(
         CellSet cornerPosts,
@@ -39,44 +40,58 @@ public record RoomCeilingPlan(
 
     public static RoomCeilingPlan of(RectInt envelope) {
         Objects.requireNonNull(envelope, "envelope");
-        CellSet cap = expand(envelope);
-        CellSet ring = boundary(cap);
-        CellSet inset = cap.difference(ring);
-        RectInt capBounds = cap.bounds().orElseThrow();
-        CellSet corners = CellSet.builder().build();
-        List<Beam> beams = new ArrayList<>();
-        for (CellSet.Cell cell : ring) {
-            boolean xEdge = cell.x() == capBounds.x0() || cell.x() == capBounds.x1() - 1;
-            boolean zEdge = cell.z() == capBounds.z0() || cell.z() == capBounds.z1() - 1;
-            if (xEdge && zEdge) {
-                continue;
+        return of(CellSet.of(envelope));
+    }
+
+    /**
+     * Ceiling for the room's current clear cells. A room is carved and grown
+     * while neighbours commit, so the cap must follow the cells that exist now:
+     * deriving it once from the creation rectangle left beams and trim over
+     * columns that were no longer part of the room.
+     */
+    public static RoomCeilingPlan of(CellSet cells) {
+        Objects.requireNonNull(cells, "cells");
+        CellSet.Builder beamCells = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (Direction side : Direction.values()) {
+                int x = cell.x() + side.dx();
+                int z = cell.z() + side.dz();
+                if (!cells.contains(x, z)) {
+                    beamCells.add(new RectInt(x, x + 1, z, z + 1));
+                }
             }
-            Direction axis = zEdge ? Direction.EAST : Direction.SOUTH;
+        }
+        CellSet beamsSet = beamCells.build();
+        List<Beam> beams = new ArrayList<>();
+        for (CellSet.Cell cell : beamsSet) {
+            // The beam lies on the wall band and runs along the edge: the side
+            // that has a clear neighbour tells which edge it belongs to.
+            Direction axis = cells.contains(cell.x(), cell.z() + 1)
+                    || cells.contains(cell.x(), cell.z() - 1)
+                    ? Direction.EAST : Direction.SOUTH;
             beams.add(new Beam(new Column(cell.x(), cell.z()), axis));
         }
         CellSet trim = CellSet.builder().build();
         Map<Column, Direction> facing = new HashMap<>();
         CellSet fill = CellSet.builder().build();
-        if (inset.size() >= 5) {
-            CellSet inner = boundary(inset);
+        if (cells.size() >= 5) {
+            CellSet inner = boundary(cells);
             trim = inner;
-            fill = inset.difference(inner);
-            RectInt innerBounds = inset.bounds().orElseThrow();
+            fill = cells.difference(inner);
             for (CellSet.Cell cell : inner) {
-                boolean west = cell.x() == innerBounds.x0();
-                boolean east = cell.x() == innerBounds.x1() - 1;
-                boolean north = cell.z() == innerBounds.z0();
-                boolean south = cell.z() == innerBounds.z1() - 1;
-                // The stair faces the wall it touches. At an inner-ring corner
+                // The stair faces away from the wall it touches. At a corner
                 // two walls meet; pick the x wall deterministically so the
                 // corner block never flips by a center-vector tie.
-                Direction local = west || east
-                        ? (west ? Direction.EAST : Direction.WEST)
-                        : (north ? Direction.SOUTH : Direction.NORTH);
+                Direction local = !cells.contains(cell.x() - 1, cell.z())
+                        ? Direction.EAST
+                        : !cells.contains(cell.x() + 1, cell.z())
+                        ? Direction.WEST
+                        : !cells.contains(cell.x(), cell.z() - 1)
+                        ? Direction.SOUTH : Direction.NORTH;
                 facing.put(new Column(cell.x(), cell.z()), local);
             }
         }
-        return new RoomCeilingPlan(corners, beams, trim, facing, fill);
+        return new RoomCeilingPlan(CellSet.of(), beams, trim, facing, fill);
     }
 
     /** Direction is declared here to keep the plan independent of Minecraft types. */
@@ -98,16 +113,6 @@ public record RoomCeilingPlan(
         public int dz() {
             return dz;
         }
-    }
-
-    private static CellSet expand(RectInt rect) {
-        CellSet.Builder builder = CellSet.builder();
-        for (int x = rect.x0() - 1; x <= rect.x1(); x++) {
-            for (int z = rect.z0() - 1; z <= rect.z1(); z++) {
-                builder.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-        return builder.build();
     }
 
     private static CellSet boundary(CellSet cells) {

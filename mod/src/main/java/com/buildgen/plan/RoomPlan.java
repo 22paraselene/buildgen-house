@@ -22,13 +22,11 @@ import java.util.Set;
  * fixtures or circulation; this stage only requires them to be a subset of
  * the room's clear cells. {@code doorIds} is an immutable snapshot.</p>
  *
- * <p>{@code cornerPostCells} are the four corner cells of the room's own
- * rectangle, written when the room is created. They are not derived from the
- * outline later, and {@link #withCells(CellSet)} keeps the original four cells
- * even when the room is carved into an L or T shape; a carved room can
- * therefore list a corner cell that no longer belongs to its clear cells. That
- * is intentional: a corner post marks where the planned rectangle corner is,
- * and support for it is a separate concern.</p>
+ * <p>{@code cornerPostCells} are the four corner cells of the room's current
+ * rectangle. {@link #withCells(CellSet)} rewrites them together with the
+ * envelope and the ceiling: a neighbour's commit moves the room's wall lines,
+ * and a post left at the creation corner would stand one cell outside the wall
+ * it is supposed to fetch.</p>
  */
 public record RoomPlan(
         String id,
@@ -76,8 +74,8 @@ public record RoomPlan(
 
     /**
      * Creates a room whose envelope is the current clear-cell rectangle. This
-     * is the constructor planners use before any carve; {@link #withCells}
-     * keeps the original envelope.
+     * is the constructor planners use; {@link #withCells} rewrites the
+     * envelope when the room is carved or grown.
      */
     public RoomPlan(
             String id,
@@ -90,7 +88,7 @@ public record RoomPlan(
             Set<String> openRoomIds) {
         this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
                 openRoomIds, cells.bounds().orElseThrow(),
-                RoomCeilingPlan.of(cells.bounds().orElseThrow()));
+                RoomCeilingPlan.of(cells));
     }
 
     public RoomPlan(
@@ -104,7 +102,7 @@ public record RoomPlan(
             Set<String> openRoomIds,
             RectInt envelope) {
         this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
-                openRoomIds, envelope, RoomCeilingPlan.of(envelope));
+                openRoomIds, envelope, RoomCeilingPlan.of(cells));
     }
 
     /**
@@ -148,9 +146,9 @@ public record RoomPlan(
     }
 
     /**
-     * The planned rectangle recorded when the room was created. It does not
-     * shrink when {@link #withCells} carves a corner; projections must use this
-     * instead of {@link #bounds()}.
+     * The room rectangle the walls are derived from. It follows
+     * {@link #withCells(CellSet)}, so a carve or a growth moves the projection
+     * with the wall lines instead of leaving phantom roof columns behind.
      */
     public Optional<RectInt> envelopeBounds() {
         return Optional.of(envelope);
@@ -200,19 +198,20 @@ public record RoomPlan(
     }
 
     /**
-     * Returns a copy with a different clear-cell set. The original corner-post
-     * cells are kept on purpose; a carve must not relocate a post.
+     * Returns a copy with a different clear-cell set. The rectangle, the
+     * corner posts and the ceiling are all rewritten from the new cells so the
+     * wall lines, the posts and the overhead beams keep agreeing.
      */
     public RoomPlan withCells(CellSet newCells) {
         RectInt clear = newCells.bounds()
                 .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
-        RectInt nextEnvelope = new RectInt(
-                Math.min(envelope.x0(), clear.x0()),
-                Math.max(envelope.x1(), clear.x1()),
-                Math.min(envelope.z0(), clear.z0()),
-                Math.max(envelope.z1(), clear.z1()));
+        // The envelope is the room's current rectangle: a neighbour's commit
+        // moves the room's edges, and keeping the creation rectangle made the
+        // lower roof cover columns the room no longer owns. The ceiling and the
+        // corner posts are tied to the same rectangle the walls now follow.
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerPostCells, openRoomIds, nextEnvelope, ceilingPlan);
+                cornerCellsOf(newCells), openRoomIds, clear,
+                RoomCeilingPlan.of(newCells));
     }
 
     /**

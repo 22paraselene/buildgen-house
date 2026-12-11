@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class RoomPlanTest {
     @Test
-    void envelopeStaysAtTheCreationRectangleAfterCarve() {
+    void envelopeFollowsTheCarvedCellsAndCeilingMovesWithIt() {
         RectInt envelope = new RectInt(0, 10, 0, 10);
         CellSet cells = CellSet.of(envelope);
         RoomPlan room = new RoomPlan(
@@ -20,6 +20,11 @@ class RoomPlanTest {
         RoomPlan carved = room.withCells(CellSet.of(new RectInt(0, 10, 0, 5)));
 
         assertEquals(new RectInt(0, 10, 0, 5), carved.bounds().orElseThrow());
-        assertEquals(envelope, carved.envelopeBounds().orElseThrow());
+        // A carve moves the room's edges: the projection rectangle and the
+        // ceiling must follow, otherwise the lower roof covers phantom columns
+        // and the beams hang over the old wall line.
+        assertEquals(new RectInt(0, 10, 0, 5), carved.envelopeBounds().orElseThrow());
+        assertEquals(RoomCeilingPlan.of(carved.cells()), carved.ceilingPlan());
+        assertEquals(RoomPlan.cornerCellsOf(carved.cells()), carved.cornerPostCells());
     }
 }

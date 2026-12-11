@@ -249,22 +249,21 @@ public final class HouseBlockPlanner {
         Map<Long, Integer> lowerRoofFoot = new HashMap<>();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
                 : lowerPlan.cells().entrySet()) {
-            if (entry.getValue().y() <= upperY) {
-                lowerRoofFoot.merge(key(entry.getKey().x(),
-                        entry.getKey().z() + FORWARD_OFFSET),
-                        entry.getValue().y() - floorY, Math::min);
-            }
+            lowerRoofFoot.merge(key(entry.getKey().x(),
+                    entry.getKey().z() + FORWARD_OFFSET),
+                    entry.getValue().y() - floorY, Math::min);
         }
         // A ceiling cell strictly above the roof surface is not a ceiling: the
         // roof is the visible skin there, so the cell would read as a log
         // floating over the eave. A ceiling below the surface is the room's own
-        // ceiling and stays.
+        // ceiling and stays. Walls and corner posts follow the same rule: a
+        // column that pokes out over the shipped roof is a stray block on it.
         out.removeIf(intent -> {
             Integer foot = lowerRoofFoot.get(key(intent.pos().right(), intent.pos().forward()));
-            if (foot == null || !intent.owner().startsWith("ceiling.")) {
+            if (foot == null || !isAboveRoofSkin(intent.owner())) {
                 return false;
             }
-            return intent.pos().y() > foot && intent.pos().y() <= upperY - floorY;
+            return intent.pos().y() > foot;
         });
         addLayer(out, platform.floor(), upperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
@@ -660,6 +659,17 @@ public final class HouseBlockPlanner {
         return plannedCornerPosts(floor)
                 .difference(floor.floorCells())
                 .difference(blockedColumns);
+    }
+
+    /**
+     * Blocks that must give way when a lower roof is the visible skin of their
+     * column: a ceiling, wall or corner post above the roof row would be a
+     * block sticking out of the roof. Below the row the room keeps its own
+     * structure.
+     */
+    private static boolean isAboveRoofSkin(String owner) {
+        return owner.startsWith("ceiling.") || owner.equals("wall")
+                || owner.startsWith("corner.post");
     }
 
     private static void addGroundDoors(

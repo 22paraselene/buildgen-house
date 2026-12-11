@@ -204,8 +204,8 @@ class LowerPlatformPlannerTest {
                 RoofPlan.RoofCell cell = entry.getValue();
                 String at = "seed " + seed + " at " + entry.getKey() + " " + cell.role();
                 switch (cell.role()) {
-                    case EAVE -> assertTrue(cell.y() == upperY || cell.y() == upperY - 1,
-                            at + ": eave must sit at the piece base");
+                    case EAVE -> assertTrue(cell.y() >= upperY - 1 && cell.y() <= maxY,
+                            at + ": eave must follow the edge it hangs from");
                     case SLOPE, RIDGE -> assertTrue(cell.y() > upperY - 1 && cell.y() <= maxY,
                             at + ": rising cell must stay in the band");
                     case FLAT_COVER -> assertEquals(maxY, cell.y(),

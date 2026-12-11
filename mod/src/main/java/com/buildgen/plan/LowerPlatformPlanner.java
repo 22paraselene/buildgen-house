@@ -27,7 +27,8 @@ import net.minecraft.core.Direction;
  * deck = largest door-capable rectangle of H
  * floor = H minus the deck eave and every lower roof footprint
  * eave = expand(deck) - deck - W2, one stair row at the floor height
- * remainder = local expand(rect) - W2, then shed / gable / narrow
+ * pieces = mergedRectangles(remainder), each judged on its own shape
+ * thin L = one wrapped roof: two single-slope strips + a two-slope elbow
  * </pre>
  *
  * <p>This type only computes geometry. Materials and placement stay in
@@ -62,6 +63,15 @@ public final class LowerPlatformPlanner {
     private record RoofGeometry(RoofPlan plan, CellSet footprint) {
     }
 
+    /**
+     * A connected roof area shaped as a rectangle minus one corner rectangle:
+     * the corner is where the 2F sits, and the remaining two strips wrap around
+     * it. {@code armX}/{@code armZ} are the strip widths; thin arms read as one
+     * wrapped roof, wider arms are two houses and stay split.
+     */
+    private record LShape(RectInt bbox, RectInt missing, int armX, int armZ) {
+    }
+
     public static PlatformPlan plan(
             GroundFloorPlan ground, UpperFloorPlan upper, BuildingShell upperShell,
             int upperY, int roofY, long seed) {
@@ -94,7 +104,7 @@ public final class LowerPlatformPlanner {
         // structures replace it at the same height by priority.
         CellSet floor = outdoor;
         CellSet roofArea = outdoor.difference(deck).difference(eave);
-        RoofGeometry lower = roof(roofArea, w2, eave, upperY, roofY,
+        RoofGeometry lower = roof(roofArea, w2, eave, deck, upperY, roofY,
                 centerX(outdoor), centerZ(outdoor));
         Map<RoofPlan.Column, Direction> doors = door == null
                 ? Map.of()
@@ -340,10 +350,10 @@ public final class LowerPlatformPlanner {
      *
      * <pre>
      * rect   = mergedRectangles(remainder): full-wall-edge first, then area desc
-     * shape  = expand(rect) - upperWalls - reservedEave
+     * shape  = rect - upperWalls - reservedEave (no ring added, nothing inset)
      * narrow = span 2 or less: one band rising from the wall side, no end fills
-     * shed   = one slope down from the piece's full wall edge
-     * gable  = ridge along the long axis, side planes filled as triangles
+     * shed   = one slope down from the piece's only long full-wall edge
+     * gable  = ridge along the long axis, the two end planes filled as triangles
      * </pre>
      *
      * <p>Roof cells use putIfAbsent: the first piece owns a column, a later
@@ -351,7 +361,8 @@ public final class LowerPlatformPlanner {
      */
     private static RoofGeometry roof(
             CellSet remainder, CellSet upperWalls, CellSet reservedEave,
-            int baseY, int roofY, int centerX, int centerZ) {
+            CellSet deck, int baseY, int roofY, int centerX, int centerZ) {
+        CellSet blocked = deck.union(reservedEave);
         int maxY = Math.max(baseY, roofY - 1);
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
         TreeMap<RoofPlan.Column, Integer> gableTops = new TreeMap<>();
@@ -359,31 +370,51 @@ public final class LowerPlatformPlanner {
         Set<RoofPlan.Column> eaveCols = new TreeSet<>();
         Set<RoofPlan.Column> capCols = new TreeSet<>();
         CellSet footprint = CellSet.of();
-        List<RectInt> rectangles = new ArrayList<>(RoofGenerator.mergedRectangles(remainder, true));
+        Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs = new TreeMap<>();
+        // A thin L cannot be two rectangles without a step at the elbow: the
+        // two strips are one continuous roof that wraps the 2F corner. Wider Ls
+        // stay split because each arm is a roof of its own.
+        List<LShape> wrapped = new ArrayList<>();
+        Set<RoofPlan.Column> wrappedCols = new HashSet<>();
+        CellSet rectArea = remainder;
+        for (CellSet component : components(remainder)) {
+            LShape shape = thinL(component);
+            if (shape != null) {
+                wrapped.add(shape);
+                rectArea = rectArea.difference(component);
+            }
+        }
+        List<RectInt> rectangles = rectArea.isEmpty()
+                ? new ArrayList<>()
+                : new ArrayList<>(RoofGenerator.mergedRectangles(rectArea, true));
         rectangles.sort(Comparator.<RectInt>comparingInt(
                         rect -> fullWallEdge(rect, upperWalls) != null ? 1 : 0)
                 .thenComparing(Comparator.comparingInt(RectInt::area).reversed()));
+        List<RectInt> bodies = new ArrayList<>();
+        List<RectInt> slivers = new ArrayList<>();
         for (RectInt rect : rectangles) {
-            CellSet shapeCells = expand(CellSet.of(rect))
+            if (rect.width() <= 2 || rect.height() <= 2) {
+                slivers.add(rect);
+            } else {
+                bodies.add(rect);
+            }
+        }
+        for (RectInt rect : bodies) {
+            // The body is the 1F wall footprint itself: no ring is added and
+            // nothing is inset. The eave is a later pass on the outside.
+            CellSet shapeCells = CellSet.of(rect)
                     .difference(upperWalls)
-                    .difference(reservedEave);
+                    .difference(blocked);
             if (shapeCells.isEmpty()) {
                 continue;
             }
             footprint = footprint.union(shapeCells);
             RectInt shape = shapeCells.bounds().orElseThrow();
-            Direction fullWall = fullWallEdge(rect, upperWalls);
-            if (fullWall == null) {
-                fullWall = fullWallEdge(shape, upperWalls);
-            }
-            Direction nearestWall = fullWall != null ? fullWall : bestWallEdge(shape, upperWalls);
-            boolean narrowRoof = rect.width() <= 2 || rect.height() <= 2
-                    || shape.width() <= 2 || shape.height() <= 2;
-            int pieceBase = narrowRoof ? baseY - 1 : baseY;
-            if (narrowRoof) {
-                narrow(shapeCells, shape, nearestWall, centerX, centerZ, pieceBase, maxY,
-                        cells, eaveCols, capCols);
-            } else if (fullWall != null) {
+            Direction fullWall = leanToWall(shape, upperWalls);
+            // A gable/shed body starts one row above the wall line, because the
+            // eave stair below it is added by the outside pass.
+            int pieceBase = baseY + 1;
+            if (fullWall != null) {
                 shed(shapeCells, shape, fullWall, pieceBase, maxY,
                         cells, gableTops, gableBottoms, eaveCols, capCols);
             } else {
@@ -391,15 +422,63 @@ public final class LowerPlatformPlanner {
                         cells, gableTops, gableBottoms, eaveCols, capCols);
             }
         }
+        // A sliver touching the body is not a roof of its own: it is the
+        // eave overhang of the neighbour, so it continues the neighbour plane
+        // as a one-row-per-cell stair cascade.
+        CellSet overhang = CellSet.of();
+        List<RectInt> isolated = new ArrayList<>();
+        for (RectInt rect : slivers) {
+            CellSet cellsOfSliver = CellSet.of(rect)
+                    .difference(upperWalls)
+                    .difference(blocked);
+            if (cellsOfSliver.isEmpty()) {
+                continue;
+            }
+            if (touches(cellsOfSliver, footprint)) {
+                overhang = overhang.union(cellsOfSliver);
+            } else {
+                isolated.add(rect);
+            }
+        }
+        overhangCascade(footprint, overhang, baseY, cells, eaveCols);
+        for (RectInt rect : isolated) {
+            CellSet shapeCells = CellSet.of(rect)
+                    .difference(upperWalls)
+                    .difference(blocked);
+            if (shapeCells.isEmpty()) {
+                continue;
+            }
+            footprint = footprint.union(shapeCells);
+            RectInt shape = shapeCells.bounds().orElseThrow();
+            Direction nearestWall = bestWallEdge(shape, upperWalls);
+            // A small isolated piece starts on the eave row, not one row under
+            // it: the outer eave pass adds the next step down from its surface.
+            narrow(shapeCells, shape, nearestWall, centerX, centerZ, baseY, maxY,
+                    cells, eaveCols, capCols);
+        }
+        for (LShape shape : wrapped) {
+            CellSet component = CellSet.of(shape.bbox())
+                    .difference(CellSet.of(shape.missing()));
+            footprint = footprint.union(component);
+            wrappedL(component, shape, baseY, maxY, cells, capCols, wrappedCols);
+        }
+        // Merged protrusions are part of the roof skin too: their free edges
+        // need the same eave as a body, otherwise the overhang ends flush.
+        CellSet eaveSources = footprint.union(overhang);
+        addOutsideEaves(eaveSources, upperWalls, blocked, baseY,
+                cells, underRoofs, eaveCols, wrappedCols);
+        addCornerEaves(eaveSources, upperWalls, blocked, cells, eaveCols);
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : gableTops.entrySet()) {
-            int bottom = gableBottoms.getOrDefault(entry.getKey(), baseY);
+            // The gable wall plane starts at the floor row, not at the body row.
+            int bottom = Math.min(baseY,
+                    gableBottoms.getOrDefault(entry.getKey(), baseY));
             int to = Math.min(entry.getValue(), maxY - 1);
             if (to >= bottom) {
                 fills.add(new RoofPlan.GableFill(entry.getKey(), bottom, to));
             }
         }
-        RoofPlan plan = new RoofPlan(footprint, baseY - 1, List.of(), cells, Map.of(),
+        RoofPlan plan = new RoofPlan(footprint, baseY - 1, List.of(), cells, underRoofs,
                 cellsOf(eaveCols), cellsOf(capCols), fills, List.of());
         return new RoofGeometry(plan, footprint);
     }
@@ -491,6 +570,43 @@ public final class LowerPlatformPlanner {
         return best;
     }
 
+    /**
+     * The only wall a piece may lean on: exactly one full wall edge, and that
+     * edge must be the piece's long side. A piece walled at a short end, or
+     * walled on two sides, cannot be a lean-to; it gets a gable so both ends
+     * stay readable instead of turning into a wedge.
+     */
+    private static Direction leanToWall(RectInt rect, CellSet upperWalls) {
+        Direction lean = null;
+        int fullEdges = 0;
+        int longest = Math.max(rect.width(), rect.height());
+        int leanLength = -1;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            int length = 0;
+            boolean full = true;
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                for (int z = rect.z0(); z < rect.z1(); z++) {
+                    if (!isEdge(rect, side, x, z)) {
+                        continue;
+                    }
+                    length++;
+                    if (!upperWalls.contains(x + side.getStepX(), z + side.getStepZ())) {
+                        full = false;
+                    }
+                }
+            }
+            if (!full || length == 0) {
+                continue;
+            }
+            fullEdges++;
+            if (length == longest && length > leanLength) {
+                lean = side;
+                leanLength = length;
+            }
+        }
+        return fullEdges == 1 ? lean : null;
+    }
+
     private static boolean isEdge(RectInt rect, Direction side, int x, int z) {
         return switch (side) {
             case NORTH -> z == rect.z0();
@@ -521,7 +637,6 @@ public final class LowerPlatformPlanner {
             boolean cap = raw > maxY;
             int y = cap ? maxY : raw;
             RoofPlan.Role role = cap ? RoofPlan.Role.FLAT_COVER
-                    : fromLow == 0 ? RoofPlan.Role.EAVE
                     : (fromLow == depth - 1 ? RoofPlan.Role.RIDGE : RoofPlan.Role.SLOPE);
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
             if (role == RoofPlan.Role.EAVE) {
@@ -533,8 +648,11 @@ public final class LowerPlatformPlanner {
             cells.putIfAbsent(column, new RoofPlan.RoofCell(y, role, null,
                     role != RoofPlan.Role.RIDGE && !cap ? wall : null));
         }
-        int side0 = alongZ ? shape.x0() + 1 : shape.z0() + 1;
-        int side1 = alongZ ? shape.x1() - 2 : shape.z1() - 2;
+        // The shed's side walls stand on the piece's own edge rows: the body is
+        // the wall footprint, so an inset side plane reads as a wall recessed
+        // one cell behind the roof it carries.
+        int side0 = alongZ ? shape.x0() : shape.z0();
+        int side1 = alongZ ? shape.x1() - 1 : shape.z1() - 1;
         for (int side : new int[]{side0, side1}) {
             int low = alongZ ? shape.x0() : shape.z0();
             int high = alongZ ? shape.x1() : shape.z1();
@@ -564,9 +682,9 @@ public final class LowerPlatformPlanner {
     }
 
     /**
-     * Gable: one ridge along the long axis, two slopes. The two inner planes
-     * one cell in from the short ends are filled up to one below the surface;
-     * a piece whose planes coincide gets one plane only.
+     * Gable: one ridge along the long axis, two slopes. Both end planes are
+     * filled as triangles up to one below the surface; a piece whose planes
+     * coincide gets one plane only.
      */
     private static void gable(
             CellSet shapeCells, RectInt shape, int baseY, int maxY,
@@ -590,7 +708,7 @@ public final class LowerPlatformPlanner {
                     : (v < ridgeLine ? Direction.EAST : Direction.WEST);
             RoofPlan.Role role = cap ? RoofPlan.Role.FLAT_COVER
                     : Math.abs(v - ridgeLine) < 0.5 ? RoofPlan.Role.RIDGE
-                    : (rise <= 0 ? RoofPlan.Role.EAVE : RoofPlan.Role.SLOPE);
+                    : RoofPlan.Role.SLOPE;
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
             if (role == RoofPlan.Role.EAVE) {
                 eaves.add(column);
@@ -603,16 +721,10 @@ public final class LowerPlatformPlanner {
         }
         int low = alongX ? shape.x0() : shape.z0();
         int high = alongX ? shape.x1() : shape.z1();
-        int lowPlane = low + 1;
-        int highPlane = high - 2;
-        int[] planes;
-        if (lowPlane == highPlane) {
-            planes = new int[]{lowPlane};
-        } else if (lowPlane > highPlane) {
-            planes = new int[]{low, high - 1};
-        } else {
-            planes = new int[]{lowPlane, highPlane};
-        }
+        // The gable planes stand on the body's own end rows. The body is the
+        // wall footprint, so an inset plane reads as a roof pulled one cell
+        // inward and leaves a second, floating eave row under the end wall.
+        int[] planes = high - 1 <= low ? new int[]{low} : new int[]{low, high - 1};
         for (int plane : planes) {
             addGablePlane(plane, shapeCells, shape, alongX, baseY, maxY, ridgeLine, halfSpan,
                     gableTops, gableBottoms);
@@ -652,6 +764,148 @@ public final class LowerPlatformPlanner {
         bottoms.merge(column, bottom, Math::min);
     }
 
+    private static boolean touches(CellSet cells, CellSet footprint) {
+        for (CellSet.Cell cell : cells) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (footprint.contains(cell.x() + side.getStepX(),
+                        cell.z() + side.getStepZ())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A thin protrusion beyond the body is the eave overhang: every merged cell
+     * drops exactly one row below the body and stays there, one stair facing
+     * back at the roof. Stepping down once per cell produced a staircase roof
+     * that no longer read as an eave.
+     */
+    private static void overhangCascade(
+            CellSet footprint, CellSet overhang, int eaveY,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Set<RoofPlan.Column> eaveCols) {
+        Map<RoofPlan.Column, Integer> dist = new HashMap<>();
+        Map<RoofPlan.Column, Direction> facing = new HashMap<>();
+        Map<RoofPlan.Column, Integer> height = new HashMap<>();
+        Deque<RoofPlan.Column> queue = new ArrayDeque<>();
+        for (CellSet.Cell cell : overhang) {
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            Direction inward = null;
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (footprint.contains(cell.x() + side.getStepX(), cell.z() + side.getStepZ())) {
+                    inward = side;
+                    break;
+                }
+            }
+            if (inward == null) {
+                continue;
+            }
+            RoofPlan.RoofCell body = cells.get(new RoofPlan.Column(
+                    cell.x() + inward.getStepX(), cell.z() + inward.getStepZ()));
+            boolean downslope = body != null && body.facing() != null
+                    && inward == body.facing().getOpposite();
+            dist.put(column, 1);
+            facing.put(column, body == null || body.facing() == null
+                    ? inward
+                    : (downslope ? inward : body.facing()));
+            // A cell that continues the slope drops one row; a cell that grows
+            // sideways along a rake keeps the row of the edge it grows from.
+            // Same height for every overhang cell made a fragment roof lie flat
+            // above the slope it belongs to.
+            height.put(column, body == null ? eaveY
+                    : Math.max(eaveY - 1, body.y() - (downslope ? 1 : 0)));
+            queue.add(column);
+        }
+        while (!queue.isEmpty()) {
+            RoofPlan.Column column = queue.removeFirst();
+            int d = dist.get(column);
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                RoofPlan.Column next = new RoofPlan.Column(
+                        column.x() + side.getStepX(), column.z() + side.getStepZ());
+                if (!overhang.contains(next.x(), next.z()) || dist.containsKey(next)) {
+                    continue;
+                }
+                dist.put(next, d + 1);
+                Direction up = facing.get(column);
+                boolean nextDownslope = up != null && side == up.getOpposite();
+                facing.put(next, up == null ? side.getOpposite() : up);
+                height.put(next, Math.max(eaveY - 1,
+                        height.get(column) - (nextDownslope ? 1 : 0)));
+                queue.addLast(next);
+            }
+        }
+        for (RoofPlan.Column column : dist.keySet()) {
+            cells.putIfAbsent(column, new RoofPlan.RoofCell(
+                    height.get(column), RoofPlan.Role.EAVE, null, facing.get(column)));
+            eaveCols.add(column);
+        }
+    }
+
+    /**
+     * Adds the eave ring after the roof bodies exist: every free side of the
+     * body footprint gets one stair one row below the body, facing inward.
+     *
+     * <p>An eave may sit over another roof. The column keeps both layers: the
+     * higher one in {@code cells}, the lower one in {@code underRoofs}. The
+     * eave never replaces a roof cell at the same row.</p>
+     */
+    private static void addOutsideEaves(
+            CellSet sources, CellSet upperWalls, CellSet blocked, int eaveY,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
+            Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides) {
+        for (CellSet.Cell cell : sources) {
+            RoofPlan.RoofCell surface = cells.get(
+                    new RoofPlan.Column(cell.x(), cell.z()));
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                int nx = cell.x() + side.getStepX();
+                int nz = cell.z() + side.getStepZ();
+                if (sources.contains(nx, nz) || upperWalls.contains(nx, nz)
+                        || blocked.contains(nx, nz)) {
+                    continue;
+                }
+                RoofPlan.Column column = new RoofPlan.Column(nx, nz);
+                // A free low edge gets the next step down; a free rake edge
+                // (a gable end) gets one row at the surface height so the roof
+                // protrudes one cell along the slope instead of hanging below it.
+                boolean downslope = surface != null && surface.facing() != null
+                        && side == surface.facing().getOpposite();
+                if (dropAllSides.contains(new RoofPlan.Column(cell.x(), cell.z()))) {
+                    // A wrapped L is one continuous run: every free side of it
+                    // takes the next step down, including the sides that would
+                    // otherwise run level along a rake.
+                    downslope = true;
+                }
+                int y = surface == null ? eaveY
+                        : surface.y() - (downslope ? 1 : 0);
+                Direction facing = downslope || surface == null || surface.facing() == null
+                        ? side.getOpposite()
+                        : surface.facing();
+                if (cells.containsKey(column)) {
+                    RoofPlan.RoofCell existing = cells.get(column);
+                    if (existing.y() == y) {
+                        continue;
+                    }
+                    eaveCols.add(column);
+                    RoofPlan.RoofCell eaveCell = new RoofPlan.RoofCell(
+                            y, RoofPlan.Role.EAVE, null, facing);
+                    if (existing.y() > y) {
+                        underRoofs.putIfAbsent(column, eaveCell);
+                    } else {
+                        underRoofs.putIfAbsent(column, existing);
+                        cells.put(column, eaveCell);
+                    }
+                    continue;
+                }
+                eaveCols.add(column);
+                cells.put(column, new RoofPlan.RoofCell(
+                        y, RoofPlan.Role.EAVE, null, facing));
+            }
+        }
+    }
+
     private static int fromLow(Direction facing, RectInt shape, int x, int z) {
         return switch (facing) {
             case NORTH -> shape.z1() - 1 - z;
@@ -659,6 +913,128 @@ public final class LowerPlatformPlanner {
             case WEST -> shape.x1() - 1 - x;
             default -> x - shape.x0();
         };
+    }
+
+    /**
+     * One roof over a thin L: each strip is a single slope rising toward the 2F
+     * wall it leans on, and the elbow of the two strips takes the lower of the
+     * two planes so the elbow is a continuous two-sided slope instead of the
+     * step two separate pieces leave at the seam.
+     */
+    private static void wrappedL(
+            CellSet component, LShape shape, int baseY, int maxY,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Set<RoofPlan.Column> capCols, Set<RoofPlan.Column> wrappedCols) {
+        RectInt bbox = shape.bbox();
+        RectInt missing = shape.missing();
+        boolean missingWest = missing.x0() == bbox.x0();
+        boolean missingNorth = missing.z0() == bbox.z0();
+        Direction wallX = missingWest ? Direction.WEST : Direction.EAST;
+        Direction wallZ = missingNorth ? Direction.NORTH : Direction.SOUTH;
+        // The arm that loses its wall row to the 2F room reads one step lower
+        // than the arm that keeps it: the two wall rows sit at
+        // pieceBase + (armWidth - 2), and each arm descends from there.
+        int wallRowX = baseY + 1 + (shape.armX() - 2);
+        int wallRowZ = baseY + 1 + (shape.armZ() - 2);
+        for (CellSet.Cell cell : component) {
+            int distX = missingWest
+                    ? cell.x() - missing.x1() + 1
+                    : missing.x0() - cell.x();
+            int distZ = missingNorth
+                    ? cell.z() - missing.z1() + 1
+                    : missing.z0() - cell.z();
+            boolean inX = cell.x() < missing.x0() || cell.x() >= missing.x1();
+            boolean inZ = cell.z() < missing.z0() || cell.z() >= missing.z1();
+            int rawX = inX ? wallRowX - (Math.max(1, distX) - 1) : Integer.MAX_VALUE;
+            int rawZ = inZ ? wallRowZ - (Math.max(1, distZ) - 1) : Integer.MAX_VALUE;
+            int raw = Math.min(rawX, rawZ);
+            boolean cap = raw > maxY;
+            int y = cap ? maxY : raw;
+            RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
+            if (cap) {
+                capCols.add(column);
+            }
+            // The stair faces the wall of the plane that wins this cell.
+            Direction facing = rawX <= rawZ ? wallX : wallZ;
+            cells.putIfAbsent(column, new RoofPlan.RoofCell(y,
+                    cap ? RoofPlan.Role.FLAT_COVER : RoofPlan.Role.SLOPE,
+                    null, cap ? null : facing));
+            wrappedCols.add(column);
+        }
+    }
+
+    private static LShape thinL(CellSet component) {
+        RectInt bbox = component.bounds().orElseThrow();
+        int width = bbox.width();
+        int height = bbox.height();
+        if (component.size() >= width * height || width < 2 || height < 2) {
+            return null;
+        }
+        for (int west = 0; west < 2; west++) {
+            for (int north = 0; north < 2; north++) {
+                for (int cw = 1; cw < width; cw++) {
+                    for (int ch = 1; ch < height; ch++) {
+                        int x0 = west == 0 ? bbox.x0() : bbox.x1() - cw;
+                        int z0 = north == 0 ? bbox.z0() : bbox.z1() - ch;
+                        RectInt missing = new RectInt(x0, x0 + cw, z0, z0 + ch);
+                        CellSet rest = CellSet.of(bbox).difference(CellSet.of(missing));
+                        if (!rest.equals(component)) {
+                            continue;
+                        }
+                        int armX = width - cw;
+                        int armZ = height - ch;
+                        if (armX <= 2 && armZ <= 2) {
+                            return new LShape(bbox, missing, armX, armZ);
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The four eave corners. Two eave rows that meet at a free corner leave the
+     * diagonal cell empty; a gable or a merged roof reads as cut off there, so
+     * the corner takes the lower of the two rows and that row's facing.
+     */
+    private static void addCornerEaves(
+            CellSet sources, CellSet upperWalls, CellSet blocked,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Set<RoofPlan.Column> eaveCols) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> eaves = new HashMap<>();
+        for (RoofPlan.Column column : eaveCols) {
+            eaves.put(column, cells.get(column));
+        }
+        List<Direction> sides = List.of(Direction.NORTH, Direction.EAST,
+                Direction.SOUTH, Direction.WEST);
+        for (CellSet.Cell cell : sources) {
+            for (int i = 0; i < sides.size(); i++) {
+                Direction a = sides.get(i);
+                Direction b = sides.get((i + 1) % sides.size());
+                RoofPlan.RoofCell first = eaves.get(new RoofPlan.Column(
+                        cell.x() + a.getStepX(), cell.z() + a.getStepZ()));
+                RoofPlan.RoofCell second = eaves.get(new RoofPlan.Column(
+                        cell.x() + b.getStepX(), cell.z() + b.getStepZ()));
+                if (first == null || second == null) {
+                    continue;
+                }
+                int x = cell.x() + a.getStepX() + b.getStepX();
+                int z = cell.z() + a.getStepZ() + b.getStepZ();
+                if (sources.contains(x, z) || upperWalls.contains(x, z)
+                        || blocked.contains(x, z)) {
+                    continue;
+                }
+                RoofPlan.Column corner = new RoofPlan.Column(x, z);
+                if (cells.containsKey(corner)) {
+                    continue;
+                }
+                RoofPlan.RoofCell lower = first.y() <= second.y() ? first : second;
+                cells.put(corner, new RoofPlan.RoofCell(
+                        lower.y(), RoofPlan.Role.EAVE, null, lower.facing()));
+                eaveCols.add(corner);
+            }
+        }
     }
 
 }

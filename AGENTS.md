@@ -9,7 +9,7 @@
 - 屋顶只有一条生产路径：`RoofGenerator.generateRectangular`（外轮廓 + 阁楼洞 + 墙顶）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。旧 `generate(CellSet,int)`、`lowerRectPlan(BuildingDomains,...)`、`apron` 与旧测试路径已删除，不留第二套实现或回退开关。
 - 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。旧 `outdoorArea`/`terrace`/`balcony`/`lowerRectPlan`、`BuildingDomains` 的 deck/weather 语义与旧测试已删除。
 - S1（CSG 接管墙/外壳）已完成；S2/S3 未做且不默认推进。2F 口径（t909 已实现并实机确认）：客厅/楼梯间/走廊与 1F 一一对应，其他房间自由生成、不受 1F 投影范围限制，支撑随 2F 生成追加。露台/deck 与正式下层坡屋顶已进入生产路径。
-- 投影口径（2026-12-12 用户立规）：屋顶/1F 屋面等投影从房间的矩形取得，必须是矩形，不得用 `envelopeCells()` 的 4 邻膨胀（缺四角 = 十字），也不得用裁剪后的 L。改投影来源前先判断复杂度：立方体（清晰格）能简化或持平才统一；凡需要知道墙/结构位置的规则（柱子、支撑、1F 平台）优先墙带/结构。矩形并集切分与屋顶朝向分类不变。现行结论：屋顶与 1F 用墙带矩形（`expand(1)`），柱子/支撑用结构格。
+- 投影口径（2026-12-12 用户立规，硬）：投影 = 房间的初始立方体（含墙的大立方体，即房间矩形 `expand(1)` 的整块矩形，四角完整）；它是房间生成前未挖空的立方体，不是挖空后的体积。禁止用 `envelopeCells()` 的 4 邻膨胀（缺四角 = 十字），禁止用裁剪后的 L，也不得再额外 `expand(1)` 当投影。主屋顶/1F 屋面/柱子等一切需要房间尺寸的规则都用这个立方体；矩形并集切分与屋顶朝向分类不变。需要判断"墙/结构实际在哪"的支撑类规则（如 `OverhangSupport`）继续读结构格。
 - 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `RoofGenerator`/`LowerPlatformPlanner` 的现行代码与受影响测试核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。
 - 风格由 `StyleProfile`/`MaterialPalette` 注册，当前只保证原版材质；CSG 与住宅算法不得写死 `plains`，新增样式不复制生成器。
 - 只做结构式命令放置，不做自然生成、地形选址或地形修整；家具、照明、挑空、三层仍未实现；露台/deck、受支撑 2F 悬挑的柱/梁与正式下层坡屋顶已实现。

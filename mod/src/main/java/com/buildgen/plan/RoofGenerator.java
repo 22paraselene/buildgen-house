@@ -985,6 +985,7 @@ public final class RoofGenerator {
                     entry.getKey(), entry.getValue()));
         }
         retargetValleyFacings(cells);
+        turnOverlappedCells(cells, pieces);
         flatArea = flatArea.intersection(footprint);
 
         // A fragment that cannot form a complete gable face is a flat roof at
@@ -1011,14 +1012,14 @@ public final class RoofGenerator {
         // own cover and are not eave sources.
         CellSet eaveSources = footprint.difference(flatArea);
         Set<RoofPlan.Column> addedEaveCols = new HashSet<>();
-        Set<RoofPlan.Column> tripwireCols = new HashSet<>();
+        Set<RoofPlan.Column> tripwires = new HashSet<>();
         Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
-                cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
+                cells, eaveUnder, addedEaveCols, Set.of(), tripwires);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
-        markValleyConflicts(cells, tripwireCols);
+        markValleyConflicts(cells, tripwires, gableWalls);
         CellSet.Builder tripwireCells = CellSet.builder();
-        for (RoofPlan.Column column : tripwireCols) {
+        for (RoofPlan.Column column : tripwires) {
             tripwireCells.add(new RectInt(column.x(), column.x() + 1,
                     column.z(), column.z() + 1));
         }
@@ -1069,7 +1070,7 @@ public final class RoofGenerator {
      */
     private static void markValleyConflicts(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Set<RoofPlan.Column> tripwires) {
+            Set<RoofPlan.Column> tripwires, CellSet gableWalls) {
         List<RoofPlan.Column> hits = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
             RoofPlan.Column column = entry.getKey();
@@ -1088,10 +1089,33 @@ public final class RoofGenerator {
                     rising++;
                 }
             }
-            // A valley is two symmetric slopes falling into the column (or a
-            // three-way valley). A corner where two *adjacent* slopes meet is a
-            // hip, not a valley: its stair facing is unambiguous.
-            if (oppositeValley || rising >= 3) {
+            // A valley is two symmetric slopes falling into the column, or a
+            // three-way valley. A corner where two *adjacent* slopes meet is a
+            // hip, not a valley.
+            boolean valley = oppositeValley || rising >= 3;
+            if (!valley && rising == 1) {
+                // A single slope falling into the column still makes a valley
+                // when the opposite side is a gable wall (the valley leans on
+                // the wall).
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    if (!risingTowards(cells, column, side)) {
+                        continue;
+                    }
+                    int wx = column.x() + side.getStepX() * -1;
+                    int wz = column.z() + side.getStepZ() * -1;
+                    if (gableWalls != null && gableWalls.contains(wx, wz)) {
+                        valley = true;
+                    }
+                }
+            }
+            if (!valley && cell.role() == RoofPlan.Role.EAVE
+                    && cell.facing() != null
+                    && risingTowards(cells, column, cell.facing())) {
+                // An eave with a foreign slope rising into the face it looks
+                // at is a valley between that eave and another roof plane.
+                valley = true;
+            }
+            if (valley) {
                 hits.add(column);
             }
         }
@@ -1100,6 +1124,41 @@ public final class RoofGenerator {
             cells.put(column, new RoofPlan.RoofCell(
                     cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
             tripwires.add(column);
+        }
+    }
+
+    /**
+     * Where two corner slopes meet, the higher plane is the main slope and the
+     * lower one is the attached wing: the main cell turns its stair toward the
+     * attached slope's facing so the two planes read as one. Applies to every
+     * corner, not only piece role MAIN.
+     */
+    private static void turnOverlappedCells(
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            List<RoofPlan.Piece> pieces) {
+        List<RoofPlan.Column> columns = new ArrayList<>(cells.keySet());
+        for (RoofPlan.Column column : columns) {
+            RoofPlan.RoofCell cell = cells.get(column);
+            if (cell.owner() == null || cell.role() != RoofPlan.Role.SLOPE
+                    || cell.facing() == null) {
+                continue;
+            }
+            for (RoofPlan.Piece piece : pieces) {
+                if (!piece.domain().contains(column.x(), column.z())) {
+                    continue;
+                }
+                int otherY = surfaceHeight(piece, column.x(), column.z()).orElse(-1);
+                int drop = cell.y() - otherY;
+                if (drop < 1 || drop > 2) {
+                    continue;
+                }
+                Direction turn = slopeFacing(piece, column);
+                if (turn != null && turn != cell.facing()) {
+                    cells.put(column, new RoofPlan.RoofCell(
+                            cell.y(), cell.role(), cell.owner(), turn));
+                }
+                break;
+            }
         }
     }
 

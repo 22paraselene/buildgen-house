@@ -66,6 +66,21 @@ final class RoofEaves {
                         continue;
                     }
                     if (existing.y() == y) {
+                        if (existing.role() == RoofPlan.Role.RIDGE
+                                && existing.facing() != null
+                                && existing.owner() != null && surface != null
+                                && surface.owner() != null
+                                && existing.owner() != surface.owner()
+                                && atRectRidgeEnd(existing.owner(), column)
+                                && isRidgeEnd(cells, column, existing)) {
+                            // The eave line runs into the *end* of a ridge: the
+                            // end cell becomes the eave. An interior ridge cell
+                            // keeps its stair, and a one-width ridge slab has no
+                            // facing so it is never turned into a stair.
+                            cells.put(column, eaveCell);
+                            eaveCols.add(column);
+                            continue;
+                        }
                         if (existing.role() == RoofPlan.Role.EAVE
                                 && existing.facing() != null && facing != null
                                 && existing.facing().getOpposite() == facing) {
@@ -84,14 +99,7 @@ final class RoofEaves {
                         continue;
                     }
                     boolean lowerEave = existing.role() == RoofPlan.Role.EAVE;
-                    // A main-roof piece may hang a gable-end rake past a lower
-                    // roof body. Its eave and any other lower body do not
-                    // overwrite a slope or ridge stair: that would turn a roof
-                    // cell into a second stair with a foreign facing.
-                    boolean mainPiece = surface != null && surface.owner() != null;
-                    boolean gableEnd = mainPiece
-                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
-                    if (!(lowerEave || gableEnd)) {
+                    if (!lowerEave) {
                         continue;
                     }
                     underRoofs.putIfAbsent(column, existing);
@@ -111,21 +119,36 @@ final class RoofEaves {
      * gable or a merged roof reads as cut off there, so the corner takes the
      * lower of the two rows and that row's facing.
      */
-    /** The column lies on its piece's gable-end row for this outward side. */
-    private static boolean isGableEndSide(
-            RoofPlan.Piece piece, int x, int z, Direction side) {
+    /** The column sits on the piece rect's end row along its ridge axis. */
+    private static boolean atRectRidgeEnd(RoofPlan.Piece piece, RoofPlan.Column column) {
         RectInt rect = piece.rect();
-        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-        if (alongX) {
-            if (side.getAxis() != Direction.Axis.X) {
-                return false;
-            }
-            return x == rect.x0() || x == rect.x1() - 1;
-        }
-        if (side.getAxis() != Direction.Axis.Z) {
+        return piece.ridgeAxis() == RoofPlan.RidgeAxis.X
+                ? column.x() == rect.x0() || column.x() == rect.x1() - 1
+                : column.z() == rect.z0() || column.z() == rect.z1() - 1;
+    }
+
+    /** The ridge stair sits at the end of its ridge line, not inside it. */
+    private static boolean isRidgeEnd(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, RoofPlan.Column column,
+            RoofPlan.RoofCell cell) {
+        RoofPlan.Piece piece = cell.owner();
+        if (piece == null) {
             return false;
         }
-        return z == rect.z0() || z == rect.z1() - 1;
+        boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+        RoofPlan.Column back = alongX
+                ? new RoofPlan.Column(column.x() - 1, column.z())
+                : new RoofPlan.Column(column.x(), column.z() - 1);
+        RoofPlan.Column forward = alongX
+                ? new RoofPlan.Column(column.x() + 1, column.z())
+                : new RoofPlan.Column(column.x(), column.z() + 1);
+        RoofPlan.RoofCell a = cells.get(back);
+        RoofPlan.RoofCell b = cells.get(forward);
+        boolean aRidge = a != null && a.owner() == piece
+                && a.role() == RoofPlan.Role.RIDGE;
+        boolean bRidge = b != null && b.owner() == piece
+                && b.role() == RoofPlan.Role.RIDGE;
+        return !(aRidge && bRidge);
     }
 
     static void addCorners(

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StyleProfile;
 import java.util.HashMap;
@@ -131,7 +132,7 @@ class StairStatePlanTest {
                 upper,
                 ShellBuilder.buildUpper(upper),
                 flight,
-                STYLE.palette(),
+                MaterialResolver.resolve(STYLE, 0L),
                 NORTH);
 
         assertEquals(10, flight.treads().size(), "ten half treads");
@@ -157,7 +158,7 @@ class StairStatePlanTest {
                 upper,
                 ShellBuilder.buildUpper(upper),
                 flight,
-                STYLE.palette(),
+                MaterialResolver.resolve(STYLE, 0L),
                 NORTH);
         Map<LocalPos, BlockIntent> byPosition = byPosition(intents);
         assertEquals(flight.treads().size(), treadCount(intents));

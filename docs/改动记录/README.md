@@ -65,6 +65,23 @@
   - 测试：新增 `RoomCatalogTest` 3 条、`BuildingBlueprintTest` 4 条、`RoomProgramPolicyTest` 3 条（蓝图控楼层/尺寸/房间集、尺寸过滤与数量上限、50% 权重可跳过）；`plan.* + csg.* + preview.*` 全绿，仅预存在 T1/T3。
   - 扩展点：新房间类型=目录加一条；新功能建筑=注册蓝图 + 类别映射；两者都不改编排代码。
 
+## 本批（t918）：M2 材料槽 + tag 解析 + 默认样板归类
+
+- 要改什么：
+  - 新增 `MaterialSlot`（14 个槽：地基/地板/墙/角柱/屋面/屋面梯/屋面半砖/玻璃/门/楼梯/半砖/栅栏/玻璃板/谷底线）与 `SlotRule`（固定方块或 tag 链+原版保底）、`MaterialRules`、`MaterialTags`/`VanillaMaterialTags`、`MaterialResolver`；解析顺序：固定 → 自定义 tag → 原版 tag → 原版保底，按种子确定性挑选并记录来源。
+  - `MaterialPalette` 由记录改为槽 map（保留现有访问器），生成器只经解析器取材料；`glass_pane`/`tripwire` 两处硬编码改为槽。
+  - `StyleProfile` 增加 `prototype()`：现行 `plains` 标记为“默认样板”，`StyleRegistry` 分 `prototypes()`/`biomeStyles()`（后者暂为空），样板不参与未来群系样式生成。
+  - 测试：新增 `MaterialResolverTest`、`StyleRegistryTest`；现有 4 处测试的 PALETTE 初始化改为解析器。
+- 影响面：`style/`、`HouseGenerator`、`HouseBlockPlanner` 的材料取用点；不改几何算法。受影响套件：`plan.* + preview.* + csg.*`。
+- 状态：已完成（2026-12-12 01:51）
+- 结果：
+  - `MaterialSlot` 14 个槽；`SlotRule` 支持“固定方块”或“tag 链+原版保底”；`MaterialRules` 要求覆盖全部槽。`MaterialResolver` 顺序：固定 → tag 链（自定义 tag 在前）→ 原版保底；tag 挑选按 `materials.<slot>.<tag>` 派生种子确定，并记录来源（pinned/tag:<id>/fallback）。
+  - `VanillaMaterialTags` 提供原版保底候选表（planks/logs/stairs/slabs/doors/fences/glass_panes/主世界石材）；`MaterialTags` 接口留给后续世界 registry 实装。
+  - `MaterialPalette` 改为槽 map + 现有访问器 + `require(slot)`/`source(slot)`；`glass_pane`/`tripwire` 两处硬编码改为 `GLASS_PANE`/`VALLEY_MARKER` 槽。
+  - `StyleProfile` 增加 `prototype()`；`plains` 标记为“默认样板”（全部槽 pinned，与 seed 无关）；`StyleRegistry` 分 `prototypes()`/`biomeStyles()`，样板不参与群系选择（`biomeStyles()` 暂为空）。
+  - 同种子输出不变（样板全 pinned，不消耗 tag 随机数），`GENERATOR_VERSION` 仍 18。
+  - 测试：新增 `MaterialResolverTest` 6 条、`StyleRegistryTest` 2 条；`HousePlanTest.planUsesMaterialsFromTheStyleProfile` 改为槽规则构造；`plan.* + csg.* + preview.* + style.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

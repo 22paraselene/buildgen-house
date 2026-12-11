@@ -8,8 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.buildgen.command.BuildCategory;
 import com.buildgen.command.BuildCategoryRegistry;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.MaterialRules;
+import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.PlainsStyleProfile;
+import com.buildgen.style.SlotRule;
 import com.buildgen.style.StyleProfile;
+import com.buildgen.style.VanillaMaterialTags;
 import com.buildgen.style.StyleRegistry;
 import java.util.List;
 import net.minecraft.core.Direction;
@@ -59,20 +64,38 @@ class HousePlanTest {
 
     @Test
     void planUsesMaterialsFromTheStyleProfile() {
-        MaterialPalette palette = new MaterialPalette(
-                BlockSpec.of("minecraft:stone_bricks"),
-                BlockSpec.of("minecraft:birch_planks"),
-                BlockSpec.of("minecraft:deepslate_bricks"),
-                BlockSpec.of("minecraft:birch_log"),
-                BlockSpec.of("minecraft:copper_block"),
-                BlockSpec.of("minecraft:stone_stairs"),
-                BlockSpec.of("minecraft:stone_slab"),
-                BlockSpec.of("minecraft:tinted_glass"),
-                BlockSpec.of("minecraft:oak_door"),
-                BlockSpec.of("minecraft:birch_stairs"),
-                BlockSpec.of("minecraft:birch_slab"),
-                BlockSpec.of("minecraft:birch_fence"));
-        StyleProfile style = new TestStyle("test_style", palette);
+        MaterialRules rules = MaterialRules.of(java.util.Map.ofEntries(
+                java.util.Map.entry(MaterialSlot.FOUNDATION,
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone_bricks"))),
+                java.util.Map.entry(MaterialSlot.FLOOR,
+                        SlotRule.pinned(BlockSpec.of("minecraft:birch_planks"))),
+                java.util.Map.entry(MaterialSlot.WALL,
+                        SlotRule.pinned(BlockSpec.of("minecraft:deepslate_bricks"))),
+                java.util.Map.entry(MaterialSlot.CORNER_POST,
+                        SlotRule.pinned(BlockSpec.of("minecraft:birch_log"))),
+                java.util.Map.entry(MaterialSlot.ROOF_SURFACE,
+                        SlotRule.pinned(BlockSpec.of("minecraft:copper_block"))),
+                java.util.Map.entry(MaterialSlot.ROOF_STAIRS,
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone_stairs"))),
+                java.util.Map.entry(MaterialSlot.ROOF_SLAB,
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone_slab"))),
+                java.util.Map.entry(MaterialSlot.GLASS,
+                        SlotRule.pinned(BlockSpec.of("minecraft:tinted_glass"))),
+                java.util.Map.entry(MaterialSlot.DOOR,
+                        SlotRule.pinned(BlockSpec.of("minecraft:oak_door"))),
+                java.util.Map.entry(MaterialSlot.STAIRS,
+                        SlotRule.pinned(BlockSpec.of("minecraft:birch_stairs"))),
+                java.util.Map.entry(MaterialSlot.SLAB,
+                        SlotRule.pinned(BlockSpec.of("minecraft:birch_slab"))),
+                java.util.Map.entry(MaterialSlot.FENCE,
+                        SlotRule.pinned(BlockSpec.of("minecraft:birch_fence"))),
+                java.util.Map.entry(MaterialSlot.GLASS_PANE,
+                        SlotRule.pinned(BlockSpec.of("minecraft:glass_pane"))),
+                java.util.Map.entry(MaterialSlot.VALLEY_MARKER,
+                        SlotRule.pinned(BlockSpec.of("minecraft:tripwire")))));
+        MaterialPalette palette = MaterialResolver.resolve(
+                rules, VanillaMaterialTags.DEFAULT, 7L);
+        StyleProfile style = new TestStyle("test_style", rules);
 
         HousePlan plan = plan(7L, style);
 
@@ -89,8 +112,8 @@ class HousePlanTest {
                         || intent.state().id().equals(palette.roofSlab().id())
                         || intent.state().id().equals(palette.wall().id())
                         || intent.state().id().equals(palette.cornerPost().id())
-                        || intent.state().id().equals("minecraft:tripwire")
-                        || intent.state().id().equals("minecraft:glass_pane")));
+                        || intent.state().id().equals(palette.valleyMarker().id())
+                        || intent.state().id().equals(palette.glassPane().id())));
         assertTrue(plan.localIntents().stream()
                 .filter(intent -> intent.owner().equals("stair.tread"))
                 .allMatch(intent -> intent.state().id().equals(palette.stairs().id())
@@ -144,6 +167,6 @@ class HousePlanTest {
         assertEquals("high", compiled.get(0).owner());
     }
 
-    private record TestStyle(String id, MaterialPalette palette) implements StyleProfile {
+    private record TestStyle(String id, MaterialRules materials) implements StyleProfile {
     }
 }

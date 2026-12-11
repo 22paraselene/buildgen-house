@@ -1,34 +1,107 @@
 package com.buildgen.style;
 
 import com.buildgen.plan.BlockSpec;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 
-/** Materials a style supplies for a generated house; every block is vanilla. */
-public record MaterialPalette(
-        BlockSpec foundation,
-        BlockSpec floor,
-        BlockSpec wall,
-        BlockSpec cornerPost,
-        BlockSpec roof,
-        BlockSpec roofStairs,
-        BlockSpec roofSlab,
-        BlockSpec glass,
-        BlockSpec door,
-        BlockSpec stairs,
-        BlockSpec slab,
-        BlockSpec fence) {
-    public MaterialPalette {
-        Objects.requireNonNull(foundation, "foundation");
-        Objects.requireNonNull(floor, "floor");
-        Objects.requireNonNull(wall, "wall");
-        Objects.requireNonNull(cornerPost, "cornerPost");
-        Objects.requireNonNull(roof, "roof");
-        Objects.requireNonNull(roofStairs, "roofStairs");
-        Objects.requireNonNull(roofSlab, "roofSlab");
-        Objects.requireNonNull(glass, "glass");
-        Objects.requireNonNull(door, "door");
-        Objects.requireNonNull(stairs, "stairs");
-        Objects.requireNonNull(slab, "slab");
-        Objects.requireNonNull(fence, "fence");
+/**
+ * The resolved materials of one house: one block per {@link MaterialSlot} plus
+ * the provenance of each choice ({@code pinned}, {@code tag:<id>} or
+ * {@code fallback}). This is a per-attempt snapshot; the planner reads slots
+ * from here and never knows which style or tag produced them.
+ */
+public final class MaterialPalette {
+    private final Map<MaterialSlot, BlockSpec> bySlot;
+    private final Map<MaterialSlot, String> sources;
+
+    public MaterialPalette(
+            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources) {
+        Objects.requireNonNull(bySlot, "bySlot");
+        Objects.requireNonNull(sources, "sources");
+        Map<MaterialSlot, BlockSpec> blocks = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, String> provenance = new EnumMap<>(MaterialSlot.class);
+        for (MaterialSlot slot : MaterialSlot.values()) {
+            BlockSpec block = bySlot.get(slot);
+            if (block == null) {
+                throw new IllegalArgumentException("no material resolved for slot " + slot);
+            }
+            blocks.put(slot, block);
+            provenance.put(slot, sources.getOrDefault(slot, "unknown"));
+        }
+        this.bySlot = Collections.unmodifiableMap(blocks);
+        this.sources = Collections.unmodifiableMap(provenance);
+    }
+
+    public BlockSpec require(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        return bySlot.get(slot);
+    }
+
+    /** How this slot was chosen; useful in diagnostics and snapshot records. */
+    public String source(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        return sources.get(slot);
+    }
+
+    public Map<MaterialSlot, BlockSpec> blocks() {
+        return bySlot;
+    }
+
+    public BlockSpec foundation() {
+        return require(MaterialSlot.FOUNDATION);
+    }
+
+    public BlockSpec floor() {
+        return require(MaterialSlot.FLOOR);
+    }
+
+    public BlockSpec wall() {
+        return require(MaterialSlot.WALL);
+    }
+
+    public BlockSpec cornerPost() {
+        return require(MaterialSlot.CORNER_POST);
+    }
+
+    public BlockSpec roof() {
+        return require(MaterialSlot.ROOF_SURFACE);
+    }
+
+    public BlockSpec roofStairs() {
+        return require(MaterialSlot.ROOF_STAIRS);
+    }
+
+    public BlockSpec roofSlab() {
+        return require(MaterialSlot.ROOF_SLAB);
+    }
+
+    public BlockSpec glass() {
+        return require(MaterialSlot.GLASS);
+    }
+
+    public BlockSpec door() {
+        return require(MaterialSlot.DOOR);
+    }
+
+    public BlockSpec stairs() {
+        return require(MaterialSlot.STAIRS);
+    }
+
+    public BlockSpec slab() {
+        return require(MaterialSlot.SLAB);
+    }
+
+    public BlockSpec fence() {
+        return require(MaterialSlot.FENCE);
+    }
+
+    public BlockSpec glassPane() {
+        return require(MaterialSlot.GLASS_PANE);
+    }
+
+    public BlockSpec valleyMarker() {
+        return require(MaterialSlot.VALLEY_MARKER);
     }
 }

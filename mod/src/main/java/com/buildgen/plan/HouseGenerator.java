@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -124,7 +125,7 @@ public final class HouseGenerator {
         int builtFloors = ground.effectiveFloors();
         BuildingShell groundShell = ShellBuilder.build(ground);
         DoorPlan groundDoors = DoorPlanner.plan(ground);
-        MaterialPalette palette = context.style().palette();
+        MaterialPalette palette = MaterialResolver.resolve(context.style(), seed);
 
         List<BlockIntent> intents;
         UpperFloorPlan upper = null;

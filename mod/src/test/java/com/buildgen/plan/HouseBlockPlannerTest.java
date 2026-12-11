@@ -13,6 +13,7 @@ import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,7 +34,7 @@ import org.junit.jupiter.api.Test;
  */
 class HouseBlockPlannerTest {
     private static final Orientation NORTH = Orientation.of(Direction.NORTH);
-    private static final MaterialPalette PALETTE = new PlainsStyleProfile().palette();
+    private static final MaterialPalette PALETTE = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
     private static final int FLOOR_Y = 64;
 
     private static List<BlockIntent> singleStorey() {

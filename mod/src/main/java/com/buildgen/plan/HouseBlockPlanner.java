@@ -56,7 +56,6 @@ public final class HouseBlockPlanner {
     /** Deck depth in front of a terrace door; a shallower strip is a sill, not an exit. */
     static final int MIN_TERRACE_DEPTH = 2;
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
-    static final String GABLE_WINDOW_BLOCK = "minecraft:glass_pane";
     /**
      * A widened door is two mirrored leaves in adjacent wall cells. The entry
      * door is usually wide; interior doors only widen when the shared wall run
@@ -115,7 +114,7 @@ public final class HouseBlockPlanner {
         addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
         addWindows(out, shell, doorColumns, passageColumns,
                 stairCells(ground),
-                keys(posts), floorY, storey, floorY, palette.glass(), orientation,
+                keys(posts), floorY, storey, floorY, palette, orientation,
                 ground.rootSeed(), "ground", ground.floor().rooms().size());
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
         addRoofPlan(out, RoofGenerator.generateRectangular(
@@ -336,7 +335,7 @@ public final class HouseBlockPlanner {
                 continue;
             }
             out.add(intent(cell.x(), cover.y() + 1, cell.z(),
-                    BlockSpec.of("minecraft:tripwire"), "roof.lower.eave-string", 0, floorY)
+                    palette.valleyMarker(), "roof.lower.eave-string", 0, floorY)
                     .airOnly());
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
@@ -363,7 +362,7 @@ public final class HouseBlockPlanner {
 
         addWindows(out, groundShell, groundDoorColumns, passageColumns,
                 stairCells(ground), keys(groundPosts), floorY, storey, floorY,
-                palette.glass(), orientation, ground.rootSeed(), "ground",
+                palette, orientation, ground.rootSeed(), "ground",
                 ground.floor().rooms().size());
         // A window is only legal where its rows still face open air once the 1F lower roof
         // is in place: the lower roof climbs to the 2F wall and hides the lower wall
@@ -372,7 +371,7 @@ public final class HouseBlockPlanner {
         addWindows(out, upperShell, upperDoorWalls,
                 roofCoveredWallColumns(upperShell, lowerPlan, upperY + 2),
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
-                palette.glass(), orientation, ground.rootSeed(), "upper",
+                palette, orientation, ground.rootSeed(), "upper",
                 upper.rooms().rooms().size());
         RectInt stairEnvelope = ground.floor().roomById("stair_room")
                 .flatMap(RoomPlan::envelopeBounds).orElse(null);
@@ -596,7 +595,7 @@ public final class HouseBlockPlanner {
                         owner, ROOF_PRIORITY + 1, floorY);
                 cells.put(roof.pos(), roof);
                 placedRoof.put(roof.pos(), roof);
-                BlockSpec string = BlockSpec.with("minecraft:tripwire", Map.of(
+                BlockSpec string = BlockSpec.with(palette.valleyMarker().id(), Map.of(
                         "attached", "false", "disarmed", "false", "powered", "false",
                         "north", "false", "east", "false", "south", "false",
                         "west", "false"));
@@ -622,7 +621,7 @@ public final class HouseBlockPlanner {
                 RoofPlan.GableWindow window = plan.windowAt(fill.column(), y)
                         .orElse(null);
                 BlockSpec state = window != null
-                        ? gableWindowState(window)
+                        ? gableWindowState(window, palette)
                         : fill.cornerPost() ? palette.cornerPost() : palette.wall();
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner, ROOF_PRIORITY, floorY);
@@ -640,7 +639,7 @@ public final class HouseBlockPlanner {
             if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
                 continue;
             }
-            BlockSpec state = BlockSpec.with("minecraft:tripwire", Map.of(
+            BlockSpec state = BlockSpec.with(palette.valleyMarker().id(), Map.of(
                     "attached", "false", "disarmed", "false", "powered", "false",
                     "north", "false", "east", "false", "south", "false",
                     "west", "false"));
@@ -655,13 +654,13 @@ public final class HouseBlockPlanner {
      * a post until a neighbour update. Set the two directions along the gable
      * wall explicitly; the perpendicular directions stay open.
      */
-    private static BlockSpec gableWindowState(RoofPlan.GableWindow window) {
+    private static BlockSpec gableWindowState(RoofPlan.GableWindow window, MaterialPalette palette) {
         Map<String, String> connections = window.wallAxis() == RoofPlan.RidgeAxis.X
                 ? Map.of("north", "true", "south", "true",
                         "east", "false", "west", "false", "waterlogged", "false")
                 : Map.of("east", "true", "west", "true",
                         "north", "false", "south", "false", "waterlogged", "false");
-        return BlockSpec.with(GABLE_WINDOW_BLOCK, connections);
+        return BlockSpec.with(palette.glassPane().id(), connections);
     }
 
     private static BlockSpec roofState(
@@ -1234,7 +1233,7 @@ public final class HouseBlockPlanner {
             int baseFloorY,
             int storey,
             int floorY,
-            BlockSpec glass,
+            MaterialPalette palette,
             Orientation orientation,
             long seed,
             String floorLabel,
@@ -1375,7 +1374,7 @@ public final class HouseBlockPlanner {
                 int z = placement.alongX() ? placement.fixed() : coord;
                 Map<String, String> props = paneConnections(
                         orientation, x, z, windowCells, shell.wallCells(), doorCells);
-                BlockSpec pane = BlockSpec.with("minecraft:glass_pane", props);
+                BlockSpec pane = BlockSpec.with(palette.glassPane().id(), props);
                 for (int y = sill; y < sill + placement.height(); y++) {
                     out.add(intent(x, y, z, pane, "window", OPENING_PRIORITY, floorY));
                 }

@@ -12,6 +12,7 @@ import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.HashSet;
 import java.util.List;
@@ -27,7 +28,7 @@ import org.junit.jupiter.api.Test;
 class CsgShellPlanTest {
     private static final int FLOOR_Y = 64;
     private static final int FORWARD_OFFSET = HouseBlockPlanner.FORWARD_OFFSET;
-    private static final MaterialPalette PALETTE = new PlainsStyleProfile().palette();
+    private static final MaterialPalette PALETTE = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
     private static final Orientation NORTH = Orientation.of(Direction.NORTH);
     private static final long[] SEEDS = {0L, 4L, 12L, 29L};
 

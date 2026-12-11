@@ -9,6 +9,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ import org.junit.jupiter.api.Test;
  * reported, never counted as a pass.
  */
 class HouseBlockPlannerWindowAuditTest {
-    private static final MaterialPalette PALETTE = new PlainsStyleProfile().palette();
+    private static final MaterialPalette PALETTE = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
     private static final int SEEDS = 16;
 
     @Test

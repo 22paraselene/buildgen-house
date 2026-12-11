@@ -56,9 +56,15 @@ final class RoofEaves {
                         ? side.getOpposite()
                         : surface.facing();
                 if (sources.contains(nx, nz)) {
-                    // Another roof already owns that column: this edge is a
-                    // contact, not a free overhang, so no eave is hung here.
-                    continue;
+                    // Two eaves may overlap: the upper one hangs above the lower
+                    // eave row and both layers stay. A contact with a slope is
+                    // not an eave and gets nothing, otherwise every seam would
+                    // grow an extra stair.
+                    RoofPlan.RoofCell below = cells.get(column);
+                    if (below == null || below.role() != RoofPlan.Role.EAVE
+                            || below.y() >= (surface == null ? eaveY : surface.y())) {
+                        continue;
+                    }
                 }
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);

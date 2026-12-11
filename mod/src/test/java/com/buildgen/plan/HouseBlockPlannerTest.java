@@ -1167,8 +1167,12 @@ class HouseBlockPlannerTest {
             String key = column.x() + ":" + cell.y() + ":" + column.z();
             BlockIntent intent = placed.get(key);
             assertNotNull(intent, "missing roof intent at " + key);
+            // A full block is legal only for the deliberate solid seam where
+            // two opposite eaves claim one cell (rule 2); ridge and valley stay
+            // stairs/slabs.
             assertTrue(intent.state().property("half").isPresent()
-                            || intent.state().property("type").isPresent(),
+                            || intent.state().property("type").isPresent()
+                            || cell.role() == RoofPlan.Role.SOLID,
                     "roof cell " + key + " must be a stair or slab, not a full block");
             if (cell.role() == RoofPlan.Role.RIDGE) {
                 ridges++;

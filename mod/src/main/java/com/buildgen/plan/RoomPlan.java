@@ -198,9 +198,10 @@ public record RoomPlan(
     }
 
     /**
-     * Returns a copy with a different clear-cell set. The cube may grow with an
-     * extension but never shrinks to a carved L; corner posts and the ceiling
-     * are the ones written when the room was created, as the design says.
+     * Returns a copy with a different clear-cell set. The projection cube may
+     * grow with an extension but never shrinks to a carved L; the corner posts
+     * and the ceiling follow the cells that exist now, so they stay on the walls
+     * a carve left behind.
      */
     public RoomPlan withCells(CellSet newCells) {
         RectInt clear = newCells.bounds()
@@ -211,7 +212,8 @@ public record RoomPlan(
                 Math.min(envelope.z0(), clear.z0()),
                 Math.max(envelope.z1(), clear.z1()));
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerPostCells, openRoomIds, nextCube, ceilingPlan);
+                cornerCellsOf(newCells), openRoomIds, nextCube,
+                RoomCeilingPlan.of(newCells));
     }
 
     /**

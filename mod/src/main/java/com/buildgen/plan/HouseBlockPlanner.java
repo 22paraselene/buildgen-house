@@ -575,6 +575,22 @@ public final class HouseBlockPlanner {
             }
         }
         out.addAll(cells.values());
+        for (CellSet.Cell cell : plan.tripwires()) {
+            RoofPlan.RoofCell surface = plan.cells().get(
+                    new RoofPlan.Column(cell.x(), cell.z()));
+            if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
+                continue;
+            }
+            // A string above the solid seam: no lighting, but it stops mobs
+            // from spawning on the roof without adding a full block. No hook is
+            // placed and every connection is off, so it never triggers.
+            BlockSpec state = BlockSpec.with("minecraft:tripwire", Map.of(
+                    "attached", "false", "disarmed", "false", "powered", "false",
+                    "north", "false", "east", "false", "south", "false",
+                    "west", "false"));
+            out.add(intent(cell.x(), surface.y() + 1, cell.z(), state,
+                    "roof.line", ROOF_PRIORITY + 4, floorY));
+        }
     }
 
     /**
@@ -596,10 +612,18 @@ public final class HouseBlockPlanner {
         return switch (cell.role()) {
             case SLOPE, EAVE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
                     palette.roofStairs().id(),
-                    orientation.toWorldDirection(cell.facing()), false);
+                    orientation.toWorldDirection(requireFacing(cell)), false);
             case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation);
             case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
+            case SOLID -> palette.roof();
         };
+    }
+
+    private static Direction requireFacing(RoofPlan.RoofCell cell) {
+        if (cell.facing() == null) {
+            throw new IllegalStateException("roof stair without facing: " + cell);
+        }
+        return cell.facing();
     }
 
     private static boolean isRoofStair(RoofPlan.Role role) {

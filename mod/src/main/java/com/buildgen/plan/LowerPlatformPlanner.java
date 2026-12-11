@@ -465,8 +465,9 @@ public final class LowerPlatformPlanner {
         // Merged protrusions are part of the roof skin too: their free edges
         // need the same eave as a body, otherwise the overhang ends flush.
         CellSet eaveSources = footprint.union(overhang);
+        Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
-                cells, underRoofs, eaveCols, wrappedCols);
+                cells, underRoofs, eaveCols, wrappedCols, false, tripwireCols);
         RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : gableTops.entrySet()) {
@@ -479,7 +480,8 @@ public final class LowerPlatformPlanner {
             }
         }
         RoofPlan plan = new RoofPlan(footprint, baseY - 1, List.of(), cells, underRoofs,
-                cellsOf(eaveCols), cellsOf(capCols), fills, List.of());
+                cellsOf(eaveCols), cellsOf(capCols), fills, List.of(),
+                cellsOf(tripwireCols));
         return new RoofGeometry(plan, footprint);
     }
 

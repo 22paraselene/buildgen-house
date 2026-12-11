@@ -5,6 +5,7 @@ import com.buildgen.geom.RectInt;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import net.minecraft.core.Direction;
@@ -31,7 +32,8 @@ public record RoofPlan(
         CellSet eaveCells,
         CellSet flatCovers,
         List<GableFill> gableFills,
-        List<GableWindow> windows) {
+        List<GableWindow> windows,
+        CellSet tripwires) {
 
     public RoofPlan {
         if (wallTopY < -2048) {
@@ -42,6 +44,7 @@ public record RoofPlan(
         underRoofs = Collections.unmodifiableMap(new TreeMap<>(underRoofs));
         gableFills = List.copyOf(gableFills);
         windows = List.copyOf(windows);
+        Objects.requireNonNull(tripwires, "tripwires");
     }
 
     /**
@@ -164,7 +167,9 @@ public record RoofPlan(
         EAVE,
         GABLE_OVERHANG,
         RIDGE_OVERHANG,
-        FLAT_COVER
+        FLAT_COVER,
+        /** Two opposite eaves claim one cell at one row: a full block instead. */
+        SOLID
     }
 
     /** Final surface block for one column. */

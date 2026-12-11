@@ -33,15 +33,15 @@ final class RoofEaves {
             CellSet sources, CellSet walls, CellSet blocked, int eaveY,
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
             Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
-            Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides) {
+            Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides,
+            boolean allowLowerSource, Set<RoofPlan.Column> tripwires) {
         for (CellSet.Cell cell : sources) {
             RoofPlan.RoofCell surface = cells.get(
                     new RoofPlan.Column(cell.x(), cell.z()));
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 int nx = cell.x() + side.getStepX();
                 int nz = cell.z() + side.getStepZ();
-                if (sources.contains(nx, nz) || walls.contains(nx, nz)
-                        || blocked.contains(nx, nz)) {
+                if (walls.contains(nx, nz) || blocked.contains(nx, nz)) {
                     continue;
                 }
                 RoofPlan.Column column = new RoofPlan.Column(nx, nz);
@@ -55,9 +55,29 @@ final class RoofEaves {
                 Direction facing = downslope || surface == null || surface.facing() == null
                         ? side.getOpposite()
                         : surface.facing();
+                if (sources.contains(nx, nz)) {
+                    RoofPlan.RoofCell neighbour = cells.get(column);
+                    if (neighbour == null || !allowLowerSource
+                            || neighbour.y() >= y) {
+                        continue;
+                    }
+                    // The eave runs over a lower roof: both layers stay, the
+                    // lower surface moves to the under layer below.
+                }
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
+                        if (existing.role() == RoofPlan.Role.EAVE
+                                && existing.facing() != null && facing != null
+                                && existing.facing().getOpposite() == facing) {
+                            // Two opposite eaves claim the same cell at the same
+                            // row: the cell becomes one full block and the row
+                            // above carries a string, so the crossing reads as a
+                            // solid seam instead of two fighting stair facings.
+                            cells.put(column, new RoofPlan.RoofCell(
+                                    y, RoofPlan.Role.SOLID, null, null));
+                            tripwires.add(column);
+                        }
                         continue;
                     }
                     eaveCols.add(column);
@@ -115,6 +135,14 @@ final class RoofEaves {
                     continue;
                 }
                 RoofPlan.RoofCell lower = first.y() <= second.y() ? first : second;
+                if (lower.facing() == null) {
+                    // A solid seam has no facing: the corner takes the other
+                    // eave's direction instead of hanging a faceless stair.
+                    lower = first.facing() != null ? first : second;
+                }
+                if (lower.facing() == null) {
+                    continue;
+                }
                 cells.put(corner, new RoofPlan.RoofCell(
                         lower.y(), RoofPlan.Role.EAVE, null, lower.facing()));
                 eaveCols.add(corner);

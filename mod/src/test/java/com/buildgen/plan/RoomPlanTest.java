@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class RoomPlanTest {
     @Test
-    void carveKeepsTheCreationCubePostsAndCeiling() {
+    void carveKeepsTheCubeButMovesPostsAndCeilingWithTheRoom() {
         RectInt envelope = new RectInt(0, 10, 0, 10);
         CellSet cells = CellSet.of(envelope);
         RoomPlan room = new RoomPlan(
@@ -20,11 +20,11 @@ class RoomPlanTest {
         RoomPlan carved = room.withCells(CellSet.of(new RectInt(0, 10, 0, 5)));
 
         assertEquals(new RectInt(0, 10, 0, 5), carved.bounds().orElseThrow());
-        // Design §2.2/§2.4: the projection stays the room's creation cube (a
-        // rectangle, never the carved L), and the corner posts and ceiling are
-        // the ones written at creation. Only a growth extends the cube.
+        // Design §2.4: the projection stays the room's cube, never the carved L.
         assertEquals(envelope, carved.envelopeBounds().orElseThrow());
-        assertEquals(room.ceilingPlan(), carved.ceilingPlan());
-        assertEquals(room.cornerPostCells(), carved.cornerPostCells());
+        // Design §2.2: posts and ceiling sit on the walls that exist now, so a
+        // carve moves them with the room instead of leaving them outside it.
+        assertEquals(RoomPlan.cornerCellsOf(carved.cells()), carved.cornerPostCells());
+        assertEquals(RoomCeilingPlan.of(carved.cells()), carved.ceilingPlan());
     }
 }

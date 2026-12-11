@@ -892,7 +892,7 @@ public final class RoofGenerator {
 
     private static RoofPlan emptyPlan(int wallTopY) {
         return new RoofPlan(CellSet.of(), wallTopY, List.of(), Map.of(), Map.of(),
-                CellSet.of(), CellSet.of(), List.of(), List.of());
+                CellSet.of(), CellSet.of(), List.of(), List.of(), CellSet.of());
     }
 
     /**
@@ -1011,10 +1011,16 @@ public final class RoofGenerator {
         // own cover and are not eave sources.
         CellSet eaveSources = footprint.difference(flatArea);
         Set<RoofPlan.Column> addedEaveCols = new HashSet<>();
+        Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
-                cells, eaveUnder, addedEaveCols, Set.of());
+                cells, eaveUnder, addedEaveCols, Set.of(), true, tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
+        CellSet.Builder tripwireCells = CellSet.builder();
+        for (RoofPlan.Column column : tripwireCols) {
+            tripwireCells.add(new RectInt(column.x(), column.x() + 1,
+                    column.z(), column.z() + 1));
+        }
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,
@@ -1049,7 +1055,8 @@ public final class RoofGenerator {
             underRoofs = mergedUnder;
         }
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
-                eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows);
+                eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
+                tripwireCells.build());
     }
 
     /**
@@ -1840,10 +1847,15 @@ public final class RoofGenerator {
                 // when another piece owns the surface at that column. A wing
                 // face is only closed when it stays under an exposed eave; an
                 // interior column would become a pillar inside the upper roof.
+                // The shared eave pass writes eave cells without a piece owner,
+                // so a null owner counts as an exposed eave too.
                 if (piece.role() != RoofPlan.PieceRole.MAIN) {
+                    RoofPlan.Piece primaryOwner = primary.owner();
                     if (primary.y() <= wallTopY
-                            || !isEaveColumn(primary.owner(), column)
-                            || isGableFaceColumn(primary.owner(), column)) {
+                            || (primaryOwner != null
+                                    && !isEaveColumn(primaryOwner, column))
+                            || (primaryOwner != null
+                                    && isGableFaceColumn(primaryOwner, column))) {
                         continue;
                     }
                     top = Math.min(top, primary.y() - 1);

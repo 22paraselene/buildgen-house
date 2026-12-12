@@ -335,12 +335,9 @@ class RoofGeneratorTest {
                 "the far gable of a relative wing still closes");
         assertTrue(wingPiece.domain().contains(8, 8),
                 "the relative wing must reach into the main rectangle");
-        // Eave priority (2026-12-12): an eave and a roof block on the same cell
-        // resolve to the eave; the wing ridge is kept as the lower layer.
-        assertEquals(RoofPlan.Role.EAVE, plan.cells().get(new RoofPlan.Column(8, 8)).role(),
-                "the eave wins the same-cell conflict");
-        assertEquals(wingPiece, plan.underRoofs().get(new RoofPlan.Column(8, 8)).owner(),
-                "the wing ridge stays as that column's lower layer");
+        assertEquals(wingPiece, plan.cells().get(new RoofPlan.Column(8, 8)).owner(),
+                "the wing plane is higher than the main eave, so it owns the overlap");
+        assertEquals(RoofPlan.Role.RIDGE, plan.cells().get(new RoofPlan.Column(8, 8)).role());
         assertEquals(mainPiece, plan.cells().get(new RoofPlan.Column(6, 7)).owner(),
                 "a lower wing column must yield to the main slope");
         RoofPlan.RoofCell eastRidge = plan.cells().get(new RoofPlan.Column(7, 6));
@@ -627,32 +624,6 @@ class RoofGeneratorTest {
 
 
     }
-
-
-
-
-    @Test
-    void probeBlockWindow() {
-        long seed = 22825514818511939L;
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
-                new GenerationContext("house_chimney", "residential", "plains", seed,
-                        new GridPos(874, -61, 1182), Direction.NORTH, new PlainsStyleProfile()));
-        for (int z = -7; z <= -3; z++) {
-            for (int x = 4; x <= 12; x++) {
-                StringBuilder line = new StringBuilder("CELL " + x + "," + z + " :");
-                for (BlockIntent intent : assembly.plan().localIntents()) {
-                    if (intent.pos().right() == x && intent.pos().forward() == z
-                            && intent.pos().y() >= 4 && intent.pos().y() <= 9) {
-                        line.append(" y").append(intent.pos().y()).append("=")
-                                .append(intent.owner()).append(":")
-                                .append(intent.state().id());
-                    }
-                }
-                System.out.println(line);
-            }
-        }
-    }
-
 
 
 }

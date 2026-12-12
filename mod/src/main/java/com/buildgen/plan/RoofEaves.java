@@ -36,7 +36,7 @@ final class RoofEaves {
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
             Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
             Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides,
-            Set<RoofPlan.Column> tripwires, boolean eaveWinsOnSameRow) {
+            Set<RoofPlan.Column> tripwires) {
         for (CellSet.Cell cell : sources) {
             RoofPlan.RoofCell surface = cells.get(
                     new RoofPlan.Column(cell.x(), cell.z()));
@@ -66,29 +66,14 @@ final class RoofEaves {
                     // contact along the eave side gets nothing, otherwise every
                     // seam would grow an extra stair.
                     RoofPlan.RoofCell below = cells.get(column);
-                    if (below == null) {
+                    if (below == null || below.y() >= y) {
                         continue;
                     }
                     boolean lowerEave = below.role() == RoofPlan.Role.EAVE;
-                    // Eave priority on the main roof: a gable-end eave may take
-                    // a same-row roof cell. Every other contact keeps the old
-                    // "eave must be above the roof block" rule, also for the
-                    // lower roof (which passes eaveWinsOnSameRow=false).
-                    // Eave priority is a cell-level rule: any eave beats a roof
-                    // block that wants the same cell, gable end or not.
-                    boolean sameRow = eaveWinsOnSameRow && below.y() == y;
-                    if (!eaveWinsOnSameRow) {
-                        if (below.y() >= y) {
-                            continue;
-                        }
-                    } else {
-                        if (below.y() > y) {
-                            continue;
-                        }
-                        if (below.y() == y && !sameRow) {
-                            continue;
-                        }
-                    }
+                    // A slope-derived eave may run onto a lower roof surface;
+                    // the design allows it, so it is never dropped. The eave of
+                    // one roof running onto another roof's pitch is still an eave,
+                    // not a separate decorative board.
                     if (!lowerEave && !gableEnd) {
                         continue;
                     }
@@ -109,13 +94,8 @@ final class RoofEaves {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
                         if (existing.role() != RoofPlan.Role.EAVE) {
-                            if (!eaveWinsOnSameRow) {
-                                continue;
-                            }
                             // Eave priority: when a roof block and an eave want
-                            // the same cell, the eave's block wins; the roof block
-                            // is kept as the lower layer of that column.
-                            underRoofs.putIfAbsent(column, existing);
+                            // the same cell, the eave's block wins.
                             cells.put(column, new RoofPlan.RoofCell(
                                     y, RoofPlan.Role.EAVE, null, facing));
                             eaveCols.add(column);

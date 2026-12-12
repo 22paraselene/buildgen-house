@@ -1014,7 +1014,7 @@ public final class RoofGenerator {
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
-                cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols, true);
+                cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         replaceRidgeAtEaveCrossings(cells);
         markValleyConflicts(cells, eaveUnder, tripwireCols);
@@ -1075,7 +1075,6 @@ public final class RoofGenerator {
         markValleyConflictsInLayer(under, tripwires);
     }
 
-
     private static void markValleyConflictsInLayer(
             Map<RoofPlan.Column, RoofPlan.RoofCell> layer,
             Set<RoofPlan.Column> tripwires) {
@@ -1104,12 +1103,18 @@ public final class RoofGenerator {
                     rising++;
                 }
             }
-            // Reuse the roof valley test for every role, eaves included: an eave
-            // sitting in a symmetric or three-way rising pocket is that pocket's
-            // valley bottom and becomes a full block + safety string, exactly
-            // like a slope cell. The old eave-only single-direction test left the
-            // eave a stair while the roof next to it was already a full block.
-            boolean valley = oppositeValley || rising >= 3;
+            boolean valley = cell.role() != RoofPlan.Role.EAVE
+                    && (oppositeValley || rising >= 3);
+            if (!valley && cell.role() == RoofPlan.Role.EAVE
+                    && cell.facing() != null
+                    && risingTowards(layer, column, cell.facing())
+                    && layer.containsKey(new RoofPlan.Column(
+                            column.x() - cell.facing().getStepX(),
+                            column.z() - cell.facing().getStepZ()))) {
+                // The eave is wedged between the rising slope it faces and
+                // another surface behind it: a real eave/roof valley.
+                valley = true;
+            }
             if (valley) {
                 hits.add(column);
             }

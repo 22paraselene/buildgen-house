@@ -10,10 +10,8 @@ import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 

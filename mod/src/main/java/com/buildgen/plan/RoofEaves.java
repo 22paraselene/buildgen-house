@@ -71,9 +71,10 @@ final class RoofEaves {
                     // lower (a visual step). Further drops are internal roof
                     // junctions: adding a rake there leaves a floating strip
                     // over the lower slope, which is the reported gable eave bug.
+                    // Design: a gable-end rake may run onto a lower roof surface
+                    // (design doc, roof rules). It is not limited to a one-row drop.
                     boolean gableEnd = surface != null && surface.owner() != null
-                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side)
-                            && below.y() == y - 1;
+                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
                     if (!lowerEave && !gableEnd) {
                         continue;
                     }

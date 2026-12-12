@@ -173,6 +173,23 @@
   - `STOREY_1/STOREY_2` 的 offset 语义：0 = 整层范围；非 0 = 相对该层顶行的单行（便于“顶行先占、其余整层”写法）。
   - 烟囱材质按用户指定：`CHIMNEY_BRICK` 圆石、`CHIMNEY_FLOOR` 石头、`CHIMNEY_STAIRS` 圆石楼梯、新增 `CHIMNEY_SLAB` 圆石台阶（封口与 glyph 半砖默认）；重新构建部署 `454,537B`，SHA256 `cec3c1f8…`（备份 `.bak-v18d-20261212-1547`）。
 
+## 本批（t924）：构件顺序与开口规则 + 楼梯镜像 + 2F 窗台
+
+- 要改什么：
+  - 构件分两阶段：`HouseComponent.Phase`（BEFORE_OPENINGS/AFTER_OPENINGS）；烟囱在开口之前、窗台在开口之后。方块编排顺序改为“屋顶/天花板 → 烟囱 → 地门/窗 → 窗台”。
+  - 烟囱落位新增规则：禁止入户门外侧同一面；与所有门/已放置窗保持 1 格以上间距（Chebyshev ≥2）；上层房间门在烟囱占位环之外重新选墙，无墙可选时删掉整根烟囱（门优先）。20 种子实测 16/20 保留烟囱。
+  - 楼梯朝向镜像：烟囱过渡楼梯与窗台端头楼梯的 facing 取反（方块状态与“看到的”方向相反）。
+  - 窗台：只在 2F 生成；位置改为窗户下面一格；端头台阶朝向镜像。
+  - 测试：`ChimneyTest` 改为集成装配（seed 3 保留烟囱）+ 开口间距断言；`WindowSillTest` 改为 2F-only、下移一行、端头/中段断言。
+- 影响面：`HouseBlockPlanner` 编排、`ChimneyComponent`、`WindowSillComponent`、`HouseComponent/Components`；默认 house 无构件，方块集合不变（intent 顺序变化）。
+- 状态：已完成（2026-12-12 16:43）
+- 结果：
+  - 编排顺序：屋顶/天花板 → 烟囱（BEFORE_OPENINGS）→ 地门/窗 → 2F 窗台（AFTER_OPENINGS）；默认 `house` 方块集合不变，仅 intent 顺序变化。
+  - 烟囱：禁止入户面；与门/已放置窗 Chebyshev ≥2；上层房间门在占位环外重选，无墙时删除整根烟囱（门优先）。20 种子实测 16/20 保留烟囱。
+  - 楼梯镜像已修（烟囱过渡 + 窗台端头）；窗台只在 2F、位于窗下一格。
+  - 测试：`ChimneyTest` 4 条（集成 seed 3：穿 2F 地板/屋顶、梅花、开口间距）、`WindowSillTest` 3 条（2F-only、下移一行、端头/中段）；全量套件仅预存在 T1/T3。
+  - `GENERATOR_VERSION` 19；部署 `mods/buildgen-1.0.0.jar` 457,714B，SHA256 `b93b14e8…`（备份 `.bak-v18f-20261212-1643`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

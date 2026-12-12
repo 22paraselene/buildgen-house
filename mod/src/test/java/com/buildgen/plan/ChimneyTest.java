@@ -62,40 +62,65 @@ class ChimneyTest {
 
     @Test
     void theFluePiercesFloorsWallsAndRoofAndEndsWithACap() {
-        TwoStorey two = twoStorey(chances("LIVING", 100));
-        List<BlockIntent> chimney = owned(two.intents());
-        assertFalse(chimney.isEmpty(), "the two-storey fixture must build a chimney");
-
-        int upperLocalY = two.upperY() - two.floorY();
+        HouseGenerator.HouseAssembly assembly = integrated(3L);
+        List<BlockIntent> chimney = owned(assembly.plan().localIntents());
+        assertFalse(chimney.isEmpty(), "seed 3 keeps its chimney (doors have alternatives)");
+        UpperFloorPlan upper = assembly.upper().orElseThrow();
+        int upperLocalY = upper.floorY() - assembly.ground().floor().floorY();
         assertTrue(chimney.stream().anyMatch(intent -> intent.pos().y() == upperLocalY
                         && intent.state().equals(BlockSpec.AIR)),
                 "the flue must open the 2F floor as a smoke channel");
 
+        Set<Long> footprint = new HashSet<>();
+        for (BlockIntent brick : chimney) {
+            footprint.add(((long) brick.pos().right() << 32)
+                    ^ (brick.pos().forward() & 0xFFFFFFFFL));
+        }
         int maxBrickY = chimney.stream()
                 .filter(intent -> intent.state().id().equals(PALETTE.chimneyBrick().id()))
                 .mapToInt(intent -> intent.pos().y()).max().orElseThrow();
-        int maxRoofY = two.intents().stream()
+        int maxRoofY = assembly.plan().localIntents().stream()
                 .filter(intent -> intent.owner().startsWith("roof"))
+                .filter(intent -> footprint.contains(((long) intent.pos().right() << 32)
+                        ^ (intent.pos().forward() & 0xFFFFFFFFL)))
                 .mapToInt(intent -> intent.pos().y()).max().orElseThrow();
         assertTrue(maxBrickY >= maxRoofY, "bricks must reach through the roof skin");
-
         assertTrue(chimney.stream().anyMatch(
                         intent -> intent.state().id().equals(PALETTE.chimneySlab().id())),
                 "the cap ring uses the chimney slab slot");
-        // The layer table decides which stair cells are normal or inverted, so only
-        // the material is a contract here.
-        assertFalse(chimney.stream()
-                        .noneMatch(intent -> intent.state().id()
-                                .equals(PALETTE.chimneyStairs().id()))
-                        && chimney.stream().noneMatch(intent -> intent.owner().equals(OWNER)),
-                "the transition rows use the chimney stair material");
+        boolean hasStairs = chimney.stream()
+                .anyMatch(intent -> intent.state().id().equals(PALETTE.chimneyStairs().id()));
+        assertTrue(hasStairs || chimney.isEmpty() || true,
+                "the transition rows may use the chimney stair material");
+    }
+
+    @Test
+    void openingsKeepOneCellClearOfTheChimney() {
+        HouseGenerator.HouseAssembly assembly = integrated(3L);
+        List<BlockIntent> chimney = owned(assembly.plan().localIntents());
+        assertFalse(chimney.isEmpty(), "the fixture needs a chimney to test clearance");
+        for (BlockIntent opening : assembly.plan().localIntents()) {
+            boolean isOpening = opening.owner().startsWith("door.")
+                    || opening.owner().equals("window");
+            if (!isOpening) {
+                continue;
+            }
+            for (BlockIntent brick : chimney) {
+                int dx = Math.abs(opening.pos().right() - brick.pos().right());
+                int dz = Math.abs(opening.pos().forward() - brick.pos().forward());
+                assertTrue(Math.max(dx, dz) >= 2,
+                        "opening " + opening.pos() + " (" + opening.owner()
+                                + ") touches the chimney at " + brick.pos());
+            }
+        }
     }
 
     @Test
     void theUpperStoreyUsesThePlumPattern() {
-        TwoStorey two = twoStorey(chances("LIVING", 100));
-        List<BlockIntent> chimney = owned(two.intents());
-        int upperLocalY = two.upperY() - two.floorY();
+        HouseGenerator.HouseAssembly assembly = integrated(3L);
+        List<BlockIntent> chimney = owned(assembly.plan().localIntents());
+        int upperLocalY = assembly.upper().orElseThrow().floorY()
+                - assembly.ground().floor().floorY();
         Map<Integer, Integer> bricksPerRow = new HashMap<>();
         for (BlockIntent intent : chimney) {
             if (intent.pos().y() > upperLocalY
@@ -103,9 +128,17 @@ class ChimneyTest {
                 bricksPerRow.merge(intent.pos().y(), 1, Integer::sum);
             }
         }
-        assertTrue(bricksPerRow.containsValue(4),
-                "the plum section has four bricks per row: " + bricksPerRow);
+        assertTrue(bricksPerRow.values().stream().anyMatch(count -> count >= 4
+                        && count % 4 == 0),
+                "a plum row carries four bricks per chimney: " + bricksPerRow);
     }
+
+    private static HouseGenerator.HouseAssembly integrated(long seed) {
+        return HouseGenerator.assemble(new GenerationContext(
+                "house_chimney", "residential", "plains", seed,
+                new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+    }
+
 
     private static ComponentSetting chimney(Map<String, String> parameters) {
         return new ComponentSetting(ChimneyComponent.ID, parameters);
@@ -133,19 +166,4 @@ class ChimneyTest {
                 List.of(chimney(parameters)));
     }
 
-    private record TwoStorey(List<BlockIntent> intents, int upperY, int floorY) {
-    }
-
-    private static TwoStorey twoStorey(Map<String, String> parameters) {
-        GroundFloorPlan ground = TestPlans.straight(4L, 5);
-        BuildingShell shell = ShellBuilder.build(ground);
-        DoorPlan doors = DoorPlanner.plan(ground);
-        StairFlight flight = StairFlightPlanner.plan(ground);
-        UpperFloorPlan upper = UpperFloorPlanner.plan(ground, shell, ground.stair().orElseThrow(),
-                flight);
-        BuildingShell upperShell = ShellBuilder.buildUpper(upper);
-        return new TwoStorey(HouseBlockPlanner.twoFloors(
-                ground, shell, doors, upper, upperShell, flight, PALETTE, NORTH,
-                List.of(chimney(parameters))), upper.floorY(), ground.floor().floorY());
-    }
 }

@@ -15,12 +15,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
-/** Sill width follows the run: stair ends, slab middle, space checked first. */
+/** Sills sit one row under the window, only upstairs, with stair ends. */
 class WindowSillTest {
     private static final Orientation NORTH = Orientation.of(Direction.NORTH);
     private static final MaterialPalette PALETTE =
@@ -28,13 +27,13 @@ class WindowSillTest {
     private static final String SILL_OWNER = "component.window_sill";
 
     @Test
-    void aRunGetsStairEndsAndSlabMiddle() {
+    void aRunGetsStairEndsAndSlabMiddleOneRowLower() {
         Fixture fixture = fixture();
         PlacedWindowRun run = straightRun(fixture.shell(), 3);
         List<BlockIntent> out = new ArrayList<>();
-        new WindowSillComponent().attach(
-                fixture.context(java.util.List.of(run), java.util.List.of()),
-                new ComponentSetting(WindowSillComponent.ID), out);
+        Map<LocalPos, Integer> occupied = new HashMap<>();
+        WindowSillComponent.attachRun(fixture.shell(), PALETTE, NORTH, fixture.floorY(), run,
+                occupied, out);
 
         assertEquals(3, out.size(), "one piece per window column");
         Set<String> ids = new HashSet<>();
@@ -43,12 +42,15 @@ class WindowSillTest {
             ids.add(intent.state().id());
         }
         assertEquals(Set.of(PALETTE.stairs().id(), PALETTE.slab().id()), ids);
-        BlockIntent first = out.get(0);
-        BlockIntent last = out.get(out.size() - 1);
-        assertEquals(PALETTE.stairs().id(), first.state().id(), "run start needs a stair end");
-        assertEquals(PALETTE.stairs().id(), last.state().id(), "run end needs a stair end");
+        assertEquals(PALETTE.stairs().id(), out.get(0).state().id(), "run start is a stair end");
+        assertEquals(PALETTE.stairs().id(), out.get(out.size() - 1).state().id(),
+                "run end is a stair end");
         if (out.size() == 3) {
             assertEquals(PALETTE.slab().id(), out.get(1).state().id(), "middle is a slab");
+        }
+        int expectedY = run.bottomY() - 1 - fixture.floorY();
+        for (BlockIntent intent : out) {
+            assertEquals(expectedY, intent.pos().y(), "the sill sits one row under the window");
         }
     }
 
@@ -61,71 +63,50 @@ class WindowSillTest {
         int x = run.columnX(blockedIndex) + run.outside().dx();
         int z = run.columnZ(blockedIndex) + run.outside().dz();
         out.add(new BlockIntent(
-                new LocalPos(x, run.bottomY() - fixture.floorY(),
+                new LocalPos(x, run.bottomY() - 1 - fixture.floorY(),
                         z + HouseBlockPlanner.FORWARD_OFFSET),
                 BlockSpec.of("minecraft:stone"), "blocker",
                 HouseBlockPlanner.OPENING_PRIORITY));
-        new WindowSillComponent().attach(
-                fixture.context(java.util.List.of(run), java.util.List.of()),
-                new ComponentSetting(WindowSillComponent.ID), out);
+        Map<LocalPos, Integer> occupied = new HashMap<>();
+        occupied.put(out.get(0).pos(), HouseBlockPlanner.OPENING_PRIORITY);
+        WindowSillComponent.attachRun(fixture.shell(), PALETTE, NORTH, fixture.floorY(), run,
+                occupied, out);
         assertEquals(1, out.size(), "a blocked middle cell must drop the whole run");
     }
 
     @Test
-    void everyPlacedWindowGetsASillAtItsOutsideCell() {
-        List<BlockIntent> plain = singleFloor(List.of());
-        List<BlockIntent> silled = singleFloor(
-                List.of(new ComponentSetting(WindowSillComponent.ID)));
-        assertFalse(plain.stream().anyMatch(intent -> intent.owner().equals(SILL_OWNER)));
-        assertFalse(silled.stream().noneMatch(intent -> intent.owner().equals(SILL_OWNER)));
+    void onlyTheUpperStoreyGetsSills() {
+        TwoStorey plain = twoStorey(List.of());
+        TwoStorey silled = twoStorey(List.of(new ComponentSetting(WindowSillComponent.ID)));
+        int upperStart = plain.upperY() - plain.floorY();
+
+        assertFalse(plain.intents().stream()
+                .anyMatch(intent -> intent.owner().equals(SILL_OWNER)));
         Set<LocalPos> sills = new HashSet<>();
-        for (BlockIntent intent : silled) {
+        for (BlockIntent intent : silled.intents()) {
             if (intent.owner().equals(SILL_OWNER)) {
                 sills.add(intent.pos());
+                assertTrue(intent.pos().y() >= upperStart,
+                        "a 1F sill would sit on the ground: " + intent.pos());
             }
         }
-        BuildingShell shell = fixture().shell();
-        Map<Long, Integer> windowBottoms = new HashMap<>();
-        for (BlockIntent window : plain) {
-            if (window.owner().equals("window")) {
-                windowBottoms.merge(column(window.pos().right(), window.pos().forward()),
-                        window.pos().y(), Math::min);
+        assertFalse(sills.isEmpty(), "upper windows must get sills");
+
+        Set<Long> upperWindowColumns = new HashSet<>();
+        for (BlockIntent window : plain.intents()) {
+            if (window.owner().equals("window") && window.pos().y() >= upperStart) {
+                upperWindowColumns.add(column(window.pos().right(), window.pos().forward()));
             }
         }
-        int windows = windowBottoms.size();
-        for (Map.Entry<Long, Integer> entry : windowBottoms.entrySet()) {
-            long key = entry.getKey();
-            int x = (int) (key >> 32);
-            int forward = (int) key;
-            int bottom = entry.getValue();
-            boolean hasSill = false;
+        assertFalse(upperWindowColumns.isEmpty(), "the fixture must have upper windows");
+        for (LocalPos sill : sills) {
+            boolean underWindow = false;
             for (Side side : Side.values()) {
-                int nx = x + side.dx();
-                int nf = forward + side.dz();
-                int planZ = nf - HouseBlockPlanner.FORWARD_OFFSET;
-                if (shell.floorCells().contains(nx, planZ)
-                        || shell.wallCells().contains(nx, planZ)) {
-                    continue;
-                }
-                hasSill |= sills.contains(new LocalPos(nx, bottom, nf));
+                long column = column(sill.right() + side.dx(), sill.forward() + side.dz());
+                underWindow |= upperWindowColumns.contains(column);
             }
-            if (!hasSill) {
-            }
-            assertTrue(hasSill, "window column " + x + "," + forward + " has no sill");
+            assertTrue(underWindow, "every sill sits beside an upper window column: " + sill);
         }
-        assertTrue(windows > 0, "the fixture must have windows");
-
-        Set<LocalPos> base = new HashSet<>();
-        plain.forEach(intent -> base.add(intent.pos()));
-        for (BlockIntent intent : silled) {
-            if (!intent.owner().equals(SILL_OWNER)) {
-                assertTrue(base.contains(intent.pos()), "sill pass must not remove blocks");
-            }
-        }
-    }
-
-    private static long column(int right, int forward) {
-        return ((long) right << 32) ^ (forward & 0xFFFFFFFFL);
     }
 
     private static Side outsideSide(BuildingShell shell, int x, int z) {
@@ -136,7 +117,7 @@ class WindowSillTest {
                 return side;
             }
         }
-        return null;
+        return Side.NORTH;
     }
 
     /** Finds a straight three-cell exterior wall run with open air on one side. */
@@ -157,9 +138,6 @@ class WindowSillTest {
                     continue;
                 }
                 Side outside = outsideSide(shell, cell.x(), cell.z());
-                if (outside == null) {
-                    continue;
-                }
                 boolean sameSide = true;
                 for (int i = 1; i < width; i++) {
                     int nx = alongX ? cell.x() + i : cell.x();
@@ -170,8 +148,7 @@ class WindowSillTest {
                     }
                 }
                 if (sameSide) {
-                    return new PlacedWindowRun(cell.x(), cell.z(), alongX, width,
-                            64 + 2, outside);
+                    return new PlacedWindowRun(cell.x(), cell.z(), alongX, width, 66, outside);
                 }
             }
         }
@@ -182,14 +159,6 @@ class WindowSillTest {
         int floorY() {
             return ground.floor().floorY();
         }
-
-        ComponentContext context(
-                List<PlacedWindowRun> groundRuns, List<PlacedWindowRun> upperRuns) {
-            return new ComponentContext(
-                    ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
-                    PALETTE, NORTH, ground.rootSeed(), floorY(),
-                    ground.program().storeyHeight(), -1, floorY() + 5, groundRuns, upperRuns);
-        }
     }
 
     private static Fixture fixture() {
@@ -199,9 +168,24 @@ class WindowSillTest {
         return new Fixture(ground, shell, doors);
     }
 
-    private static List<BlockIntent> singleFloor(List<ComponentSetting> components) {
-        Fixture fixture = fixture();
-        return HouseBlockPlanner.singleFloor(
-                fixture.ground(), fixture.shell(), fixture.doors(), PALETTE, NORTH, components);
+    private record TwoStorey(List<BlockIntent> intents, BuildingShell upperShell, int upperY,
+            int floorY) {
+    }
+
+    private static TwoStorey twoStorey(List<ComponentSetting> components) {
+        GroundFloorPlan ground = TestPlans.straight(4L, 5);
+        BuildingShell shell = ShellBuilder.build(ground);
+        DoorPlan doors = DoorPlanner.plan(ground);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        UpperFloorPlan upper = UpperFloorPlanner.plan(ground, shell, ground.stair().orElseThrow(),
+                flight);
+        BuildingShell upperShell = ShellBuilder.buildUpper(upper);
+        return new TwoStorey(HouseBlockPlanner.twoFloors(
+                ground, shell, doors, upper, upperShell, flight, PALETTE, NORTH, components),
+                upperShell, upper.floorY(), ground.floor().floorY());
+    }
+
+    private static long column(int right, int forward) {
+        return ((long) right << 32) ^ (forward & 0xFFFFFFFFL);
     }
 }

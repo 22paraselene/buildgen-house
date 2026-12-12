@@ -24,24 +24,31 @@ public final class WindowSillComponent implements HouseComponent {
     }
 
     @Override
+    public Phase phase() {
+        return Phase.AFTER_OPENINGS;
+    }
+
+    @Override
     public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
         Map<LocalPos, Integer> occupied = new HashMap<>();
         for (BlockIntent intent : out) {
             occupied.merge(intent.pos(), intent.priority(), Math::max);
         }
-        for (PlacedWindowRun run : context.groundWindowRuns()) {
-            attachRun(context, context.groundShell(), run, occupied, out);
-        }
-        if (context.twoStorey()) {
+        // A 1F sill would sit on the ground beside the wall, so only the upper
+        // storey gets sills; the 1F faces stay clean.
+        if (context.twoStorey() && context.upperShell().isPresent()) {
             for (PlacedWindowRun run : context.upperWindowRuns()) {
-                attachRun(context, context.upperShell().orElseThrow(), run, occupied, out);
+                attachRun(context.upperShell().orElseThrow(), context.materials(),
+                        context.orientation(), context.floorY(), run, occupied, out);
             }
         }
     }
 
-    private static void attachRun(
-            ComponentContext context,
+    static void attachRun(
             BuildingShell shell,
+            com.buildgen.style.MaterialPalette materials,
+            Orientation orientation,
+            int floorY,
             PlacedWindowRun run,
             Map<LocalPos, Integer> occupied,
             List<BlockIntent> out) {
@@ -53,7 +60,8 @@ public final class WindowSillComponent implements HouseComponent {
             if (shell.wallCells().contains(x, z)) {
                 return;
             }
-            LocalPos pos = new LocalPos(x, run.bottomY() - context.floorY(),
+            // A sill sits one row below the window bottom, like a real sill course.
+            LocalPos pos = new LocalPos(x, run.bottomY() - 1 - floorY,
                     z + HouseBlockPlanner.FORWARD_OFFSET);
             Integer priority = occupied.get(pos);
             if (priority != null && priority >= HouseBlockPlanner.OPENING_PRIORITY) {
@@ -61,12 +69,15 @@ public final class WindowSillComponent implements HouseComponent {
             }
             targets.add(pos);
         }
-        Direction outward = context.orientation().toWorldDirection(directionOf(outside));
+        // Glyph-style arrows read as the viewer sees the stair; the block state
+        // facing points the opposite way, so mirror it for the end stairs.
+        Direction outward = orientation
+                .toWorldDirection(directionOf(outside).getOpposite());
         for (int i = 0; i < targets.size(); i++) {
             boolean end = i == 0 || i == targets.size() - 1;
             BlockSpec state = end
-                    ? BlockSpec.stair(context.materials().stairs().id(), outward, false)
-                    : BlockSpec.slab(context.materials().slab().id(), false);
+                    ? BlockSpec.stair(materials.stairs().id(), outward, false)
+                    : BlockSpec.slab(materials.slab().id(), false);
             out.add(new BlockIntent(targets.get(i), state, "component.window_sill",
                     HouseBlockPlanner.OPENING_PRIORITY));
         }

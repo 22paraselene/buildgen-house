@@ -68,12 +68,20 @@
           "offset": 4
         },
         {
+          "anchor": "FLOOR",
+          "grid": [
+            "◀#▶",
+            "#~#",
+            "###"
+          ],
+          "offset": 5
+        },
+        {
           "anchor": "CEILING_1",
           "grid": [
-            ".###.",
-            ".#~#.",
-            ".###.",
-            "#...#"
+            ".#.",
+            "#~#",
+            ".#."
           ],
           "offset": 0
         },
@@ -167,7 +175,7 @@
           "anchor": "FLOOR",
           "grid": [
             "###",
-            "#C#",
+            "#~#",
             "~~~"
           ],
           "offset": 2
@@ -191,22 +199,22 @@
           "offset": 4
         },
         {
-          "anchor": "CEILING_1",
+          "anchor": "FLOOR",
           "grid": [
             "###",
             "#~#",
             "###"
           ],
-          "offset": 0
+          "offset": 5
         },
         {
-          "anchor": "STOREY_2",
+          "anchor": "CEILING_1",
           "grid": [
-            "◀#▶",
+             "◀#▶",
             "#~#",
             ".#."
           ],
-          "offset": -1
+          "offset": 0
         },
         {
           "anchor": "STOREY_2",

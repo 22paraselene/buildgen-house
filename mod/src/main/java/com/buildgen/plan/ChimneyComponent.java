@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.seed.SeedResolver;
+import com.buildgen.geom.CellSet;
 import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialSlot;
 import java.util.ArrayList;
@@ -116,6 +117,9 @@ public final class ChimneyComponent implements HouseComponent {
         int floorY = context.floorY();
         var shell = context.groundShell();
         int ceiling1 = context.twoStorey() ? context.upperY() : context.roofY();
+        if (!keepsClearOfOpenings(context, placement, variant, existing)) {
+            return false;
+        }
         for (ComponentProfile.SectionSpec section : variant.sections()) {
             List<Integer> rows = anchoredRows(section, context, floorY, ceiling1);
             if (rows.isEmpty()) {
@@ -172,6 +176,71 @@ public final class ChimneyComponent implements HouseComponent {
             return !shell.structuralCells().contains(cell[0], cell[1]);
         }
         return placement.room().cells().contains(cell[0], cell[1]);
+    }
+
+    /**
+     * Two rules for openings: the chimney never sits on the entry facade, and no
+     * door or already-placed window may be within one cell of it. Openings that
+     * are placed later (ground doors/windows) keep this distance through the
+     * planner's component ring; doors already in the plan are checked here.
+     */
+    private static boolean keepsClearOfOpenings(
+            ComponentContext context,
+            Placement placement,
+            ComponentProfile.WidthProfile variant,
+            Map<LocalPos, BlockIntent> existing) {
+        GridPos entry = context.doors().entryWallCell();
+        Side entryOutside = outsideSide(context.groundShell(), entry.x(), entry.z());
+        if (entryOutside == placement.outside()) {
+            return false;
+        }
+        Set<Long> footprint = new HashSet<>();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            for (int depth = 0; depth < section.grid().size(); depth++) {
+                String row = section.grid().get(depth);
+                for (int column = 0; column < row.length(); column++) {
+                    int t = column - (row.length() - 1) / 2;
+                    int[] cell = cell(placement, depth, t);
+                    footprint.add(columnKey(cell[0], cell[1]));
+                }
+            }
+        }
+        for (CellSet.Cell door : context.doors().doorWallCells()) {
+            if (tooClose(footprint, door.x(), door.z())) {
+                return false;
+            }
+        }
+        for (CellSet.Cell head : context.doors().doorHeadCells()) {
+            if (tooClose(footprint, head.x(), head.z())) {
+                return false;
+            }
+        }
+        for (BlockIntent intent : existing.values()) {
+            if (!intent.owner().startsWith("door.") && !intent.owner().equals("window")) {
+                continue;
+            }
+            int x = intent.pos().right();
+            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            if (tooClose(footprint, x, z)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean tooClose(Set<Long> footprint, int x, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (footprint.contains(columnKey(x + dx, z + dz))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static long columnKey(int x, int z) {
+        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
     }
 
     private static void place(
@@ -301,8 +370,10 @@ public final class ChimneyComponent implements HouseComponent {
                     case WEST -> placement.tangent().opposite();
                     default -> placement.outside();
                 };
+                // Glyph arrows are read as the viewer sees the stair; the block
+                // state facing points the opposite way, so mirror it here.
                 Direction facing = context.orientation()
-                        .toWorldDirection(directionOf(planSide));
+                        .toWorldDirection(directionOf(planSide).getOpposite());
                 out.add(new BlockIntent(pos,
                         BlockSpec.stair(context.materials().require(action.slot()).id(),
                                 facing, action.top()),

@@ -38,13 +38,16 @@ public final class HouseComponents {
         return Optional.ofNullable(BY_ID.get(id));
     }
 
-    /** Applies every configured component in config order. */
+    /** Applies every configured component of one phase in config order. */
     public static void applyAll(
-            ComponentContext context, List<ComponentSetting> settings, List<BlockIntent> out) {
+            ComponentContext context, List<ComponentSetting> settings, List<BlockIntent> out,
+            HouseComponent.Phase phase) {
         for (ComponentSetting setting : settings) {
             HouseComponent component = find(setting.id()).orElseThrow(
                     () -> new IllegalArgumentException("unknown house component: " + setting.id()));
-            component.attach(context, setting, out);
+            if (component.phase() == phase) {
+                component.attach(context, setting, out);
+            }
         }
     }
 }

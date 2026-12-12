@@ -614,10 +614,27 @@ class RoofGeneratorTest {
                 "perpendicular eave layers at an interleaved face render as a second parallel strip");
         RoofPlan.Column crossing = new RoofPlan.Column(-2, 5);
         RoofPlan.RoofCell top = plan.cells().get(crossing);
-        assertNotNull(top, "the cap eave stays at the interleaved face");
-        assertEquals(RoofPlan.Role.EAVE, top.role());
+        assertNotNull(top, "the crossing at the interleaved face stays planned");
+        assertEquals(RoofPlan.Role.SOLID, top.role(),
+                "two crossing eave lines meet in a valley bottom and become a full block");
+        assertTrue(plan.tripwires().contains(-2, 5),
+                "the full block gets the safety string above it");
         assertNull(plan.underRoofs().get(crossing),
                 "the perpendicular lower eave under the cap is dropped");
+
+        int eaveOverSlope = 0;
+        for (var entry : plan.cells().entrySet()) {
+            RoofPlan.RoofCell cell = entry.getValue();
+            RoofPlan.RoofCell under = plan.underRoofs().get(entry.getKey());
+            if (cell.role() == RoofPlan.Role.EAVE && under != null
+                    && under.role() != RoofPlan.Role.EAVE) {
+                eaveOverSlope++;
+            }
+        }
+        assertEquals(0, eaveOverSlope,
+                "an eave replaces the other roof's slope instead of leaving it below");
+
     }
+
 
 }

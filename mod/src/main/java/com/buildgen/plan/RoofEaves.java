@@ -57,6 +57,8 @@ final class RoofEaves {
                 Direction facing = downslope || surface == null || surface.facing() == null
                         ? side.getOpposite()
                         : surface.facing();
+                boolean gableEnd = surface != null && surface.owner() != null
+                        && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
                 if (sources.contains(nx, nz)) {
                     // Over an occupied column only two cases keep the eave:
                     // two eaves overlapping (upper hangs above lower eave), and
@@ -72,10 +74,6 @@ final class RoofEaves {
                     // the design allows it, so it is never dropped. The eave of
                     // one roof running onto another roof's pitch is still an eave,
                     // not a separate decorative board.
-                    // Design: the slope-derived eave at a gable end may run onto a
-                    // lower roof surface; it is a roof eave, not a barge board.
-                    boolean gableEnd = surface != null && surface.owner() != null
-                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
                     if (!lowerEave && !gableEnd) {
                         continue;
                     }
@@ -95,6 +93,17 @@ final class RoofEaves {
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
+                        if (gableEnd
+                                && existing.role() != RoofPlan.Role.EAVE) {
+                            // The cap eave on the same row as another roof's
+                            // slope replaces that slope surface: the eave is the
+                            // outline of this piece, the slope belongs to the
+                            // interleaved roof below it.
+                            cells.put(column, new RoofPlan.RoofCell(
+                                    y, RoofPlan.Role.EAVE, null, facing));
+                            eaveCols.add(column);
+                            continue;
+                        }
                         if (existing.role() == RoofPlan.Role.EAVE
                                 && existing.facing() != null && facing != null
                                 && existing.facing().getOpposite() == facing) {

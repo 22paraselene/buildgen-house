@@ -1018,35 +1018,12 @@ public final class RoofGenerator {
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         replaceRidgeAtEaveCrossings(cells);
         markValleyConflicts(cells, eaveUnder, tripwireCols);
-        CellSet.Builder tripwireCells = CellSet.builder();
-        for (RoofPlan.Column column : tripwireCols) {
-            tripwireCells.add(new RectInt(column.x(), column.x() + 1,
-                    column.z(), column.z() + 1));
-        }
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,
                     column.z(), column.z() + 1));
         }
         CellSet footprintWithEaves = footprint.union(eaveFootprint.build());
-
-        CellSet.Builder eaveBuilder = CellSet.builder();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
-            RoofPlan.Column column = entry.getKey();
-            RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.role() == RoofPlan.Role.EAVE) {
-                eaveBuilder.add(new RectInt(column.x(), column.x() + 1,
-                        column.z(), column.z() + 1));
-            }
-        }
-
-        // Windows belong on the projected wall plane, not on the structural
-        // solid: the solid also contains floor overhangs and posts, so a window
-        // started there stands one cell outside the real wall.
-        CellSet wallPlane = gableWalls != null ? gableWalls : core;
-        List<RoofPlan.GableFill> gableFills = gableFills(cells, wallTopY, pieces);
-        List<RoofPlan.GableWindow> windows = gableWindows(
-                wallPlane, cells, pieces, baseY, rootSeed);
         Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs =
                 underRoofs(footprintWithEaves, cells, pieces, wallTopY, atticHoles);
         if (!eaveUnder.isEmpty()) {
@@ -1056,7 +1033,28 @@ public final class RoofGenerator {
             }
             underRoofs = mergedUnder;
         }
-        underRoofs = dropPerpendicularEaveLayers(cells, underRoofs);
+        underRoofs = dropPerpendicularEaveLayers(cells, underRoofs, tripwireCols);
+        CellSet.Builder tripwireCells = CellSet.builder();
+        for (RoofPlan.Column column : tripwireCols) {
+            tripwireCells.add(new RectInt(column.x(), column.x() + 1,
+                    column.z(), column.z() + 1));
+        }
+        CellSet.Builder eaveBuilder = CellSet.builder();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : cells.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            RoofPlan.RoofCell cell = entry.getValue();
+            if (cell.role() == RoofPlan.Role.EAVE) {
+                eaveBuilder.add(new RectInt(column.x(), column.x() + 1,
+                        column.z(), column.z() + 1));
+            }
+        }
+        // Windows belong on the projected wall plane, not on the structural
+        // solid: the solid also contains floor overhangs and posts, so a window
+        // started there stands one cell outside the real wall.
+        CellSet wallPlane = gableWalls != null ? gableWalls : core;
+        List<RoofPlan.GableFill> gableFills = gableFills(cells, wallTopY, pieces);
+        List<RoofPlan.GableWindow> windows = gableWindows(
+                wallPlane, cells, pieces, baseY, rootSeed);
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
@@ -1168,8 +1166,7 @@ public final class RoofGenerator {
                 column.x() + side.getStepX(), column.z() + side.getStepZ()));
         return neighbour != null
                 && (neighbour.role() == RoofPlan.Role.SLOPE
-                        || neighbour.role() == RoofPlan.Role.VALLEY
-                        || neighbour.role() == RoofPlan.Role.EAVE)
+                        || neighbour.role() == RoofPlan.Role.VALLEY)
                 && neighbour.facing() == side
                 && neighbour.y() == layer.get(column).y() + 1;
     }
@@ -1201,17 +1198,30 @@ public final class RoofGenerator {
      */
     private static Map<RoofPlan.Column, RoofPlan.RoofCell> dropPerpendicularEaveLayers(
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs) {
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
+            Set<RoofPlan.Column> tripwires) {
         Map<RoofPlan.Column, RoofPlan.RoofCell> kept = new TreeMap<>();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : underRoofs.entrySet()) {
             RoofPlan.RoofCell top = cells.get(entry.getKey());
             RoofPlan.RoofCell under = entry.getValue();
-            if (top != null && top.role() == RoofPlan.Role.EAVE
-                    && under.role() == RoofPlan.Role.EAVE
-                    && top.facing() != null && under.facing() != null
-                    && top.facing() != under.facing()
-                    && top.facing().getOpposite() != under.facing()) {
-                continue;
+            if (top != null && top.role() == RoofPlan.Role.EAVE) {
+                if (under.role() != RoofPlan.Role.EAVE) {
+                    // An eave replaces the other roof's slope/valley/ridge block
+                    // at its column; keeping the lower layer would render that
+                    // slope as a second protruding step under the eave.
+                    continue;
+                }
+                if (top.facing() != null && under.facing() != null
+                        && top.facing() != under.facing()
+                        && top.facing().getOpposite() != under.facing()) {
+                    // Two eave lines crossing at a valley bottom: the upper stair
+                    // becomes a full block, and the row above gets the safety
+                    // string, exactly like the same-cell opposite-eave rule.
+                    cells.put(entry.getKey(), new RoofPlan.RoofCell(
+                            top.y(), RoofPlan.Role.SOLID, null, null));
+                    tripwires.add(entry.getKey());
+                    continue;
+                }
             }
             kept.put(entry.getKey(), under);
         }

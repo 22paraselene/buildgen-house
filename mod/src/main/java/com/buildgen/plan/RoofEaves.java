@@ -79,6 +79,16 @@ final class RoofEaves {
                     if (!lowerEave && !gableEnd) {
                         continue;
                     }
+                    if (gableEnd) {
+                        // Rule B (user, 2026-12-12): the eave follows the slope it
+                        // lies over, not the piece that owns the gable end. Its
+                        // row is one below that surface and it faces that
+                        // surface's pitch, so it reads as that roof's eave.
+                        y = below.y() - 1;
+                        facing = below.facing() != null
+                                ? below.facing()
+                                : side.getOpposite();
+                    }
                 }
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);

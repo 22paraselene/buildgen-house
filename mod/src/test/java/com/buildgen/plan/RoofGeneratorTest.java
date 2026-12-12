@@ -555,4 +555,31 @@ class RoofGeneratorTest {
                 rect(x0, x1, z0, z1), CellSet.of(), java.util.Set.of());
     }
 
+
+    @Test
+    void eaveOverALowerRoofFollowsThatSlope() {
+        long seed = -6610158539804817L;
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                new GenerationContext("house_chimney", "residential", "plains", seed,
+                        new GridPos(581, -61, 842), Direction.NORTH, new PlainsStyleProfile()));
+        int floorY = assembly.ground().floor().floorY();
+        int roofY = floorY + assembly.ground().program().storeyHeight();
+        RoofPlan plan = RoofGenerator.generateRectangular(
+                assembly.ground().floor().rooms(),
+                com.buildgen.csg.CsgBuilding.of(assembly.ground().floor()).solidXZ(),
+                com.buildgen.geom.CellSet.of(), roofY - 1, seed, null,
+                assembly.groundShell().wallCells());
+
+        RoofPlan.Column column = new RoofPlan.Column(-2, 4);
+        RoofPlan.RoofCell top = plan.cells().get(column);
+        RoofPlan.RoofCell under = plan.underRoofs().get(column);
+        assertNotNull(top, "the lower wing remains the surface at this column");
+        assertEquals(72, top.y(), "the wing surface row stays the top layer");
+        assertNotNull(under, "the eave over that slope must be recorded");
+        assertEquals(RoofPlan.Role.EAVE, under.role());
+        assertEquals(71, under.y(), "the eave is one row under the slope it lies over");
+        assertEquals(Direction.NORTH, under.facing(), "it faces the lower slope's pitch, not the main gable");
+        assertTrue(top.y() != 75, "the old parallel eave above the slope must be gone");
+    }
+
 }

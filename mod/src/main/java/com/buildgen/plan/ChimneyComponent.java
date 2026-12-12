@@ -330,16 +330,32 @@ public final class ChimneyComponent implements HouseComponent {
                 }
             }
             case STOREY_1 -> {
-                for (int y = floorY + 1 + section.offset(); y < ceiling1; y++) {
-                    rows.add(y);
+                if (section.offset() == 0) {
+                    for (int y = floorY + 1; y < ceiling1; y++) {
+                        rows.add(y);
+                    }
+                } else {
+                    int y = ceiling1 - 1 + section.offset();
+                    if (y > floorY && y < ceiling1) {
+                        rows.add(y);
+                    }
                 }
             }
             case CEILING_1 -> rows.add(ceiling1);
             case STOREY_2 -> {
                 if (context.twoStorey()) {
-                    for (int y = context.upperY() + 1 + section.offset();
-                            y < context.roofY(); y++) {
-                        rows.add(y);
+                    if (section.offset() == 0) {
+                        for (int y = context.upperY() + 1; y < context.roofY(); y++) {
+                            rows.add(y);
+                        }
+                    } else {
+                        // A non-zero offset addresses one row relative to the top
+                        // clear row of this storey, so a "top row" section can be
+                        // listed before the full-storey section and claim it.
+                        int y = context.roofY() - 1 + section.offset();
+                        if (y > context.upperY() && y < context.roofY()) {
+                            rows.add(y);
+                        }
                     }
                 }
             }

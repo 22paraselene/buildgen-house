@@ -169,6 +169,8 @@
   - `.gitignore` 的 `config/` 误伤 `com/buildgen/config/` 已修复为 `/config/`，config 包源码首次纳入 git。
   - 测试：`ChimneyTest` 4 条、`ConfigLoaderTest` 新增方块状态/符号解析 2 条；全量套件仅预存在 T1/T3；`build -x test` 通过。
   - 部署：`mods/buildgen-1.0.0.jar` 454,481B，SHA256 `de467339…`（备份 `.bak-v18c-20261212-1334`）。
+  - 用户自行设计的 `chimney.json`（13 段 5 宽 / 14 段 3 宽，含 FLOOR+1..+4 过渡、STOREY_2 -1 顶行、ROOF_PLUS 1..4 封口）曾写进 `mod/build/resources/...`（构建产物，非源码），已被构建覆盖；2026-12-12 从 VS Code 本地历史（`.../Code/User/History/-2c87e1b6/SJ4s.json`）恢复进 `mod/src/main/resources/...`，并按材质要求把 `L`/glyph `SLAB` 指向新增 `CHIMNEY_SLAB`（圆石台阶）。源码路径才是配置真源，`mod/build/**` 每次构建会重生成。
+  - `STOREY_1/STOREY_2` 的 offset 语义：0 = 整层范围；非 0 = 相对该层顶行的单行（便于“顶行先占、其余整层”写法）。
   - 烟囱材质按用户指定：`CHIMNEY_BRICK` 圆石、`CHIMNEY_FLOOR` 石头、`CHIMNEY_STAIRS` 圆石楼梯、新增 `CHIMNEY_SLAB` 圆石台阶（封口与 glyph 半砖默认）；重新构建部署 `454,537B`，SHA256 `cec3c1f8…`（备份 `.bak-v18d-20261212-1547`）。
 
 ## 最近收口（一行一条，细节查 git 历史）

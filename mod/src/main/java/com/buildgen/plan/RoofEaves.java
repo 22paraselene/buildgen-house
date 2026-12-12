@@ -74,7 +74,9 @@ final class RoofEaves {
                     // a same-row roof cell. Every other contact keeps the old
                     // "eave must be above the roof block" rule, also for the
                     // lower roof (which passes eaveWinsOnSameRow=false).
-                    boolean sameRow = eaveWinsOnSameRow && below.y() == y && gableEnd;
+                    // Eave priority is a cell-level rule: any eave beats a roof
+                    // block that wants the same cell, gable end or not.
+                    boolean sameRow = eaveWinsOnSameRow && below.y() == y;
                     if (!eaveWinsOnSameRow) {
                         if (below.y() >= y) {
                             continue;

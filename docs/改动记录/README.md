@@ -216,6 +216,15 @@
 - 验证：`RoofGeneratorTest`/`LowerPlatformPlannerTest`/`T06WallEaveTest`/`TopRoofCoverageTest` 全绿；全量仅预存在 T1/T3。
 - `GENERATOR_VERSION 27`；`mods/buildgen-1.0.0.jar` 458,416B，SHA256 `2319cdb9…`（备份 `.bak-v26-20261212-2056`）。
 
+## 本批（t932）：撤回谷底行延伸，泛化同格檐优先
+
+- 用户反馈 v27：大量红框新错误、黄框旧错误仍在，只有“屋檐谷底换整块”真修好。
+- 红框根因：`mergeSolidValleyRows` 把谷底 `SOLID` 向同一行相邻檐延伸，正常檐台阶被整条改成整块（断纹）。**已删除该延伸**，规则2 只换谷底那一格。
+- 错误2（黄框之一）：同格檐优先此前只对山墙端生效。现改为**任意檐对同格屋顶方块都优先**（主屋顶），原屋顶块保留为该列下层；下层屋顶仍不启用。
+- 用户种子 `22825514818511939` 复核统计：檐压非檐层 **98 列**、谷底 `SOLID` **22** 个、tripwire **24** 个。
+- 验证：`RoofGeneratorTest`/`LowerPlatformPlannerTest`/`T06WallEaveTest`/`TopRoofCoverageTest` 全绿；全量仅预存在 T1/T3。
+- `GENERATOR_VERSION 28`；`mods/buildgen-1.0.0.jar` 458,057B，SHA256 `1ed98ae3…`（备份 `.bak-v27-20261212-2111`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

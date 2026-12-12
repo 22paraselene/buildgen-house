@@ -1034,7 +1034,6 @@ public final class RoofGenerator {
             underRoofs = mergedUnder;
         }
         underRoofs = dropPerpendicularEaveLayers(cells, underRoofs, tripwireCols);
-        mergeSolidValleyRows(cells, tripwireCols);
         CellSet.Builder tripwireCells = CellSet.builder();
         for (RoofPlan.Column column : tripwireCols) {
             tripwireCells.add(new RectInt(column.x(), column.x() + 1,
@@ -1076,43 +1075,6 @@ public final class RoofGenerator {
         markValleyConflictsInLayer(under, tripwires);
     }
 
-
-    /**
-     * The valley floor continues into the eave row that closes it: an eave
-     * stair touching a full valley block on the same row becomes a full block
-     * too, otherwise the roof behind is solid while the eave in front is still a
-     * stair (the same valley, two different blocks).
-     */
-    private static void mergeSolidValleyRows(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> layer, Set<RoofPlan.Column> tripwires) {
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (RoofPlan.Column column : new ArrayList<>(layer.keySet())) {
-                RoofPlan.RoofCell cell = layer.get(column);
-                if (cell == null || cell.role() != RoofPlan.Role.EAVE) {
-                    continue;
-                }
-                boolean touchesSolid = false;
-                for (Direction side : Direction.Plane.HORIZONTAL) {
-                    RoofPlan.RoofCell neighbour = layer.get(new RoofPlan.Column(
-                            column.x() + side.getStepX(),
-                            column.z() + side.getStepZ()));
-                    if (neighbour != null && neighbour.role() == RoofPlan.Role.SOLID
-                            && neighbour.y() == cell.y()) {
-                        touchesSolid = true;
-                        break;
-                    }
-                }
-                if (touchesSolid) {
-                    layer.put(column, new RoofPlan.RoofCell(
-                            cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
-                    tripwires.add(column);
-                    changed = true;
-                }
-            }
-        }
-    }
 
     private static void markValleyConflictsInLayer(
             Map<RoofPlan.Column, RoofPlan.RoofCell> layer,
@@ -1158,7 +1120,6 @@ public final class RoofGenerator {
                     cell.y(), RoofPlan.Role.SOLID, cell.owner(), null));
             tripwires.add(column);
         }
-        mergeSolidValleyRows(layer, tripwires);
     }
 
     /** Two perpendicular neighbours are eaves on the same row as this cell. */

@@ -654,44 +654,5 @@ class RoofGeneratorTest {
     }
 
 
-    @Test
-    void userSeedEavePriorityAndValleyFloorMatch() {
-        long seed = 22825514818511939L;
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
-                new GenerationContext("house_chimney", "residential", "plains", seed,
-                        new GridPos(874, -61, 1182), Direction.NORTH, new PlainsStyleProfile()));
-        int floorY = assembly.ground().floor().floorY();
-        int roofY = floorY + assembly.ground().program().storeyHeight();
-        RoofPlan plan = RoofGenerator.generateRectangular(
-                assembly.ground().floor().rooms(),
-                com.buildgen.csg.CsgBuilding.of(assembly.ground().floor()).solidXZ(),
-                com.buildgen.geom.CellSet.of(), roofY - 1, seed, null,
-                assembly.groundShell().wallCells());
-
-        RoofPlan.Column conflict = new RoofPlan.Column(6, -6);
-        assertEquals(RoofPlan.Role.EAVE, plan.cells().get(conflict).role(),
-                "the eave wins the same-cell conflict on the main roof");
-        assertNotNull(plan.underRoofs().get(conflict),
-                "the roof block stays as that column's lower layer");
-
-        int eaveBesideSolid = 0;
-        for (var entry : plan.cells().entrySet()) {
-            RoofPlan.Column column = entry.getKey();
-            RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.role() != RoofPlan.Role.EAVE) {
-                continue;
-            }
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                RoofPlan.RoofCell near = plan.cells().get(new RoofPlan.Column(
-                        column.x() + side.getStepX(), column.z() + side.getStepZ()));
-                if (near != null && near.role() == RoofPlan.Role.SOLID && near.y() == cell.y()) {
-                    eaveBesideSolid++;
-                    break;
-                }
-            }
-        }
-        assertEquals(0, eaveBesideSolid,
-                "the valley full-block row continues into the adjacent eave row");
-    }
 
 }

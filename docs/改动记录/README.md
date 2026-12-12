@@ -199,7 +199,8 @@
 - 测试：`ChimneyTest` 5 条、`RoofGeneratorTest`/`T06WallEaveTest`/`TopRoofCoverageTest`/`WindowSillTest` 全绿；全量套件仅预存在 T1/T3。
 - 跨屋面坡面檐改为口径 B 后回归通过；`GENERATOR_VERSION 22`；部署 `mods/buildgen-1.0.0.jar` 457,717B，SHA256 `0da74623…`（备份 `.bak-v21-20261212-1845`）。
 - 命名清理：代码注释/文档中的“博风/barge/rake”统一改为“坡面檐/屋檐”，避免继续把坡面衍生檐误当成独立装饰板。
-- 本次最终部署：`GENERATOR_VERSION 23`，`mods/buildgen-1.0.0.jar` 457,717B，SHA256 `b01d4b95…`（备份 `.bak-v22-20261212-1859`）。代码只动 `RoofEaves` 的山墙端分支与对应测试，未重写其他部分。
+- 交错面修复（种子 `22825514818511939`，原点 874,-61,1182）：独立屋顶/主屋顶附属屋顶交错处，上层檐与下层檐垂直交叉时，下层檐会渲染成“第二条平行楼梯条”。规则：**叠檐只允许同坡线（同向/反向）；垂直交叉的下层檐删除、上层保留**。新增 `RoofGeneratorTest.interleavedRoofFaceKeepsOnlySameLineEaveLayers`（该种子 `(-2,5)` 的下层檐必须移除）。
+- 最终部署：`GENERATOR_VERSION 24`，`mods/buildgen-1.0.0.jar` 457,989B，SHA256 `70811ea7…`（备份 `.bak-v23-20261212-1927`）。代码只动 `RoofEaves` 山墙端分支与 `RoofGenerator` 的叠檐清理，未重写其他部分。
 
 ## 最近收口（一行一条，细节查 git 历史）
 

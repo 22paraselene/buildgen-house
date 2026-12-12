@@ -1056,6 +1056,7 @@ public final class RoofGenerator {
             }
             underRoofs = mergedUnder;
         }
+        underRoofs = dropPerpendicularEaveLayers(cells, underRoofs);
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
@@ -1192,6 +1193,31 @@ public final class RoofGenerator {
      * row and its facing. Only a crossing (an eave one row above and
      * perpendicular to the ridge) is replaced, so no ridge grows decoration.
      */
+    /**
+     * Two eaves may stack only when they belong to the same slope line (same or
+     * opposite facing). A perpendicular lower eave under a higher one is the
+     * crossing artefact at an interleaved roof face: it renders as a second
+     * parallel stair strip under the cap. Drop that lower layer.
+     */
+    private static Map<RoofPlan.Column, RoofPlan.RoofCell> dropPerpendicularEaveLayers(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> kept = new TreeMap<>();
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : underRoofs.entrySet()) {
+            RoofPlan.RoofCell top = cells.get(entry.getKey());
+            RoofPlan.RoofCell under = entry.getValue();
+            if (top != null && top.role() == RoofPlan.Role.EAVE
+                    && under.role() == RoofPlan.Role.EAVE
+                    && top.facing() != null && under.facing() != null
+                    && top.facing() != under.facing()
+                    && top.facing().getOpposite() != under.facing()) {
+                continue;
+            }
+            kept.put(entry.getKey(), under);
+        }
+        return kept;
+    }
+
     private static void replaceRidgeAtEaveCrossings(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
         for (RoofPlan.Column column : new ArrayList<>(cells.keySet())) {

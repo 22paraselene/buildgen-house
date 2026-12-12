@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
@@ -578,6 +579,45 @@ class RoofGeneratorTest {
         assertEquals(75, top.y(), "the cap stays on the gable's own slope row");
         assertEquals(Direction.SOUTH, top.facing(),
                 "the cap faces the gable's pitch, not the lower roof's");
+    }
+
+
+    @Test
+    void interleavedRoofFaceKeepsOnlySameLineEaveLayers() {
+        long seed = 22825514818511939L;
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                new GenerationContext("house_chimney", "residential", "plains", seed,
+                        new GridPos(874, -61, 1182), Direction.NORTH, new PlainsStyleProfile()));
+        int floorY = assembly.ground().floor().floorY();
+        int roofY = floorY + assembly.ground().program().storeyHeight();
+        RoofPlan plan = RoofGenerator.generateRectangular(
+                assembly.ground().floor().rooms(),
+                com.buildgen.csg.CsgBuilding.of(assembly.ground().floor()).solidXZ(),
+                com.buildgen.geom.CellSet.of(), roofY - 1, seed, null,
+                assembly.groundShell().wallCells());
+
+        int perpendicularStacks = 0;
+        for (var entry : plan.cells().entrySet()) {
+            RoofPlan.RoofCell top = entry.getValue();
+            RoofPlan.RoofCell under = plan.underRoofs().get(entry.getKey());
+            if (top.role() != RoofPlan.Role.EAVE || under == null
+                    || under.role() != RoofPlan.Role.EAVE
+                    || top.facing() == null || under.facing() == null) {
+                continue;
+            }
+            if (top.facing() != under.facing()
+                    && top.facing().getOpposite() != under.facing()) {
+                perpendicularStacks++;
+            }
+        }
+        assertEquals(0, perpendicularStacks,
+                "perpendicular eave layers at an interleaved face render as a second parallel strip");
+        RoofPlan.Column crossing = new RoofPlan.Column(-2, 5);
+        RoofPlan.RoofCell top = plan.cells().get(crossing);
+        assertNotNull(top, "the cap eave stays at the interleaved face");
+        assertEquals(RoofPlan.Role.EAVE, top.role());
+        assertNull(plan.underRoofs().get(crossing),
+                "the perpendicular lower eave under the cap is dropped");
     }
 
 }

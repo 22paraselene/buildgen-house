@@ -1,38 +1,218 @@
 {
   "id": "chimney",
-  "baseWidths": [
-    5,
-    3
-  ],
-  "baseHeight": 3,
-  "grids": {
-    "base": [
-      "#####",
-      "##.##",
-      "#.C.#",
-      "#...#"
-    ],
-    "flue": [
-      "###",
-      "#.#",
-      "###"
-    ],
-    "plum": [
-      ".#.",
-      "#.#",
-      ".#."
-    ],
-    "cap": [
-      "LLL",
-      "L.L",
-      "LLL"
-    ]
-  },
   "tokens": {
     "#": "CHIMNEY_BRICK",
-    "L": "ROOF_SLAB",
     "S": "CHIMNEY_FLOOR",
+    "H": "HAY",
     "C": "CAMPFIRE",
-    "H": "HAY"
-  }
+    "L": "ROOF_SLAB",
+    "~": "AIR",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "CHIMNEY_STAIRS",
+    "SLAB": "ROOF_SLAB"
+  },
+  "widths": [
+    {
+      "width": 5,
+      "sections": [
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            ".....",
+            ".....",
+            "SSHSS",
+            "SSSSS"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "#####",
+            "##.##",
+            "#.C.#",
+            "#...#"
+          ],
+          "offset": 1
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "#####",
+            "##.##",
+            "#...#",
+            "#...#"
+          ],
+          "offset": 2
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "#####",
+            "##.##",
+            "#...#",
+            "#...#"
+          ],
+          "offset": 3
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "▷###◁",
+            "▷#~#◁",
+            "▷###◁",
+            "△△△△△"
+          ],
+          "offset": 4
+        },
+        {
+          "anchor": "CEILING_1",
+          "grid": [
+            ".###.",
+            ".#~#.",
+            ".###.",
+            "....."
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "STOREY_2",
+          "grid": [
+            ".#.",
+            "#~#",
+            ".#."
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "CEILING_2",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "ROOF",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "ROOF_PLUS",
+          "grid": [
+            "LLL",
+            "L.L",
+            "LLL"
+          ],
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "...",
+            "...",
+            "SHS",
+            "SSS"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "###",
+            "#~#",
+            "#C#",
+            "#.#"
+          ],
+          "offset": 1
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "###",
+            "#~#",
+            "###",
+            "###"
+          ],
+          "offset": 2
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "###",
+            "#~#",
+            "###",
+            "###"
+          ],
+          "offset": 3
+        },
+        {
+          "anchor": "FLOOR",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 4
+        },
+        {
+          "anchor": "CEILING_1",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "STOREY_2",
+          "grid": [
+            ".#.",
+            "#~#",
+            ".#."
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "CEILING_2",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "ROOF",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchor": "ROOF_PLUS",
+          "grid": [
+            "LLL",
+            "L.L",
+            "LLL"
+          ],
+          "offset": 1
+        }
+      ]
+    }
+  ]
 }

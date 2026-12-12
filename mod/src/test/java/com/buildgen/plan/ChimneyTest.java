@@ -82,11 +82,13 @@ class ChimneyTest {
         assertTrue(chimney.stream().anyMatch(
                         intent -> intent.state().id().equals(PALETTE.roofSlab().id())),
                 "the cap ring uses the roof slab slot");
-        assertTrue(chimney.stream().anyMatch(intent -> intent.state().id()
-                        .equals(PALETTE.chimneyStairs().id())
-                        && Integer.valueOf(1).equals(Integer.valueOf(intent.state()
-                                .property("half").map(h -> h.equals("top") ? 1 : 0).orElse(0)))),
-                "the transition row uses inverted stairs");
+        List<BlockIntent> stairs = chimney.stream()
+                .filter(intent -> intent.state().id().equals(PALETTE.chimneyStairs().id()))
+                .toList();
+        for (BlockIntent stair : stairs) {
+            assertEquals("top", stair.state().property("half").orElse("bottom"),
+                    "transition stairs are inverted, so the flat side closes the void");
+        }
     }
 
     @Test

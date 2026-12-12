@@ -151,6 +151,25 @@
   - 测试：`ChimneyTest` 4 条 + `ConfigLoaderTest` 房间概率 3 条；`plan.* + csg.* + preview.* + config.* + style.* + command.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。
   - 部署：`mods/buildgen-1.0.0.jar` 446,094B，SHA256 `e4a945f6…`（`GENERATOR_VERSION` 仍 18；备份 `.bak-v18b-20261212-1210`）。
 
+## 本批（t923）：构件层表 v2 + 方向符号 + 方块状态 + gitignore 修复
+
+- 要改什么：
+  - `ComponentProfile` v2：`widths` 按宽度分别配置；每个 section 用 `anchor`+`offset`+`grid`；token 两类空位（`NONE` 占位不写、`AIR` 写空气）；优先级=段列表顺序（先列先占）。
+  - 内置方向符号：`▲▼▶◀` 正放楼梯、`△▽▷◁` 倒置楼梯（按构件局部坐标，▲=朝外，▼=朝里，▶/◀=沿墙）；`▁/▔` 下/上半砖；`glyphSlots` 指定默认楼梯/半砖材质；tokens 也支持 `STAIR:EAST:TOP:SLOT` / `SLAB:TOP:SLOT`。
+  - 材料 `fixed` 模式支持 `properties` 方块状态（plains 可加状态）。
+  - 修复 `.gitignore` 的 `config/` 误伤源码包 `com/buildgen/config/`（改为 `/config/`）；`config` 包源码首次进入 git。
+  - chimney.json 改为新 schema（宽度 5/3 各自一套段表，过渡行用倒置楼梯符号）。
+  - 测试：`ConfigLoaderTest` 增方块状态与符号解析断言；`ChimneyTest` 保持全绿。
+- 影响面：`config/`、`plan/ChimneyComponent`、`style/MaterialSlot`、资源 JSON；默认 `house` 输出不变。
+- 状态：已完成（2026-12-12 13:34）
+- 结果：
+  - 层表 v2 可用：`widths` 分宽度、`anchor`+`offset` 定位、`NONE`/`AIR` 两类空位、段顺序即优先级；chimney.json 已按新 schema 重写（5/3 宽各自段表、过渡行倒置楼梯符号）。
+  - 方向符号：`▲▼▶◀`/`△▽▷◁` 楼梯、`▁▔` 半砖，按构件局部坐标（▲=朝外、▼=朝里、▶◀=沿墙）映射到实际朝向；`glyphSlots` 指定默认材质；tokens 支持 `STAIR:EAST:TOP:SLOT`、`SLAB:TOP:SLOT`。
+  - 材料 `fixed` 模式支持 `properties` 方块状态。
+  - `.gitignore` 的 `config/` 误伤 `com/buildgen/config/` 已修复为 `/config/`，config 包源码首次纳入 git。
+  - 测试：`ChimneyTest` 4 条、`ConfigLoaderTest` 新增方块状态/符号解析 2 条；全量套件仅预存在 T1/T3；`build -x test` 通过。
+  - 部署：`mods/buildgen-1.0.0.jar` 454,481B，SHA256 `de467339…`（备份 `.bak-v18c-20261212-1334`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

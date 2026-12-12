@@ -15,7 +15,7 @@ mod/.gradle/
 mods/
 logs/
 mod/logs/
-config/
+/config/
 defaultconfigs/
 datapacks/
 downloads/

@@ -115,7 +115,7 @@
   - `HouseGenerator` 从 `BuildingConfig.components` 映射成 `ComponentSetting` 传入方块层；默认 `house.json` 的 `components: []`，所以样板输出与之前逐字节一致。
   - 测试：新增 `WindowSillTest`（无构件无窗台 / 有构件每列都有 / 2F 也有 / 不删方块）、`ConfigLoaderTest` 增已注册构件可配置断言；`plan.* + csg.* + preview.* + config.* + style.*` 除预存在 T1/T3 外全绿；`build -x test` 通过（jar 422,593B，未部署，默认配置无可见变化）。
   - 新文档：`docs/配置说明-结构材料内容.md`（三类文件字段、模式、校验规则、加构件的步骤）。
-  - 注（2026-12-12）：窗台的完整规格（宽度自适应、端点/延长段、空间检查）见 `docs/构件设计-窗台与烟囱.md`；当前 `WindowSillComponent` 只是接缝探针，待按设计重做。
+  - 窗台已按规格重做（2026-12-12 设计定稿后）：`PlacedWindowRun` 记录窗列/宽度/窗底行/朝外方向；`WindowSillComponent` 宽度跟随窗宽、端头用台阶、中段用半砖，放置前整排检查外侧格（墙或更高优先级块 → 整排放弃），不删已有方块。`WindowSillTest` 覆盖宽度、端头/中段、整排退化与上窗台。全量受影响套件回归仅预存在 T1/T3。
 
 ## 本批（t921）：命令对齐建筑配置分类
 

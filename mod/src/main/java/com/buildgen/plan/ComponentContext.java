@@ -24,8 +24,8 @@ public record ComponentContext(
         int storey,
         int upperY,
         int roofY,
-        List<PlacedWindow> groundWindows,
-        List<PlacedWindow> upperWindows) {
+        List<PlacedWindowRun> groundWindowRuns,
+        List<PlacedWindowRun> upperWindowRuns) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -36,8 +36,8 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(flight, "flight");
         java.util.Objects.requireNonNull(materials, "materials");
         java.util.Objects.requireNonNull(orientation, "orientation");
-        groundWindows = List.copyOf(groundWindows);
-        upperWindows = List.copyOf(upperWindows);
+        groundWindowRuns = List.copyOf(groundWindowRuns);
+        upperWindowRuns = List.copyOf(upperWindowRuns);
     }
 
     public boolean twoStorey() {

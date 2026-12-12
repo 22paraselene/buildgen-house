@@ -114,7 +114,7 @@ public final class HouseBlockPlanner {
                 doors.doorHeadCells().union(wideDoorCells(wide)));
 
         List<BlockIntent> out = new ArrayList<>();
-        List<PlacedWindow> windows = new ArrayList<>();
+        List<PlacedWindowRun> windows = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
@@ -190,8 +190,8 @@ public final class HouseBlockPlanner {
         int roofY = levels.roofBaseY();
 
         List<BlockIntent> out = new ArrayList<>();
-        List<PlacedWindow> groundWindows = new ArrayList<>();
-        List<PlacedWindow> upperWindows = new ArrayList<>();
+        List<PlacedWindowRun> groundWindows = new ArrayList<>();
+        List<PlacedWindowRun> upperWindows = new ArrayList<>();
 
         Set<Long> passageColumns = passageColumns(groundDoors);
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
@@ -1277,7 +1277,7 @@ public final class HouseBlockPlanner {
             long seed,
             String floorLabel,
             int roomCount,
-            List<PlacedWindow> windowSink) {
+            List<PlacedWindowRun> windowSink) {
         CellSet guard = stairGuardCells.isEmpty()
                 ? stairGuardCells
                 : ShellBuilder.dilate(stairGuardCells);
@@ -1408,11 +1408,25 @@ public final class HouseBlockPlanner {
             }
         }
         for (WindowPlacement placement : chosenWindows) {
+            int startX = placement.alongX() ? placement.from() : placement.fixed();
+            int startZ = placement.alongX() ? placement.fixed() : placement.from();
+            Side outside = outsideSide(shell, startX, startZ);
+            if (outside == null) {
+                outside = outsideSide(shell, placement.alongX()
+                        ? placement.from() + placement.width() - 1 : placement.fixed(),
+                        placement.alongX() ? placement.fixed()
+                                : placement.from() + placement.width() - 1);
+            }
+            if (outside != null) {
+                windowSink.add(new PlacedWindowRun(startX, startZ, placement.alongX(),
+                        placement.width(), sill, outside));
+            }
+        }
+        for (WindowPlacement placement : chosenWindows) {
             for (int i = 0; i < placement.width(); i++) {
                 int coord = placement.from() + i;
                 int x = placement.alongX() ? coord : placement.fixed();
                 int z = placement.alongX() ? placement.fixed() : coord;
-                windowSink.add(new PlacedWindow(x, z, sill));
                 Map<String, String> props = paneConnections(
                         orientation, x, z, windowCells, shell.wallCells(), doorCells);
                 BlockSpec pane = BlockSpec.with(palette.glassPane().id(), props);
@@ -1421,6 +1435,18 @@ public final class HouseBlockPlanner {
                 }
             }
         }
+    }
+
+    /** The first horizontal side of a wall cell that is open air on this shell. */
+    private static Side outsideSide(BuildingShell shell, int x, int z) {
+        for (Side side : Side.values()) {
+            int nx = x + side.dx();
+            int nz = z + side.dz();
+            if (!shell.floorCells().contains(nx, nz) && !shell.wallCells().contains(nx, nz)) {
+                return side;
+            }
+        }
+        return null;
     }
 
     /**

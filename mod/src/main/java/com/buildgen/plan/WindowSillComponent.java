@@ -1,15 +1,19 @@
 package com.buildgen.plan;
 
 import com.buildgen.geom.Side;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import net.minecraft.core.Direction;
 
 /**
- * Window sill: a bottom slab on the outside face of every window column, at the
- * window's bottom row. It is the first real component consumer — purely
- * additive, so it proves the component seam without touching layout, walls or
- * roofs.
+ * Window sill with a width that follows the window: a bottom stair turns each
+ * end of the run and bottom slabs continue the middle, so a 1-, 2- or 3-wide
+ * window reads as one sill instead of isolated blocks.
+ *
+ * <p>Before placing, every outside cell of the run is checked: a wall face or a
+ * higher-priority block there (window, door, roof, another component) rejects
+ * the whole run, so a sill never floats partially or overwrites structure.</p>
  */
 public final class WindowSillComponent implements HouseComponent {
     public static final String ID = "window_sill";
@@ -21,49 +25,59 @@ public final class WindowSillComponent implements HouseComponent {
 
     @Override
     public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
-        Set<Long> placed = new HashSet<>();
-        for (PlacedWindow window : context.groundWindows()) {
-            addSill(context, context.groundShell(), window, placed, out);
+        Map<LocalPos, Integer> occupied = new HashMap<>();
+        for (BlockIntent intent : out) {
+            occupied.merge(intent.pos(), intent.priority(), Math::max);
         }
-        if (context.twoStorey() && context.upperShell().isPresent()) {
-            for (PlacedWindow window : context.upperWindows()) {
-                addSill(context, context.upperShell().orElseThrow(), window, placed, out);
+        for (PlacedWindowRun run : context.groundWindowRuns()) {
+            attachRun(context, context.groundShell(), run, occupied, out);
+        }
+        if (context.twoStorey()) {
+            for (PlacedWindowRun run : context.upperWindowRuns()) {
+                attachRun(context, context.upperShell().orElseThrow(), run, occupied, out);
             }
         }
     }
 
-    private static void addSill(
+    private static void attachRun(
             ComponentContext context,
             BuildingShell shell,
-            PlacedWindow window,
-            Set<Long> placed,
+            PlacedWindowRun run,
+            Map<LocalPos, Integer> occupied,
             List<BlockIntent> out) {
-        if (!placed.add(((long) window.x() << 32) ^ (window.z() & 0xFFFFFFFFL))) {
-            return;
+        Side outside = run.outside();
+        List<LocalPos> targets = new java.util.ArrayList<>();
+        for (int i = 0; i < run.width(); i++) {
+            int x = run.columnX(i) + outside.dx();
+            int z = run.columnZ(i) + outside.dz();
+            if (shell.wallCells().contains(x, z)) {
+                return;
+            }
+            LocalPos pos = new LocalPos(x, run.bottomY() - context.floorY(),
+                    z + HouseBlockPlanner.FORWARD_OFFSET);
+            Integer priority = occupied.get(pos);
+            if (priority != null && priority >= HouseBlockPlanner.OPENING_PRIORITY) {
+                return;
+            }
+            targets.add(pos);
         }
-        Side outside = outsideSide(shell, window.x(), window.z());
-        if (outside == null) {
-            return;
+        Direction outward = context.orientation().toWorldDirection(directionOf(outside));
+        for (int i = 0; i < targets.size(); i++) {
+            boolean end = i == 0 || i == targets.size() - 1;
+            BlockSpec state = end
+                    ? BlockSpec.stair(context.materials().stairs().id(), outward, false)
+                    : BlockSpec.slab(context.materials().slab().id(), false);
+            out.add(new BlockIntent(targets.get(i), state, "component.window_sill",
+                    HouseBlockPlanner.OPENING_PRIORITY));
         }
-        int x = window.x() + outside.dx();
-        int z = window.z() + outside.dz();
-        out.add(new BlockIntent(
-                new LocalPos(x, window.bottomY() - context.floorY(),
-                        z + HouseBlockPlanner.FORWARD_OFFSET),
-                BlockSpec.slab(context.materials().slab().id(), false),
-                "component.window_sill",
-                HouseBlockPlanner.OPENING_PRIORITY));
     }
 
-    /** The first horizontal side of a window wall cell that is open air on this shell. */
-    private static Side outsideSide(BuildingShell shell, int x, int z) {
-        for (Side side : Side.values()) {
-            int nx = x + side.dx();
-            int nz = z + side.dz();
-            if (!shell.floorCells().contains(nx, nz) && !shell.wallCells().contains(nx, nz)) {
-                return side;
-            }
-        }
-        return null;
+    private static Direction directionOf(Side side) {
+        return switch (side) {
+            case NORTH -> Direction.NORTH;
+            case EAST -> Direction.EAST;
+            case SOUTH -> Direction.SOUTH;
+            case WEST -> Direction.WEST;
+        };
     }
 }

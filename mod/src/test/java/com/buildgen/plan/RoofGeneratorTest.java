@@ -557,7 +557,7 @@ class RoofGeneratorTest {
 
 
     @Test
-    void eaveOverALowerRoofFollowsThatSlope() {
+    void gableCapEaveExistsAboveALowerRoof() {
         long seed = -6610158539804817L;
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
                 new GenerationContext("house_chimney", "residential", "plains", seed,
@@ -572,14 +572,12 @@ class RoofGeneratorTest {
 
         RoofPlan.Column column = new RoofPlan.Column(-2, 4);
         RoofPlan.RoofCell top = plan.cells().get(column);
-        RoofPlan.RoofCell under = plan.underRoofs().get(column);
-        assertNotNull(top, "the lower wing remains the surface at this column");
-        assertEquals(72, top.y(), "the wing surface row stays the top layer");
-        assertNotNull(under, "the eave over that slope must be recorded");
-        assertEquals(RoofPlan.Role.EAVE, under.role());
-        assertEquals(71, under.y(), "the eave is one row under the slope it lies over");
-        assertEquals(Direction.NORTH, under.facing(), "it faces the lower slope's pitch, not the main gable");
-        assertTrue(top.y() != 75, "the old parallel eave above the slope must be gone");
+        assertNotNull(top, "the gable cap eave must be planned at this column");
+        assertEquals(RoofPlan.Role.EAVE, top.role(),
+                "a gable wall standing above another roof still gets its eave cap");
+        assertEquals(75, top.y(), "the cap stays on the gable's own slope row");
+        assertEquals(Direction.SOUTH, top.facing(),
+                "the cap faces the gable's pitch, not the lower roof's");
     }
 
 }

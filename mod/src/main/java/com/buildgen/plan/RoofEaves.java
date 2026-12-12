@@ -80,13 +80,15 @@ final class RoofEaves {
                         continue;
                     }
                     if (gableEnd) {
-                        // Rule B (user, 2026-12-12): the eave follows the slope it
-                        // lies over, not the piece that owns the gable end. Its
-                        // row is one below that surface and it faces that
-                        // surface's pitch, so it reads as that roof's eave.
-                        y = below.y() - 1;
-                        facing = below.facing() != null
-                                ? below.facing()
+                        // The eave over a lower roof is still the cap of the gable
+                        // wall top: it stays on this piece's slope row and faces
+                        // this piece's pitch. Placing it one row under the lower
+                        // surface (the earlier "follow the covered slope" variant)
+                        // buried it inside the wing roof, so it looked missing.
+                        // The wall face below the cap is gable fill, not air.
+                        y = surface.y();
+                        facing = surface.facing() != null
+                                ? surface.facing()
                                 : side.getOpposite();
                     }
                 }

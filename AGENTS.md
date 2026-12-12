@@ -11,11 +11,11 @@
 - S1（CSG 接管墙/外壳）已完成；S2/S3 未做且不默认推进。2F 口径（t909 已实现并实机确认）：客厅/楼梯间/走廊与 1F 一一对应，其他房间自由生成、不受 1F 投影范围限制，支撑随 2F 生成追加。露台/deck 与正式下层坡屋顶已进入生产路径。
 - 投影口径（2026-12-12 用户立规，硬）：投影 = 房间的初始立方体（含墙的大立方体，即房间矩形 `expand(1)` 的整块矩形，四角完整）；它是房间生成前未挖空的立方体，不是挖空后的体积。禁止用 `envelopeCells()` 的 4 邻膨胀（缺四角 = 十字），禁止用裁剪后的 L，也不得再额外 `expand(1)` 当投影。主屋顶/1F 屋面/柱子等一切需要房间尺寸的规则都用这个立方体；矩形并集切分与屋顶朝向分类不变。需要判断"墙/结构实际在哪"的支撑类规则（如 `OverhangSupport`）继续读结构格。
 - 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `RoofGenerator`/`LowerPlatformPlanner` 的现行代码与受影响测试核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。
-- 生成命令：`/buildgen generate <building> [style] [seed]`；`building` 是建筑配置 id（当前 `house`），`style` 可选覆盖材料包，`seed` 可选。category 是建筑配置属性，不再作为命令参数。
+- 生成命令：`/buildgen generate <building> [style] [seed]`；`building` 是建筑配置 id（当前 `house`、`house_chimney`），`style` 可选覆盖材料包，`seed` 可选。category 是建筑配置属性，不再作为命令参数。
 - 房间类型与尺寸只有一份数据源：`RoomCatalog`（`RoomDefinition` 表）；生成程序（楼层/尺寸权重、必选/可选房间规则）由 `BuildingBlueprint` 定义、`BuildingBlueprintRegistry` 按类别映射（`residential` → `house`）。新增房间类型=目录加一条，新增功能建筑=注册蓝图+类别映射，不改生成器分支。
 - 配置只有一条加载路径：`ConfigLoader` 严格解析 `/buildgen/configs/{material,building,content}` → `MaterialConfig`/`BuildingConfig`/`ContentConfig`；建筑配置只引用 style/content id，屋顶与构件只能选 `ComponentCatalog` 已注册实现，未知字段/槽/引用在加载期报错。默认样板数值与 JSON 一致。
 - 材料只有一条解析路径：`StyleProfile.materials()`（`MaterialRules` 槽规则）→ `MaterialResolver`（固定 → 自定义 tag → 原版 tag → 原版保底，按种子确定并记录来源）→ `MaterialPalette` 快照。`MaterialSlot` 是风格与方块层的唯一契约；生成器不得写死方块 id。`plains` 是默认样板（`prototype()`，全 pinned），不参与群系样式选择；`StyleRegistry.biomeStyles()` 目前为空。CSG 与住宅算法不得写死 `plains`，新增样式不复制生成器。
-- 构件只有一条接入路径：`HouseComponents` 注册实现（当前 `window_sill`），`BuildingConfig.components` 只能引用注册 id；构件从 `ComponentContext` 读已提交的计划/外壳/窗列，只追加方块，不改平面与屋顶。窗列由 `PlacedWindow` 记录。
+- 构件只有一条接入路径：`HouseComponents` 注册实现（当前 `window_sill`、`chimney`），`BuildingConfig.components` 只能引用注册 id；构件从 `ComponentContext` 读已提交的计划/外壳/窗列，只追加方块，不改平面与屋顶。窗列由 `PlacedWindowRun` 记录；构件层表放 `buildgen/configs/component/*.json`（`ComponentProfile`），房间级构件概率写在建筑配置的房间条目（`rooms.*.components`）。
 - 只做结构式命令放置，不做自然生成、地形选址或地形修整；家具、照明、挑空、三层仍未实现；露台/deck、受支撑 2F 悬挑的柱/梁与正式下层坡屋顶已实现。
 
 ## 目录约定

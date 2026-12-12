@@ -134,6 +134,23 @@
   - 测试：新增 `BuildTargetTest` 4 条（默认/显式风格、未知 id 列表、context 蓝图 id 与旧构造）；`command.*` 全绿；全量受影响套件回归仅预存在 T1/T3；`build -x test` 通过。
   - 部署：`mods/buildgen-1.0.0.jar` 424,940B，SHA256 `b5181cf4…`（`GENERATOR_VERSION` 仍 18，生成结果不变；回滚备份 `.bak-v18-20261212-1110`）。
 
+## 本批（t922）：烟囱构件（格式 JSON 段表 + 房间概率）
+
+- 要改什么：
+  - 材料槽新增 `CHIMNEY_BRICK`/`CHIMNEY_FLOOR`/`CAMPFIRE`/`HAY`/`CHIMNEY_STAIRS`；样板材料配置全部 pinned。
+  - 房间规则支持按房间类型配构件概率：`BuildingConfig` 的房间条目可写 `"components": {"chimney": 70}`，加载期校验构件 id 与 1..100；生成时转成 `ComponentSetting` 参数 `room.<TYPE>=weight`。
+  - `ComponentProfile` + 加载器：`/buildgen/configs/component/chimney.json` 用 token 层表描述底座（5/3 宽可裁）、1F 烟道环、2F 梅花、封口环；token→材料槽。
+  - `ChimneyComponent`：口径 A（3×3 烟道中间行为房间外墙：1 内 + 墙 + 1 外；底座 2 内 + 墙 + 1 外，5 或 3 宽）；贴客厅/厨房等配置房间的直外墙放置；底座 3 层（单层房自动缩到 2 层）、营火+下方干草、地板换石；过渡行用倒置石砖楼梯收口；烟道环穿 2F 地板/墙/屋顶（中心列开空气），2F 用梅花，屋顶上 8 块半砖封口。
+  - 新增示例建筑配置 `house_chimney`（客厅烟囱 100%、厨房 50%、带窗台），注册为第二个 blueprint；命令可直接 `/buildgen generate house_chimney`。
+  - 测试：`ChimneyTest` 4 条（营火/干草/石地板、无概率无烟囱、穿 2F 地板与屋顶、梅花 4 砖）；`ConfigLoaderTest` 增房间概率数据/非法 id/非法权重；全量回归。
+- 影响面：`style/`、`config/`、`plan/` 构件与生成器装配、资源 JSON；默认 `house` 输出不变。
+- 状态：已完成（2026-12-12 12:10）
+- 结果：
+  - `house_chimney` 示例建筑可用：客厅烟囱 100%、厨房 50%、窗台构件；命令 `/buildgen generate house_chimney`。
+  - 烟囱：口径 A（3×3 烟道 = 内 1 + 墙 + 外 1）；底座 5/3 宽可裁、4 行深度（内 2 + 墙 + 外 1）、3 层（单层房自动 2 层）；营火+下方干草、地板换石；过渡行倒置石砖楼梯；烟道环穿 2F 地板/墙/屋顶（中心列空气），2F 梅花 4 砖，屋顶上 8 块半砖封口；放在配置概率命中的客厅/厨房直外墙。
+  - 测试：`ChimneyTest` 4 条 + `ConfigLoaderTest` 房间概率 3 条；`plan.* + csg.* + preview.* + config.* + style.* + command.*` 全绿，仅预存在 T1/T3；`build -x test` 通过。
+  - 部署：`mods/buildgen-1.0.0.jar` 446,094B，SHA256 `e4a945f6…`（`GENERATOR_VERSION` 仍 18；备份 `.bak-v18b-20261212-1210`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

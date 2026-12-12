@@ -57,6 +57,26 @@
     "VALLEY_MARKER": {
       "mode": "fixed",
       "id": "minecraft:tripwire"
+    },
+    "CHIMNEY_BRICK": {
+      "mode": "fixed",
+      "id": "minecraft:bricks"
+    },
+    "CHIMNEY_FLOOR": {
+      "mode": "fixed",
+      "id": "minecraft:stone"
+    },
+    "CAMPFIRE": {
+      "mode": "fixed",
+      "id": "minecraft:campfire"
+    },
+    "HAY": {
+      "mode": "fixed",
+      "id": "minecraft:hay_block"
+    },
+    "CHIMNEY_STAIRS": {
+      "mode": "fixed",
+      "id": "minecraft:stone_brick_stairs"
     }
   },
   "biomes": []

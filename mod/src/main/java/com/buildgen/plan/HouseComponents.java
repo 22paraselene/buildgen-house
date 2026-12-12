@@ -20,6 +20,7 @@ public final class HouseComponents {
     private static Map<String, HouseComponent> registry() {
         Map<String, HouseComponent> components = new LinkedHashMap<>();
         register(components, new WindowSillComponent());
+        register(components, new ChimneyComponent());
         return Map.copyOf(components);
     }
 

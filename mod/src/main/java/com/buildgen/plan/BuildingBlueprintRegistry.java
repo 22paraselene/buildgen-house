@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ConfigLoader;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -19,10 +20,12 @@ import java.util.Set;
  */
 public final class BuildingBlueprintRegistry {
     public static final String HOUSE_ID = "house";
-    private static final BuildingConfig HOUSE_CONFIG =
-            ConfigLoader.loadBundledBuilding(HOUSE_ID);
-    private static final BuildingBlueprint HOUSE = HOUSE_CONFIG.toBlueprint();
-    private static final Map<String, BuildingBlueprint> BY_ID = Map.of(HOUSE_ID, HOUSE);
+    private static final List<BuildingConfig> CONFIGS = List.of(
+            ConfigLoader.loadBundledBuilding(HOUSE_ID),
+            ConfigLoader.loadBundledBuilding("house_chimney"));
+    private static final Map<String, BuildingConfig> CONFIG_BY_ID = configsById();
+    private static final Map<String, BuildingBlueprint> BY_ID = blueprintsById();
+    private static final BuildingBlueprint HOUSE = BY_ID.get(HOUSE_ID);
     private static final Map<String, String> CATEGORY_TO_BLUEPRINT = categories();
 
     private BuildingBlueprintRegistry() {
@@ -57,15 +60,37 @@ public final class BuildingBlueprintRegistry {
 
     /** The loaded structure config behind a registered blueprint. */
     public static BuildingConfig configFor(String blueprintId) {
-        if (!HOUSE_ID.equals(blueprintId)) {
+        BuildingConfig config = CONFIG_BY_ID.get(blueprintId);
+        if (config == null) {
             throw new IllegalArgumentException("unknown building config: " + blueprintId);
         }
-        return HOUSE_CONFIG;
+        return config;
     }
 
+    private static Map<String, BuildingConfig> configsById() {
+        Map<String, BuildingConfig> configs = new LinkedHashMap<>();
+        for (BuildingConfig config : CONFIGS) {
+            if (configs.put(config.id(), config) != null) {
+                throw new IllegalStateException("duplicate building config: " + config.id());
+            }
+        }
+        return Map.copyOf(configs);
+    }
+
+    private static Map<String, BuildingBlueprint> blueprintsById() {
+        Map<String, BuildingBlueprint> blueprints = new LinkedHashMap<>();
+        for (BuildingConfig config : CONFIGS) {
+            blueprints.put(config.id(), config.toBlueprint());
+        }
+        return Map.copyOf(blueprints);
+    }
+
+    /** The first registered building of a category is its default. */
     private static Map<String, String> categories() {
         Map<String, String> categories = new LinkedHashMap<>();
-        categories.put(HOUSE_CONFIG.category(), HOUSE_ID);
+        for (BuildingConfig config : CONFIGS) {
+            categories.putIfAbsent(config.category(), config.id());
+        }
         return Map.copyOf(categories);
     }
 }

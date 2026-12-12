@@ -1,0 +1,38 @@
+{
+  "id": "chimney",
+  "baseWidths": [
+    5,
+    3
+  ],
+  "baseHeight": 3,
+  "grids": {
+    "base": [
+      "#####",
+      "##.##",
+      "#.C.#",
+      "#...#"
+    ],
+    "flue": [
+      "###",
+      "#.#",
+      "###"
+    ],
+    "plum": [
+      ".#.",
+      "#.#",
+      ".#."
+    ],
+    "cap": [
+      "LLL",
+      "L.L",
+      "LLL"
+    ]
+  },
+  "tokens": {
+    "#": "CHIMNEY_BRICK",
+    "L": "ROOF_SLAB",
+    "S": "CHIMNEY_FLOOR",
+    "C": "CAMPFIRE",
+    "H": "HAY"
+  }
+}

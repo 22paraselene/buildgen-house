@@ -92,7 +92,17 @@ class HousePlanTest {
                 java.util.Map.entry(MaterialSlot.GLASS_PANE,
                         SlotRule.pinned(BlockSpec.of("minecraft:glass_pane"))),
                 java.util.Map.entry(MaterialSlot.VALLEY_MARKER,
-                        SlotRule.pinned(BlockSpec.of("minecraft:tripwire")))));
+                        SlotRule.pinned(BlockSpec.of("minecraft:tripwire"))),
+                java.util.Map.entry(MaterialSlot.CHIMNEY_BRICK,
+                        SlotRule.pinned(BlockSpec.of("minecraft:bricks"))),
+                java.util.Map.entry(MaterialSlot.CHIMNEY_FLOOR,
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone"))),
+                java.util.Map.entry(MaterialSlot.CAMPFIRE,
+                        SlotRule.pinned(BlockSpec.of("minecraft:campfire"))),
+                java.util.Map.entry(MaterialSlot.HAY,
+                        SlotRule.pinned(BlockSpec.of("minecraft:hay_block"))),
+                java.util.Map.entry(MaterialSlot.CHIMNEY_STAIRS,
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone_brick_stairs")))));
         MaterialPalette palette = MaterialResolver.resolve(
                 rules, VanillaMaterialTags.DEFAULT, 7L);
         StyleProfile style = new TestStyle("test_style", rules);

@@ -5,6 +5,8 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -99,10 +101,18 @@ public final class HouseGenerator {
 
     private static List<ComponentSetting> componentSettings(
             com.buildgen.config.BuildingConfig config) {
+        var roomChances = config.roomComponentChances();
         List<ComponentSetting> settings = new ArrayList<>();
         for (com.buildgen.config.BuildingConfig.ComponentConfig component
                 : config.components()) {
-            settings.add(new ComponentSetting(component.id(), component.parameters()));
+            Map<String, String> parameters = new LinkedHashMap<>(component.parameters());
+            for (var entry : roomChances.entrySet()) {
+                Integer chance = entry.getValue().get(component.id());
+                if (chance != null) {
+                    parameters.put("room." + entry.getKey().name(), chance.toString());
+                }
+            }
+            settings.add(new ComponentSetting(component.id(), parameters));
         }
         return settings;
     }

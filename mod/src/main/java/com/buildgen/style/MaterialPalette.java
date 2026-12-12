@@ -104,4 +104,24 @@ public final class MaterialPalette {
     public BlockSpec valleyMarker() {
         return require(MaterialSlot.VALLEY_MARKER);
     }
+
+    public BlockSpec chimneyBrick() {
+        return require(MaterialSlot.CHIMNEY_BRICK);
+    }
+
+    public BlockSpec chimneyFloor() {
+        return require(MaterialSlot.CHIMNEY_FLOOR);
+    }
+
+    public BlockSpec campfire() {
+        return require(MaterialSlot.CAMPFIRE);
+    }
+
+    public BlockSpec hay() {
+        return require(MaterialSlot.HAY);
+    }
+
+    public BlockSpec chimneyStairs() {
+        return require(MaterialSlot.CHIMNEY_STAIRS);
+    }
 }

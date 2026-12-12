@@ -21,5 +21,11 @@ public enum MaterialSlot {
     FENCE,
     GLASS_PANE,
     /** Thin marker block laid at eave valleys; not a structural material. */
-    VALLEY_MARKER
+    VALLEY_MARKER,
+    /** Chimney body, hearth floor and the two decor blocks under the hearth. */
+    CHIMNEY_BRICK,
+    CHIMNEY_FLOOR,
+    CAMPFIRE,
+    HAY,
+    CHIMNEY_STAIRS
 }

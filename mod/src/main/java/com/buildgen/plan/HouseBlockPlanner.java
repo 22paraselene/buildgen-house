@@ -47,6 +47,8 @@ public final class HouseBlockPlanner {
     static final int STAIR_TREAD_PRIORITY = 30;
     static final int OPENING_PRIORITY = 40;
     static final int ROOF_PRIORITY = 50;
+    /** Attached components own their cells above roofs; a blocked cell is skipped first. */
+    static final int COMPONENT_PRIORITY = 60;
 
     /**
      * B1 plan z=-3 is the outermost stoop row. Mapping it to forward=1 keeps the

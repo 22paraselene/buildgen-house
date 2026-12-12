@@ -1,0 +1,88 @@
+{
+  "id": "house_chimney",
+  "category": "residential",
+  "style": "plains",
+  "content": "house_content",
+  "roof": "default",
+  "floors": [
+    {
+      "floors": 1,
+      "weight": 50
+    },
+    {
+      "floors": 2,
+      "weight": 40
+    },
+    {
+      "floors": 3,
+      "weight": 10
+    }
+  ],
+  "sizes": [
+    {
+      "size": "SMALL",
+      "weight": 55
+    },
+    {
+      "size": "MEDIUM",
+      "weight": 45
+    }
+  ],
+  "rooms": {
+    "required": [
+      {
+        "type": "LIVING",
+        "components": {
+          "chimney": 100
+        }
+      },
+      {
+        "type": "KITCHEN",
+        "components": {
+          "chimney": 50
+        }
+      },
+      {
+        "type": "BATHROOM"
+      },
+      {
+        "type": "BEDROOM"
+      }
+    ],
+    "optional": [
+      {
+        "type": "STORAGE",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "DINING",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "STUDY",
+        "weight": 100,
+        "maxCount": 1
+      },
+      {
+        "type": "BEDROOM",
+        "weight": 100,
+        "maxCount": 1,
+        "sizes": [
+          "MEDIUM"
+        ]
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "window_sill",
+      "parameters": {}
+    },
+    {
+      "id": "chimney",
+      "parameters": {}
+    }
+  ]
+}

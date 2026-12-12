@@ -1,13 +1,14 @@
 package com.buildgen.command;
 
 import com.buildgen.plan.BlockIntentCompiler;
+import com.buildgen.plan.BuildingBlueprintRegistry;
 import com.buildgen.plan.GenerationContext;
 import com.buildgen.plan.GridPos;
+import com.buildgen.plan.HouseGenerator;
 import com.buildgen.plan.HousePlan;
 import com.buildgen.plan.PlanValidationException;
 import com.buildgen.plan.WorldIntent;
 import com.buildgen.seed.SeedResolver;
-import com.buildgen.style.StyleProfile;
 import com.buildgen.style.StyleRegistry;
 import com.buildgen.world.HousePlacer;
 import com.buildgen.world.PlacementResult;
@@ -17,7 +18,6 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.List;
-import java.util.Optional;
 import java.util.OptionalLong;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -29,7 +29,15 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Registers and executes {@code /buildgen generate <category> <style> [seed]}. */
+/**
+ * Registers and executes {@code /buildgen generate <building> [style] [seed]}.
+ *
+ * <p>The building id is the configuration identity (it selects the structure
+ * blueprint, its content package and its default style); the optional style id
+ * overrides the material package for this build. The old category argument is
+ * gone: the category is now a property of the building config and is only
+ * recorded on the plan for grouping.</p>
+ */
 public final class BuildGenCommand {
     private static final Logger LOGGER = LoggerFactory.getLogger(BuildGenCommand.class);
 
@@ -40,13 +48,14 @@ public final class BuildGenCommand {
         dispatcher.register(Commands.literal("buildgen")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("generate")
-                        .then(Commands.argument("category", StringArgumentType.word())
+                        .then(Commands.argument("building", StringArgumentType.word())
                                 .suggests((context, builder) -> {
-                                    for (String id : BuildCategoryRegistry.ids()) {
+                                    for (String id : BuildingBlueprintRegistry.blueprintIds()) {
                                         builder.suggest(id);
                                     }
                                     return builder.buildFuture();
                                 })
+                                .executes(context -> execute(context, null, OptionalLong.empty()))
                                 .then(Commands.argument("style", StringArgumentType.word())
                                         .suggests((context, builder) -> {
                                             for (String id : StyleRegistry.ids()) {
@@ -54,14 +63,23 @@ public final class BuildGenCommand {
                                             }
                                             return builder.buildFuture();
                                         })
-                                        .executes(context -> execute(context, OptionalLong.empty()))
+                                        .executes(context -> execute(
+                                                context,
+                                                StringArgumentType.getString(context, "style"),
+                                                OptionalLong.empty()))
                                         .then(Commands.argument("seed", LongArgumentType.longArg())
                                                 .executes(context -> execute(
                                                         context,
-                                                        OptionalLong.of(LongArgumentType.getLong(context, "seed")))))))));
+                                                        StringArgumentType.getString(
+                                                                context, "style"),
+                                                        OptionalLong.of(LongArgumentType.getLong(
+                                                                context, "seed")))))))));
     }
 
-    private static int execute(CommandContext<CommandSourceStack> context, OptionalLong requestedSeed) {
+    private static int execute(
+            CommandContext<CommandSourceStack> context,
+            String requestedStyleId,
+            OptionalLong requestedSeed) {
         CommandSourceStack source = context.getSource();
         ServerPlayer player;
         try {
@@ -71,19 +89,12 @@ public final class BuildGenCommand {
             return 0;
         }
 
-        String categoryId = StringArgumentType.getString(context, "category");
-        String styleId = StringArgumentType.getString(context, "style");
-
-        Optional<BuildCategory> category = BuildCategoryRegistry.find(categoryId);
-        if (category.isEmpty()) {
-            source.sendFailure(Component.literal(
-                    "未知建筑类别 '" + categoryId + "'。可用类别: " + String.join(", ", BuildCategoryRegistry.ids())));
-            return 0;
-        }
-        Optional<StyleProfile> style = StyleRegistry.find(styleId);
-        if (style.isEmpty()) {
-            source.sendFailure(Component.literal(
-                    "未知风格 '" + styleId + "'。可用风格: " + String.join(", ", StyleRegistry.ids())));
+        String buildingId = StringArgumentType.getString(context, "building");
+        BuildTarget target;
+        try {
+            target = BuildTarget.resolve(buildingId, requestedStyleId);
+        } catch (IllegalArgumentException failure) {
+            source.sendFailure(Component.literal(failure.getMessage()));
             return 0;
         }
 
@@ -95,11 +106,13 @@ public final class BuildGenCommand {
         BlockPos playerPos = player.blockPosition();
         GridPos origin = originFor(playerPos);
         long seed = SeedResolver.resolve(requestedSeed);
-        GenerationContext generation = new GenerationContext(categoryId, styleId, seed, origin, facing, style.get());
+        GenerationContext generation = new GenerationContext(
+                target.blueprintId(), target.categoryId(), target.styleId(), seed, origin,
+                facing, target.style());
 
         HousePlan plan;
         try {
-            plan = category.get().plan(generation);
+            plan = HouseGenerator.generate(generation);
         } catch (RuntimeException e) {
             LOGGER.error("BuildGen planning failed", e);
             source.sendFailure(Component.literal("规划阶段失败: " + e.getMessage()));
@@ -132,7 +145,8 @@ public final class BuildGenCommand {
             return 0;
         }
 
-        String message = successMessage(categoryId, styleId, seed, result.placed(), origin, plan);
+        String message = successMessage(target.blueprintId(), target.categoryId(),
+                target.styleId(), seed, result.placed(), origin, plan);
         source.sendSuccess(() -> Component.literal(message), false);
         return 1;
     }
@@ -152,9 +166,10 @@ public final class BuildGenCommand {
      * from the text so a random build can be reproduced with an explicit seed.
      */
     static String successMessage(
-            String categoryId, String styleId, long seed, int placed, GridPos origin, HousePlan plan) {
+            String buildingId, String categoryId, String styleId, long seed, int placed,
+            GridPos origin, HousePlan plan) {
         String notes = plan.notes().isEmpty() ? "" : "（" + String.join("；", plan.notes()) + "）";
-        return "已生成 " + categoryId + "/" + styleId
+        return "已生成 " + buildingId + "（" + categoryId + "/" + styleId + "）"
                 + "，种子=" + seed
                 + "，方块=" + placed
                 + "，原点=" + origin.x() + "," + origin.y() + "," + origin.z()

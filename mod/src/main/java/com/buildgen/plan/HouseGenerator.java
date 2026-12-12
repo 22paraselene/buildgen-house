@@ -60,7 +60,7 @@ public final class HouseGenerator {
     static HouseAssembly assemble(GenerationContext context) {
         Objects.requireNonNull(context, "context");
         long seed = context.resolvedSeed();
-        BuildingBlueprint blueprint = BuildingBlueprintRegistry.forCategory(context.categoryId());
+        BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
         List<ComponentSetting> components = componentSettings(
                 BuildingBlueprintRegistry.configFor(blueprint.id()));
         RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);

@@ -116,6 +116,23 @@
   - 测试：新增 `WindowSillTest`（无构件无窗台 / 有构件每列都有 / 2F 也有 / 不删方块）、`ConfigLoaderTest` 增已注册构件可配置断言；`plan.* + csg.* + preview.* + config.* + style.*` 除预存在 T1/T3 外全绿；`build -x test` 通过（jar 422,593B，未部署，默认配置无可见变化）。
   - 新文档：`docs/配置说明-结构材料内容.md`（三类文件字段、模式、校验规则、加构件的步骤）。
 
+## 本批（t921）：命令对齐建筑配置分类
+
+- 要改什么：
+  - 命令改为 `/buildgen generate <building> [style] [seed]`：`building` 是建筑配置 id（当前 `house`），不再手填 category；`style` 省略时用建筑配置里的默认材料包，填了则显式覆盖。
+  - 新增 `command/BuildTarget`：按 building id 解析 `BuildingConfig` + `StyleProfile`，未知 id/未知 style 给出可用列表；命令与测试共用同一解析。
+  - `GenerationContext` 增加 `blueprintId`（旧 6 参构造保留，按 category 反查默认 blueprint，现有测试不变）；`HouseGenerator` 按 `blueprintId` 取蓝图，不再按 category。
+  - 测试：新增 `BuildTargetTest`（默认/显式风格、未知建筑/风格、house→residential）；现有套件回归（命令不跑，生成输出不变）。
+- 影响面：`command/`、`GenerationContext`、`HouseGenerator`；不改生成算法。
+- 状态：已完成（2026-12-12 11:10）
+- 结果：
+  - 命令：`/buildgen generate <building> [style] [seed]`（building 建议来自 `BuildingBlueprintRegistry.blueprintIds()`，style 来自 `StyleRegistry.ids()`）；不再手填 category，category 由建筑配置提供并只写进 HousePlan。
+  - `command/BuildTarget`：解析建筑配置 + 材质包（缺省用配置里的 style），未知建筑/风格返回可用列表；命令与测试共用。
+  - `GenerationContext` 增加 `blueprintId`，旧 6 参构造保留（按 category 反查默认蓝图，现有测试与调用不变）；`HouseGenerator` 改用 `byId(blueprintId)`。
+  - 成功消息改为 `已生成 house（residential/plains），种子=…`，`BuildGenCommandMessageTest` 同步。
+  - 测试：新增 `BuildTargetTest` 4 条（默认/显式风格、未知 id 列表、context 蓝图 id 与旧构造）；`command.*` 全绿；全量受影响套件回归仅预存在 T1/T3；`build -x test` 通过。
+  - 部署：`mods/buildgen-1.0.0.jar` 424,940B，SHA256 `b5181cf4…`（`GENERATOR_VERSION` 仍 18，生成结果不变；回滚备份 `.bak-v18-20261212-1110`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

@@ -16,7 +16,7 @@ import net.minecraft.core.Direction;
  * heights, the free edges and, for the crossing rules, the other roof layers.
  *
  * <p>Main roof and 1F lower roof must both come through here; a rule that only
- * exists in one of them (a missing corner, a barge that sits one row high) is
+ * exists in one of them (a missing corner, an eave that sits one row high) is
  * the same bug twice.</p>
  */
 final class RoofEaves {
@@ -26,8 +26,9 @@ final class RoofEaves {
 
     /**
      * Adds one eave row around every free side of {@code sources}. A low edge
-     * drops one row; a rake edge stays on the surface row so the roof protrudes
-     * along the slope instead of hanging below it. A wrapped L passes its cells
+     * drops one row; a slope edge (the eave a roof grows along its own pitch)
+     * stays on the surface row so the roof protrudes along that pitch instead of
+     * hanging below it. A wrapped L passes its cells
      * in {@code dropAllSides}: every free side of it drops.
      */
     static void addOutside(
@@ -59,7 +60,7 @@ final class RoofEaves {
                 if (sources.contains(nx, nz)) {
                     // Over an occupied column only two cases keep the eave:
                     // two eaves overlapping (upper hangs above lower eave), and
-                    // a gable-end rake hanging past a lower roof. A slope
+                    // a slope-derived eave running onto a lower roof. A slope
                     // contact along the eave side gets nothing, otherwise every
                     // seam would grow an extra stair.
                     RoofPlan.RoofCell below = cells.get(column);
@@ -67,12 +68,12 @@ final class RoofEaves {
                         continue;
                     }
                     boolean lowerEave = below.role() == RoofPlan.Role.EAVE;
-                    // A gable-end barge may hang past a surface exactly one row
-                    // lower (a visual step). Further drops are internal roof
-                    // junctions: adding a rake there leaves a floating strip
-                    // over the lower slope, which is the reported gable eave bug.
-                    // Design: a gable-end rake may run onto a lower roof surface
-                    // (design doc, roof rules). It is not limited to a one-row drop.
+                    // A slope-derived eave may run onto a lower roof surface;
+                    // the design allows it, so it is never dropped. The eave of
+                    // one roof running onto another roof's pitch is still an eave,
+                    // not a separate decorative board.
+                    // Design: the slope-derived eave at a gable end may run onto a
+                    // lower roof surface; it is a roof eave, not a barge board.
                     boolean gableEnd = surface != null && surface.owner() != null
                             && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
                     if (!lowerEave && !gableEnd) {

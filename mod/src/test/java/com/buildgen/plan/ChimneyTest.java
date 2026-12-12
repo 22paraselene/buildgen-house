@@ -147,4 +147,5 @@ class ChimneyTest {
         return HouseBlockPlanner.singleFloor(ground, shell, doors, PALETTE, NORTH,
                 List.of(chimney(parameters)));
     }
+
 }

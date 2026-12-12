@@ -16,7 +16,7 @@
 - 测试口径：`com.buildgen.plan.*`/`com.buildgen.csg.*`/`com.buildgen.preview.*` 共 206 个用例，仅 2 个预存在失败（`HouseGeneratorTest.openingsNeverLeaveHollowFrames`、`HouseBlockPlannerWindowAuditTest`，见 BUG 报告 §10 T1/T3）。
 - 现行屋顶规则（t915 收口，代码为准）：
   - 投影：房间初始立方体（§2.4）；主屋顶片=立方体矩形，`baseY = wallTopY + 2`；檐由 `RoofEaves.addOutside/addCorners` 后置补。
-  - 并檐：目标格已有屋面时，同格同高檐对檐反向 → 规则2；更低的**檐** → 叠檐两层次；山墙端（脊轴端行）可越到更低屋面（博风）；同一片内部与一般坡/脊接触不补。
+  - 并檐：目标格已有屋面时，同格同高檐对檐反向 → 规则2；更低的**檐** → 叠檐两层次；山墙端（脊轴端行）的坡面檐可越到更低屋面；同一片内部与一般坡/脊接触不补。
   - 转角转向：`describeCell` 仍按本片坡向；两片重叠 1~2 格时保持现状（v12 行为，用户 2026-12-11 确认“转角转向是正确的”）。
   - 规则2（谷底）：分层判定（`cells` 与 `underRoofs` 各自独立）；非檐格用 `plateauTowards`（SLOPE/VALLEY/EAVE 高 1 格、朝外）判对称/三面谷；檐格用 `risingTowards`（SLOPE/VALLEY）+ 背后有面 + 非檐角；命中 → `SOLID` + 上方 `minecraft:tripwire`（不接钩、连接全关）。
   - 脊端跨檐：`replaceRidgeAtEaveCrossings`——脊格（含单宽脊）与高 1 格、垂直脊轴的檐相邻时，改为该檐的楼梯。
@@ -25,7 +25,7 @@
 
 ## 本批（t915）：角柱/天花板对齐 + 屋顶规则2（已收口）
 
-- 要改什么：`RoomPlan.withCells` 随裁剪重算角柱/天花板（投影立方体不缩）；`RoofEaves` 并檐只放行叠檐与山墙端博风；`RoofGenerator` 规则2 改为分层判定（顶/under），新增 `plateauTowards` 与檐/坡谷判据、脊端跨檐替换；`HouseBlockPlanner` 的 tripwire 回查 underRoofs；`isEaveCorner` 排除檐角。
+- 要改什么：`RoomPlan.withCells` 随裁剪重算角柱/天花板（投影立方体不缩）；`RoofEaves` 并檐只放行叠檐与山墙端坡面檐；`RoofGenerator` 规则2 改为分层判定（顶/under），新增 `plateauTowards` 与檐/坡谷判据、脊端跨檐替换；`HouseBlockPlanner` 的 tripwire 回查 underRoofs；`isEaveCorner` 排除檐角。
 - 影响面：`RoofGenerator`、`RoofEaves`、`RoofPlan`、`HouseBlockPlanner`、`LowerPlatformPlanner`、`RoomPlan`；断言更新 `RoofGeneratorTest`、`HouseBlockPlannerTest`、`HousePlanTest`。
 - 状态：已完成（2026-12-11 23:35 实机确认）
 - 结果：
@@ -190,10 +190,10 @@
   - 测试：`ChimneyTest` 4 条（集成 seed 3：穿 2F 地板/屋顶、梅花、开口间距）、`WindowSillTest` 3 条（2F-only、下移一行、端头/中段）；全量套件仅预存在 T1/T3。
   - `GENERATOR_VERSION` 19；部署 `mods/buildgen-1.0.0.jar` 457,714B，SHA256 `b93b14e8…`（备份 `.bak-v18f-20261212-1643`）。
 
-## 本批（t925）：回归设计规则（博风恢复）+ 烟囱屋面统一高度 + 窗台停用
+## 本批（t925）：回归设计规则（坡面檐恢复）+ 烟囱屋面统一高度 + 窗台停用
 
-- 读了 `设计/住宅详细施工流程方案.md` 屋顶规则与验收节：**“山墙端（脊轴端行）可越到更低屋面”**，没有“只跨低 1 格”的限制。上一版为消除悬空檐把该规则收紧成 1 格，属于偏离设计，已恢复原规则——**博风回到原位**。
-- 悬空檐的正确处理留给设计层：若实机仍出现“选择性的悬空博风”，需要先在方案里补一条支撑/阶梯规则，再施工；不再直接删除博风。
+- 读了 `设计/住宅详细施工流程方案.md` 屋顶规则与验收节：**“山墙端（脊轴端行）可越到更低屋面”**，没有“只跨低 1 格”的限制。上一版为消除悬空檐把该规则收紧成 1 格，属于偏离设计，已恢复原规则——**坡面檐回到原位**。
+- 悬空檐的正确处理留给设计层：若实机仍出现“选择性的悬空坡面檐”，需要先在方案里补一条支撑/阶梯规则，再施工；不再直接删除坡面檐。
 - 烟囱 `ROOF`/`ROOF_PLUS` 段改为取整个 footprint 的**最高屋面行**做统一盖面；`chimney.json` 已由用户收为仅 3 宽，组件按单宽度工作。
 - `house_chimney` 不再启用 `window_sill`（效果不满意，先停用；代码/测试保留）。
 - 测试：`ChimneyTest` 5 条、`RoofGeneratorTest`/`T06WallEaveTest`/`TopRoofCoverageTest`/`WindowSillTest` 全绿；全量套件仅预存在 T1/T3。

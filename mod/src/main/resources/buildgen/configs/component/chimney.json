@@ -5,13 +5,13 @@
     "S": "CHIMNEY_FLOOR",
     "H": "HAY",
     "C": "CAMPFIRE",
-    "L": "ROOF_SLAB",
+    "L": "CHIMNEY_SLAB",
     "~": "AIR",
     ".": "NONE"
   },
   "glyphSlots": {
     "STAIR": "CHIMNEY_STAIRS",
-    "SLAB": "ROOF_SLAB"
+    "SLAB": "CHIMNEY_SLAB"
   },
   "widths": [
     {

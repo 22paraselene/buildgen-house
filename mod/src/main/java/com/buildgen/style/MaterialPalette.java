@@ -124,4 +124,8 @@ public final class MaterialPalette {
     public BlockSpec chimneyStairs() {
         return require(MaterialSlot.CHIMNEY_STAIRS);
     }
+
+    public BlockSpec chimneySlab() {
+        return require(MaterialSlot.CHIMNEY_SLAB);
+    }
 }

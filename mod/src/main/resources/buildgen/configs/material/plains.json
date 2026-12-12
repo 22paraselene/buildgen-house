@@ -60,7 +60,7 @@
     },
     "CHIMNEY_BRICK": {
       "mode": "fixed",
-      "id": "minecraft:bricks"
+      "id": "minecraft:cobblestone"
     },
     "CHIMNEY_FLOOR": {
       "mode": "fixed",
@@ -76,7 +76,11 @@
     },
     "CHIMNEY_STAIRS": {
       "mode": "fixed",
-      "id": "minecraft:stone_brick_stairs"
+      "id": "minecraft:cobblestone_stairs"
+    },
+    "CHIMNEY_SLAB": {
+      "mode": "fixed",
+      "id": "minecraft:cobblestone_slab"
     }
   },
   "biomes": []

@@ -169,6 +169,7 @@
   - `.gitignore` 的 `config/` 误伤 `com/buildgen/config/` 已修复为 `/config/`，config 包源码首次纳入 git。
   - 测试：`ChimneyTest` 4 条、`ConfigLoaderTest` 新增方块状态/符号解析 2 条；全量套件仅预存在 T1/T3；`build -x test` 通过。
   - 部署：`mods/buildgen-1.0.0.jar` 454,481B，SHA256 `de467339…`（备份 `.bak-v18c-20261212-1334`）。
+  - 烟囱材质按用户指定：`CHIMNEY_BRICK` 圆石、`CHIMNEY_FLOOR` 石头、`CHIMNEY_STAIRS` 圆石楼梯、新增 `CHIMNEY_SLAB` 圆石台阶（封口与 glyph 半砖默认）；重新构建部署 `454,537B`，SHA256 `cec3c1f8…`（备份 `.bak-v18d-20261212-1547`）。
 
 ## 最近收口（一行一条，细节查 git 历史）
 

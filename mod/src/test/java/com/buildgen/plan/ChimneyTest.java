@@ -80,8 +80,8 @@ class ChimneyTest {
         assertTrue(maxBrickY >= maxRoofY, "bricks must reach through the roof skin");
 
         assertTrue(chimney.stream().anyMatch(
-                        intent -> intent.state().id().equals(PALETTE.roofSlab().id())),
-                "the cap ring uses the roof slab slot");
+                        intent -> intent.state().id().equals(PALETTE.chimneySlab().id())),
+                "the cap ring uses the chimney slab slot");
         List<BlockIntent> stairs = chimney.stream()
                 .filter(intent -> intent.state().id().equals(PALETTE.chimneyStairs().id()))
                 .toList();

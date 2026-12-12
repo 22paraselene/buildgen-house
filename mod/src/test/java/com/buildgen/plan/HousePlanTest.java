@@ -102,7 +102,9 @@ class HousePlanTest {
                 java.util.Map.entry(MaterialSlot.HAY,
                         SlotRule.pinned(BlockSpec.of("minecraft:hay_block"))),
                 java.util.Map.entry(MaterialSlot.CHIMNEY_STAIRS,
-                        SlotRule.pinned(BlockSpec.of("minecraft:stone_brick_stairs")))));
+                        SlotRule.pinned(BlockSpec.of("minecraft:stone_brick_stairs"))),
+                java.util.Map.entry(MaterialSlot.CHIMNEY_SLAB,
+                        SlotRule.pinned(BlockSpec.of("minecraft:cobblestone_slab")))));
         MaterialPalette palette = MaterialResolver.resolve(
                 rules, VanillaMaterialTags.DEFAULT, 7L);
         StyleProfile style = new TestStyle("test_style", rules);

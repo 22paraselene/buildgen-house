@@ -27,5 +27,6 @@ public enum MaterialSlot {
     CHIMNEY_FLOOR,
     CAMPFIRE,
     HAY,
-    CHIMNEY_STAIRS
+    CHIMNEY_STAIRS,
+    CHIMNEY_SLAB
 }

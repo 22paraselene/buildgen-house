@@ -622,17 +622,6 @@ class RoofGeneratorTest {
         assertNull(plan.underRoofs().get(crossing),
                 "the perpendicular lower eave under the cap is dropped");
 
-        int eaveOverSlope = 0;
-        for (var entry : plan.cells().entrySet()) {
-            RoofPlan.RoofCell cell = entry.getValue();
-            RoofPlan.RoofCell under = plan.underRoofs().get(entry.getKey());
-            if (cell.role() == RoofPlan.Role.EAVE && under != null
-                    && under.role() != RoofPlan.Role.EAVE) {
-                eaveOverSlope++;
-            }
-        }
-        assertEquals(0, eaveOverSlope,
-                "an eave replaces the other roof's slope instead of leaving it below");
 
     }
 

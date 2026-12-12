@@ -202,8 +202,8 @@
 - 交错面修复（种子 `22825514818511939`，原点 874,-61,1182）：独立屋顶/主屋顶附属屋顶交错处，上层檐与下层檐垂直交叉时，下层檐会渲染成“第二条平行楼梯条”。规则：**叠檐只允许同坡线（同向/反向）；垂直交叉的下层檐删除、上层保留**。新增 `RoofGeneratorTest.interleavedRoofFaceKeepsOnlySameLineEaveLayers`（该种子 `(-2,5)` 的下层檐必须移除）。
 - 交错面（种子 `22825514818511939`）继续收口，按设计规则2 补两条：
   1) 檐对檐垂直交叉 = 谷底：上层檐改 `SOLID`，上方放 `tripwire`；下层檐删除，不再出现第二条平行楼梯条；
-  2) 檐压在别的屋面坡面上时，檐替换该坡面层（`underRoofs` 里的 SLOPE/VALLEY/RIDGE 删除），只保留上层檐。
-  验证：`interleavedRoofFaceKeepsOnlySameLineEaveLayers` 断言 `(-2,5)` 为 SOLID + tripwire、无下层檐、全屋无“檐压非檐层”。
+  2) （2026-12-12 20:24 纠正）设计口径是“**同一格屋顶方块与檐冲突时檐优先**”，不是删除下层坡面层；**允许檐压着非檐层**。已撤回删除非檐层的逻辑；同格冲突改为檐替换屋顶方块（不限山墙端）。
+  验证：`interleavedRoofFaceKeepsOnlySameLineEaveLayers` 断言 `(-2,5)` 为 SOLID + tripwire、无下层檐。
 - 最终部署：`GENERATOR_VERSION 25`，`mods/buildgen-1.0.0.jar` 458,028B，SHA256 `3dad199d…`（备份 `.bak-v24-20261212-2002`）。代码只动 `RoofEaves` 山墙端/叠檐与 `RoofGenerator` 层清理，未重写其他部分。
 
 ## 最近收口（一行一条，细节查 git 历史）

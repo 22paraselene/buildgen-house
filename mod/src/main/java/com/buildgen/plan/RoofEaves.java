@@ -93,12 +93,9 @@ final class RoofEaves {
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
-                        if (gableEnd
-                                && existing.role() != RoofPlan.Role.EAVE) {
-                            // The cap eave on the same row as another roof's
-                            // slope replaces that slope surface: the eave is the
-                            // outline of this piece, the slope belongs to the
-                            // interleaved roof below it.
+                        if (existing.role() != RoofPlan.Role.EAVE) {
+                            // Eave priority: when a roof block and an eave want
+                            // the same cell, the eave's block wins.
                             cells.put(column, new RoofPlan.RoofCell(
                                     y, RoofPlan.Role.EAVE, null, facing));
                             eaveCols.add(column);

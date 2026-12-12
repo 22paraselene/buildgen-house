@@ -1205,13 +1205,8 @@ public final class RoofGenerator {
             RoofPlan.RoofCell top = cells.get(entry.getKey());
             RoofPlan.RoofCell under = entry.getValue();
             if (top != null && top.role() == RoofPlan.Role.EAVE) {
-                if (under.role() != RoofPlan.Role.EAVE) {
-                    // An eave replaces the other roof's slope/valley/ridge block
-                    // at its column; keeping the lower layer would render that
-                    // slope as a second protruding step under the eave.
-                    continue;
-                }
-                if (top.facing() != null && under.facing() != null
+                if (under.role() == RoofPlan.Role.EAVE
+                        && top.facing() != null && under.facing() != null
                         && top.facing() != under.facing()
                         && top.facing().getOpposite() != under.facing()) {
                     // Two eave lines crossing at a valley bottom: the upper stair

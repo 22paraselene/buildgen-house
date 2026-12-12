@@ -206,6 +206,16 @@
   验证：`interleavedRoofFaceKeepsOnlySameLineEaveLayers` 断言 `(-2,5)` 为 SOLID + tripwire、无下层檐。
 - 最终部署：`GENERATOR_VERSION 25`，`mods/buildgen-1.0.0.jar` 458,028B，SHA256 `3dad199d…`（备份 `.bak-v24-20261212-2002`）。代码只动 `RoofEaves` 山墙端/叠檐与 `RoofGenerator` 层清理，未重写其他部分。
 
+## 本批（t931）：新种子 22825514818511939 的三处檐问题
+
+- 结构判断：独立屋顶与主屋顶附属屋顶的交错面。
+- 错误2（同格檐/屋顶冲突）：**同一格上檐优先**，主屋顶檐替换同格屋顶方块，原屋顶方块保留为该列下层（`underRoofs`）；不再走“山墙端才允许”的窄条件。下层屋顶传 `eaveWinsOnSameRow=false`，保持原行为（同一格不替换）。
+- 错误1（檐对檐谷底）：规则2 改为**所有屋面角色复用屋顶的 `plateauTowards` 判据**（对称谷或三面谷 → `SOLID`+tripwire）；并把谷底完整方块所在行延伸到同一行相邻的檐格（`mergeSolidValleyRows`，在规则2 与交错面清理后各跑一次）。
+- 错误2 回归：用户种子 `(6,-6)` 顶层为 `EAVE` 且其下方保留屋顶块（142 处同格替换）。
+- 错误1 回归：`RoofGeneratorTest.userSeedEavePriorityAndValleyFloorMatch` 断言同种子**没有任何檐楼梯与同层 `SOLID` 相邻**（谷底完整块连续）。
+- 验证：`RoofGeneratorTest`/`LowerPlatformPlannerTest`/`T06WallEaveTest`/`TopRoofCoverageTest` 全绿；全量仅预存在 T1/T3。
+- `GENERATOR_VERSION 27`；`mods/buildgen-1.0.0.jar` 458,416B，SHA256 `2319cdb9…`（备份 `.bak-v26-20261212-2056`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

@@ -15,142 +15,6 @@
   },
   "widths": [
     {
-      "width": 5,
-      "sections": [
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "SSSSS",
-            "SSHSS",
-            "SSSSS",
-            "SSSSS"
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "#####",
-            "#~C~#",
-            "#~~~#",
-            "~~~~~"
-          ],
-          "offset": 1
-        },
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "#####",
-            "#▷~◁#",
-            "#~~~#",
-            "~~~~~"
-          ],
-          "offset": 2
-        },
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "#####",
-            "##~##",
-            "#▷~◁#",
-            "~~~~~"
-          ],
-          "offset": 3
-        },
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "◀###▶",
-            "##~##",
-            "##~##",
-            "▽~~~▽"
-          ],
-          "offset": 4
-        },
-        {
-          "anchor": "FLOOR",
-          "grid": [
-            "◀#▶",
-            "#~#",
-            "###"
-          ],
-          "offset": 5
-        },
-        {
-          "anchor": "CEILING_1",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "STOREY_2",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "CEILING_2",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "ROOF",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "ROOF_PLUS",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 1
-        },
-        {
-          "anchor": "ROOF_PLUS",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 2
-        },
-        {
-          "anchor": "ROOF_PLUS",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 3
-        },
-        {
-          "anchor": "ROOF_PLUS",
-          "grid": [
-            "LLL",
-            "L.L",
-            "LLL"
-          ],
-          "offset": 4
-        }
-      ]
-    },
-    {
       "width": 3,
       "sections": [
         {
@@ -210,7 +74,7 @@
         {
           "anchor": "CEILING_1",
           "grid": [
-             "◀#▶",
+            ".#.",
             "#~#",
             ".#."
           ],
@@ -264,20 +128,11 @@
         {
           "anchor": "ROOF_PLUS",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 3
-        },
-        {
-          "anchor": "ROOF_PLUS",
-          "grid": [
             "LLL",
             "L.L",
             "LLL"
           ],
-          "offset": 4
+          "offset": 3
         }
       ]
     }

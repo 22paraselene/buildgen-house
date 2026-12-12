@@ -77,10 +77,6 @@
   },
   "components": [
     {
-      "id": "window_sill",
-      "parameters": {}
-    },
-    {
       "id": "chimney",
       "parameters": {}
     }

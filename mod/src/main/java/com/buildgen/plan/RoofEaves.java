@@ -67,8 +67,13 @@ final class RoofEaves {
                         continue;
                     }
                     boolean lowerEave = below.role() == RoofPlan.Role.EAVE;
+                    // A gable-end barge may hang past a surface exactly one row
+                    // lower (a visual step). Further drops are internal roof
+                    // junctions: adding a rake there leaves a floating strip
+                    // over the lower slope, which is the reported gable eave bug.
                     boolean gableEnd = surface != null && surface.owner() != null
-                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
+                            && isGableEndSide(surface.owner(), cell.x(), cell.z(), side)
+                            && below.y() == y - 1;
                     if (!lowerEave && !gableEnd) {
                         continue;
                     }

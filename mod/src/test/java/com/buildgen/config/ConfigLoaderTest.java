@@ -291,7 +291,8 @@ class ConfigLoaderTest {
         Map<RoomType, Map<String, Integer>> chances = demo.roomComponentChances();
         assertEquals(100, chances.get(RoomType.LIVING).get("chimney"));
         assertEquals(50, chances.get(RoomType.KITCHEN).get("chimney"));
-        assertEquals(2, demo.components().size());
+        assertEquals(1, demo.components().size());
+        assertEquals("chimney", demo.components().get(0).id());
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","

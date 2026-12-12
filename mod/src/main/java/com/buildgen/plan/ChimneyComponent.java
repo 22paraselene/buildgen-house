@@ -282,12 +282,22 @@ public final class ChimneyComponent implements HouseComponent {
             Set<LocalPos> claimed,
             List<BlockIntent> out) {
         List<String> grid = section.grid();
+        // One cap plane for the whole footprint: the highest roof row under the
+        // section, not each column's own row.
+        int roofTop = Integer.MIN_VALUE;
         for (int depth = 0; depth < grid.size(); depth++) {
             String row = grid.get(depth);
             for (int column = 0; column < row.length(); column++) {
                 int t = column - (row.length() - 1) / 2;
                 int[] cell = cell(placement, depth, t);
-                int roofTop = roofTop(context, cell[0], cell[1], existing);
+                roofTop = Math.max(roofTop, roofTop(context, cell[0], cell[1], existing));
+            }
+        }
+        for (int depth = 0; depth < grid.size(); depth++) {
+            String row = grid.get(depth);
+            for (int column = 0; column < row.length(); column++) {
+                int t = column - (row.length() - 1) / 2;
+                int[] cell = cell(placement, depth, t);
                 int from;
                 int to;
                 if (section.anchor() == ComponentProfile.Anchor.ROOF_PLUS) {

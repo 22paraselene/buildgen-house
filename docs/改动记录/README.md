@@ -190,6 +190,22 @@
   - 测试：`ChimneyTest` 4 条（集成 seed 3：穿 2F 地板/屋顶、梅花、开口间距）、`WindowSillTest` 3 条（2F-only、下移一行、端头/中段）；全量套件仅预存在 T1/T3。
   - `GENERATOR_VERSION` 19；部署 `mods/buildgen-1.0.0.jar` 457,714B，SHA256 `b93b14e8…`（备份 `.bak-v18f-20261212-1643`）。
 
+## 本批（t925）：山墙檐修复 + 烟囱屋面统一高度 + 3×3 配置收口
+
+- 要改什么：
+  - `RoofEaves` 山墙端博风只能跨“恰好低 1 格”的屋面；更低（≥2 格）视为内部交接，不再补檐——修复偶见的山墙屋檐悬空条（用户种子 `-6610158539804817`）。
+  - 烟囱屋面段改为整个 footprint 共用一个最高屋面行（统一盖面），不再逐列取各自 roofTop；ROOF_PLUS 仍在其上按 offset。
+  - 用户已将 chimney.json 改为仅 3 宽：组件按单宽度配置工作；`house_chimney` 移除 `window_sill`（窗台效果不满意，先停用；代码与测试保留，配置不再启用）。
+  - 测试：`ChimneyTest` 重写为当前配置（集成 seed 3、开口间距、梅花、营火干草）；`RoofGeneratorTest`/`T06WallEaveTest`/`TopRoofCoverageTest` 回归。
+- 影响面：`RoofEaves`、`ChimneyComponent`、构件/建筑 JSON；主屋顶部分种子外观变化。
+- 状态：已完成（2026-12-12 17:14）
+- 结果：
+  - 山墙端博风只跨低 1 格的屋面；更低差值按内部交接处理。用户种子 `-6610158539804817` 的悬空檐条消除（重渲染 `roof-iso` 复核，缺口 21→13 处）。
+  - 烟囱 `ROOF` 段改为 footprint 内**最高屋面行**的统一盖面；`ROOF_PLUS` 1..3 在其上方，封口为平环。
+  - `chimney.json` 已由用户改为仅 3 宽，组件按单宽度配置工作；`house_chimney` 不再启用 `window_sill`（窗台代码/测试保留，停用）。
+  - 测试：`ChimneyTest` 5 条（营火/干草/石地板、无概率、穿 2F 地板、开口间距、梅花）、`WindowSillTest` 保留；`plan.* + csg.* + preview.* + config.* + style.* + command.*` 仅预存在 T1/T3。
+  - `GENERATOR_VERSION` 20；部署 `mods/buildgen-1.0.0.jar` 457,682B，SHA256 `ea7cc565…`（备份 `.bak-v19-20261212-1714`）。
+
 ## 最近收口（一行一条，细节查 git 历史）
 
 - t916 门双开：入户 80%、室内/2F 25%，镜像铰链、保留第二列、2F 公共房间不再长多余门（实机确认左右侧已修正）；门外入户地板与 porch 地基已删除（交道路材质）。

@@ -187,6 +187,30 @@ class ComponentProfileRendererTest {
     }
 
     @Test
+    void floorAndTopSectionsCanBeMixedInOneProfile() {
+        Fixture fixture = Fixture.create();
+        ComponentPlacement placement = fixture.placement();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        int top = placement.storeys().get(0).ceilingY() - 1;
+        ComponentProfile profile = profile(
+                Map.of(
+                        'A', material(MaterialSlot.WALL),
+                        'B', material(MaterialSlot.FENCE),
+                        'C', material(MaterialSlot.ATTIC_TRIM)),
+                section(ComponentProfile.Anchor.STOREY_1, 2, "A"),
+                sectionTop(ComponentProfile.Anchor.STOREY_1, 0, "B"),
+                sectionTop(ComponentProfile.Anchor.STOREY_1, 1, "C"));
+
+        Map<LocalPos, BlockIntent> added =
+                byPosition(render(context, profile, placement, List.of()).added);
+        assertEquals(3, added.size());
+        assertEquals(PALETTE.wall(), added.get(pos(placement, context, 1, top - 2)).state());
+        assertEquals(PALETTE.require(MaterialSlot.ATTIC_TRIM),
+                added.get(pos(placement, context, 1, top - 1)).state());
+        assertEquals(PALETTE.fence(), added.get(pos(placement, context, 1, top)).state());
+    }
+
+    @Test
     void glassPaneTokenWritesExplicitWallPlaneConnections() {
         Fixture fixture = Fixture.create();
         ComponentPlacement placement = fixture.placement();
@@ -433,7 +457,7 @@ class ComponentProfileRendererTest {
             return new ComponentContext(
                     ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                     PALETTE, Orientation.of(NORTH), 0L, floorY, roofY - floorY, -1,
-                    contextRoofY, List.of(), topRoof, new RoofSurfaceIndex(surfaces));
+                    contextRoofY, Optional.empty(), topRoof, new RoofSurfaceIndex(surfaces));
         }
     }
 }

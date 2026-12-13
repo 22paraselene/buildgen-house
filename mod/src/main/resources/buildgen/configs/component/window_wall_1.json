@@ -14,31 +14,20 @@
       "sections": [
         {
           "anchors": ["STOREY_1", "STOREY_2"],
-          "from": "TOP",
-          "offset": 0,
-          "grid": [
-            "...",
-            ".G.",
-            "..."
-          ]
-        },
-        {
-          "anchors": ["STOREY_1", "STOREY_2"],
-          "from": "TOP",
-          "offset": 1,
-          "grid": [
-            "...",
-            ".G.",
-            "..."
-          ]
-        },
-        {
-          "anchors": ["STOREY_1", "STOREY_2"],
-          "from": "TOP",
           "offset": 2,
           "grid": [
             "...",
             ".G.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1", "STOREY_2"],
+          "from": "TOP",
+          "offset": 0,
+          "grid": [
+            "...",
+            "...",
             "..."
           ]
         }

@@ -2,7 +2,6 @@ package com.buildgen.plan;
 
 import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.csg.CsgBuilding;
-import com.buildgen.config.ComponentProfile;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -24,16 +23,16 @@ import net.minecraft.core.Direction;
 
 /**
  * Turns validated plan geometry into local {@link BlockIntent}s: foundation,
- * floor slabs, walls, corner posts, windows, doors, stair treads and the
- * pitched top roof.
+ * floor slabs, walls, corner posts, doors, stair treads and the pitched top
+ * roof. Windows and other attachable parts are components.
  *
  * <p>Two invariants drive the priorities: every wall cell of every row is laid
- * first, then openings (doors, windows) overwrite exactly the cells they occupy
- * at a higher priority, so no doorway or window can leave a hollow frame. Roof
- * layers sit above the walls and never overwrite a wall row.</p>
+ * first, then doors overwrite exactly the cells they occupy at a higher
+ * priority, so no doorway can leave a hollow frame. Roof layers sit above the
+ * walls and never overwrite a wall row; components attach above all of it.</p>
  *
  * <p>Level heights follow the room program's storey height (five rows), and the
- * stair rise must equal it. Horizontal block states (stairs, doors, panes) are
+ * stair rise must equal it. Horizontal block states (stairs, doors) are
  * authored in house-local directions and converted to world directions through
  * {@link Orientation}, so four player facings produce four correct rotations.</p>
  */
@@ -115,12 +114,7 @@ public final class HouseBlockPlanner {
                 doors.doorWallCells().union(doors.doorHeadCells()));
         Map<Long, WideDoor> wide = planWideDoors(ground.floor(), shell, doors,
                 ground.rootSeed(), posts);
-        Set<Long> doorColumns = doorColumnKeys(
-                doors.doorWallCells().union(wideDoorCells(wide)),
-                doors.doorHeadCells().union(wideDoorCells(wide)));
-
         List<BlockIntent> out = new ArrayList<>();
-        List<WindowSite> windowSites = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
@@ -141,19 +135,14 @@ public final class HouseBlockPlanner {
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                windowSites, topRoof, roofSurfaces);
+                Optional.empty(), topRoof, roofSurfaces);
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
-        Set<Long> componentRing = componentRing(out);
         addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
-        addWindowSites(windowSites, shell, ground.floor().rooms(), doorColumns, passageColumns,
-                stairCells(ground),
-                keys(posts), floorY, roofY, ComponentProfile.Anchor.STOREY_1,
-                ground.rootSeed(), "ground", ground.floor().rooms().size(), componentRing);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                windowSites, topRoof, roofSurfaces);
+                Optional.empty(), topRoof, roofSurfaces);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -206,15 +195,11 @@ public final class HouseBlockPlanner {
         int roofY = levels.roofBaseY();
 
         List<BlockIntent> out = new ArrayList<>();
-        List<WindowSite> windowSites = new ArrayList<>();
 
         Set<Long> passageColumns = passageColumns(groundDoors);
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
         Map<Long, WideDoor> groundWide = planWideDoors(ground.floor(), groundShell, groundDoors,
                 ground.rootSeed(), plannedCornerPosts(ground.floor()).difference(baseDoorCells));
-        Set<Long> groundDoorColumns = doorColumnKeys(
-                groundDoors.doorWallCells().union(wideDoorCells(groundWide)),
-                groundDoors.doorHeadCells().union(wideDoorCells(groundWide)));
         LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
                 ground, upper, upperShell, upperY, roofY, ground.rootSeed());
         Set<Long> terraceDoorColumns = new HashSet<>();
@@ -410,7 +395,7 @@ public final class HouseBlockPlanner {
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, windowSites, upperPlan, roofSurfaces);
+                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan, roofSurfaces);
         // Chimney before the ground openings; upper doors/terrace doors already
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
@@ -432,25 +417,11 @@ public final class HouseBlockPlanner {
                     palette.door(), orientation, ground.rootSeed(), terraceDoorColumns,
                     componentRing);
         }
-        upperDoorWalls.addAll(terraceDoorColumns);
         addGroundDoors(out, groundDoors, floorY, palette.door(), orientation, groundWide);
-        addWindowSites(windowSites, groundShell, ground.floor().rooms(), groundDoorColumns,
-                passageColumns, stairCells(ground), keys(groundPosts),
-                floorY, upperY, ComponentProfile.Anchor.STOREY_1,
-                ground.rootSeed(), "ground", ground.floor().rooms().size(), componentRing);
-        // A window is only legal where its rows still face open air once the 1F lower roof
-        // is in place: the lower roof climbs to the 2F wall and hides the lower wall
-        // rows, so those columns are dropped instead of leaving panes buried
-        // under the roof.
-        addWindowSites(windowSites, upperShell, upper.rooms().rooms(), upperDoorWalls,
-                roofCoveredWallColumns(upperShell, lowerPlan, upperY + 2),
-                upper.stairCoreCells(), keys(upperPosts), upperY, roofY,
-                ComponentProfile.Anchor.STOREY_2, ground.rootSeed(), "upper",
-                upper.rooms().rooms().size(), componentRing);
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, windowSites, upperPlan, roofSurfaces);
+                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan, roofSurfaces);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -998,7 +969,7 @@ public final class HouseBlockPlanner {
     /**
      * The upper storey has no DoorPlan; it needs the stair exit door plus one
      * door for every private room so the upper floor is reachable. Returns the
-     * wall cells it consumed so windows do not overwrite them.
+     * wall cells it consumed so later components treat them as openings.
      */
     private static Set<Long> addUpperDoors(
             List<BlockIntent> out,
@@ -1271,407 +1242,6 @@ public final class HouseBlockPlanner {
             }
         }
         return false;
-    }
-
-    /**
-     * Exterior windows are frequent: a seeded roll gives a straight wall
-     * segment a window with 75% probability, a floor never exceeds one window per room
-     * plus one, and neighbours on the same facade line keep at least three
-     * cells between them. A segment without a window is legal.
-     *
-     * <p>The component grid is {@code glassWidth + 2} wide: one wall column on
-     * each side of the glass. Widths are matched 3, then 2, then 1 glass columns,
-     * so the widest frame that still fits is used. The component layer table owns
-     * the vertical design; the site only records the glass columns and the actual
-     * storey band.</p>
-     *
-     * <p>Windows never touch a doorway. Any cell within Chebyshev distance one of
-     * a door column is blocked, a segment that contains a door is skipped whole,
-     * and a finished window is dropped unless every glass cell is at least two
-     * cells away from every door cell.</p>
-     */
-    private static void addWindowSites(
-            List<WindowSite> windowSink,
-            BuildingShell shell,
-            List<RoomPlan> rooms,
-            Set<Long> doorCells,
-            Set<Long> exactBlockedCells,
-            CellSet stairGuardCells,
-            Set<Long> postKeys,
-            int storeyFloor,
-            int storeyCeiling,
-            ComponentProfile.Anchor anchor,
-            long seed,
-            String floorLabel,
-            int roomCount,
-            Set<Long> extraBlocked) {
-        CellSet guard = stairGuardCells.isEmpty()
-                ? stairGuardCells
-                : ShellBuilder.dilate(stairGuardCells);
-        StableRandom floorRng = new StableRandom(SeedResolver.derive(seed, "windows." + floorLabel));
-        Set<Long> doorNeighbourhood = new HashSet<>();
-        for (long key : doorCells) {
-            int x = (int) (key >> 32);
-            int z = (int) key;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    doorNeighbourhood.add(key(x + dx, z + dz));
-                }
-            }
-        }
-        // A post is a corner column: windows keep two cells of clearance around it,
-        // so no pane ever shares a column with a log or sits right next to one.
-        Set<Long> blocked = new HashSet<>(doorNeighbourhood);
-        blocked.addAll(extraBlocked);
-        // A passage only rules out the cells it occupies; a window two cells away
-        // from a stair opening is fine, unlike a doorway that needs a frame.
-        blocked.addAll(exactBlockedCells);
-        for (long postKey : postKeys) {
-            int x = (int) (postKey >> 32);
-            int z = (int) postKey;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    blocked.add(key(x + dx, z + dz));
-                }
-            }
-        }
-        for (CellSet.Cell cell : guard) {
-            blocked.add(key(cell.x(), cell.z()));
-        }
-        // Only a real outer wall qualifies: one room inside, open air outside on
-        // the room's opposite side, and open enough that a one-cell recess or the
-        // inside of a corner does not count as a facade.
-        Set<Long> extents = new HashSet<>();
-        List<CellSet.Cell> candidates = new ArrayList<>();
-        Map<Long, WallInfo> wallInfos = new HashMap<>();
-        for (Map.Entry<GridPos, WallInfo> entry : shell.walls().entrySet()) {
-            GridPos pos = entry.getKey();
-            if (windowWall(shell, entry.getValue(), pos.x(), pos.z())) {
-                candidates.add(new CellSet.Cell(pos.x(), pos.z()));
-                extents.add(key(pos.x(), pos.z()));
-                wallInfos.put(key(pos.x(), pos.z()), entry.getValue());
-            }
-        }
-        candidates.sort(Comparator.comparingInt(CellSet.Cell::x)
-                .thenComparingInt(CellSet.Cell::z));
-        int limit = Math.max(1, roomCount + 1);
-        int placed = 0;
-        Map<String, List<int[]>> lineWindows = new HashMap<>();
-        Set<Long> used = new HashSet<>();
-        List<WindowPlacement> chosenWindows = new ArrayList<>();
-        for (WindowSegment segment : segments(extents, candidates, used)) {
-            if (placed >= limit) {
-                break;
-            }
-            if (floorRng.nextInt(100) >= 75) {
-                continue;
-            }
-            WindowPlacement placement = chooseWindow(
-                    segment, blocked, doorCells, postKeys, shell, lineWindows, floorRng);
-            if (placement == null) {
-                continue;
-            }
-            lineWindows.computeIfAbsent(segment.lineKey(), ignored -> new ArrayList<>())
-                    .add(placement.componentInterval());
-            chosenWindows.add(placement);
-            placed++;
-        }
-        if (placed == 0) {
-            // A storey with no window at all reads as a solid box. If the seeded
-            // roll rejected every segment, fall back to the widest frame that
-            // still fits on any segment; the same door and post clearance applies.
-            for (WindowSegment segment : segments(extents, candidates, new HashSet<>())) {
-                WindowPlacement placement = chooseWindow(
-                        segment, blocked, doorCells, postKeys, shell, lineWindows, null);
-                if (placement != null) {
-                    chosenWindows.add(placement);
-                    placed = 1;
-                    break;
-                }
-            }
-        }
-        for (WindowPlacement placement : chosenWindows) {
-            int startX = placement.alongX() ? placement.from() : placement.fixed();
-            int startZ = placement.alongX() ? placement.fixed() : placement.from();
-            Side outside = outsideSide(shell, startX, startZ);
-            if (outside == null) {
-                outside = outsideSide(shell,
-                        placement.alongX() ? placement.from() + placement.width() - 1
-                                : placement.fixed(),
-                        placement.alongX() ? placement.fixed()
-                                : placement.from() + placement.width() - 1);
-            }
-            if (outside == null) {
-                continue;
-            }
-            RoomPlan room = roomFor(wallInfos, startX, startZ, rooms);
-            if (room == null) {
-                continue;
-            }
-            Direction tangent = placement.alongX() ? Direction.EAST : Direction.SOUTH;
-            // A symmetric odd frame is addressed from its middle column; the
-            // even 2-glass frame from its first glass column.
-            int shift = (placement.width() - 1) / 2;
-            int anchorX = startX + tangent.getStepX() * shift;
-            int anchorZ = startZ + tangent.getStepZ() * shift;
-            windowSink.add(new WindowSite(room, anchorX, anchorZ,
-                    directionOf(outside.opposite()), tangent, directionOf(outside),
-                    placement.width(), anchor, storeyFloor, storeyCeiling));
-        }
-    }
-
-    private static WindowPlacement chooseWindow(
-            WindowSegment segment,
-            Set<Long> blocked,
-            Set<Long> doorCells,
-            Set<Long> postKeys,
-            BuildingShell shell,
-            Map<String, List<int[]>> lineWindows,
-            StableRandom random) {
-        for (int width : new int[] {3, 2, 1}) {
-            if (segment.length() < width) {
-                continue;
-            }
-            int span = segment.length() - width;
-            int start = random == null || span <= 0 ? 0 : random.nextInt(span + 1);
-            for (int attempt = 0; attempt <= span; attempt++) {
-                int offset = span <= 0 ? 0 : (start + attempt) % (span + 1);
-                int from = segment.start() + offset;
-                if (!componentFits(segment, from, width, blocked, postKeys, shell)) {
-                    continue;
-                }
-                if (!glassClear(segment, from, width, doorCells)) {
-                    continue;
-                }
-                int[] component = {from - 1, from + width};
-                if (!isolated(lineWindows, segment.lineKey(), component, 3)) {
-                    continue;
-                }
-                return new WindowPlacement(segment.alongX(), segment.fixed(), from, width);
-            }
-        }
-        return null;
-    }
-
-    /** Glass columns inside the run and both side wall columns must exist. */
-    private static boolean componentFits(
-            WindowSegment segment,
-            int from,
-            int glassWidth,
-            Set<Long> blocked,
-            Set<Long> postKeys,
-            BuildingShell shell) {
-        for (int i = 0; i < glassWidth; i++) {
-            int coord = from + i;
-            int x = segment.alongX() ? coord : segment.fixed();
-            int z = segment.alongX() ? segment.fixed() : coord;
-            if (!segment.coords().contains(coord) || blocked.contains(key(x, z))) {
-                return false;
-            }
-        }
-        return solidWall(segment, from - 1, postKeys, shell)
-                && solidWall(segment, from + glassWidth, postKeys, shell);
-    }
-
-    private static boolean solidWall(
-            WindowSegment segment, int coord, Set<Long> postKeys, BuildingShell shell) {
-        int x = segment.alongX() ? coord : segment.fixed();
-        int z = segment.alongX() ? segment.fixed() : coord;
-        return shell.wallCells().contains(x, z) || postKeys.contains(key(x, z));
-    }
-
-    private static boolean glassClear(
-            WindowSegment segment, int from, int glassWidth, Set<Long> doorCells) {
-        for (int i = 0; i < glassWidth; i++) {
-            int coord = from + i;
-            int x = segment.alongX() ? coord : segment.fixed();
-            int z = segment.alongX() ? segment.fixed() : coord;
-            if (minDoorDistance(x, z, doorCells) < 2) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static RoomPlan roomFor(
-            Map<Long, WallInfo> wallInfos, int x, int z, List<RoomPlan> rooms) {
-        WallInfo info = wallInfos.get(key(x, z));
-        if (info == null || info.roomIds().size() != 1) {
-            return null;
-        }
-        String id = info.roomIds().iterator().next();
-        for (RoomPlan room : rooms) {
-            if (room.id().equals(id)) {
-                return room;
-            }
-        }
-        return null;
-    }
-
-    /** The first horizontal side of a wall cell that is open air on this shell. */
-    private static Side outsideSide(BuildingShell shell, int x, int z) {
-        for (Side side : Side.values()) {
-            int nx = x + side.dx();
-            int nz = z + side.dz();
-            if (!shell.floorCells().contains(nx, nz) && !shell.wallCells().contains(nx, nz)) {
-                return side;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Wall columns whose window row would sit at or under the 1F lower roof.
-     *
-     * <p>A wall column qualifies only when one of its four neighbours is
-     * outside the upper structure and that neighbour's lower roof block reaches the
-     * sill row: the pane would look into a roof block instead of open air.</p>
-     */
-    private static Set<Long> roofCoveredWallColumns(
-            BuildingShell upperShell, RoofPlan lowerPlan, int sill) {
-        Set<Long> covered = new HashSet<>();
-        CellSet structural = upperShell.structuralCells();
-        Map<RoofPlan.Column, RoofPlan.RoofCell> roof = lowerPlan.cells();
-        for (CellSet.Cell cell : upperShell.wallCells()) {
-            for (Side side : Side.values()) {
-                int nx = cell.x() + side.dx();
-                int nz = cell.z() + side.dz();
-                if (structural.contains(nx, nz)) {
-                    continue;
-                }
-                RoofPlan.RoofCell outside = roof.get(new RoofPlan.Column(nx, nz));
-                if (outside != null && outside.y() >= sill) {
-                    covered.add(key(cell.x(), cell.z()));
-                    break;
-                }
-            }
-        }
-        return covered;
-    }
-
-    /** Splits the exterior wall cells into maximal straight runs along x, then along z. */
-    private static List<WindowSegment> segments(
-            Set<Long> extents, List<CellSet.Cell> candidates, Set<Long> used) {
-        List<WindowSegment> out = new ArrayList<>();
-        for (CellSet.Cell cell : candidates) {
-            long start = key(cell.x(), cell.z());
-            if (used.contains(start)) {
-                continue;
-            }
-            int xRun = 1;
-            while (extents.contains(key(cell.x() + xRun, cell.z()))
-                    && !used.contains(key(cell.x() + xRun, cell.z()))) {
-                xRun++;
-            }
-            if (xRun > 1) {
-                List<Integer> coords = new ArrayList<>();
-                for (int i = 0; i < xRun; i++) {
-                    used.add(key(cell.x() + i, cell.z()));
-                    coords.add(cell.x() + i);
-                }
-                out.add(new WindowSegment(true, cell.z(), cell.x(), xRun, coords));
-                continue;
-            }
-            int zRun = 1;
-            while (extents.contains(key(cell.x(), cell.z() + zRun))
-                    && !used.contains(key(cell.x(), cell.z() + zRun))) {
-                zRun++;
-            }
-            List<Integer> coords = new ArrayList<>();
-            for (int i = 0; i < zRun; i++) {
-                used.add(key(cell.x(), cell.z() + i));
-                coords.add(cell.z() + i);
-            }
-            out.add(new WindowSegment(false, cell.x(), cell.z(), zRun, coords));
-        }
-        return out;
-    }
-
-    private static boolean isolated(
-            Map<String, List<int[]>> lineWindows, String line, int[] interval, int spacing) {
-        for (int[] existing : lineWindows.getOrDefault(line, List.of())) {
-            if (interval[0] <= existing[1] + spacing && existing[0] <= interval[1] + spacing) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private record WindowSegment(
-            boolean alongX, int fixed, int start, int length, List<Integer> coords) {
-        String lineKey() {
-            return (alongX ? "x@" : "z@") + fixed;
-        }
-
-    }
-
-    private record WindowPlacement(
-            boolean alongX, int fixed, int from, int width) {
-        int[] componentInterval() {
-            return new int[] {from - 1, from + width};
-        }
-    }
-
-    /**
-     * A window needs a real outer face: exactly one room touching the wall, that
-     * room on one side, open outdoor cells on the opposite side, and an outdoor
-     * cell with at most one structural neighbour. The last test removes the
-     * inside of one-cell recesses and the far side of a corner, where the pane
-     * would look like it sits indoors.
-     */
-    private static boolean windowWall(BuildingShell shell, WallInfo info, int x, int z) {
-        if (!info.exterior() || info.roomIds().size() != 1) {
-            return false;
-        }
-        Side roomSide = null;
-        int roomSides = 0;
-        for (Side side : Side.values()) {
-            if (shell.floorCells().contains(x + side.dx(), z + side.dz())) {
-                roomSides++;
-                roomSide = side;
-            }
-        }
-        if (roomSides != 1 || roomSide == null) {
-            return false;
-        }
-        Side outward = roomSide.opposite();
-        int ox = x + outward.dx();
-        int oz = z + outward.dz();
-        if (!shell.openOutdoorCells().contains(ox, oz)) {
-            return false;
-        }
-        int solidNeighbours = 0;
-        for (Side side : Side.values()) {
-            if (shell.structuralCells().contains(ox + side.dx(), oz + side.dz())) {
-                solidNeighbours++;
-            }
-        }
-        return solidNeighbours <= 1;
-    }
-
-    private static int minDoorDistance(int x, int z, Set<Long> doorCells) {
-        int best = Integer.MAX_VALUE;
-        for (long door : doorCells) {
-            int dx = Math.abs(x - (int) (door >> 32));
-            int dz = Math.abs(z - (int) door);
-            best = Math.min(best, Math.max(dx, dz));
-        }
-        return best;
-    }
-
-    private static CellSet stairCells(GroundFloorPlan ground) {
-        return ground.stair().map(StairReservation::cells).orElse(CellSet.of());
-    }
-
-    /** Door columns, both halves share one column; windows keep two cells away. */
-    private static Set<Long> doorColumnKeys(CellSet... groups) {
-        Set<Long> keys = new HashSet<>();
-        for (CellSet group : groups) {
-            for (CellSet.Cell cell : group) {
-                keys.add(key(cell.x(), cell.z()));
-            }
-        }
-        return keys;
     }
 
     /** Wall columns that carry a no-door passage; nothing may seal them. */

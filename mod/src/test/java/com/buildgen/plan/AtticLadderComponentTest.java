@@ -447,7 +447,7 @@ class AtticLadderComponentTest {
                     assembly.ground(), assembly.groundShell(), assembly.doors(),
                     assembly.upper(), assembly.upperShell(), assembly.flight(),
                     PALETTE, Orientation.of(NORTH), seed, intentFloorY, storey,
-                    two ? floorY : -1, ceilingY, List.of(), roof,
+                    two ? floorY : -1, ceilingY, Optional.empty(), roof,
                     RoofSurfaceIndex.of(roof));
             return new Site(context, plan.ladders(), intents, byPosition, rooms,
                     doorColumns, floorY, ceilingY, intentFloorY);

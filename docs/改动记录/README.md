@@ -6,17 +6,17 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，491,401B，SHA256 `e53bd93b…`，`GENERATOR_VERSION 44`（2026-12-14 04:02 部署，待实机）；回滚 `.bak-v43-20261214-0354`。
-- 当前源码：t950 窗户结构件收口；v44 的受影响套件、预览与构建已通过，尚待实机验收。
+- 当前部署：`mods/buildgen-1.0.0.jar`，496,502B，SHA256 `14373b73…`，`GENERATOR_VERSION 45`（2026-12-14 04:46 部署，待实机）；回滚 `.bak-v43-20261214-0354`。
+- 当前源码：t952 默认墙窗层表恢复旧外观；t951 已把窗户选位迁入 `WindowPlanner` 并删除 `HouseBlockPlanner` 旧实现；尚待实机验收。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
   - 主屋顶：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 当前体块外凸角 − 1F 当前结构膨胀 2 格）。
   - 网格构件：`ProfiledHouseComponent` 代码选位 → `ComponentPlacement`（实际 `StoreySpan`，可选 `TOP` 向下锚点）→ `ComponentProfileRenderer`；`RoofSurfaceIndex` 合并主/下层屋面。
-  - 窗户：`WindowComponent`（`AFTER_OPENINGS`）读取墙窗 `WindowSite` 与顶层 `RoofPlan.GableWindow`，五张层表 `window_wall_1/2/3`、`window_gable_1/2`；不再有 `window_sill`/直接写玻璃板的旧路径。
+  - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（从上下文/占用快照选墙窗位）读取顶层 `RoofPlan.GableWindow`，五张层表 `window_wall_1/2/3`、`window_gable_1/2`；`HouseBlockPlanner` 不再有窗户选位/写块代码。
   - 阁楼梯子：`AtticLadderComponent`（`AFTER_OPENINGS`）→ `AtticLadderPlanner.plan` → 统一 renderer；固定梯柱、天花板开口和背墙支撑都在该路径内。
-- 最近验证：14 个相关套件 137/137 通过（配置/构件渲染/窗户/梯子/烟囱/房屋集成/窗口审计/CSG/屋顶/预览等）；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视 `seed-0`/`seed-3`/`seed-12` 的窗与山墙窗；`build -x test` 通过。未跑全量测试。
+- 最近验证：14 个相关套件 138/138 通过（配置/构件渲染/窗户/梯子/烟囱/房屋集成/窗口审计/CSG/屋顶/预览等）；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视 `seed-0`/`seed-3` 的 2 格高墙窗与山墙窗；`build -x test` 通过。未跑全量测试。
 
 ## 未结事项
 
@@ -37,6 +37,20 @@
 - 影响面：窗审计/房屋集成/配置加载/构件渲染器/烟囱与梯子避让；受影响套件 + `PlanPreviewTest` + `build -x test`。
 - 状态：已完成（待实机）
 - 结果：14 个相关套件 137/137 通过；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视窗与山墙窗；`build -x test` 通过；`GENERATOR_VERSION 44`，已部署 491,401B SHA `e53bd93b…`，回滚 `.bak-v43-20261214-0354`；全量测试未跑；待实机验收。
+
+## 2026-12-14 · t951 窗户选位迁入 WindowPlanner，删除旧实现
+
+- 要改什么：删除 `HouseBlockPlanner` 里的 `addWindowSites`、`chooseWindow`、`WindowSegment`/`WindowPlacement`、`windowWall`、`roofCoveredWallColumns`、`outsideSide`、`minDoorDistance`、`stairCells`、`doorColumnKeys` 及 `WindowSite` 列表；新增 `WindowPlanner`，从 `ComponentContext` + `ComponentWorld` 读取外壳、门/通道、角柱、楼梯保护区、下层屋面与构件占用，产出 `WindowSite`。`ComponentContext` 用 `lowerRoof` 替代 `windowSites`。`from` 仍为 section 级，底部 `FLOOR`（缺省），同一 profile 可混用 `FLOOR`/`TOP`。
+- 影响面：窗户/房屋集成/审计/梯子/烟囱/配置/渲染器/预览；`ComponentContext` 构造器。
+- 状态：已完成（待实机）
+- 结果：迁移时受影响 14 套件 138/138 通过（新增 `floorAndTopSectionsCanBeMixedInOneProfile`）；`PlanPreviewTest` 与迁移前 72 张 PNG 逐字节一致；随后 t952 改默认层表，最终输出以 t952 为准。
+
+## 2026-12-14 · t952 默认墙窗层表恢复旧外观
+
+- 要改什么：`window_wall_1/2/3` 的默认 section 改为“`FLOOR offset=2` 放玻璃 + `TOP offset=0` 全占位（`. `）”；中间行按地板 +2 行向上复制，因此窗顶上一格是墙，玻璃高 2 格（层高 5 时），与旧窗外观一致。`GENERATOR_VERSION 45`。
+- 影响面：窗户默认外观、窗口审计/房屋集成/预览；层表设计能力不变（`from` 仍是 section 级，可混用）。
+- 状态：已完成（待实机）
+- 结果：14 个相关套件 138/138 通过；`PlanPreviewTest` 72 张、脚本 4 种子 36 张，目视 `seed-0`/`seed-3` 墙窗为 2 格高且窗顶上方留墙；`build -x test` 通过；已部署 496,502B SHA `14373b73…`，回滚 `.bak-v43-20261214-0354`；全量测试未跑；待实机验收。
 
 ## 最近收口（一行一条，细节查 Git 历史）
 

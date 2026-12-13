@@ -67,7 +67,7 @@ public final class WindowComponent extends ProfiledHouseComponent {
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         List<ComponentPlacement> placements = new ArrayList<>();
-        for (WindowSite site : context.windowSites()) {
+        for (WindowSite site : WindowPlanner.plan(context, world)) {
             placements.add(new ComponentPlacement(
                     site.room(), site.x(), site.z(), site.inward(), site.tangent(),
                     site.glyphNorth(), site.componentWidth(),

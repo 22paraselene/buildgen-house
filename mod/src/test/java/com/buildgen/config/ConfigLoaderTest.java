@@ -46,7 +46,8 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertTrue(building.components().isEmpty());
+        assertEquals(1, building.components().size());
+        assertEquals("attic_ladder", building.components().get(0).id());
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(40, building.floors().get(1).weight());
         assertEquals(10, building.floors().get(2).weight());
@@ -311,8 +312,9 @@ class ConfigLoaderTest {
         Map<RoomType, Map<String, Integer>> chances = demo.roomComponentChances();
         assertEquals(100, chances.get(RoomType.LIVING).get("chimney"));
         assertEquals(50, chances.get(RoomType.KITCHEN).get("chimney"));
-        assertEquals(1, demo.components().size());
+        assertEquals(2, demo.components().size());
         assertEquals("chimney", demo.components().get(0).id());
+        assertEquals("attic_ladder", demo.components().get(1).id());
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","

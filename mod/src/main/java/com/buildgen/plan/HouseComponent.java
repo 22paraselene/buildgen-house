@@ -16,7 +16,9 @@ public interface HouseComponent {
      */
     enum Phase {
         BEFORE_OPENINGS,
-        AFTER_OPENINGS
+        AFTER_OPENINGS,
+        /** Runs after the attic ladders are planned, for ladder-local layout. */
+        AFTER_LADDERS
     }
 
     String id();

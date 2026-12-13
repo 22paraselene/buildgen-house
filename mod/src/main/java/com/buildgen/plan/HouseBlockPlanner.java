@@ -136,7 +136,7 @@ public final class HouseBlockPlanner {
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                windows, List.of());
+                windows, List.of(), Optional.empty());
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         Set<Long> componentRing = componentRing(out);
@@ -149,15 +149,22 @@ public final class HouseBlockPlanner {
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                windows, List.of());
+                windows, List.of(), Optional.empty());
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         Map<GridPos, String> topOwners = winningOwners(out, floorY);
-        addAtticLadders(out, AtticLadderPlanner.plan(
-                        ground.floor().rooms(), topRoof, topOwners,
-                        doors.doorWallCells().union(wideDoorCells(wide)),
-                        floorY, roofY, ground.rootSeed()),
+        AtticLadderPlanner.LadderPlan ladders = AtticLadderPlanner.plan(
+                ground.floor().rooms(), topRoof, topOwners,
+                doors.doorWallCells().union(wideDoorCells(wide)),
+                floorY, roofY, ground.rootSeed());
+        addAtticLadders(out, ladders,
                 topOwners, palette, orientation, floorY, roofY, floorY);
+        ComponentContext ladderContext = new ComponentContext(
+                ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
+                palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
+                windows, List.of(), Optional.of(ladders));
+        HouseComponents.applyAll(ladderContext, components, out,
+                HouseComponent.Phase.AFTER_LADDERS);
         return List.copyOf(out);
     }
 
@@ -412,7 +419,7 @@ public final class HouseBlockPlanner {
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, groundWindows, upperWindows);
+                floorY, storey, upperY, roofY, groundWindows, upperWindows, Optional.empty());
         // Chimney before the ground openings; upper doors/terrace doors already
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
@@ -452,14 +459,22 @@ public final class HouseBlockPlanner {
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, groundWindows, upperWindows);
+                floorY, storey, upperY, roofY, groundWindows, upperWindows, Optional.empty());
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         Map<GridPos, String> topOwners = winningOwners(out, floorY);
-        addAtticLadders(out, AtticLadderPlanner.plan(
-                        upper.rooms().rooms(), upperPlan, topOwners,
-                        doorColumnsOf(upperDoorWalls), upperY, roofY, ground.rootSeed()),
+        AtticLadderPlanner.LadderPlan ladders = AtticLadderPlanner.plan(
+                upper.rooms().rooms(), upperPlan, topOwners,
+                doorColumnsOf(upperDoorWalls), upperY, roofY, ground.rootSeed());
+        addAtticLadders(out, ladders,
                 topOwners, palette, orientation, upperY, roofY, floorY);
+        ComponentContext ladderContext = new ComponentContext(
+                ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
+                Optional.of(flight), palette, orientation, ground.rootSeed(),
+                floorY, storey, upperY, roofY, groundWindows, upperWindows,
+                Optional.of(ladders));
+        HouseComponents.applyAll(ladderContext, components, out,
+                HouseComponent.Phase.AFTER_LADDERS);
         return List.copyOf(out);
     }
 

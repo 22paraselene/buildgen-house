@@ -79,6 +79,10 @@
     {
       "id": "chimney",
       "parameters": {}
+    },
+    {
+      "id": "attic_ladder",
+      "parameters": {}
     }
   ]
 }

@@ -21,6 +21,7 @@ public final class HouseComponents {
         Map<String, HouseComponent> components = new LinkedHashMap<>();
         register(components, new WindowSillComponent());
         register(components, new ChimneyComponent());
+        register(components, new AtticLadderComponent());
         return Map.copyOf(components);
     }
 

@@ -25,7 +25,8 @@ public record ComponentContext(
         int upperY,
         int roofY,
         List<PlacedWindowRun> groundWindowRuns,
-        List<PlacedWindowRun> upperWindowRuns) {
+        List<PlacedWindowRun> upperWindowRuns,
+        Optional<AtticLadderPlanner.LadderPlan> atticLadders) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -38,6 +39,7 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(orientation, "orientation");
         groundWindowRuns = List.copyOf(groundWindowRuns);
         upperWindowRuns = List.copyOf(upperWindowRuns);
+        java.util.Objects.requireNonNull(atticLadders, "atticLadders");
     }
 
     public boolean twoStorey() {

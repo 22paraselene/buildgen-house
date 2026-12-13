@@ -1,0 +1,29 @@
+{
+  "id": "attic_ladder",
+  "tokens": {
+    "L": "LADDER",
+    "~": "AIR",
+    "#": "WALL",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchor": "FLOOR",
+          "offset": 6,
+          "grid": [
+            "...",
+            "...",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

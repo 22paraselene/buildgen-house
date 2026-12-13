@@ -69,5 +69,10 @@
       }
     ]
   },
-  "components": []
+  "components": [
+    {
+      "id": "attic_ladder",
+      "parameters": {}
+    }
+  ]
 }

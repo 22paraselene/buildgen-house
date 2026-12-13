@@ -90,6 +90,10 @@ class HouseBlockPlannerWindowAuditTest {
         int storey = assembly.ground().program().storeyHeight();
         int groundRoofY = floorY + storey;
         int upperY = assembly.upper().map(UpperFloorPlan::floorY).orElse(groundRoofY);
+        // A 1F corner post in a two-storey house runs up to the 2F floor row so it
+        // carries the slab above it; a single-storey post stops at the wall top
+        // under the roof.
+        int groundPostTopY = assembly.upper().isPresent() ? upperY : upperY - 1;
 
         Set<Long> groundCorners = cornersOf(assembly.ground().floor());
         Set<Long> upperCorners = new HashSet<>(assembly.upper()
@@ -119,10 +123,10 @@ class HouseBlockPlannerWindowAuditTest {
                     problems.add("1F post is not a room rectangle corner " + column.x + "," + column.z);
                 }
                 if (column.groundBottomY == null || column.groundBottomY != floorY
-                        || column.groundTopY != upperY - 1) {
+                        || column.groundTopY != groundPostTopY) {
                     problems.add("1F post column " + column.x + "," + column.z
                             + " spans y=" + column.groundBottomY + ".." + column.groundTopY
-                            + " instead of " + floorY + ".." + (upperY - 1));
+                            + " instead of " + floorY + ".." + groundPostTopY);
                 }
             }
             if (column.upperBottomY != null) {

@@ -229,13 +229,9 @@ class HouseGeneratorTest {
                     && "lower".equals(intent.state().property("half").orElseThrow())) {
                 LocalPos below = new LocalPos(intent.pos().right(), intent.pos().y() - 1, intent.pos().forward());
                 LocalPos above = new LocalPos(intent.pos().right(), intent.pos().y() + 2, intent.pos().forward());
-                BlockIntent sill = byPosition.get(below);
-                assertTrue(sill != null && (sill.owner().equals("wall")
-                                || sill.owner().startsWith("corner.post")),
+                assertTrue(isFrameSupport(byPosition.get(below)),
                         "door needs a solid sill at " + below);
-                BlockIntent lintel = byPosition.get(above);
-                assertTrue(lintel != null && (lintel.owner().equals("wall")
-                                || lintel.owner().startsWith("corner.post")),
+                assertTrue(isFrameSupport(byPosition.get(above)),
                         "door needs a solid lintel at " + above);
             }
             if (intent.owner().equals("window")) {
@@ -243,6 +239,25 @@ class HouseGeneratorTest {
                 assertTrue(wall != null, "window must overwrite a wall block");
             }
         }
+    }
+
+    /**
+     * The cell under/over a door must be built structure, not air. A ground-floor
+     * door sits in a wall row; an upper-floor door stands on the shared 1F
+     * ceiling / 2F slab row, whose winning intent is a ceiling beam or slab
+     * rather than a wall. The terrace door stands on the deck floor for the same
+     * reason. Only the absence of a frame block is a defect.
+     */
+    private static boolean isFrameSupport(BlockIntent intent) {
+        if (intent == null) {
+            return false;
+        }
+        String owner = intent.owner();
+        return owner.equals("wall")
+                || owner.startsWith("corner.post")
+                || owner.equals("floor.upper")
+                || owner.startsWith("ceiling.")
+                || owner.startsWith("roof.terrace");
     }
 
     @Test

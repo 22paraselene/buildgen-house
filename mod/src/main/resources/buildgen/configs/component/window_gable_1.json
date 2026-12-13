@@ -1,0 +1,38 @@
+{
+  "id": "window_gable_1",
+  "tokens": {
+    "G": "GLASS_PANE",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "from": "TOP",
+          "offset": 0,
+          "grid": [
+            "...",
+            ".G.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "from": "TOP",
+          "offset": 1,
+          "grid": [
+            "...",
+            ".G.",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

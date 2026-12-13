@@ -37,8 +37,15 @@ class AtticLadderTest {
     void laddersFollowTheAtticRules() {
         int withLadder = 0;
         int withSecond = 0;
+        int single = 0;
+        int two = 0;
         for (long seed = 0; seed < 30; seed++) {
             House house = House.of(seed, Direction.NORTH);
+            if (house.floors() == 1) {
+                single++;
+            } else {
+                two++;
+            }
             assertTrue(house.ladders().size() <= 2, "seed " + seed);
             if (house.ladders().isEmpty()) {
                 continue;
@@ -63,6 +70,8 @@ class AtticLadderTest {
         }
         assertTrue(withLadder >= 20, "the fixture seeds must mostly have an attic ladder");
         assertTrue(withSecond >= 1, "the fixture seeds must contain a second ladder");
+        assertTrue(single > 0 && two > 0,
+                "both actual storey branches must run: single=" + single + ", two=" + two);
     }
 
     @Test
@@ -98,7 +107,7 @@ class AtticLadderTest {
                     new LocalPos(ladder.x(), y - house.intentFloorY(),
                             ladder.z() + HouseBlockPlanner.FORWARD_OFFSET));
             assertNotNull(intent, label + " missing ladder block at y=" + y);
-            assertEquals("ladder.attic", intent.owner(), label + " at y=" + y);
+            assertEquals("component.attic_ladder", intent.owner(), label + " at y=" + y);
             assertEquals(PALETTE.ladder().id(), intent.state().id(), label + " at y=" + y);
             assertEquals(ladder.facing(), intent.state().property("facing").orElseThrow(),
                     label + " facing at y=" + y);
@@ -123,7 +132,7 @@ class AtticLadderTest {
                 wallZ + HouseBlockPlanner.FORWARD_OFFSET));
         assertNotNull(top, label + " no support behind the top ladder block");
         assertTrue("ceiling.beam".equals(top.owner())
-                        || "ladder.support".equals(top.owner())
+                        || "component.attic_ladder.support".equals(top.owner())
                         || "component.attic_ladder".equals(top.owner()),
                 label + " top support is " + top.owner());
     }
@@ -219,13 +228,19 @@ class AtticLadderTest {
             Map<LocalPos, BlockIntent> byPosition = new HashMap<>();
             for (BlockIntent intent : assembly.plan().localIntents()) {
                 BlockIntent previous = byPosition.get(intent.pos());
-                if (previous == null || previous.priority() <= intent.priority()) {
+                if (previous != null && previous.priority() == intent.priority()
+                        && !previous.state().equals(intent.state())) {
+                    throw new PlanValidationException("conflict",
+                            "test intent conflict at " + intent.pos());
+                }
+                if (previous == null || previous.priority() < intent.priority()) {
                     byPosition.put(intent.pos(), intent);
                 }
             }
             Set<String> ladderColumns = new LinkedHashSet<>();
             for (BlockIntent intent : byPosition.values()) {
-                if (intent.owner().startsWith("ladder.attic")) {
+                if (intent.owner().equals("component.attic_ladder")
+                        && PALETTE.ladder().id().equals(intent.state().id())) {
                     ladderColumns.add(intent.pos().right() + ","
                             + (intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET));
                 }

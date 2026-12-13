@@ -10,15 +10,16 @@ import net.minecraft.core.Direction;
  * Layer-table profile of one component, loaded from JSON.
  *
  * <p>A component has width variants; each variant lists sections in priority
- * order. A section is a token grid plus a vertical anchor: the grid is drawn at
- * that anchor's row(s), every grid row is one depth step (row 0 = one cell
- * outside, row 1 = the wall cell, rows 2+ = inside the room), and every column is
- * one cell along the wall. Earlier sections claim their cells first.</p>
+ * order. A section is a token grid plus one or more vertical anchors and an
+ * offset origin. Grid rows are depth steps and columns follow the placement's
+ * tangent; the placement defines what the back, anchor and inward rows
+ * represent. Earlier sections claim their cells first. {@code TOP} offsets count
+ * down from the storey's highest usable row so a table can hug the ceiling.</p>
  *
  * <p>Tokens resolve in three ways: an explicit mapping in {@code tokens}; the
  * built-in direction glyphs below; or {@code '.'} meaning "claim but write
- * nothing". Glyph directions are in the component frame: ▲ = toward the outside
- * row, ▼ = toward the room, ▶ = along the wall to the right, ◀ = to the left.
+ * nothing". Glyph directions are in the component frame supplied by the
+ * placement; the block facing is the opposite of the glyph direction.
  * A hollow glyph is an upside-down (top-half) block: △▽▷◁. {@code ▁} is a bottom
  * slab and {@code ▔} a top slab. The stair/slab material slots come from
  * {@code glyphSlots} (default STAIRS/SLAB).</p>
@@ -30,20 +31,27 @@ public record ComponentProfile(
         List<WidthProfile> widths) {
 
     public enum Anchor {
-        /** A single row; {@code offset} shifts it from the floor row. */
-        FLOOR,
-        /** Every clear 1F row above the floor. */
+        /** Rows in the first storey, addressed by the section offset. */
         STOREY_1,
-        /** The 1F ceiling row (2F floor in a two-storey house). */
-        CEILING_1,
-        /** Every clear 2F row. */
+        /** Rows in the second storey, addressed by the section offset. */
         STOREY_2,
-        /** The 2F ceiling row (attic floor of the roof). */
-        CEILING_2,
-        /** Every roof row in this component's footprint. */
+        /** Rows relative to the roof in this component's footprint. */
         ROOF,
-        /** A single row above the per-column roof top; {@code offset} shifts it. */
+        /** Zero is the surface row; positive offsets extend above it. */
         ROOF_PLUS
+    }
+
+    public enum RoofHeightMode {
+        PER_COLUMN,
+        FOOTPRINT_MAX
+    }
+
+    /** Which end of the active vertical band an offset counts from. */
+    public enum OffsetFrom {
+        /** Offset 0 is the band's lowest valid row. */
+        FLOOR,
+        /** Offset 0 is the band's highest valid row; offsets count downward. */
+        TOP
     }
 
     public enum TokenKind {
@@ -70,7 +78,45 @@ public record ComponentProfile(
         }
     }
 
-    public record SectionSpec(Anchor anchor, int offset, List<String> grid) {
+    public record SectionSpec(
+            List<Anchor> anchors,
+            int offset,
+            RoofHeightMode roofHeight,
+            OffsetFrom from,
+            List<String> grid) {
+        public SectionSpec(Anchor anchor, int offset, List<String> grid) {
+            this(List.of(anchor), offset, RoofHeightMode.PER_COLUMN, OffsetFrom.FLOOR, grid);
+        }
+
+        public SectionSpec(
+                List<Anchor> anchors, int offset, RoofHeightMode roofHeight, List<String> grid) {
+            this(anchors, offset, roofHeight, OffsetFrom.FLOOR, grid);
+        }
+
+        public SectionSpec {
+            anchors = List.copyOf(anchors);
+            grid = List.copyOf(grid);
+            if (anchors.isEmpty()) {
+                throw new ConfigException("a section needs at least one anchor");
+            }
+            if (offset < 0) {
+                throw new ConfigException("section offset must be >= 0");
+            }
+            if (roofHeight == null) {
+                throw new ConfigException("section roof height must not be null");
+            }
+            if (from == null) {
+                throw new ConfigException("section offset origin must not be null");
+            }
+            if (from == OffsetFrom.TOP) {
+                for (Anchor anchor : anchors) {
+                    if (anchor != Anchor.STOREY_1 && anchor != Anchor.STOREY_2) {
+                        throw new ConfigException(
+                                "TOP offset origin is only valid for STOREY_1/STOREY_2 anchors");
+                    }
+                }
+            }
+        }
     }
 
     public record WidthProfile(int width, List<SectionSpec> sections) {
@@ -81,15 +127,18 @@ public record ComponentProfile(
             throw new ConfigException("component profile id must not be blank");
         }
         tokens = Map.copyOf(new LinkedHashMap<>(tokens));
-        glyphSlots = Map.copyOf(new java.util.EnumMap<>(glyphSlots));
+        java.util.EnumMap<TokenKind, MaterialSlot> resolvedGlyphSlots =
+                new java.util.EnumMap<>(TokenKind.class);
+        resolvedGlyphSlots.putAll(glyphSlots);
+        glyphSlots = Map.copyOf(resolvedGlyphSlots);
         widths = List.copyOf(widths);
         if (widths.isEmpty()) {
             throw new ConfigException("component " + id + " needs at least one width variant");
         }
         boolean[] seen = new boolean[16];
         for (WidthProfile variant : widths) {
-            if (variant.width() < 3 || variant.width() > 15 || variant.width() % 2 == 0) {
-                throw new ConfigException("component width must be odd 3..15: "
+            if (variant.width() < 3 || variant.width() > 15) {
+                throw new ConfigException("component width must be 3..15: "
                         + variant.width());
             }
             if (seen[variant.width()]) {

@@ -1046,13 +1046,9 @@ public final class RoofGenerator {
                         column.z(), column.z() + 1));
             }
         }
-        // Windows belong on the projected wall plane, not on the structural
-        // solid: the solid also contains floor overhangs and posts, so a window
-        // started there stands one cell outside the real wall.
-        CellSet wallPlane = gableWalls != null ? gableWalls : core;
         List<RoofPlan.GableFill> gableFills = gableFills(cells, wallTopY, pieces);
         List<RoofPlan.GableWindow> windows = gableWindows(
-                wallPlane, cells, pieces, baseY, rootSeed);
+                gableFills, pieces, cells, baseY, rootSeed);
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
@@ -1837,138 +1833,124 @@ public final class RoofGenerator {
     }
 
     /**
-     * Places at most one centred window on each exterior gable end. The
-     * decision and the parity are derived from the root seed and the end's
-     * coordinates, so a rebuild with the same seed is identical.
+     * Places at most one centred window on each exterior gable end. Sites come
+     * from the gable wall planes, not from an exposed-end probe: the eave
+     * overhang outside the wall plane is below the window band and must not hide
+     * a legal window. The decision and the parity are derived from the root seed
+     * and the end's coordinates, so a rebuild with the same seed is identical.
      */
     private static List<RoofPlan.GableWindow> gableWindows(
-            CellSet wallFootprint, Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            List<RoofPlan.Piece> pieces, int baseY, long rootSeed) {
+            List<RoofPlan.GableFill> fills, List<RoofPlan.Piece> pieces,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            int baseY, long rootSeed) {
         List<RoofPlan.GableWindow> windows = new ArrayList<>();
-        HashSet<RoofPlan.Column> used = new HashSet<>();
-        for (RoofPlan.Piece piece : pieces) {
-            RectInt rect = piece.rect();
-            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-            // Along the ridge axis the end planes are x0/x1 for an X ridge and
-            // z0/z1 for a Z ridge; the perpendicular span uses the other pair.
-            int lo = alongX ? rect.x0() : rect.z0();
-            int hi = alongX ? rect.x1() : rect.z1();
-            int perp0 = alongX ? rect.z0() : rect.x0();
-            int perp1 = alongX ? rect.z1() : rect.x1();
-            boolean lowContact = piece.contactEnd() == lo;
-            boolean highContact = piece.contactEnd() == hi;
-            for (int end = 0; end < 2; end++) {
-                boolean low = end == 0;
-                // A gable window only belongs on an exposed end. The end that
-                // touches the main roof is internal, and an end whose outside is
-                // covered by another roof cell faces into the roof, not the air.
-                if (low ? lowContact : highContact) {
-                    continue;
-                }
-                int probe = low ? lo - 1 : hi;
-                boolean covered = false;
-                for (int v = perp0; v < perp1; v++) {
-                    RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(
-                            alongX ? probe : v, alongX ? v : probe));
-                    if (surface != null && surface.y() >= baseY) {
-                        covered = true;
-                        break;
-                    }
-                }
-                if (covered) {
-                    continue;
-                }
-                // The piece rect already carries the gable overhang, so the wall
-                // plane is the first column inside the overhang that actually
-                // holds wall cells. Scanning keeps windows on the wall face for
-                // both split ring strips and fully expanded rectangles.
-                int fixed = Integer.MIN_VALUE;
-                int first = low ? lo + 1 : hi - 2;
-                int step = low ? 1 : -1;
-                for (int candidate = first; candidate > lo && candidate < hi;
-                        candidate += step) {
-                    int walls = 0;
-                    for (int v = perp0; v < perp1; v++) {
-                        int wx = alongX ? candidate : v;
-                        int wz = alongX ? v : candidate;
-                        if (wallFootprint.contains(wx, wz)) {
-                            walls++;
-                        }
-                    }
-                    if (walls >= 3) {
-                        fixed = candidate;
-                        break;
-                    }
-                }
-                if (fixed == Integer.MIN_VALUE) {
-                    continue;
-                }
-                int outside = low ? fixed - 1 : fixed + 1;
-                boolean exterior = true;
-                for (int v = perp0; v < perp1; v++) {
-                    int ox = alongX ? outside : v;
-                    int oz = alongX ? v : outside;
-                    if (wallFootprint.contains(ox, oz)) {
-                        exterior = false;
-                        break;
-                    }
-                }
-                if (!exterior) {
-                    continue;
-                }
-                List<RoofPlan.Column> face = new ArrayList<>();
-                for (int v = perp0; v < perp1; v++) {
-                    int fx = alongX ? fixed : v;
-                    int fz = alongX ? v : fixed;
-                    if (!wallFootprint.contains(fx, fz)) {
-                        continue;
-                    }
-                    RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(fx, fz));
-                    if (surface == null || surface.y() <= baseY) {
-                        continue;
-                    }
-                    face.add(new RoofPlan.Column(fx, fz));
-                }
-                if (face.size() < 3) {
-                    continue;
-                }
-                int width = face.size() % 2 == 0 ? 2 : 1;
-                int start = (face.size() - width) / 2;
-                if (start < 1 || start + width > face.size() - 1) {
-                    continue;
-                }
-                int fromY = gableWindowFromY(baseY, face.size());
-                boolean fits = true;
-                for (int i = start; i < start + width; i++) {
-                    RoofPlan.RoofCell surface = cells.get(face.get(i));
-                    // One full gable row above the pane and one below it: the
-                    // window may not touch the ridge/upper slope or the wall top.
-                    if (surface == null || surface.y() < fromY + 3) {
-                        fits = false;
-                        break;
-                    }
-                }
-                if (!fits) {
-                    continue;
-                }
-                List<RoofPlan.Column> windowCells = face.subList(start, start + width);
-                if (windowCells.stream().anyMatch(used::contains)) {
-                    continue;
-                }
-                long decision = SeedResolver.derive(rootSeed,
-                        "roof.gable.window." + piece.ridgeAxis() + "." + fixed
-                                + "." + perp0 + "." + perp1);
-                if (Long.remainderUnsigned(decision, 100L) >= 25L) {
-                    continue;
-                }
-                windows.add(new RoofPlan.GableWindow(
-                        windowCells, fromY, 2, piece.ridgeAxis()));
-                used.addAll(windowCells);
+        Set<RoofPlan.Column> used = new HashSet<>();
+        Map<String, List<RoofPlan.GableFill>> groups = new TreeMap<>();
+        for (RoofPlan.GableFill fill : fills) {
+            RoofPlan.Piece piece = containingPiece(pieces, fill.column());
+            if (piece == null) {
+                continue;
             }
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int fixed = alongX ? fill.column().x() : fill.column().z();
+            String key = piece.ridgeAxis() + ":" + fixed;
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(fill);
+        }
+        for (Map.Entry<String, List<RoofPlan.GableFill>> entry : groups.entrySet()) {
+            List<RoofPlan.GableFill> face = entry.getValue();
+            if (face.size() < 3) {
+                continue;
+            }
+            String key = entry.getKey();
+            RoofPlan.RidgeAxis axis = key.startsWith(RoofPlan.RidgeAxis.X.name())
+                    ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
+            boolean alongX = axis == RoofPlan.RidgeAxis.X;
+            face.sort(Comparator.comparingInt(
+                    fill -> alongX ? fill.column().z() : fill.column().x()));
+            int fixed = Integer.parseInt(key.substring(key.indexOf(':') + 1));
+            int width = face.size() % 2 == 0 ? 2 : 1;
+            int start = (face.size() - width) / 2;
+            if (start < 1 || start + width > face.size() - 1) {
+                continue;
+            }
+            int fromY = gableWindowFromY(baseY, face.size());
+            // Reject a gable face whose outside is covered by another roof at or
+            // above the window band. An eave below the band is an overhang and
+            // does not hide the window.
+            int outside = outsideCoordinate(pieces, face.get(0).column(), fixed, alongX);
+            boolean covered = false;
+            for (int i = start; i < start + width; i++) {
+                RoofPlan.Column column = face.get(i).column();
+                RoofPlan.RoofCell surface = cells.get(new RoofPlan.Column(
+                        alongX ? outside : column.x(), alongX ? column.z() : outside));
+                if (surface != null && surface.y() >= fromY
+                        && surface.y() < fromY + 2) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (covered) {
+                continue;
+            }
+            boolean fits = true;
+            for (int i = start; i < start + width; i++) {
+                // One full gable row above the pane and one below it.
+                if (face.get(i).toY() < fromY + 2) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (!fits) {
+                continue;
+            }
+            List<RoofPlan.Column> windowCells = new ArrayList<>();
+            for (int i = start; i < start + width; i++) {
+                windowCells.add(face.get(i).column());
+            }
+            if (windowCells.stream().anyMatch(used::contains)) {
+                continue;
+            }
+            int perp0 = alongX ? face.get(0).column().z() : face.get(0).column().x();
+            int perp1 = alongX
+                    ? face.get(face.size() - 1).column().z()
+                    : face.get(face.size() - 1).column().x();
+            long decision = SeedResolver.derive(rootSeed,
+                    "roof.gable.window." + axis + "." + fixed + "." + perp0 + "." + perp1);
+            if (Long.remainderUnsigned(decision, 100L) >= 25L) {
+                continue;
+            }
+            windows.add(new RoofPlan.GableWindow(windowCells, fromY, 2, axis));
+            used.addAll(windowCells);
         }
         return windows;
     }
 
+    private static RoofPlan.Piece containingPiece(
+            List<RoofPlan.Piece> pieces, RoofPlan.Column column) {
+        RoofPlan.Piece best = null;
+        for (RoofPlan.Piece piece : pieces) {
+            if (!piece.rect().contains(column.x(), column.z())) {
+                continue;
+            }
+            if (best == null || piece.rect().area() < best.rect().area()) {
+                best = piece;
+            }
+        }
+        return best;
+    }
+
+    /** The column just outside a gable wall plane, away from the piece interior. */
+    private static int outsideCoordinate(
+            List<RoofPlan.Piece> pieces, RoofPlan.Column column, int fixed, boolean alongX) {
+        RoofPlan.Piece piece = containingPiece(pieces, column);
+        if (piece == null) {
+            return fixed - 1;
+        }
+        double middle = alongX
+                ? (piece.rect().x0() + piece.rect().x1() - 1) / 2.0
+                : (piece.rect().z0() + piece.rect().z1() - 1) / 2.0;
+        return fixed <= middle ? fixed - 1 : fixed + 1;
+    }
     /**
      * Keep the pane at least one row above the eave. Large faces need two rows
      * of clearance so the sill does not touch the wall top; the caller still

@@ -77,24 +77,6 @@ public record RoofPlan(
         return cell != null && cell.y() >= baseY();
     }
 
-    /** Whether a gable-fill cell at this column and row is replaced by a window. */
-    public boolean isWindow(Column column, int y) {
-        return windowAt(column, y).isPresent();
-    }
-
-    /** The gable window replacing this fill cell, if any. */
-    public Optional<GableWindow> windowAt(Column column, int y) {
-        for (GableWindow window : windows) {
-            if (window.fromY() <= y && y < window.fromY() + window.height()
-                    && window.cells().contains(column)) {
-                return Optional.of(window);
-            }
-        }
-        return Optional.empty();
-    }
-
-
-
     /**
      * One gable fill column, inclusive in Y. {@code cornerPost} marks the two
      * outer columns of the gable wall plane: they are structural corner posts,

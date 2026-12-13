@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -84,7 +85,7 @@ class ChimneyTest {
         assertFalse(chimney.isEmpty(), "the fixture needs a chimney to test clearance");
         for (BlockIntent opening : assembly.plan().localIntents()) {
             boolean isOpening = opening.owner().startsWith("door.")
-                    || opening.owner().equals("window");
+                    || opening.owner().equals("component.windows");
             if (!isOpening) {
                 continue;
             }
@@ -116,6 +117,38 @@ class ChimneyTest {
                 "a plum row carries four bricks per chimney: " + bricksPerRow);
     }
 
+    @Test
+    void roofSurfaceAndCapHaveExactRelativeRows() {
+        assertRoofAndCapRows(singleFloor(chances("LIVING", 100)));
+    }
+
+    @Test
+    void flueAndBricksReplaceTheCeilingAtTheirExactColumns() {
+        assertCeilingChannel(singleFloor(chances("LIVING", 100)), List.of(5));
+        HouseGenerator.HouseAssembly assembly = integrated(3L);
+        int upper = assembly.upper().orElseThrow().floorY()
+                - assembly.ground().floor().floorY();
+        int roof = upper + assembly.ground().program().storeyHeight();
+        assertCeilingChannel(assembly.plan().localIntents(), List.of(upper, roof));
+        int checked = 0;
+        for (long seed = 0; seed < 5; seed++) {
+            HouseGenerator.HouseAssembly other = integrated(seed);
+            if (owned(other.plan().localIntents()).stream()
+                    .noneMatch(intent -> intent.state().id().equals(PALETTE.campfire().id()))) {
+                continue;
+            }
+            int storey = other.ground().program().storeyHeight();
+            List<Integer> ceilings = other.upper().isPresent()
+                    ? List.of(other.upper().orElseThrow().floorY() - other.ground().floor().floorY(),
+                            other.upper().orElseThrow().floorY() - other.ground().floor().floorY()
+                                    + storey)
+                    : List.of(storey);
+            assertCeilingChannel(other.plan().localIntents(), ceilings);
+            checked++;
+        }
+        assertTrue(checked >= 2, "the sweep needs several chimney placements");
+    }
+
     private static HouseGenerator.HouseAssembly integrated(long seed) {
         return HouseGenerator.assemble(new GenerationContext(
                 "house_chimney", "residential", "plains", seed,
@@ -140,12 +173,76 @@ class ChimneyTest {
         return owned;
     }
 
+    private static void assertRoofAndCapRows(List<BlockIntent> intents) {
+        List<BlockIntent> chimney = owned(intents);
+        List<BlockIntent> caps = chimney.stream()
+                .filter(intent -> intent.state().id().equals(PALETTE.chimneySlab().id()))
+                .toList();
+        assertFalse(caps.isEmpty(), "each fixture needs a chimney cap");
+        Set<String> footprint = chimney.stream()
+                .map(intent -> intent.pos().right() + "," + intent.pos().forward())
+                .collect(java.util.stream.Collectors.toSet());
+        int sharedSurfaceY = intents.stream()
+                .filter(intent -> footprint.contains(
+                        intent.pos().right() + "," + intent.pos().forward()))
+                .filter(intent -> Set.of("roof", "roof.upper", "roof.lower")
+                        .contains(intent.owner()))
+                .mapToInt(intent -> intent.pos().y())
+                .max().orElseThrow();
+        for (BlockIntent cap : caps) {
+            assertEquals(sharedSurfaceY + 3, cap.pos().y(),
+                    "cap must be three rows above the shared roof surface");
+        }
+        assertTrue(chimney.stream().anyMatch(intent -> intent.pos().y() == sharedSurfaceY
+                        && intent.state().id().equals(PALETTE.chimneyBrick().id())),
+                "ROOF_PLUS0 must place flue brick on the surface row");
+        assertTrue(chimney.stream().anyMatch(intent -> intent.pos().y() == sharedSurfaceY + 2
+                        && intent.state().id().equals(PALETTE.chimneyBrick().id())),
+                "the flue must extend two rows above the surface");
+    }
+
     private static List<BlockIntent> singleFloor(Map<String, String> parameters) {
         GroundFloorPlan ground = TestPlans.straight(7L, 5);
         BuildingShell shell = ShellBuilder.build(ground);
         DoorPlan doors = DoorPlanner.plan(ground);
         return HouseBlockPlanner.singleFloor(ground, shell, doors, PALETTE, NORTH,
                 List.of(chimney(parameters)));
+    }
+
+    private static void assertCeilingChannel(List<BlockIntent> intents, List<Integer> ceilingRows) {
+        List<BlockIntent> fires = owned(intents).stream()
+                .filter(intent -> intent.state().id().equals(PALETTE.campfire().id()))
+                .toList();
+        assertFalse(fires.isEmpty());
+        for (BlockIntent fire : fires) {
+            for (int y : ceilingRows) {
+                assertWinner(intents, fire.pos().right(), y, fire.pos().forward(), BlockSpec.AIR);
+                for (int[] offset : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    assertWinner(intents,
+                            fire.pos().right() + offset[0], y, fire.pos().forward() + offset[1],
+                            PALETTE.chimneyBrick());
+                }
+            }
+        }
+    }
+
+    private static void assertWinner(
+            List<BlockIntent> intents, int x, int y, int z, BlockSpec expected) {
+        BlockIntent winner = null;
+        for (BlockIntent intent : intents) {
+            if (intent.pos().right() != x || intent.pos().y() != y || intent.pos().forward() != z) {
+                continue;
+            }
+            if (winner == null || intent.priority() > winner.priority()) {
+                winner = intent;
+            } else if (winner.priority() == intent.priority()
+                    && !winner.state().equals(intent.state())) {
+                throw new AssertionError("equal-priority conflict at " + intent.pos());
+            }
+        }
+        assertNotNull(winner, "missing block at " + x + "," + y + "," + z);
+        assertEquals(expected, winner.state(),
+                "wrong winner at " + x + "," + y + "," + z + ": " + winner.owner());
     }
 
 }

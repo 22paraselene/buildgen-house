@@ -7,8 +7,9 @@ import java.util.Optional;
 /**
  * Read-only view a component gets when it attaches blocks to a planned house:
  * the committed plans, their shells, the door graph, the resolved materials and
- * the windows the window pass actually placed. A component may add blocks; it
- * must never recompute the plan or move existing pieces.
+ * the windows the window pass actually placed, the top roof and the surface
+ * heights of every roof plan. A component must never recompute the room layout
+ * or move existing pieces.
  */
 public record ComponentContext(
         GroundFloorPlan ground,
@@ -24,9 +25,9 @@ public record ComponentContext(
         int storey,
         int upperY,
         int roofY,
-        List<PlacedWindowRun> groundWindowRuns,
-        List<PlacedWindowRun> upperWindowRuns,
-        Optional<AtticLadderPlanner.LadderPlan> atticLadders) {
+        List<WindowSite> windowSites,
+        RoofPlan topRoof,
+        RoofSurfaceIndex roofSurfaces) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -37,9 +38,9 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(flight, "flight");
         java.util.Objects.requireNonNull(materials, "materials");
         java.util.Objects.requireNonNull(orientation, "orientation");
-        groundWindowRuns = List.copyOf(groundWindowRuns);
-        upperWindowRuns = List.copyOf(upperWindowRuns);
-        java.util.Objects.requireNonNull(atticLadders, "atticLadders");
+        windowSites = List.copyOf(windowSites);
+        java.util.Objects.requireNonNull(topRoof, "topRoof");
+        java.util.Objects.requireNonNull(roofSurfaces, "roofSurfaces");
     }
 
     public boolean twoStorey() {

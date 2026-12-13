@@ -110,19 +110,46 @@ public final class ConfigLoader {
             for (JsonElement sectionElement
                     : requiredArray(variant, "sections", "width " + width)) {
                 JsonObject section = object(sectionElement, "section");
-                strictKeys(section, Set.of("anchor", "offset", "grid"), "section");
-                ComponentProfile.Anchor anchor;
-                try {
-                    anchor = ComponentProfile.Anchor.valueOf(
-                            requiredString(section, "anchor", "section"));
-                } catch (IllegalArgumentException failure) {
-                    throw new ConfigException("unknown section anchor in component '" + id + "'");
+                strictKeys(section, Set.of("anchors", "offset", "height", "from", "grid"),
+                        "section");
+                List<ComponentProfile.Anchor> anchors = new ArrayList<>();
+                for (String name : stringList(requiredArray(section, "anchors", "section"))) {
+                    try {
+                        anchors.add(ComponentProfile.Anchor.valueOf(name));
+                    } catch (IllegalArgumentException failure) {
+                        throw new ConfigException(
+                                "unknown section anchor '" + name + "' in component '" + id + "'");
+                    }
                 }
                 int offset = section.has("offset")
                         ? intValue(section.get("offset"), "offset")
                         : 0;
+                if (offset < 0) {
+                    throw new ConfigException("section offset must be >= 0");
+                }
+                ComponentProfile.RoofHeightMode roofHeight = ComponentProfile.RoofHeightMode.PER_COLUMN;
+                if (section.has("height")) {
+                    String height = requiredString(section, "height", "section");
+                    try {
+                        roofHeight = ComponentProfile.RoofHeightMode.valueOf(height);
+                    } catch (IllegalArgumentException failure) {
+                        throw new ConfigException("unknown roof height mode '" + height
+                                + "' in component '" + id + "'");
+                    }
+                }
+                ComponentProfile.OffsetFrom from = ComponentProfile.OffsetFrom.FLOOR;
+                if (section.has("from")) {
+                    String origin = requiredString(section, "from", "section");
+                    try {
+                        from = ComponentProfile.OffsetFrom.valueOf(origin);
+                    } catch (IllegalArgumentException failure) {
+                        throw new ConfigException("unknown section offset origin '" + origin
+                                + "' in component '" + id + "'");
+                    }
+                }
                 List<String> grid = grid(requiredArray(section, "grid", "section"));
-                sections.add(new ComponentProfile.SectionSpec(anchor, offset, grid));
+                sections.add(new ComponentProfile.SectionSpec(
+                        anchors, offset, roofHeight, from, grid));
             }
             widths.add(new ComponentProfile.WidthProfile(width, sections));
         }

@@ -8,9 +8,8 @@ import java.util.Set;
  * of legal implementations; a building config only chooses among them, so a
  * file can never describe an assembly procedure the generator does not have.
  *
- * <p>Right now the generator has one roof implementation and no attachable
- * components; M3 registers window sills, chimneys and the like here. Unknown
- * ids are rejected at load time.</p>
+ * <p>The generator has one roof implementation and registered window, chimney
+ * and attic-ladder components. Unknown ids are rejected at load time.</p>
  */
 public final class ComponentCatalog {
     public static final String ROOF_DEFAULT = "default";

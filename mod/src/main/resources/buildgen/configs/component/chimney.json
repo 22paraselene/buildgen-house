@@ -18,7 +18,7 @@
       "width": 3,
       "sections": [
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1"],
           "grid": [
             "SSS",
             "SHS",
@@ -27,7 +27,7 @@
           "offset": 0
         },
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1"],
           "grid": [
             "###",
             "#C#",
@@ -36,7 +36,7 @@
           "offset": 1
         },
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1"],
           "grid": [
             "###",
             "#~#",
@@ -45,7 +45,7 @@
           "offset": 2
         },
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1"],
           "grid": [
             "###",
             "#~#",
@@ -54,7 +54,7 @@
           "offset": 3
         },
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1"],
           "grid": [
             "###",
             "#~#",
@@ -63,52 +63,16 @@
           "offset": 4
         },
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_2"],
           "grid": [
             "###",
             "#~#",
             "###"
           ],
-          "offset": 5
-        },
-        {
-          "anchor": "CEILING_1",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
           "offset": 0
         },
         {
-          "anchor": "STOREY_2",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "CEILING_2",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "ROOF",
-          "grid": [
-            ".#.",
-            "#~#",
-            ".#."
-          ],
-          "offset": 0
-        },
-        {
-          "anchor": "ROOF_PLUS",
+          "anchors": ["STOREY_2"],
           "grid": [
             ".#.",
             "#~#",
@@ -117,7 +81,48 @@
           "offset": 1
         },
         {
-          "anchor": "ROOF_PLUS",
+          "anchors": ["ROOF"],
+          "height": "FOOTPRINT_MAX",
+          "grid": [
+            "###",
+            "#~#",
+            "###"
+          ],
+          "offset": 0
+        },
+        {
+          "anchors": ["ROOF"],
+          "height": "FOOTPRINT_MAX",
+          "grid": [
+            ".#.",
+            "#~#",
+            ".#."
+          ],
+          "offset": 1
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "height": "FOOTPRINT_MAX",
+          "grid": [
+            ".#.",
+            "#~#",
+            ".#."
+          ],
+          "offset": 0
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "height": "FOOTPRINT_MAX",
+          "grid": [
+            ".#.",
+            "#~#",
+            ".#."
+          ],
+          "offset": 1
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "height": "FOOTPRINT_MAX",
           "grid": [
             ".#.",
             "#~#",
@@ -126,7 +131,8 @@
           "offset": 2
         },
         {
-          "anchor": "ROOF_PLUS",
+          "anchors": ["ROOF_PLUS"],
+          "height": "FOOTPRINT_MAX",
           "grid": [
             "LLL",
             "L.L",

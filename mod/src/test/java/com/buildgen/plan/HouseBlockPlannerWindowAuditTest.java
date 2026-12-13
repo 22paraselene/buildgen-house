@@ -440,7 +440,7 @@ class HouseBlockPlannerWindowAuditTest {
                 if (intent.owner().startsWith("door")) {
                     doors.add(columnKey);
                 }
-                if (intent.owner().equals("window")) {
+                if (intent.owner().equals("component.windows")) {
                     (planY >= upperY ? upperRows : groundRows)
                             .computeIfAbsent(columnKey, ignored -> new ArrayList<>())
                             .add(new WindowCell(x, planY, z));

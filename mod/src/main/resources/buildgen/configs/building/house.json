@@ -71,6 +71,10 @@
   },
   "components": [
     {
+      "id": "windows",
+      "parameters": {}
+    },
+    {
       "id": "attic_ladder",
       "parameters": {}
     }

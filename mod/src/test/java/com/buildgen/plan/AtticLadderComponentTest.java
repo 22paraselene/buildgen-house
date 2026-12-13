@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.config.ComponentProfile;
@@ -26,9 +27,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The attic ladder component reads the planner-chosen sites and writes the local
- * layout in the same profile style as the chimney: section anchors pick rows,
- * a row without a section copies the previous row, placeholders leave structure
- * alone and real tokens replace floor/wall/ceiling blocks.
+ * layout through the shared profile renderer: section anchors pick rows within
+ * the actual storey, a missing row copies the previous row, placeholders leave
+ * structure alone and real tokens replace floor/wall/ceiling blocks.
  */
 class AtticLadderComponentTest {
     private static final MaterialPalette PALETTE =
@@ -55,8 +56,8 @@ class AtticLadderComponentTest {
         List<BlockIntent> added = run(site, profile(
                 tokens('.', '$'),
                 sections(
-                        section(ComponentProfile.Anchor.FLOOR, 1, "...", "$.$", "..."),
-                        section(ComponentProfile.Anchor.CEILING_1, 0, "...", "...", "..."))));
+                        section(ComponentProfile.Anchor.STOREY_1, 1, "...", "$.$", "..."),
+                        section(ComponentProfile.Anchor.ROOF, 0, "...", "...", "..."))));
         for (AtticLadderPlanner.Ladder ladder : site.ladders) {
             for (int rowY = site.floorY + 1; rowY < site.ceilingY; rowY++) {
                 assertDecor(site, added, ladder, rowY);
@@ -65,11 +66,13 @@ class AtticLadderComponentTest {
     }
 
     @Test
-    void ceilingRowCopiesUpToOneLadderAboveTheAtticFloor() {
+    void roofRowsKeepOneLadderAboveTheAtticFloor() {
         Site site = Site.of(0L);
         List<BlockIntent> added = run(site, profile(
                 tokens('.', 'L'),
-                sections(section(ComponentProfile.Anchor.CEILING_1, 0, "...", ".L.", "..."))));
+                sections(
+                        section(ComponentProfile.Anchor.ROOF, 1, "...", ".L.", "..."),
+                        section(ComponentProfile.Anchor.ROOF, 2, "...", "...", "..."))));
         for (AtticLadderPlanner.Ladder ladder : site.ladders) {
             LocalPos above = local(ladder.x(), site.ceilingY + 1, ladder.z(), site);
             BlockIntent ladderBlock = byPosition(added).get(above);
@@ -92,9 +95,9 @@ class AtticLadderComponentTest {
         List<BlockIntent> added = run(site, profile(
                 tokens('.', '#'),
                 sections(
-                        section(ComponentProfile.Anchor.FLOOR, 0, ".#.", ".#.", "..."),
-                        section(ComponentProfile.Anchor.STOREY_1, 0, ".#.", "...", "..."),
-                        section(ComponentProfile.Anchor.CEILING_1, 0, "...", "#..", "..."))));
+                        section(ComponentProfile.Anchor.STOREY_1, 0, ".#.", ".#.", "..."),
+                        section(ComponentProfile.Anchor.STOREY_1, 1, ".#.", "...", "..."),
+                        section(ComponentProfile.Anchor.ROOF, 0, "...", "#..", "..."))));
         Map<LocalPos, BlockIntent> byPosition = byPosition(added);
         for (AtticLadderPlanner.Ladder ladder : site.ladders) {
             Direction wall = ladder.wall();
@@ -111,9 +114,10 @@ class AtticLadderComponentTest {
                     site.ceilingY, ladder.z() - tangent.getStepZ(), site);
             assertReplaced(byPosition, ceilingLeft);
             for (int rowY = site.floorY + 1; rowY <= site.ceilingY; rowY++) {
-                BlockIntent centre = site.byPosition().get(local(
+                BlockIntent centre = byPosition.get(local(
                         ladder.x(), rowY, ladder.z(), site));
-                assertEquals("ladder.attic", centre.owner(), "ladder layers stay ladders");
+                        assertEquals("component.attic_ladder", centre.owner(),
+                                "ladder layers stay fixed ladder cells");
             }
         }
     }
@@ -124,10 +128,55 @@ class AtticLadderComponentTest {
         List<BlockIntent> added = run(site, profile(
                 tokens('.', '#'),
                 sections(
-                        section(ComponentProfile.Anchor.FLOOR, 0, "...", "...", "..."),
                         section(ComponentProfile.Anchor.STOREY_1, 0, "...", "...", "..."),
-                        section(ComponentProfile.Anchor.CEILING_1, 0, "...", "...", "..."))));
-        assertTrue(added.isEmpty(), "all placeholders must leave the structure alone");
+                        section(ComponentProfile.Anchor.STOREY_1, 1, "...", "...", "..."),
+                        section(ComponentProfile.Anchor.ROOF, 0, "...", "...", "..."))));
+        for (BlockIntent intent : added) {
+            assertTrue(intent.owner().startsWith("component.attic_ladder"));
+            assertTrue(intent.state().id().equals(PALETTE.ladder().id())
+                            || intent.state().equals(PALETTE.wall()),
+                    "only the fixed ladder and any missing support may be added");
+        }
+    }
+
+    @Test
+    void fixedCeilingLadderDoesNotNeedARoofSection() {
+        Site site = Site.of(0L);
+        List<BlockIntent> added = run(site, profile(
+                tokens('.', '#'),
+                sections(section(ComponentProfile.Anchor.STOREY_1, 0, "...", "...", "..."))));
+        Map<LocalPos, BlockIntent> byPosition = byPosition(added);
+        for (AtticLadderPlanner.Ladder ladder : site.ladders) {
+            BlockIntent top = byPosition.get(local(ladder.x(), site.ceilingY, ladder.z(), site));
+            assertNotNull(top);
+            assertEquals(PALETTE.ladder().id(), top.state().id());
+            assertEquals("component.attic_ladder", top.owner());
+        }
+    }
+
+    @Test
+    void fixedLadderRejectsCentreAirAndNonSolidBacking() {
+        Site site = Site.of(0L);
+        List<BlockIntent> added = run(site, new ComponentProfile(
+                "attic_ladder_guard_test",
+                Map.of('~', ComponentProfile.TokenAction.air(),
+                        '.', ComponentProfile.TokenAction.none()),
+                Map.of(), List.of(new ComponentProfile.WidthProfile(3, List.of(
+                        new ComponentProfile.SectionSpec(ComponentProfile.Anchor.STOREY_1, 1,
+                                List.of(".~.", ".~.", "...")))))));
+        Map<LocalPos, BlockIntent> byPosition = byPosition(added);
+        assertTrue(added.stream().noneMatch(intent -> intent.state().equals(BlockSpec.AIR)));
+        for (AtticLadderPlanner.Ladder ladder : site.ladders) {
+            for (int y = site.floorY + 1; y <= site.ceilingY; y++) {
+                BlockIntent ladderBlock = byPosition.get(local(ladder.x(), y, ladder.z(), site));
+                assertNotNull(ladderBlock);
+                assertEquals(PALETTE.ladder().id(), ladderBlock.state().id());
+                if (y < site.ceilingY) {
+                    assertNull(byPosition.get(local(ladder.x() + ladder.wall().getStepX(), y,
+                            ladder.z() + ladder.wall().getStepZ(), site)));
+                }
+            }
+        }
     }
 
     @Test
@@ -169,7 +218,9 @@ class AtticLadderComponentTest {
         assertEquals(2, site.ladders.size(), "fixture seed must have two ladders");
         List<BlockIntent> added = run(site, profile(
                 tokens('.', 'L'),
-                sections(section(ComponentProfile.Anchor.CEILING_1, 0, "...", ".L.", "..."))));
+                sections(
+                        section(ComponentProfile.Anchor.ROOF, 1, "...", ".L.", "..."),
+                        section(ComponentProfile.Anchor.ROOF, 2, "...", "...", "..."))));
         long above = added.stream()
                 .filter(intent -> intent.pos().y() + site.intentFloorY == site.ceilingY + 1)
                 .filter(intent -> PALETTE.ladder().id().equals(intent.state().id()))
@@ -276,7 +327,11 @@ class AtticLadderComponentTest {
         Map<LocalPos, BlockIntent> byPosition = new HashMap<>();
         for (BlockIntent intent : intents) {
             BlockIntent previous = byPosition.get(intent.pos());
-            if (previous == null || previous.priority() <= intent.priority()) {
+            if (previous != null && previous.priority() == intent.priority()
+                    && !previous.state().equals(intent.state())) {
+                throw new PlanValidationException("conflict", "test intent conflict at " + intent.pos());
+            }
+            if (previous == null || previous.priority() < intent.priority()) {
                 byPosition.put(intent.pos(), intent);
             }
         }
@@ -358,7 +413,12 @@ class AtticLadderComponentTest {
             Map<LocalPos, BlockIntent> byPosition = new HashMap<>();
             for (BlockIntent intent : intents) {
                 BlockIntent previous = byPosition.get(intent.pos());
-                if (previous == null || previous.priority() <= intent.priority()) {
+                if (previous != null && previous.priority() == intent.priority()
+                        && !previous.state().equals(intent.state())) {
+                    throw new PlanValidationException("conflict",
+                            "test fixture conflict at " + intent.pos());
+                }
+                if (previous == null || previous.priority() < intent.priority()) {
                     byPosition.put(intent.pos(), intent);
                 }
             }
@@ -387,7 +447,8 @@ class AtticLadderComponentTest {
                     assembly.ground(), assembly.groundShell(), assembly.doors(),
                     assembly.upper(), assembly.upperShell(), assembly.flight(),
                     PALETTE, Orientation.of(NORTH), seed, intentFloorY, storey,
-                    two ? floorY : -1, ceilingY, List.of(), List.of(), Optional.of(plan));
+                    two ? floorY : -1, ceilingY, List.of(), roof,
+                    RoofSurfaceIndex.of(roof));
             return new Site(context, plan.ladders(), intents, byPosition, rooms,
                     doorColumns, floorY, ceilingY, intentFloorY);
         }

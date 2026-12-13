@@ -85,7 +85,8 @@ class HouseGeneratorTest {
             }
         }
         assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().startsWith("door.entry")));
-        assertTrue(plan.localIntents().stream().anyMatch(intent -> intent.owner().equals("window")));
+        assertTrue(plan.localIntents().stream()
+                .anyMatch(intent -> intent.owner().equals("component.windows")));
     }
 
     @Test
@@ -234,7 +235,7 @@ class HouseGeneratorTest {
                 assertTrue(isFrameSupport(byPosition.get(above)),
                         "door needs a solid lintel at " + above);
             }
-            if (intent.owner().equals("window")) {
+            if (intent.owner().equals("component.windows")) {
                 BlockIntent wall = byPosition.get(intent.pos());
                 assertTrue(wall != null, "window must overwrite a wall block");
             }
@@ -293,7 +294,7 @@ class HouseGeneratorTest {
         for (BlockIntent intent : plan.localIntents()) {
             // Ground windows sit at local y 2..4 (sill is surface+2, height at most
             // 3); an upper storey starts at local y = storey >= 5.
-            if (intent.owner().equals("window") && intent.pos().y() < 5) {
+            if (intent.owner().equals("component.windows") && intent.pos().y() < 5) {
                 columns.add(new LocalPos(intent.pos().right(), 0, intent.pos().forward()));
             }
         }
@@ -350,7 +351,7 @@ class HouseGeneratorTest {
                 default -> {
                 }
             }
-            if (intent.owner().equals("window")) {
+            if (intent.owner().equals("component.windows")) {
                 long column = ((long) world.x() << 32) ^ (world.z() & 0xFFFFFFFFL);
                 (ground ? groundWindowBottoms : upperWindowBottoms)
                         .merge(column, world.y(), Math::min);

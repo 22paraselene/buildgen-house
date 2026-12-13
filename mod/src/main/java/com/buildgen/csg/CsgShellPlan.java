@@ -120,7 +120,8 @@ public final class CsgShellPlan {
         }
 
         for (BlockIntent intent : productionIntents) {
-            if (!"window".equals(intent.owner())) {
+            if (!intent.owner().equals("window")
+                    && !intent.owner().equals("component.windows")) {
                 continue;
             }
             int x = intent.pos().right();

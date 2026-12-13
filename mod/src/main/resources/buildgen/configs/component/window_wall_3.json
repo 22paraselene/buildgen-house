@@ -1,0 +1,48 @@
+{
+  "id": "window_wall_3",
+  "tokens": {
+    "G": "GLASS_PANE",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB"
+  },
+  "widths": [
+    {
+      "width": 5,
+      "sections": [
+        {
+          "anchors": ["STOREY_1", "STOREY_2"],
+          "from": "TOP",
+          "offset": 0,
+          "grid": [
+            ".....",
+            ".GGG.",
+            "....."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1", "STOREY_2"],
+          "from": "TOP",
+          "offset": 1,
+          "grid": [
+            ".....",
+            ".GGG.",
+            "....."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1", "STOREY_2"],
+          "from": "TOP",
+          "offset": 2,
+          "grid": [
+            ".....",
+            ".GGG.",
+            "....."
+          ]
+        }
+      ]
+    }
+  ]
+}

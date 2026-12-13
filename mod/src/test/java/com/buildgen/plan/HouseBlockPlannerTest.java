@@ -303,7 +303,7 @@ class HouseBlockPlannerTest {
     @Test
     void windowsStartAboveTheStandingRow() {
         List<BlockIntent> intents = singleStorey();
-        List<BlockIntent> windows = owner(intents, "window");
+        List<BlockIntent> windows = owner(intents, "component.windows");
         assertFalse(windows.isEmpty(), "the seeded roll must keep at least one window");
 
         Map<Long, List<Integer>> rows = new HashMap<>();
@@ -329,7 +329,8 @@ class HouseBlockPlannerTest {
                 "residential", "plains", 11L, new GridPos(0, 64, 0),
                 Direction.NORTH, new PlainsStyleProfile()));
         int upperY = upperHouse.upper().orElseThrow().floorY();
-        List<BlockIntent> upperOnly = owner(upperHouse.plan().localIntents(), "window").stream()
+        List<BlockIntent> upperOnly = owner(
+                upperHouse.plan().localIntents(), "component.windows").stream()
                 .filter(window -> window.pos().y() + FLOOR_Y >= upperY)
                 .toList();
         assertFalse(upperOnly.isEmpty(), "the upper floor needs windows too");
@@ -343,7 +344,7 @@ class HouseBlockPlannerTest {
     void windowsSitOnSingleRoomExteriorWalls() {
         TwoStorey two = twoStorey(StairKind.STRAIGHT);
         int upperY = two.flight().upperY();
-        for (BlockIntent window : owner(two.intents(), "window")) {
+        for (BlockIntent window : owner(two.intents(), "component.windows")) {
             int y = window.pos().y() + FLOOR_Y;
             int x = window.pos().right();
             int z = window.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
@@ -361,7 +362,7 @@ class HouseBlockPlannerTest {
 
     @Test
     void paneStatesAreExplicitOnEveryWindowCell() {
-        List<BlockIntent> windows = owner(singleStorey(), "window");
+        List<BlockIntent> windows = owner(singleStorey(), "component.windows");
         Map<Long, Map<String, String>> propsByColumn = new HashMap<>();
         for (BlockIntent window : windows) {
             Map<String, String> props = window.state().properties();
@@ -400,7 +401,7 @@ class HouseBlockPlannerTest {
         Set<Long> groundPosts = columnsOf(two.intents(), "corner.post");
         Set<Long> upperPosts = columnsOf(two.intents(), "corner.post.upper");
 
-        List<BlockIntent> windows = owner(two.intents(), "window");
+        List<BlockIntent> windows = owner(two.intents(), "component.windows");
         assertFalse(windows.isEmpty());
         for (BlockIntent window : windows) {
             int x = window.pos().right();
@@ -981,7 +982,6 @@ class HouseBlockPlannerTest {
                     if (above != null) {
                         // The attic ladder opens the ceiling on its own column.
                         assertTrue(isCeiling(above.owner())
-                                        || above.owner().startsWith("ladder.attic")
                                         || above.owner().startsWith("component.attic_ladder"),
                                 "row " + expected + " above the floor is " + above.owner()
                                         + ", not a ceiling, at seed " + seed
@@ -1008,7 +1008,7 @@ class HouseBlockPlannerTest {
     private static boolean isCeiling(String owner) {
         return owner.startsWith("roof") || owner.startsWith("floor.upper")
                 || owner.startsWith("ceiling.")
-                || owner.startsWith("wall") || owner.startsWith("window")
+                || owner.startsWith("wall") || owner.startsWith("component.windows")
                 || owner.startsWith("door") || owner.startsWith("corner.post.upper");
     }
 
@@ -1440,7 +1440,7 @@ class HouseBlockPlannerTest {
                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
                 roofTop.merge(column, intent.pos().y(), Math::max);
             }
-            for (BlockIntent intent : owner(intents, "window")) {
+            for (BlockIntent intent : owner(intents, "component.windows")) {
                 if (intent.pos().y() < relUpper + 2) {
                     continue;
                 }

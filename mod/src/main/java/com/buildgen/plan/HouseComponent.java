@@ -3,22 +3,16 @@ package com.buildgen.plan;
 import java.util.List;
 
 /**
- * An attachable house component: a chimney, a window sill, later a dormer or a
- * balcony. Implementations are registered in {@link HouseComponents} and
+ * An attachable house component: a window, a chimney, an attic ladder, later a
+ * dormer or a balcony. Implementations are registered in {@link HouseComponents} and
  * building configs may only name ids that exist there. A component receives the
- * planned house and adds blocks; it does not re-run the layout or roofs.
+ * planned house; it does not re-run the room layout or roof geometry.
  */
 public interface HouseComponent {
-    /**
-     * Components run before door/window blocks (so openings can yield to them,
-     * e.g. a chimney) or after them (so they can read the placed windows, e.g.
-     * a sill). Structural components default to before openings.
-     */
+    /** Components may reserve openings or read the final placed openings. */
     enum Phase {
         BEFORE_OPENINGS,
-        AFTER_OPENINGS,
-        /** Runs after the attic ladders are planned, for ladder-local layout. */
-        AFTER_LADDERS
+        AFTER_OPENINGS
     }
 
     String id();

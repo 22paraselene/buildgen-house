@@ -16,7 +16,7 @@
       "width": 3,
       "sections": [
         {
-          "anchor": "FLOOR",
+          "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 0,
           "grid": [
             ".#.",
@@ -25,8 +25,8 @@
           ]
         },
         {
-          "anchor": "STOREY_1",
-          "offset": 0,
+          "anchors": ["STOREY_1", "STOREY_2"],
+          "offset": 1,
           "grid": [
             ".#.",
             "$L$",
@@ -34,17 +34,19 @@
           ]
         },
         {
-          "anchor": "STOREY_2",
+          "anchors": ["ROOF"],
           "offset": 0,
+          "height": "PER_COLUMN",
           "grid": [
             ".#.",
-            "$L$",
+            "...",
             "..."
           ]
         },
         {
-          "anchor": "CEILING_1",
-          "offset": 0,
+          "anchors": ["ROOF"],
+          "offset": 1,
+          "height": "PER_COLUMN",
           "grid": [
             ".#.",
             ".L.",
@@ -52,11 +54,12 @@
           ]
         },
         {
-          "anchor": "CEILING_2",
-          "offset": 0,
+          "anchors": ["ROOF"],
+          "offset": 2,
+          "height": "PER_COLUMN",
           "grid": [
-            ".#.",
-            ".L.",
+            "...",
+            "...",
             "..."
           ]
         }

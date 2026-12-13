@@ -46,8 +46,9 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(1, building.components().size());
-        assertEquals("attic_ladder", building.components().get(0).id());
+        assertEquals(2, building.components().size());
+        assertEquals("windows", building.components().get(0).id());
+        assertEquals("attic_ladder", building.components().get(1).id());
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(40, building.floors().get(1).weight());
         assertEquals(10, building.floors().get(2).weight());
@@ -296,12 +297,12 @@ class ConfigLoaderTest {
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
                 + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
                 + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},"
-                + "\"components\":[{\"id\":\"window_sill\","
+                + "\"components\":[{\"id\":\"windows\","
                 + "\"parameters\":{\"note\":\"test\"}}]}";
         BuildingConfig config = ConfigLoader.parseBuilding(building);
-        assertEquals("window_sill", config.components().get(0).id());
+        assertEquals("windows", config.components().get(0).id());
         assertEquals("test", config.components().get(0).parameters().get("note"));
-        assertTrue(ComponentCatalog.supportsComponent("window_sill"));
+        assertTrue(ComponentCatalog.supportsComponent("windows"));
     }
 
 
@@ -312,9 +313,10 @@ class ConfigLoaderTest {
         Map<RoomType, Map<String, Integer>> chances = demo.roomComponentChances();
         assertEquals(100, chances.get(RoomType.LIVING).get("chimney"));
         assertEquals(50, chances.get(RoomType.KITCHEN).get("chimney"));
-        assertEquals(2, demo.components().size());
+        assertEquals(3, demo.components().size());
         assertEquals("chimney", demo.components().get(0).id());
-        assertEquals("attic_ladder", demo.components().get(1).id());
+        assertEquals("windows", demo.components().get(1).id());
+        assertEquals("attic_ladder", demo.components().get(2).id());
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","
@@ -367,8 +369,11 @@ class ConfigLoaderTest {
         String json = "{\"id\":\"tower\",\"glyphSlots\":{\"STAIR\":\"CHIMNEY_STAIRS\","
                 + "\"SLAB\":\"ROOF_SLAB\"},\"tokens\":{\"X\":\"STAIR:EAST:TOP:STAIRS\","
                 + "\"#\":\"CHIMNEY_BRICK\"},\"widths\":[{\"width\":3,\"sections\":"
-                + "[{\"anchor\":\"FLOOR\",\"grid\":[\"#▲△▁\",\"##\"]}]}]}";
+                + "[{\"anchors\":[\"STOREY_1\"],\"grid\":[\"#▲△▁\",\"##\"]}]}]}";
         ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
+        ComponentProfile.SectionSpec section = profile.widths().get(0).sections().get(0);
+        assertEquals(List.of(ComponentProfile.Anchor.STOREY_1), section.anchors());
+        assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, section.roofHeight());
 
         ComponentProfile.TokenAction up = profile.actionAt('▲');
         assertEquals(ComponentProfile.TokenKind.STAIR, up.kind());
@@ -394,6 +399,106 @@ class ConfigLoaderTest {
         ComponentProfile.TokenAction none = profile.actionAt('.');
         assertEquals(ComponentProfile.TokenKind.NONE, none.kind());
         assertThrows(ConfigException.class, () -> profile.actionAt('Z'));
+    }
+
+    @Test
+    void componentSectionsAcceptAnchorListsAndValidateRoofHeightAndOffset() {
+        String json = "{\"id\":\"tower\",\"tokens\":{\"#\":\"CHIMNEY_BRICK\"},"
+                + "\"widths\":[{\"width\":3,\"sections\":["
+                + "{\"anchors\":[\"STOREY_1\",\"STOREY_2\"],\"grid\":[\"###\"]},"
+                + "{\"anchors\":[\"ROOF\"],\"height\":\"FOOTPRINT_MAX\","
+                + "\"offset\":1,\"grid\":[\"###\"]}]}]}";
+        List<ComponentProfile.SectionSpec> sections = ConfigLoader.parseComponentProfile(json)
+                .widths().get(0).sections();
+        assertEquals(List.of(ComponentProfile.Anchor.STOREY_1, ComponentProfile.Anchor.STOREY_2),
+                sections.get(0).anchors());
+        assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, sections.get(0).roofHeight());
+        assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, sections.get(1).roofHeight());
+        assertEquals(1, sections.get(1).offset());
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"offset\":1", "\"offset\":-1")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("FOOTPRINT_MAX", "UNKNOWN_HEIGHT")));
+    }
+
+    @Test
+    void bundledComponentProfilesUseUnifiedLayerTables() {
+        List<ComponentProfile.SectionSpec> chimney = ConfigLoader
+                .loadBundledComponentProfile("chimney").widths().get(0).sections();
+        assertEquals(13, chimney.size());
+        for (int offset = 0; offset <= 4; offset++) {
+            assertEquals(List.of(ComponentProfile.Anchor.STOREY_1), chimney.get(offset).anchors());
+            assertEquals(offset, chimney.get(offset).offset());
+        }
+        assertEquals(List.of("###", "#~#", "###"), chimney.get(5).grid());
+        assertEquals(List.of(ComponentProfile.Anchor.STOREY_2), chimney.get(5).anchors());
+        assertEquals(0, chimney.get(5).offset());
+        assertEquals(List.of(".#.", "#~#", ".#."), chimney.get(6).grid());
+        assertEquals(1, chimney.get(6).offset());
+        assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(7).anchors());
+        assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(7).roofHeight());
+        assertEquals(List.of("###", "#~#", "###"), chimney.get(7).grid());
+        assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(8).anchors());
+        assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(8).roofHeight());
+        assertEquals(1, chimney.get(8).offset());
+        for (int index = 9; index <= 12; index++) {
+            assertEquals(List.of(ComponentProfile.Anchor.ROOF_PLUS), chimney.get(index).anchors());
+            assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX,
+                    chimney.get(index).roofHeight());
+            assertEquals(index - 9, chimney.get(index).offset());
+        }
+        assertEquals(List.of("LLL", "L.L", "LLL"), chimney.get(12).grid());
+
+        List<ComponentProfile.SectionSpec> ladder = ConfigLoader
+                .loadBundledComponentProfile("attic_ladder").widths().get(0).sections();
+        assertEquals(5, ladder.size());
+        List<ComponentProfile.Anchor> storeys = List.of(
+                ComponentProfile.Anchor.STOREY_1, ComponentProfile.Anchor.STOREY_2);
+        assertEquals(storeys, ladder.get(0).anchors());
+        assertEquals(storeys, ladder.get(1).anchors());
+        assertEquals(List.of(".#.", "...", "..."), ladder.get(0).grid());
+        assertEquals(List.of(".#.", "$L$", "..."), ladder.get(1).grid());
+        for (int index = 2; index <= 4; index++) {
+            assertEquals(List.of(ComponentProfile.Anchor.ROOF), ladder.get(index).anchors());
+            assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, ladder.get(index).roofHeight());
+            assertEquals(index - 2, ladder.get(index).offset());
+        }
+        assertEquals(List.of(".#.", "...", "..."), ladder.get(2).grid());
+        assertEquals(List.of(".#.", ".L.", "..."), ladder.get(3).grid());
+        assertEquals(List.of("...", "...", "..."), ladder.get(4).grid());
+    }
+
+    @Test
+    void componentProfilesAcceptEvenWidthsAndTopOrigin() {
+        String json = "{\"id\":\"window\",\"tokens\":{\"G\":\"GLASS_PANE\"},"
+                + "\"widths\":[{\"width\":4,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                + "\"from\":\"TOP\",\"offset\":0,\"grid\":[\"....\",\".GG.\",\"....\"]}]}]}";
+        ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
+        ComponentProfile.SectionSpec section = profile.widths().get(0).sections().get(0);
+        assertEquals(4, profile.widths().get(0).width());
+        assertEquals(ComponentProfile.OffsetFrom.TOP, section.from());
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"STOREY_1\"", "\"ROOF\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"TOP\"", "\"UNKNOWN\"")));
+    }
+
+    @Test
+    void bundledWindowProfilesCoverWallAndGableWidths() {
+        assertEquals(3, ConfigLoader.loadBundledComponentProfile("window_wall_1")
+                .widths().get(0).width());
+        assertEquals(4, ConfigLoader.loadBundledComponentProfile("window_wall_2")
+                .widths().get(0).width());
+        assertEquals(5, ConfigLoader.loadBundledComponentProfile("window_wall_3")
+                .widths().get(0).width());
+        assertEquals(3, ConfigLoader.loadBundledComponentProfile("window_gable_1")
+                .widths().get(0).width());
+        assertEquals(4, ConfigLoader.loadBundledComponentProfile("window_gable_2")
+                .widths().get(0).width());
+        assertTrue(ComponentCatalog.supportsComponent("windows"));
+        assertFalse(ComponentCatalog.supportsComponent("window_sill"));
     }
 
 

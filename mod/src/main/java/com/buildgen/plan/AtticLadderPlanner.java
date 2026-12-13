@@ -21,9 +21,8 @@ import net.minecraft.core.Direction;
  * attic admits no legal spot. With one ladder placed, the seed decides whether a
  * second ladder is attempted under the main piece in a different room.</p>
  *
- * <p>Only geometry is planned here; the block writer removes the ceiling cell,
- * writes the ladder and adds the one wall-top support cell behind the top ladder
- * block (the wall itself ends one row below the ceiling).</p>
+ * <p>Only geometry is planned here. The shared component renderer owns the
+ * fixed ladder cells, the ceiling opening and any missing wall-top support.</p>
  */
 public final class AtticLadderPlanner {
 

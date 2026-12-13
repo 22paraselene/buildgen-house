@@ -1559,7 +1559,7 @@ class HouseBlockPlannerTest {
             WorldIntent winner = world.stream().filter(intent -> intent.pos().equals(position))
                     .findFirst().orElseThrow();
             assertEquals("roof.lower", winner.owner());
-            assertEquals("minecraft:spruce_stairs", winner.state().id());
+            assertEquals(PALETTE.roofStairs().id(), winner.state().id());
             assertEquals("south", winner.state().property("facing").orElseThrow());
             assertEquals(HouseBlockPlanner.ROOF_PRIORITY + 3, winner.priority());
         }

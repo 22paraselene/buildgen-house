@@ -34,14 +34,28 @@ class MaterialResolverTest {
         MaterialPalette first = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
         MaterialPalette second = MaterialResolver.resolve(new PlainsStyleProfile(), 987654321L);
         for (MaterialSlot slot : MaterialSlot.values()) {
-            assertEquals("pinned", first.source(slot), "slot " + slot);
+            if (slot.optional()) {
+                assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(),
+                        first.source(slot), "slot " + slot);
+                assertEquals(first.require(slot.inheritFrom().orElseThrow()),
+                        first.require(slot), "slot " + slot);
+            } else {
+                assertEquals("pinned", first.source(slot), "slot " + slot);
+            }
             assertEquals(first.require(slot), second.require(slot),
                     "prototype slot " + slot + " must not depend on the seed");
         }
         assertEquals("minecraft:cobblestone", first.foundation().id());
         assertEquals("minecraft:oak_planks", first.wall().id());
         assertEquals("minecraft:oak_log", first.cornerPost().id());
-        assertEquals("minecraft:spruce_stairs", first.roofStairs().id());
+        assertEquals("minecraft:dark_oak_planks", first.roof().id());
+        assertEquals("minecraft:dark_oak_stairs", first.roofStairs().id());
+        assertEquals("minecraft:dark_oak_slab", first.roofSlab().id());
+        assertEquals(first.roofStairs(), first.roofEaveStairs());
+        assertEquals(first.roofStairs(), first.roofRidgeStairs());
+        assertEquals(first.roofSlab(), first.roofRidgeSlab());
+        assertEquals(first.roofSlab(), first.roofFlatSlab());
+        assertEquals(first.roof(), first.roofSeamBlock());
         assertEquals("minecraft:oak_door", first.door().id());
         assertEquals("minecraft:glass_pane", first.glassPane().id());
         assertEquals("minecraft:tripwire", first.valleyMarker().id());
@@ -103,6 +117,55 @@ class MaterialResolverTest {
                 () -> MaterialResolver.resolve(rules, tag -> List.of(), 0L));
         assertThrows(IllegalArgumentException.class,
                 () -> rules.require(MaterialSlot.DOOR));
+    }
+
+    @Test
+    void omittedRoofRegionSlotsInheritTheirBodySlot() {
+        Map<MaterialSlot, SlotRule> rules = pinnedDefaults();
+        rules.put(MaterialSlot.ROOF_SURFACE,
+                SlotRule.pinned(BlockSpec.of("minecraft:spruce_planks")));
+        rules.put(MaterialSlot.ROOF_STAIRS,
+                SlotRule.pinned(BlockSpec.of("minecraft:spruce_stairs")));
+        rules.put(MaterialSlot.ROOF_SLAB,
+                SlotRule.pinned(BlockSpec.of("minecraft:spruce_slab")));
+        for (MaterialSlot slot : MaterialSlot.values()) {
+            if (slot.optional()) {
+                rules.remove(slot);
+            }
+        }
+
+        MaterialPalette palette = MaterialResolver.resolve(
+                MaterialRules.of(rules), tag -> List.of(), 0L);
+        assertEquals("minecraft:spruce_stairs", palette.roofEaveStairs().id());
+        assertEquals("minecraft:spruce_stairs", palette.roofRidgeStairs().id());
+        assertEquals("minecraft:spruce_slab", palette.roofRidgeSlab().id());
+        assertEquals("minecraft:spruce_slab", palette.roofFlatSlab().id());
+        assertEquals("minecraft:spruce_planks", palette.roofSeamBlock().id());
+        assertEquals("inherit:ROOF_STAIRS", palette.source(MaterialSlot.ROOF_EAVE_STAIRS));
+    }
+
+    @Test
+    void configuredRoofRegionSlotOverridesOnlyItsRegion() {
+        Map<MaterialSlot, SlotRule> rules = pinnedDefaults();
+        for (MaterialSlot slot : MaterialSlot.values()) {
+            if (slot.optional()) {
+                rules.remove(slot);
+            }
+        }
+        rules.put(MaterialSlot.ROOF_STAIRS,
+                SlotRule.pinned(BlockSpec.of("minecraft:spruce_stairs")));
+        rules.put(MaterialSlot.ROOF_EAVE_STAIRS,
+                SlotRule.pinned(BlockSpec.of("minecraft:oak_stairs")));
+        rules.put(MaterialSlot.ROOF_RIDGE_SLAB,
+                SlotRule.pinned(BlockSpec.of("minecraft:cobblestone_slab")));
+
+        MaterialPalette palette = MaterialResolver.resolve(
+                MaterialRules.of(rules), tag -> List.of(), 0L);
+        assertEquals("minecraft:oak_stairs", palette.roofEaveStairs().id());
+        assertEquals("minecraft:spruce_stairs", palette.roofRidgeStairs().id());
+        assertEquals("minecraft:cobblestone_slab", palette.roofRidgeSlab().id());
+        assertEquals("pinned", palette.source(MaterialSlot.ROOF_EAVE_STAIRS));
+        assertEquals("inherit:ROOF_STAIRS", palette.source(MaterialSlot.ROOF_RIDGE_STAIRS));
     }
 
     @Test

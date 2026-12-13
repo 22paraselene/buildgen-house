@@ -372,7 +372,7 @@ public final class HouseBlockPlanner {
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
             out.add(intent(column.x(), upperY, column.z(),
-                    BlockSpec.stair(palette.roofStairs().id(),
+                    BlockSpec.stair(palette.roofEaveStairs().id(),
                             orientation.toWorldDirection(stair.getValue()), false),
                     "roof.terrace.eave", ROOF_PRIORITY + 2, floorY));
         }
@@ -636,7 +636,7 @@ public final class HouseBlockPlanner {
                 // Rule 2: an eave landing on an opposite-facing eave at the
                 // same cell becomes one full roof block, and the row above
                 // carries a string so the crossing never spawns mobs.
-                roof = intent(column.x(), cell.y(), column.z(), palette.roof(),
+                roof = intent(column.x(), cell.y(), column.z(), palette.roofSeamBlock(),
                         owner, ROOF_PRIORITY + 1, floorY);
                 cells.put(roof.pos(), roof);
                 placedRoof.put(roof.pos(), roof);
@@ -720,12 +720,15 @@ public final class HouseBlockPlanner {
     private static BlockSpec roofState(
             RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
         return switch (cell.role()) {
-            case SLOPE, EAVE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
+            case SLOPE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
                     palette.roofStairs().id(),
                     orientation.toWorldDirection(requireFacing(cell)), false);
+            case EAVE -> BlockSpec.stair(
+                    palette.roofEaveStairs().id(),
+                    orientation.toWorldDirection(requireFacing(cell)), false);
             case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation);
-            case FLAT_COVER -> BlockSpec.slab(palette.roofSlab().id(), false);
-            case SOLID -> palette.roof();
+            case FLAT_COVER -> BlockSpec.slab(palette.roofFlatSlab().id(), false);
+            case SOLID -> palette.roofSeamBlock();
         };
     }
 
@@ -776,16 +779,16 @@ public final class HouseBlockPlanner {
     private static BlockSpec ridgeEdgeState(
             RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
         if (cell.facing() == null) {
-            return BlockSpec.slab(palette.roofSlab().id(), false);
+            return BlockSpec.slab(palette.roofRidgeSlab().id(), false);
         }
         // A one-column ridge has no slope to face: an odd-width gable and a
         // lean-to whose high edge lies on its own rectangle boundary both land
         // here. The slab is the only stable shape for such a ridge.
         if (cell.owner() != null
                 && (cell.owner().ridgeWidth() == 1 || cell.facing() == null)) {
-            return BlockSpec.slab(palette.roofSlab().id(), false);
+            return BlockSpec.slab(palette.roofRidgeSlab().id(), false);
         }
-        return BlockSpec.stair(palette.roofStairs().id(),
+        return BlockSpec.stair(palette.roofRidgeStairs().id(),
                 orientation.toWorldDirection(cell.facing()), false);
     }
 

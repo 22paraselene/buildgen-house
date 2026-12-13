@@ -77,6 +77,31 @@ public final class MaterialPalette {
         return require(MaterialSlot.ROOF_SLAB);
     }
 
+    /** Roof stair material on eave cells; inherits {@link #roofStairs()} when unset. */
+    public BlockSpec roofEaveStairs() {
+        return require(MaterialSlot.ROOF_EAVE_STAIRS);
+    }
+
+    /** Roof stair material on two-wide ridge bodies; inherits {@link #roofStairs()}. */
+    public BlockSpec roofRidgeStairs() {
+        return require(MaterialSlot.ROOF_RIDGE_STAIRS);
+    }
+
+    /** Bottom-slab material on one-wide ridge bodies; inherits {@link #roofSlab()}. */
+    public BlockSpec roofRidgeSlab() {
+        return require(MaterialSlot.ROOF_RIDGE_SLAB);
+    }
+
+    /** Bottom-slab material of a flat roof fragment; inherits {@link #roofSlab()}. */
+    public BlockSpec roofFlatSlab() {
+        return require(MaterialSlot.ROOF_FLAT_SLAB);
+    }
+
+    /** Full block where opposite eaves meet; inherits {@link #roof()}. */
+    public BlockSpec roofSeamBlock() {
+        return require(MaterialSlot.ROOF_SEAM_BLOCK);
+    }
+
     public BlockSpec glass() {
         return require(MaterialSlot.GLASS);
     }

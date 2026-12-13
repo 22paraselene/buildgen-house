@@ -34,6 +34,10 @@ class ConfigLoaderTest {
         assertTrue(material.prototype());
         assertTrue(material.biomes().isEmpty());
         for (MaterialSlot slot : MaterialSlot.values()) {
+            // Roof region slots are optional and inherit the body roof slot.
+            if (slot.optional()) {
+                continue;
+            }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
 
@@ -66,12 +70,19 @@ class ConfigLoaderTest {
                 material.rules(), VanillaMaterialTags.DEFAULT, 123L);
         assertEquals("minecraft:cobblestone", palette.foundation().id());
         assertEquals("minecraft:oak_planks", palette.wall().id());
-        assertEquals("minecraft:spruce_stairs", palette.roofStairs().id());
+        assertEquals("minecraft:dark_oak_planks", palette.roof().id());
+        assertEquals("minecraft:dark_oak_stairs", palette.roofStairs().id());
+        assertEquals("minecraft:dark_oak_slab", palette.roofSlab().id());
         assertEquals("minecraft:oak_door", palette.door().id());
         assertEquals("minecraft:glass_pane", palette.glassPane().id());
         assertEquals("minecraft:tripwire", palette.valleyMarker().id());
         for (MaterialSlot slot : MaterialSlot.values()) {
-            assertEquals("pinned", palette.source(slot));
+            if (slot.optional()) {
+                assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(),
+                        palette.source(slot), "slot " + slot);
+            } else {
+                assertEquals("pinned", palette.source(slot));
+            }
         }
     }
 
@@ -137,6 +148,15 @@ class ConfigLoaderTest {
         missingSlot.remove("DOOR");
         assertThrows(ConfigException.class,
                 () -> ConfigLoader.parseMaterial(materialJson(missingSlot)));
+
+        JsonObject optionalOmitted = fixedSlots();
+        for (MaterialSlot slot : MaterialSlot.values()) {
+            if (slot.optional()) {
+                optionalOmitted.remove(slot.name());
+            }
+        }
+        MaterialConfig optionalConfig = ConfigLoader.parseMaterial(materialJson(optionalOmitted));
+        assertFalse(optionalConfig.slots().containsKey(MaterialSlot.ROOF_EAVE_STAIRS));
 
         JsonObject unknownMode = fixedSlots();
         unknownMode.add("DOOR", rule(Map.of("mode", "magic")));

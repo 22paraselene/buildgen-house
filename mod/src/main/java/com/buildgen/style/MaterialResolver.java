@@ -17,6 +17,11 @@ import java.util.Objects;
  * <p>The seed drives tag picks only, so a prototype style whose slots are all
  * pinned resolves to the exact same blocks regardless of seed — the shipped
  * sample houses stay reproducible.</p>
+ *
+ * <p>Roof region slots are optional: an unconfigured region slot inherits the
+ * resolved block of its body slot (see {@link MaterialSlot#inheritFrom()}), so
+ * the highest-priority override is the region slot itself and the fallback is
+ * the roof body.</p>
  */
 public final class MaterialResolver {
     private MaterialResolver() {
@@ -32,41 +37,68 @@ public final class MaterialResolver {
         Objects.requireNonNull(tags, "tags");
         Map<MaterialSlot, BlockSpec> resolved = new EnumMap<>(MaterialSlot.class);
         Map<MaterialSlot, String> sources = new EnumMap<>(MaterialSlot.class);
+        // Required slots first, so an omitted region slot can copy an already
+        // resolved body slot of the same shape.
         for (MaterialSlot slot : MaterialSlot.values()) {
-            SlotRule rule = rules.require(slot);
-            if (rule.isPinned()) {
-                resolved.put(slot, rule.pinned());
-                sources.put(slot, "pinned");
+            if (slot.optional()) {
                 continue;
             }
-            if (rule.isWeighted()) {
-                resolved.put(slot, weightedPick(seed, slot, rule.weights()));
-                sources.put(slot, "weights");
+            resolveSlot(slot, rules.require(slot), tags, seed, resolved, sources);
+        }
+        for (MaterialSlot slot : MaterialSlot.values()) {
+            if (!slot.optional()) {
                 continue;
             }
-            BlockSpec pick = null;
-            String source = null;
-            for (String tag : rule.tags()) {
-                var candidates = tags.candidates(tag);
-                if (candidates.isEmpty()) {
-                    continue;
-                }
-                long derived = rule.family() != null
-                        ? SeedResolver.derive(seed, "materials.family." + rule.family() + "." + tag)
-                        : SeedResolver.derive(seed, "materials."
-                                + slot.name().toLowerCase(Locale.ROOT) + "." + tag);
-                pick = candidates.get((int) Math.floorMod(derived, candidates.size()));
-                source = "tag:" + tag;
-                break;
+            if (rules.has(slot)) {
+                resolveSlot(slot, rules.require(slot), tags, seed, resolved, sources);
+                continue;
             }
-            if (pick == null) {
-                pick = rule.fallback();
-                source = "fallback";
+            MaterialSlot parent = slot.inheritFrom().orElseThrow();
+            BlockSpec inherited = resolved.get(parent);
+            if (inherited == null) {
+                throw new IllegalStateException("inherited roof slot " + parent
+                        + " is not resolved before " + slot);
             }
-            resolved.put(slot, pick);
-            sources.put(slot, source);
+            resolved.put(slot, inherited);
+            sources.put(slot, "inherit:" + parent.name());
         }
         return new MaterialPalette(resolved, sources);
+    }
+
+    private static void resolveSlot(
+            MaterialSlot slot, SlotRule rule, MaterialTags tags, long seed,
+            Map<MaterialSlot, BlockSpec> resolved, Map<MaterialSlot, String> sources) {
+        if (rule.isPinned()) {
+            resolved.put(slot, rule.pinned());
+            sources.put(slot, "pinned");
+            return;
+        }
+        if (rule.isWeighted()) {
+            resolved.put(slot, weightedPick(seed, slot, rule.weights()));
+            sources.put(slot, "weights");
+            return;
+        }
+        BlockSpec pick = null;
+        String source = null;
+        for (String tag : rule.tags()) {
+            var candidates = tags.candidates(tag);
+            if (candidates.isEmpty()) {
+                continue;
+            }
+            long derived = rule.family() != null
+                    ? SeedResolver.derive(seed, "materials.family." + rule.family() + "." + tag)
+                    : SeedResolver.derive(seed, "materials."
+                            + slot.name().toLowerCase(Locale.ROOT) + "." + tag);
+            pick = candidates.get((int) Math.floorMod(derived, candidates.size()));
+            source = "tag:" + tag;
+            break;
+        }
+        if (pick == null) {
+            pick = rule.fallback();
+            source = "fallback";
+        }
+        resolved.put(slot, pick);
+        sources.put(slot, source);
     }
 
     private static BlockSpec weightedPick(

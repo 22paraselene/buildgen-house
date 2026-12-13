@@ -38,6 +38,11 @@ public record MaterialConfig(
                     Objects.requireNonNull(entry.getValue(), "slot rule"));
         }
         for (MaterialSlot slot : MaterialSlot.values()) {
+            // Roof region slots are optional: a style that does not configure
+            // them inherits the body roof slot of the same shape.
+            if (slot.optional()) {
+                continue;
+            }
             if (!copy.containsKey(slot)) {
                 throw new ConfigException(
                         "material config '" + id + "' has no rule for slot " + slot);

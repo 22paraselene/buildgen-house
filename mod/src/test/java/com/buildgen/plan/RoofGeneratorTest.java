@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.csg.CsgBuilding;
+import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +22,8 @@ import org.junit.jupiter.api.Test;
 /** Geometry tests for the single production roof path. */
 class RoofGeneratorTest {
     private static final int WALL_TOP = 64;
+    private static final MaterialPalette PALETTE =
+            MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
 
     private static RoofPlan plan(CellSet footprint) {
         return RoofGenerator.generateRectangular(footprint, CellSet.of(), WALL_TOP, 0L);
@@ -705,7 +709,7 @@ class RoofGeneratorTest {
                 new RoofPlan.Column(12, -1),
                 new RoofPlan.Column(17, 6))) {
             assertValleySolid(data, world, column, 70, false);
-            assertFinalBlock(data, world, column, 70, "minecraft:spruce_planks");
+            assertFinalBlock(data, world, column, 70, PALETTE.roof().id());
         }
         RoofPlan.RoofCell wallValley = data.roof().underRoofs().get(new RoofPlan.Column(10, 6));
         assertNotNull(wallValley);
@@ -716,7 +720,7 @@ class RoofGeneratorTest {
         assertNull(data.roof().underRoofs().get(new RoofPlan.Column(9, 6)),
                 "an interior eave must not manufacture a lower valley");
         assertFinalBlock(data, world, new RoofPlan.Column(9, 6), 74,
-                "minecraft:spruce_stairs");
+                PALETTE.roofStairs().id());
 
         assertEquals(RoofPlan.Role.EAVE,
                 data.roof().cells().get(new RoofPlan.Column(17, 5)).role(),
@@ -749,8 +753,8 @@ class RoofGeneratorTest {
             assertEquals(RoofPlan.Role.RIDGE, top.role());
             assertEquals(75, top.y(), "the primary ridge is not displaced");
             assertNoFinalBlock(data, world, column, expected.getValue(),
-                    "minecraft:spruce_stairs");
-            assertFinalBlock(data, world, column, 75, "minecraft:spruce_stairs");
+                    PALETTE.roofStairs().id());
+            assertFinalBlock(data, world, column, 75, PALETTE.roofStairs().id());
         }
     }
 
@@ -788,7 +792,7 @@ class RoofGeneratorTest {
             assertEquals(69, cell.y());
             assertEquals(Direction.NORTH, cell.facing());
             assertFalse(data.roof().tripwires().contains(x, 4));
-            assertFinalBlock(data, world, column, 69, "minecraft:spruce_stairs");
+            assertFinalBlock(data, world, column, 69, PALETTE.roofStairs().id());
         }
         RoofPlan.Column hidden = new RoofPlan.Column(-2, 4);
         RoofPlan.RoofCell lower = data.roof().underRoofs().get(hidden);
@@ -797,12 +801,12 @@ class RoofGeneratorTest {
         assertEquals(69, lower.y());
         assertEquals(Direction.NORTH, lower.facing());
         assertFalse(data.roof().tripwires().contains(-2, 4));
-        assertFinalBlock(data, world, hidden, 69, "minecraft:spruce_stairs");
-        assertFinalBlock(data, world, hidden, 75, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, hidden, 69, PALETTE.roofStairs().id());
+        assertFinalBlock(data, world, hidden, 75, PALETTE.roofStairs().id());
 
         RoofPlan.Column separated = new RoofPlan.Column(-2, 5);
-        assertFinalBlock(data, world, separated, 71, "minecraft:spruce_stairs");
-        assertFinalBlock(data, world, separated, 75, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, separated, 71, PALETTE.roofStairs().id());
+        assertFinalBlock(data, world, separated, 75, PALETTE.roofStairs().id());
         assertFalse(data.roof().tripwires().contains(-2, 5));
     }
 
@@ -814,15 +818,15 @@ class RoofGeneratorTest {
         for (int x : new int[]{10, 11}) {
             RoofPlan.Column column = new RoofPlan.Column(x, 8);
             assertValleySolid(data, world, column, 72, false);
-            assertFinalBlock(data, world, column, 72, "minecraft:spruce_planks");
+            assertFinalBlock(data, world, column, 72, PALETTE.roof().id());
         }
         assertFinalBlock(data, world, new RoofPlan.Column(10, 9), 73,
-                "minecraft:spruce_slab");
+                PALETTE.roofSlab().id());
         assertEquals(RoofPlan.Role.SLOPE,
                 data.roof().cells().get(new RoofPlan.Column(16, 8)).role(),
                 "an ordinary stair leading to the same ridge is not a valley");
         assertFinalBlock(data, world, new RoofPlan.Column(16, 8), 72,
-                "minecraft:spruce_stairs");
+                PALETTE.roofStairs().id());
     }
 
     @Test
@@ -848,11 +852,11 @@ class RoofGeneratorTest {
                     crossings++;
                     assertNull(cell.owner());
                     assertNotNull(cell.facing(), "the ridge stair takes the eave facing");
-                    assertFinalBlock(data, world, column, cell.y(), "minecraft:spruce_stairs");
+                    assertFinalBlock(data, world, column, cell.y(), PALETTE.roofStairs().id());
                     assertFinalStairFacing(data, world, column, cell.y(), cell.facing());
                 } else if (cell.role() == RoofPlan.Role.RIDGE) {
                     assertNull(cell.facing());
-                    assertFinalBlock(data, world, column, cell.y(), "minecraft:spruce_slab");
+                    assertFinalBlock(data, world, column, cell.y(), PALETTE.roofSlab().id());
                 }
             }
         }
@@ -896,8 +900,8 @@ class RoofGeneratorTest {
         assertFalse(plan.tripwires().contains(column.x(), column.z()));
         List<WorldIntent> world = BlockIntentCompiler.compile(
                 data.assembly().plan(), data.context());
-        assertFinalBlock(data, world, column, 70, "minecraft:spruce_stairs");
-        assertFinalBlock(data, world, column, 69, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, column, 70, PALETTE.roofStairs().id());
+        assertFinalBlock(data, world, column, 69, PALETTE.roofStairs().id());
         assertNoFinalBlock(data, world, column, 71, "minecraft:tripwire");
     }
 
@@ -925,7 +929,7 @@ class RoofGeneratorTest {
             assertEquals(71, under.y());
             assertEquals(facing, under.facing(), "lower stair at " + column);
             assertNotNull(under.owner(), "the original slope keeps its piece");
-            assertFinalBlock(data, world, column, 71, "minecraft:spruce_stairs");
+            assertFinalBlock(data, world, column, 71, PALETTE.roofStairs().id());
             assertFinalStairFacing(data, world, column, 71, facing);
         }
     }

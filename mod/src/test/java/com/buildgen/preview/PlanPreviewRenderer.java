@@ -376,7 +376,7 @@ public final class PlanPreviewRenderer {
     private static void drawLegend(Graphics2D graphics, int width, int height) {
         String[] labels = {"屋顶", "墙", "楼梯", "半砖", "玻璃", "门", "栏杆"};
         int[] colors = {
-            0xFF6B4636,
+            0xFF4A3320,
             0xFFB08050,
             0xFFC58A4A,
             0xFFD0A06A,
@@ -483,9 +483,9 @@ public final class PlanPreviewRenderer {
     }
 
     /**
-     * Base ARGB by block id. Wall oak, roof spruce, stairs, slabs, glass and air
-     * stay distinct; unknown ids fall back to magenta so a new block cannot be
-     * mistaken for air.
+     * Base ARGB by block id. Wall oak, the default dark oak roof, stairs, slabs,
+     * glass and air stay distinct; unknown ids fall back to magenta so a new
+     * block cannot be mistaken for air.
      */
     private static int baseColor(String id) {
         if (id.equals("minecraft:air")) {
@@ -505,6 +505,15 @@ public final class PlanPreviewRenderer {
         }
         if (id.contains("log")) {
             return 0xFF6B4626;
+        }
+        if (id.contains("dark_oak") && id.contains("stairs")) {
+            return 0xFF3A2618;
+        }
+        if (id.contains("dark_oak") && id.contains("slab")) {
+            return 0xFF2F1E14;
+        }
+        if (id.contains("dark_oak")) {
+            return 0xFF4A3320;
         }
         if (id.contains("spruce") && id.contains("stairs")) {
             return 0xFF8A5136;

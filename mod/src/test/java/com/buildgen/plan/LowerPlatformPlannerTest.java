@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.Map;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.Test;
 /** The 2F platform planner is the only producer of the 1F exposed deck/roof. */
 class LowerPlatformPlannerTest {
     private static final long[] SEEDS = {3L, 12L, -8678329067310088068L};
+    private static final MaterialPalette PALETTE =
+            MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
 
     private static LowerPlatformPlanner.PlatformPlan plan(long seed) {
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
@@ -343,7 +346,7 @@ class LowerPlatformPlannerTest {
                 LocalPos position = new LocalPos(column.x(), cell.y() - 64,
                         column.z() + HouseBlockPlanner.FORWARD_OFFSET);
                 assertTrue(out.stream().anyMatch(intent -> intent.pos().equals(position)
-                                && intent.state().id().equals("minecraft:spruce_slab")
+                                && intent.state().id().equals(PALETTE.roofSlab().id())
                                 && intent.state().property("type").orElse("").equals("bottom")),
                         "odd independent ridge end must be a slab at " + column);
             }
@@ -412,7 +415,7 @@ class LowerPlatformPlannerTest {
         assertFalse(data.upperRoof().tripwires().contains(15, 6));
         java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
                 data.assembly().plan(), data.context());
-        assertFeedbackBlock(data, world, column, 81, "minecraft:spruce_stairs");
+        assertFeedbackBlock(data, world, column, 81, PALETTE.roofStairs().id());
         assertNoFeedbackBlock(data, world, column, 82, "minecraft:tripwire");
     }
 
@@ -428,7 +431,7 @@ class LowerPlatformPlannerTest {
             assertEquals(RoofPlan.Role.FLAT_COVER, cell.role(),
                     "the row before a capped high side must not drop from stair to slab");
             assertEquals(73, cell.y());
-            assertFeedbackBlock(data, world, column, 73, "minecraft:spruce_slab");
+            assertFeedbackBlock(data, world, column, 73, PALETTE.roofSlab().id());
         }
         RoofPlan.Column slope = new RoofPlan.Column(18, 6);
         RoofPlan.RoofCell cell = data.platform().lowerRoof().cells().get(slope);
@@ -436,7 +439,7 @@ class LowerPlatformPlannerTest {
         assertEquals(RoofPlan.Role.SLOPE, cell.role());
         assertEquals(72, cell.y());
         assertEquals(Direction.WEST, cell.facing());
-        assertFeedbackBlock(data, world, slope, 72, "minecraft:spruce_stairs");
+        assertFeedbackBlock(data, world, slope, 72, PALETTE.roofStairs().id());
     }
 
     @Test
@@ -449,7 +452,7 @@ class LowerPlatformPlannerTest {
         java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
                 data.assembly().plan(), data.context());
         assertFeedbackBlock(data, world, new RoofPlan.Column(15, 6), 73,
-                "minecraft:spruce_slab");
+                PALETTE.roofSlab().id());
     }
 
 }

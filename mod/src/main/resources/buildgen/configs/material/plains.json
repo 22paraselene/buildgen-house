@@ -20,15 +20,15 @@
     },
     "ROOF_SURFACE": {
       "mode": "fixed",
-      "id": "minecraft:spruce_planks"
+      "id": "minecraft:dark_oak_planks"
     },
     "ROOF_STAIRS": {
       "mode": "fixed",
-      "id": "minecraft:spruce_stairs"
+      "id": "minecraft:dark_oak_stairs"
     },
     "ROOF_SLAB": {
       "mode": "fixed",
-      "id": "minecraft:spruce_slab"
+      "id": "minecraft:dark_oak_slab"
     },
     "GLASS": {
       "mode": "fixed",

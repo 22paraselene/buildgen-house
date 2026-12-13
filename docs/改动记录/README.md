@@ -6,14 +6,14 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，460,014B，SHA256 `378fb416…`，`GENERATOR_VERSION 37`（2026-12-13 实机生成验收通过）；回滚 `.bak-v36-20261213-1351`。
-- 当前源码：t943 收口；v37 的算法测试、预览、构建与实机均已通过。
+- 当前部署：`mods/buildgen-1.0.0.jar`，461,112B，SHA256 `5444a186…`，`GENERATOR_VERSION 38`（2026-12-13 16:46 部署，待实机）；回滚 `.bak-v37-20261213-1646`。
+- 当前源码：t944 收口；v38 的受影响套件、预览与构建已通过，待实机。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
   - 主屋顶：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 当前体块外凸角 − 1F 当前结构膨胀 2 格）。
-- 最近验证：v37 相关 8 套件 102/102；t943 断言更新后 `HouseGeneratorTest` + `HouseBlockPlannerWindowAuditTest` 12/12；`build -x test` 通过（t941）。全量测试未跑。
+- 最近验证：v38 受影响 13 套件 138/138（材质解析、配置、屋顶区域槽、屋顶几何、下层平台、预览等）；`build -x test` 通过；全量测试未跑。
 
 ## 未结事项
 
@@ -22,6 +22,7 @@
 
 ## 最近收口（一行一条，细节查 git 历史）
 
+- t944 屋顶材质区域分区与默认深色橡木：`MaterialSlot` 新增 5 个可选区域槽并按继承源兜底，`MaterialResolver` 两阶段解析，`HouseBlockPlanner.roofState` 按区域取屋檐/屋脊/平铺/交接材质；`plains.json` 屋顶整体改深色橡木，`GENERATOR_VERSION 38`；硬编码 spruce 断言改为读 palette，新增区域槽解析与放置断言、预览深色橡木配色；受影响 13 套件 138/138，`build -x test` 通过，已部署，待实机。
 - t943 收口：`HouseGeneratorTest` 的门槛/门楣白名单按 2F 楼板/天花板实心结构更新（实测 `ceiling.beam`/`corner.post.ceiling`），`HouseBlockPlannerWindowAuditTest` 的 1F 柱跨度改为两层到 `upperY`、单层到 `upperY-1`；文档按现行代码对齐护栏与未完成项，删除旧预览种子/视图记录与 T1/T3 门槛；受影响 12/12 通过，未跑全量。
 - t942 文档与临时文件清理：删除已修屋顶交错面报告及 3 张证据图；BUG 报告仅留未结项、现行支撑和验证口径；施工账压回当前状态/最近收口/里程碑；旧 JAR 备份仅留当前回滚点，自定义探针与测试日志清零。文档批次未跑 Gradle/test。
 - t941 1F 独立奇数屋脊端部：`LowerPlatformPlanner.gable` 按 ridgeLine/端行与实际屋脊高度，在补檐阶段把对应顶层/under `EAVE` 转为 `RIDGE_OVERHANG` 半砖；主屋顶接檐替换不变。受影响测试 102/102，`build -x test` 通过；`GENERATOR_VERSION 37`。

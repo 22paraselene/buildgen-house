@@ -6,14 +6,15 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，461,112B，SHA256 `5444a186…`，`GENERATOR_VERSION 38`（2026-12-13 16:46 部署，待实机）；回滚 `.bak-v37-20261213-1646`。
-- 当前源码：t944 收口；v38 的受影响套件、预览与构建已通过，待实机。
+- 当前部署：`mods/buildgen-1.0.0.jar`，470,115B，SHA256 `1a15b956…`，`GENERATOR_VERSION 39`（2026-12-13 22:16 部署，待实机）；回滚 `.bak-v38-20261213-2216`。
+- 当前源码：t945 收口；v39 的受影响套件、预览与构建已通过，待实机。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
   - 主屋顶：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 当前体块外凸角 − 1F 当前结构膨胀 2 格）。
-- 最近验证：v38 受影响 13 套件 138/138（材质解析、配置、屋顶区域槽、屋顶几何、下层平台、预览等）；`build -x test` 通过；全量测试未跑。
+  - 阁楼梯子：`AtticLadderPlanner.plan` → `HouseBlockPlanner.addAtticLadders`（顶层天花板开洞 + `LADDER` 槽方块）。
+- 最近验证：v39 受影响 16 套件 147/147（阁楼梯子、屋顶、下层平台、材质/配置、房屋集成与预览等）；`build -x test` 通过；全量测试未跑。
 
 ## 未结事项
 
@@ -22,6 +23,7 @@
 
 ## 最近收口（一行一条，细节查 git 历史）
 
+- t945 阁楼梯子：新增 `AtticLadderPlanner`（主屋顶=顶层片列表第一个/面积最大第一刀矩形，失败换其他顶层片；候选=房间净格贴墙、墙背整列实心、距片矩形边界 ≥2、与门切比雪夫距离 ≥2；种子确定，第一成功后 50% 在主片下另一房间放第二个、同层）→ `HouseBlockPlanner.addAtticLadders`（顶层天花板 1×1 开洞、`minecraft:ladder`、梯子顶格靠天花板梁或补墙块支撑）；新增 `LADDER` 槽、预览配色与图例；`GENERATOR_VERSION 39`；受影响 16 套件 147/147，`build -x test` 通过，已部署，待实机。
 - t944 屋顶材质区域分区与默认深色橡木：`MaterialSlot` 新增 5 个可选区域槽并按继承源兜底，`MaterialResolver` 两阶段解析，`HouseBlockPlanner.roofState` 按区域取屋檐/屋脊/平铺/交接材质；`plains.json` 屋顶整体改深色橡木，`GENERATOR_VERSION 38`；硬编码 spruce 断言改为读 palette，新增区域槽解析与放置断言、预览深色橡木配色；受影响 13 套件 138/138，`build -x test` 通过，已部署，待实机。
 - t943 收口：`HouseGeneratorTest` 的门槛/门楣白名单按 2F 楼板/天花板实心结构更新（实测 `ceiling.beam`/`corner.post.ceiling`），`HouseBlockPlannerWindowAuditTest` 的 1F 柱跨度改为两层到 `upperY`、单层到 `upperY-1`；文档按现行代码对齐护栏与未完成项，删除旧预览种子/视图记录与 T1/T3 门槛；受影响 12/12 通过，未跑全量。
 - t942 文档与临时文件清理：删除已修屋顶交错面报告及 3 张证据图；BUG 报告仅留未结项、现行支撑和验证口径；施工账压回当前状态/最近收口/里程碑；旧 JAR 备份仅留当前回滚点，自定义探针与测试日志清零。文档批次未跑 Gradle/test。

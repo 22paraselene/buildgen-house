@@ -4,10 +4,11 @@
 
 - 目标是 Minecraft 1.21.1 + NeoForge 的程序化地表住宅 MOD。
 - 当前只设计住宅，不参考其他建筑类型；详细施工流程见 `设计/住宅详细施工流程方案.md`。
-- 当前已实现：命令、种子/复现、B1 户型、A2 净空间事务、外壳、门图与 `Passage`、真实直/旋梯、二层基础（t909：客厅/楼梯间/走廊 1:1、其他房间自由放置）、窗、顶层坡屋顶、2F 受支撑悬挑、露台/deck 与正式下层坡屋顶、露台外沿护栏。目标仍是小型/中型、1～3 层中世纪住宅，常见 1～2 层；三层当前降级为两层或一层。
+- 当前已实现：命令、种子/复现、B1 户型、A2 净空间事务、外壳、门图与 `Passage`、真实直/旋梯、二层基础（t909：客厅/楼梯间/走廊 1:1、其他房间自由放置）、窗、顶层坡屋顶、2F 受支撑悬挑、露台/deck 与正式下层坡屋顶、露台外沿护栏、阁楼梯子。目标仍是小型/中型、1～3 层中世纪住宅，常见 1～2 层；三层当前降级为两层或一层。
 - 墙/外壳只有一条生产路径：`RoomPlan`/`FloorPlan` → `CsgShellPlan.wallColumns` → `ShellBuilder.wallCells` → `HouseBlockPlanner`。旧 `structural - floor - shaft` 墙公式、按包围盒反推角柱和旧测试路径已删除，不留第二套实现或回退开关。
 - 屋顶只有一条生产路径：`RoofGenerator.generateRectangular`（外轮廓 + 阁楼洞 + 墙顶）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。旧 `generate(CellSet,int)`、`lowerRectPlan(BuildingDomains,...)`、`apron` 与旧测试路径已删除，不留第二套实现或回退开关。
 - 2F 的 1F 露天平台只有一条生产路径：`LowerPlatformPlanner.plan`（`W1/W2/O`）→ `PlatformPlan` → `HouseBlockPlanner.twoFloors`。旧 `outdoorArea`/`terrace`/`balcony`/`lowerRectPlan`、`BuildingDomains` 的 deck/weather 语义与旧测试已删除。
+- 阁楼梯子只有一条生产路径：`AtticLadderPlanner.plan`（顶层主屋顶 = 顶层屋顶片列表第一个、面积最大的第一刀矩形；失败再换其他顶层片；候选 = 房间净格贴墙、墙背整列实心、距该片矩形边界 ≥2、与门切比雪夫距离 ≥2；种子确定，第一个成功后 50% 在主片下另一房间放第二个）→ `HouseBlockPlanner.addAtticLadders`（天花板 1×1 开洞、`LADDER` 槽、梯子顶格靠天花板梁或补墙块支撑）。
 - S1（CSG 接管墙/外壳）已完成；S2/S3 未做且不默认推进。2F 口径（t909 已实现并实机确认）：客厅/楼梯间/走廊与 1F 一一对应，其他房间自由生成、不受 1F 投影范围限制，支撑随 2F 生成追加。露台/deck 与正式下层坡屋顶已进入生产路径。
 - 投影口径（2026-12-13 用户修订，硬）：投影 = 房间角点移动后的**当前外接矩形立方体**，即当前净格外接矩形 `expand(1)` 的整块矩形，四角完整；唯一入口是 `RoomPlan.projectionCube()`。`withCells` 同步重算投影、角柱与天花板，不保留创建或移动前的包络。净格为 L/T 时仍取其当前外接矩形，不直接把 L/T 净格当投影；禁止用 `envelopeCells()` 的 4 邻膨胀（缺四角 = 十字），也不得在 `projectionCube()` 上再 `expand(1)` 当投影。主屋顶、1F/2F 屋面与平台使用该立方体；天花板和角柱分别使用同一当前净格及其角点；2F 后加支撑柱继续读同一批当前房间生成的结构格，以判断墙/结构实际位置，不读任何历史包络。矩形并集切分与屋顶朝向分类不变。
 - 当前确认口径：楼梯只并 `LIVING`、不设独立楼梯间/圈层；入户门在客厅提交时提前固定；房间拼接与角柱维持现状；顶层檐口 1 格。屋顶按 `RoofGenerator`/`LowerPlatformPlanner` 的现行代码与受影响测试核对/修复；t855 已实机通过，未逐格覆盖全部种子，新问题按算法层另开。

@@ -2,8 +2,9 @@
   "id": "attic_ladder",
   "tokens": {
     "L": "LADDER",
+    "$": "FENCE",
+    "#": "ATTIC_TRIM",
     "~": "AIR",
-    "#": "WALL",
     ".": "NONE"
   },
   "glyphSlots": {
@@ -16,10 +17,46 @@
       "sections": [
         {
           "anchor": "FLOOR",
-          "offset": 6,
+          "offset": 0,
           "grid": [
+            ".#.",
             "...",
-            "...",
+            "..."
+          ]
+        },
+        {
+          "anchor": "STOREY_1",
+          "offset": 0,
+          "grid": [
+            ".#.",
+            "$L$",
+            "..."
+          ]
+        },
+        {
+          "anchor": "STOREY_2",
+          "offset": 0,
+          "grid": [
+            ".#.",
+            "$L$",
+            "..."
+          ]
+        },
+        {
+          "anchor": "CEILING_1",
+          "offset": 0,
+          "grid": [
+            ".#.",
+            ".L.",
+            "..."
+          ]
+        },
+        {
+          "anchor": "CEILING_2",
+          "offset": 0,
+          "grid": [
+            ".#.",
+            ".L.",
             "..."
           ]
         }

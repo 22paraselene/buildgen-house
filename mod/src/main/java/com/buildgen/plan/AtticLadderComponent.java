@@ -2,34 +2,57 @@ package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
+import com.buildgen.style.MaterialSlot;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import net.minecraft.core.Direction;
 
 /**
  * Data-driven layout around the attic ladder. Placement rules stay in
- * {@link AtticLadderPlanner}; this component only decorates the small window the
- * planner allows, layer by layer.
+ * {@link AtticLadderPlanner}; this component decorates the small window the
+ * planner allows, layer by layer, and may replace floor, wall and ceiling
+ * blocks when the profile asks for it.
  *
  * <p>The profile grid is 3x3 around the ladder column: row 0 is the wall side,
  * row 1 is the ladder column row, row 2 is the room side; columns are left,
- * centre, right as seen while facing the wall. A section's {@code FLOOR} offset
- * is the row above the storey floor: 1..storey are the ladder layers, storey+1
- * is the single cell above the attic floor (the "+1" row). The centre of a
- * ladder layer is ignored (the ladder itself stays a ladder); only clear cells
- * of the ladder's own room, without any existing planned block, accept decor.</p>
+ * centre, right as seen while facing the wall. Sections use the same anchors as
+ * the chimney profile: {@code FLOOR} is one row relative to the storey floor,
+ * {@code STOREY_1}/{@code STOREY_2} repeat on every clear row of the top storey,
+ * and {@code CEILING_1}/{@code CEILING_2} address its ceiling row. A {@code '.'}
+ * token is a placeholder and leaves the existing block untouched; any other
+ * token replaces the target cell.</p>
+ *
+ * <p>Only floor, wall and ceiling blocks may be replaced. Doors, windows, roof
+ * layers, stairs, corner posts and the ladder/support blocks stay protected. The
+ * ladder column itself keeps its ladder on every ladder layer, and the wall
+ * behind a ladder layer can only be replaced by a full solid material so the
+ * ladder never loses its support.</p>
  */
 public final class AtticLadderComponent implements HouseComponent {
     public static final String ID = "attic_ladder";
     private static final String OWNER = "component.attic_ladder";
+    private static final String SUPPORT_OWNER = "component.attic_ladder.support";
     private static final int WIDTH = 3;
     private static final int CENTRE = 1;
     private static final ComponentProfile PROFILE =
             ConfigLoader.loadBundledComponentProfile(ID);
+
+    /** Owners the profile may replace inside the local window. */
+    private static final Set<String> REPLACEABLE = Set.of(
+            "wall", "floor.ground", "floor.upper",
+            "ceiling.beam", "ceiling.trim", "ceiling.fill");
+    /** Full solid materials allowed as the wall behind a ladder layer. */
+    private static final Set<MaterialSlot> SOLID_MATERIALS = Set.of(
+            MaterialSlot.FOUNDATION, MaterialSlot.FLOOR, MaterialSlot.WALL,
+            MaterialSlot.CORNER_POST, MaterialSlot.ROOF_SURFACE, MaterialSlot.GLASS,
+            MaterialSlot.CHIMNEY_BRICK, MaterialSlot.CHIMNEY_FLOOR,
+            MaterialSlot.ATTIC_TRIM);
 
     @Override
     public String id() {
@@ -58,12 +81,15 @@ public final class AtticLadderComponent implements HouseComponent {
             return;
         }
         Map<LocalPos, BlockIntent> existing = byPosition(out);
+        Set<LocalPos> added = new HashSet<>();
         Set<Long> doorColumns = doorColumns(existing);
         int storeyFloor = context.twoStorey() ? context.upperY() : context.floorY();
         int ceiling = context.roofY();
         List<RoomPlan> rooms = context.twoStorey()
                 ? context.upper().orElseThrow().rooms().rooms()
                 : context.ground().floor().rooms();
+        Map<Integer, List<ComponentProfile.SectionSpec>> layers =
+                layersByRow(variant, context, storeyFloor, ceiling);
         for (AtticLadderPlanner.Ladder ladder : plan.orElseThrow().ladders()) {
             RoomPlan room = roomById(rooms, ladder.roomId());
             if (room == null) {
@@ -71,43 +97,143 @@ public final class AtticLadderComponent implements HouseComponent {
             }
             Direction wall = ladder.wall();
             Direction tangent = wall.getClockWise();
-            for (ComponentProfile.SectionSpec section : variant.sections()) {
-                if (section.anchor() != ComponentProfile.Anchor.FLOOR) {
-                    continue;
-                }
-                int rowY = storeyFloor + section.offset();
-                if (rowY < storeyFloor + 1 || rowY > ceiling + 1) {
-                    continue;
-                }
-                boolean aboveAttic = rowY == ceiling + 1;
-                List<String> grid = section.grid();
-                for (int depth = 0; depth < grid.size(); depth++) {
-                    String row = grid.get(depth);
-                    int depthOffset = CENTRE - depth;
-                    for (int column = 0; column < row.length(); column++) {
-                        int tangentIndex = column - (row.length() - 1) / 2;
-                        boolean centre = depth == CENTRE && tangentIndex == 0;
-                        if (aboveAttic ? !centre : centre) {
-                            continue;
+            for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> layer
+                    : layers.entrySet()) {
+                int rowY = layer.getKey();
+                for (ComponentProfile.SectionSpec section : layer.getValue()) {
+                    boolean aboveAttic = rowY == ceiling + 1;
+                    boolean ladderLayer = rowY >= storeyFloor + 1 && rowY <= ceiling;
+                    List<String> grid = section.grid();
+                    for (int depth = 0; depth < grid.size(); depth++) {
+                        String row = grid.get(depth);
+                        int depthOffset = CENTRE - depth;
+                        for (int column = 0; column < row.length(); column++) {
+                            int tangentIndex = column - (row.length() - 1) / 2;
+                            boolean centre = depth == CENTRE && tangentIndex == 0;
+                            if (aboveAttic ? !centre : ladderLayer && centre) {
+                                continue;
+                            }
+                            int x = ladder.x() + wall.getStepX() * depthOffset
+                                    + tangent.getStepX() * tangentIndex;
+                            int z = ladder.z() + wall.getStepZ() * depthOffset
+                                    + tangent.getStepZ() * tangentIndex;
+                            LocalPos pos = new LocalPos(x, rowY - context.floorY(),
+                                    z + HouseBlockPlanner.FORWARD_OFFSET);
+                            BlockIntent current = existing.get(pos);
+                            if (aboveAttic) {
+                                if (current != null && !REPLACEABLE.contains(current.owner())) {
+                                    continue;
+                                }
+                            } else if (current == null) {
+                                if (!room.cells().contains(x, z)) {
+                                    // Nothing to replace and outside the room: never
+                                    // build a block through the wall or under the house.
+                                    continue;
+                                }
+                            } else if (!REPLACEABLE.contains(current.owner())) {
+                                continue;
+                            }
+                            if (nearDoor(doorColumns, x, z)) {
+                                continue;
+                            }
+                            ComponentProfile.TokenAction action =
+                                    profile.actionAt(row.charAt(column));
+                            if (action.kind() == ComponentProfile.TokenKind.NONE) {
+                                continue;
+                            }
+                            boolean wallBehindLadder = !aboveAttic && depth == 0
+                                    && tangentIndex == 0 && ladderLayer;
+                            if (wallBehindLadder && (action.kind()
+                                    != ComponentProfile.TokenKind.MATERIAL
+                                    || !SOLID_MATERIALS.contains(action.slot()))) {
+                                // The ladder top and body need a full solid block
+                                // behind them; an air/fence/slab would break it.
+                                continue;
+                            }
+                            emit(context, ladder, tangent, action, pos,
+                                    existing, added, out);
                         }
-                        int x = ladder.x() + wall.getStepX() * depthOffset
-                                + tangent.getStepX() * tangentIndex;
-                        int z = ladder.z() + wall.getStepZ() * depthOffset
-                                + tangent.getStepZ() * tangentIndex;
-                        if (!aboveAttic && !room.cells().contains(x, z)) {
-                            continue;
-                        }
-                        if (nearDoor(doorColumns, x, z)) {
-                            continue;
-                        }
-                        LocalPos pos = new LocalPos(x, rowY - context.floorY(),
-                                z + HouseBlockPlanner.FORWARD_OFFSET);
-                        if (existing.containsKey(pos)) {
-                            continue;
-                        }
-                        emit(context, profile, row.charAt(column), ladder, tangent, pos, out);
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Rows addressed by the profile, plus the chimney rule that a row without a
+     * section copies the previous row within the placeable vertical range
+     * (storey floor through one row above the attic floor).
+     */
+    private static Map<Integer, List<ComponentProfile.SectionSpec>> layersByRow(
+            ComponentProfile.WidthProfile variant, ComponentContext context,
+            int storeyFloor, int ceiling) {
+        TreeMap<Integer, List<ComponentProfile.SectionSpec>> byRow = new TreeMap<>();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            for (int rowY : anchoredRows(section, context, storeyFloor, ceiling)) {
+                byRow.computeIfAbsent(rowY, ignored -> new ArrayList<>()).add(section);
+            }
+        }
+        List<ComponentProfile.SectionSpec> previous = null;
+        for (int rowY = storeyFloor; rowY <= ceiling + 1; rowY++) {
+            List<ComponentProfile.SectionSpec> at = byRow.get(rowY);
+            if (at != null) {
+                previous = at;
+            } else if (previous != null) {
+                byRow.put(rowY, previous);
+            }
+        }
+        return byRow;
+    }
+
+    private static List<Integer> anchoredRows(
+            ComponentProfile.SectionSpec section, ComponentContext context,
+            int storeyFloor, int ceiling) {
+        List<Integer> rows = new ArrayList<>();
+        switch (section.anchor()) {
+            case FLOOR -> {
+                int y = storeyFloor + section.offset();
+                if (y >= storeyFloor && y <= ceiling + 1) {
+                    rows.add(y);
+                }
+            }
+            case STOREY_1 -> {
+                if (!context.twoStorey()) {
+                    storeyRows(rows, section, storeyFloor, ceiling);
+                }
+            }
+            case STOREY_2 -> {
+                if (context.twoStorey()) {
+                    storeyRows(rows, section, storeyFloor, ceiling);
+                }
+            }
+            case CEILING_1 -> {
+                if (!context.twoStorey()) {
+                    rows.add(ceiling);
+                }
+            }
+            case CEILING_2 -> {
+                if (context.twoStorey()) {
+                    rows.add(ceiling);
+                }
+            }
+            case ROOF, ROOF_PLUS -> {
+            }
+        }
+        return rows;
+    }
+
+    /** Every clear row for offset 0; a row relative to the top clear row otherwise. */
+    private static void storeyRows(
+            List<Integer> rows, ComponentProfile.SectionSpec section,
+            int storeyFloor, int ceiling) {
+        if (section.offset() == 0) {
+            for (int y = storeyFloor + 1; y < ceiling; y++) {
+                rows.add(y);
+            }
+        } else {
+            int y = ceiling - 1 + section.offset();
+            if (y > storeyFloor && y < ceiling) {
+                rows.add(y);
             }
         }
     }
@@ -122,18 +248,28 @@ public final class AtticLadderComponent implements HouseComponent {
     }
 
     private static void emit(
-            ComponentContext context, ComponentProfile profile, char token,
-            AtticLadderPlanner.Ladder ladder, Direction tangent, LocalPos pos,
+            ComponentContext context, AtticLadderPlanner.Ladder ladder,
+            Direction tangent, ComponentProfile.TokenAction action, LocalPos pos,
+            Map<LocalPos, BlockIntent> existing, Set<LocalPos> added,
             List<BlockIntent> out) {
-        ComponentProfile.TokenAction action = profile.actionAt(token);
-        switch (action.kind()) {
-            case NONE -> {
+        if (!added.add(pos)) {
+            return;
+        }
+        BlockIntent intent = switch (action.kind()) {
+            case NONE -> null;
+            case AIR -> new BlockIntent(pos, BlockSpec.AIR, OWNER,
+                    HouseBlockPlanner.COMPONENT_PRIORITY);
+            case MATERIAL -> {
+                BlockSpec state = context.materials().require(action.slot());
+                if (action.slot() == MaterialSlot.LADDER) {
+                    Direction facing = context.orientation()
+                            .toWorldDirection(ladder.wall().getOpposite());
+                    state = BlockSpec.with(state.id(),
+                            Map.of("facing", facing.getName()));
+                }
+                yield new BlockIntent(pos, state, OWNER,
+                        HouseBlockPlanner.COMPONENT_PRIORITY);
             }
-            case AIR -> out.add(new BlockIntent(pos, BlockSpec.AIR, OWNER,
-                    HouseBlockPlanner.COMPONENT_PRIORITY));
-            case MATERIAL -> out.add(new BlockIntent(pos,
-                    context.materials().require(action.slot()), OWNER,
-                    HouseBlockPlanner.COMPONENT_PRIORITY));
             case STAIR -> {
                 Direction planSide = switch (action.facing()) {
                     case NORTH -> ladder.wall().getOpposite();
@@ -144,15 +280,40 @@ public final class AtticLadderComponent implements HouseComponent {
                 };
                 Direction facing = context.orientation()
                         .toWorldDirection(planSide.getOpposite());
-                out.add(new BlockIntent(pos,
+                yield new BlockIntent(pos,
                         BlockSpec.stair(context.materials().require(action.slot()).id(),
                                 facing, action.top()),
-                        OWNER, HouseBlockPlanner.COMPONENT_PRIORITY));
+                        OWNER, HouseBlockPlanner.COMPONENT_PRIORITY);
             }
-            case SLAB -> out.add(new BlockIntent(pos,
-                    BlockSpec.slab(context.materials().require(action.slot()).id(), action.top()),
-                    OWNER, HouseBlockPlanner.COMPONENT_PRIORITY));
+            case SLAB -> new BlockIntent(pos,
+                    BlockSpec.slab(context.materials().require(action.slot()).id(),
+                            action.top()),
+                    OWNER, HouseBlockPlanner.COMPONENT_PRIORITY);
+        };
+        if (intent == null) {
+            return;
         }
+        out.add(intent);
+        if (action.kind() == ComponentProfile.TokenKind.MATERIAL
+                && action.slot() == MaterialSlot.LADDER) {
+            addLadderSupport(context, ladder, pos, existing, added, out);
+        }
+    }
+
+    /** A ladder block needs a solid block on the wall side; add one when absent. */
+    private static void addLadderSupport(
+            ComponentContext context, AtticLadderPlanner.Ladder ladder, LocalPos pos,
+            Map<LocalPos, BlockIntent> existing, Set<LocalPos> added,
+            List<BlockIntent> out) {
+        int x = pos.right() + ladder.wall().getStepX();
+        int z = pos.forward() - HouseBlockPlanner.FORWARD_OFFSET
+                + ladder.wall().getStepZ();
+        LocalPos support = new LocalPos(x, pos.y(), z + HouseBlockPlanner.FORWARD_OFFSET);
+        if (existing.containsKey(support) || !added.add(support)) {
+            return;
+        }
+        out.add(new BlockIntent(support, context.materials().wall(),
+                SUPPORT_OWNER, HouseBlockPlanner.COMPONENT_PRIORITY));
     }
 
     private static RoomPlan roomById(List<RoomPlan> rooms, String id) {

@@ -114,14 +114,17 @@ class AtticLadderTest {
             BlockIntent wall = house.byPosition().get(new LocalPos(
                     wallX, y - house.intentFloorY(), wallZ + HouseBlockPlanner.FORWARD_OFFSET));
             assertNotNull(wall, label + " wall behind missing at y=" + y);
-            assertEquals("wall", wall.owner(), label + " wall behind at y=" + y);
+            assertTrue("wall".equals(wall.owner())
+                            || "component.attic_ladder".equals(wall.owner()),
+                    label + " wall behind at y=" + y + " is " + wall.owner());
         }
         BlockIntent top = house.byPosition().get(new LocalPos(
                 wallX, house.ceilingY() - house.intentFloorY(),
                 wallZ + HouseBlockPlanner.FORWARD_OFFSET));
         assertNotNull(top, label + " no support behind the top ladder block");
         assertTrue("ceiling.beam".equals(top.owner())
-                        || "ladder.support".equals(top.owner()),
+                        || "ladder.support".equals(top.owner())
+                        || "component.attic_ladder".equals(top.owner()),
                 label + " top support is " + top.owner());
     }
 
@@ -243,7 +246,7 @@ class AtticLadderTest {
                 int x = Integer.parseInt(parts[0]);
                 int z = Integer.parseInt(parts[1]);
                 Ladder planned = plannedLadder(rooms, x, z, byPosition,
-                        floorY, ceilingY, intentFloorY);
+                        floorY, ceilingY, intentFloorY, orientation);
                 assertNotNull(planned, "seed " + seed + " no planned ladder at " + column);
                 ladders.add(planned);
             }
@@ -255,7 +258,7 @@ class AtticLadderTest {
         private static Ladder plannedLadder(
                 List<RoomPlan> rooms, int x, int z,
                 Map<LocalPos, BlockIntent> byPosition,
-                int floorY, int ceilingY, int intentFloorY) {
+                int floorY, int ceilingY, int intentFloorY, Direction orientation) {
             String roomId = "none";
             for (RoomPlan room : rooms) {
                 if (room.cells().contains(x, z)) {
@@ -263,27 +266,17 @@ class AtticLadderTest {
                     break;
                 }
             }
+            String facing = byPosition.get(new LocalPos(
+                    x, ceilingY - intentFloorY,
+                    z + HouseBlockPlanner.FORWARD_OFFSET))
+                    .state().property("facing").orElseThrow();
             for (Direction side : WALL_SIDES) {
-                int wx = x + side.getStepX();
-                int wz = z + side.getStepZ();
-                boolean wall = true;
-                for (int y = floorY + 1; y < ceilingY; y++) {
-                    BlockIntent intent = byPosition.get(
-                            new LocalPos(wx, y - intentFloorY,
-                                    wz + HouseBlockPlanner.FORWARD_OFFSET));
-                    if (intent == null || !"wall".equals(intent.owner())) {
-                        wall = false;
-                        break;
-                    }
+                String expected = Orientation.of(orientation)
+                        .toWorldDirection(side.getOpposite()).getName();
+                if (expected.equals(facing)) {
+                    // The ladder facing points away from its wall.
+                    return new Ladder(x, z, side, roomId, facing);
                 }
-                if (!wall) {
-                    continue;
-                }
-                String facing = byPosition.get(new LocalPos(
-                        x, ceilingY - intentFloorY,
-                        z + HouseBlockPlanner.FORWARD_OFFSET))
-                        .state().property("facing").orElseThrow();
-                return new Ladder(x, z, side, roomId, facing);
             }
             return null;
         }

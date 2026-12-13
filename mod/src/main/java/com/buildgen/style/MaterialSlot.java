@@ -42,6 +42,8 @@ public enum MaterialSlot {
     SLAB,
     /** Attic ladder block (a climbable ladder, never a stair). */
     LADDER,
+    /** Attic ladder component trim; default style resolves it to stripped oak logs. */
+    ATTIC_TRIM,
     FENCE,
     GLASS_PANE,
     /** Thin marker block laid at eave valleys; not a structural material. */

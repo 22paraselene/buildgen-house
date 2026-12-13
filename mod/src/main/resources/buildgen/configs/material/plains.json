@@ -50,6 +50,10 @@
       "mode": "fixed",
       "id": "minecraft:ladder"
     },
+    "ATTIC_TRIM": {
+      "mode": "fixed",
+      "id": "minecraft:stripped_oak_log"
+    },
     "FENCE": {
       "mode": "fixed",
       "id": "minecraft:oak_fence"

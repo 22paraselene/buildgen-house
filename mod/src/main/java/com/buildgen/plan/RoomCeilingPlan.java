@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Ceiling geometry created together with the room's initial cube.
+ * Ceiling geometry derived from the room's current clear cells.
  *
  * <p>The room's current clear cells are the only source: the beam ring hugs the
  * wall band, the remainder of the room is the slab, and the inner trim faces
@@ -45,9 +45,8 @@ public record RoomCeilingPlan(
 
     /**
      * Ceiling for the room's current clear cells. A room is carved and grown
-     * while neighbours commit, so the cap must follow the cells that exist now:
-     * deriving it once from the creation rectangle left beams and trim over
-     * columns that were no longer part of the room.
+     * while neighbours commit, so every update rebuilds the beam ring, inner
+     * trim and slab fill from the same cell set.
      */
     public static RoomCeilingPlan of(CellSet cells) {
         Objects.requireNonNull(cells, "cells");

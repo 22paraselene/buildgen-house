@@ -772,6 +772,18 @@ class HouseBlockPlannerTest {
         CellSet upperSolid = CsgBuilding.ofUpper(two.upper()).solidXZ();
         CellSet groundStructural = two.groundShell().structuralCells();
         OverhangSupport.Plan plan = OverhangSupport.plan(groundStructural, upperSolid);
+        for (RoomPlan room : two.upper().rooms().rooms()) {
+            RectInt clear = room.bounds().orElseThrow();
+            assertEquals(clear.expand(1), room.projectionCube());
+            assertEquals(RoomPlan.cornerCellsOf(room.cells()), room.cornerPostCells());
+            assertEquals(RoomCeilingPlan.of(room.cells()), room.ceilingPlan());
+            if (room.cells().size() == clear.area()) {
+                for (CellSet.Cell cell : CellSet.of(room.projectionCube())) {
+                    assertTrue(upperSolid.contains(cell.x(), cell.z()),
+                            "support projection misses the current cube of " + room.id());
+                }
+            }
+        }
         assertFalse(plan.posts().isEmpty(),
                 "an unsupported room corner must get a post");
         CellSet supported = two.groundShell().structuralCells();
@@ -1285,6 +1297,25 @@ class HouseBlockPlannerTest {
 
     }
 
+    @Test
+    void oneWidthRidgeEndOverhangsArePlacedAsSlabs() {
+        CellSet flat = CellSet.of(new RectInt(0, 5, 0, 6));
+        RoofPlan plan = HouseBlockPlanner.topRoofPlanRectangular(flat, FLOOR_Y + 1,
+                CellSet.of(), 0L);
+        List<BlockIntent> out = new ArrayList<>();
+        HouseBlockPlanner.addRoofPlan(out, plan, PALETTE, NORTH, "roof", FLOOR_Y);
+        int ridgeX = (int) plan.pieces().get(0).ridgeLine();
+
+        for (RoofPlan.Column column : List.of(
+                new RoofPlan.Column(ridgeX, -1), new RoofPlan.Column(ridgeX, 6))) {
+            RoofPlan.RoofCell cell = plan.cells().get(column);
+            BlockIntent placed = findIntent(out, column.x(), cell.y() - FLOOR_Y, column.z());
+            assertNotNull(placed);
+            assertEquals(PALETTE.roofSlab().id(), placed.state().id());
+            assertEquals("bottom", placed.state().property("type").orElseThrow());
+        }
+    }
+
     private static boolean near(CellSet cells, int x, int z) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -1443,8 +1474,9 @@ class HouseBlockPlannerTest {
     @Test
     void noCeilingFrameSurvivesAtOrAboveTheLowerRoofSurface() {
         int exercised = 0;
-        for (long seed : new long[] {4L, -3666926356359618212L,
-                6284605438433549558L, -857647304325170318L, 4665667935005930965L}) {
+        for (long seed : new long[] {3L, 4L, 12L, -8678329067310088068L,
+                -3666926356359618212L, 6284605438433549558L,
+                -857647304325170318L, 4665667935005930965L}) {
             HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
                     "residential", "plains", seed, new GridPos(0, 64, 0),
                     Direction.NORTH, new PlainsStyleProfile()));
@@ -1459,6 +1491,13 @@ class HouseBlockPlannerTest {
                     assembly.ground().rootSeed()).lowerRoof();
             Map<Long, Integer> foot = new HashMap<>();
             for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : lower.cells().entrySet()) {
+                if (entry.getValue().y() <= upperY) {
+                    foot.merge(key(entry.getKey().x(), entry.getKey().z()),
+                            entry.getValue().y() - floorY, Math::min);
+                }
+            }
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                    : lower.underRoofs().entrySet()) {
                 if (entry.getValue().y() <= upperY) {
                     foot.merge(key(entry.getKey().x(), entry.getKey().z()),
                             entry.getValue().y() - floorY, Math::min);
@@ -1490,6 +1529,40 @@ class HouseBlockPlannerTest {
         }
         assertTrue(exercised > 0,
                 "no seed exercises a lower roof surface cell on the ceiling row");
+    }
+
+    @Test
+    void twoWideProtrusionDroppedEavesBeatCeilingBeams() {
+        GenerationContext context = new GenerationContext(
+                "residential", "plains", 12L, new GridPos(0, 64, 0),
+                Direction.NORTH, new PlainsStyleProfile());
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
+        int floorY = assembly.ground().floor().floorY();
+        int upperY = assembly.flight().orElseThrow().upperY();
+        RoofPlan lower = LowerPlatformPlanner.plan(
+                assembly.ground(), assembly.upper().orElseThrow(),
+                assembly.upperShell().orElseThrow(), upperY,
+                StoreyLevels.twoStorey(floorY, upperY,
+                        assembly.ground().program().storeyHeight()).roofBaseY(), 12L).lowerRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(assembly.plan(), context);
+
+        for (int x = 6; x <= 9; x++) {
+            RoofPlan.Column column = new RoofPlan.Column(x, 17);
+            assertEquals(70, lower.cells().get(column).y());
+            RoofPlan.RoofCell under = lower.underRoofs().get(column);
+            assertNotNull(under);
+            assertEquals(69, under.y());
+            assertEquals(RoofPlan.Role.EAVE, under.role());
+            LocalPos local = new LocalPos(x, under.y() - floorY,
+                    column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+            GridPos position = context.orientation().toWorld(context.origin(), local);
+            WorldIntent winner = world.stream().filter(intent -> intent.pos().equals(position))
+                    .findFirst().orElseThrow();
+            assertEquals("roof.lower", winner.owner());
+            assertEquals("minecraft:spruce_stairs", winner.state().id());
+            assertEquals("south", winner.state().property("facing").orElseThrow());
+            assertEquals(HouseBlockPlanner.ROOF_PRIORITY + 3, winner.priority());
+        }
     }
 
     private static String describeColumn(long column) {

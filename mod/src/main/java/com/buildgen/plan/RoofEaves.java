@@ -29,7 +29,9 @@ final class RoofEaves {
      * drops one row; a slope edge (the eave a roof grows along its own pitch)
      * stays on the surface row so the roof protrudes along that pitch instead of
      * hanging below it. A wrapped L passes its cells
-     * in {@code dropAllSides}: every free side of it drops.
+     * in {@code dropAllSides}: every free side of it drops. Only an eave row
+     * that already exists when this pass starts may be an eave source; a generated
+     * eave, ridge-end overhang or solid seam is output, not another roof face.
      */
     static void addOutside(
             CellSet sources, CellSet walls, CellSet blocked, int eaveY,
@@ -37,9 +39,17 @@ final class RoofEaves {
             Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
             Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides,
             Set<RoofPlan.Column> tripwires) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> originalCells = new TreeMap<>(cells);
         for (CellSet.Cell cell : sources) {
-            RoofPlan.RoofCell surface = cells.get(
-                    new RoofPlan.Column(cell.x(), cell.z()));
+            RoofPlan.Column sourceColumn = new RoofPlan.Column(cell.x(), cell.z());
+            RoofPlan.RoofCell surface = cells.get(sourceColumn);
+            RoofPlan.RoofCell original = originalCells.get(sourceColumn);
+            if (surface != null && (surface.role() == RoofPlan.Role.EAVE
+                    || surface.role() == RoofPlan.Role.SOLID
+                    || surface.role() == RoofPlan.Role.RIDGE_OVERHANG)
+                    && (original == null || original.role() != RoofPlan.Role.EAVE)) {
+                continue;
+            }
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 int nx = cell.x() + side.getStepX();
                 int nz = cell.z() + side.getStepZ();
@@ -90,14 +100,15 @@ final class RoofEaves {
                                 : side.getOpposite();
                     }
                 }
+                RoofPlan.RoofCell outside = outsideCell(surface, y, facing, gableEnd);
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
-                        if (existing.role() != RoofPlan.Role.EAVE) {
+                        if (outside.role() == RoofPlan.Role.RIDGE_OVERHANG
+                                || existing.role() != RoofPlan.Role.EAVE) {
                             // Eave priority: when a roof block and an eave want
                             // the same cell, the eave's block wins.
-                            cells.put(column, new RoofPlan.RoofCell(
-                                    y, RoofPlan.Role.EAVE, null, facing));
+                            cells.put(column, outside);
                             eaveCols.add(column);
                             continue;
                         }
@@ -114,21 +125,87 @@ final class RoofEaves {
                         continue;
                     }
                     eaveCols.add(column);
-                    RoofPlan.RoofCell eaveCell = new RoofPlan.RoofCell(
-                            y, RoofPlan.Role.EAVE, null, facing);
                     if (existing.y() > y) {
-                        underRoofs.putIfAbsent(column, eaveCell);
+                        underRoofs.putIfAbsent(column, outside);
                     } else {
                         underRoofs.putIfAbsent(column, existing);
-                        cells.put(column, eaveCell);
+                        cells.put(column, outside);
                     }
                     continue;
                 }
                 eaveCols.add(column);
-                cells.put(column, new RoofPlan.RoofCell(
-                        y, RoofPlan.Role.EAVE, null, facing));
+                cells.put(column, outside);
             }
         }
+    }
+
+    /** The end of a one-width ridge continues as a slab, not an eave stair. */
+    private static RoofPlan.RoofCell outsideCell(
+            RoofPlan.RoofCell surface, int y, Direction facing, boolean gableEnd) {
+        if (gableEnd && surface.role() == RoofPlan.Role.RIDGE
+                && surface.owner().ridgeWidth() == 1) {
+            return new RoofPlan.RoofCell(
+                    y, RoofPlan.Role.RIDGE_OVERHANG, surface.owner(), null);
+        }
+        return new RoofPlan.RoofCell(y, RoofPlan.Role.EAVE, null, facing);
+    }
+
+    /**
+     * A lower face can be hidden at its own source column, so the primary-surface
+     * pass cannot derive that face's gable-end eave. Add only the missing lower
+     * layer beneath a higher roof; the visible roof and same-row blocks stay as
+     * they are. No existing lower layer is displaced and no other piece's attic
+     * is occupied.
+     */
+    static void addLowerGableEnds(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs) {
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
+                : List.copyOf(underRoofs.entrySet())) {
+            RoofPlan.Column source = entry.getKey();
+            RoofPlan.RoofCell surface = entry.getValue();
+            RoofPlan.Piece owner = surface.owner();
+            if (owner == null || owner.leanShape() != RoofPlan.LeanShape.GABLE
+                    || surface.role() == RoofPlan.Role.RIDGE_OVERHANG) {
+                continue;
+            }
+            RectInt rect = owner.rect();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                boolean outward = owner.ridgeAxis() == RoofPlan.RidgeAxis.X
+                        ? source.x() == rect.x0() && side == Direction.WEST
+                        || source.x() == rect.x1() - 1 && side == Direction.EAST
+                        : source.z() == rect.z0() && side == Direction.NORTH
+                        || source.z() == rect.z1() - 1 && side == Direction.SOUTH;
+                if (!outward) {
+                    continue;
+                }
+                RoofPlan.Column target = new RoofPlan.Column(
+                        source.x() + side.getStepX(), source.z() + side.getStepZ());
+                if (owner.domain().contains(target.x(), target.z())) {
+                    continue;
+                }
+                RoofPlan.RoofCell top = cells.get(target);
+                if (top == null || top.y() <= surface.y()
+                        || top.owner() == owner || underRoofs.containsKey(target)) {
+                    continue;
+                }
+                if (top.owner() != null && isStrictInterior(top.owner(), target)) {
+                    // The other piece's gable has already closed this column's
+                    // exterior; a lower eave here would sit inside its attic.
+                    continue;
+                }
+                Direction facing = surface.facing() != null
+                        ? surface.facing() : side.getOpposite();
+                underRoofs.put(target, outsideCell(surface, surface.y(), facing, true));
+            }
+        }
+    }
+
+    private static boolean isStrictInterior(
+            RoofPlan.Piece piece, RoofPlan.Column column) {
+        RectInt rect = piece.rect();
+        return column.x() > rect.x0() && column.x() < rect.x1() - 1
+                && column.z() > rect.z0() && column.z() < rect.z1() - 1;
     }
 
     /**
@@ -197,6 +274,31 @@ final class RoofEaves {
                         lower.y(), RoofPlan.Role.EAVE, null, lower.facing()));
                 eaveCols.add(corner);
             }
+        }
+    }
+
+    /**
+     * At one XZ column, an eave one row above a slope may cross its pitch.
+     * Only a 90/270-degree conflict rotates the lower stair to the eave facing;
+     * its height, role and piece stay unchanged. Same/opposite facings, other
+     * roles and separated rows keep their original geometry.
+     */
+    static void alignPerpendicularSlopeLayers(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs) {
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : underRoofs.entrySet()) {
+            RoofPlan.RoofCell top = cells.get(entry.getKey());
+            RoofPlan.RoofCell under = entry.getValue();
+            if (top == null || top.role() != RoofPlan.Role.EAVE
+                    || top.facing() == null || under.facing() == null
+                    || top.y() != under.y() + 1
+                    || (under.role() != RoofPlan.Role.SLOPE
+                            && under.role() != RoofPlan.Role.VALLEY)
+                    || top.facing().getAxis() == under.facing().getAxis()) {
+                continue;
+            }
+            entry.setValue(new RoofPlan.RoofCell(
+                    under.y(), under.role(), under.owner(), top.facing()));
         }
     }
 }

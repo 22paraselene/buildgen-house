@@ -76,7 +76,7 @@ public final class LowerPlatformPlanner {
             GroundFloorPlan ground, UpperFloorPlan upper, BuildingShell upperShell,
             int upperY, int roofY, long seed) {
         CellSet stairProjection = ground.floor().roomById("stair_room")
-                .flatMap(room -> room.envelopeBounds().map(rect -> CellSet.of(rect.expand(1))))
+                .map(room -> CellSet.of(room.projectionCube()))
                 .orElse(CellSet.of());
         CellSet stairCells = ground.floor().roomById("stair_room")
                 .map(RoomPlan::cells)
@@ -117,9 +117,7 @@ public final class LowerPlatformPlanner {
     private static CellSet projections(List<RoomPlan> rooms) {
         CellSet out = CellSet.of();
         for (RoomPlan room : rooms) {
-            if (room.envelopeBounds().isPresent()) {
-                out = out.union(CellSet.of(room.envelopeBounds().orElseThrow().expand(1)));
-            }
+            out = out.union(CellSet.of(room.projectionCube()));
         }
         return out;
     }
@@ -369,6 +367,7 @@ public final class LowerPlatformPlanner {
         TreeMap<RoofPlan.Column, Integer> gableBottoms = new TreeMap<>();
         Set<RoofPlan.Column> eaveCols = new TreeSet<>();
         Set<RoofPlan.Column> capCols = new TreeSet<>();
+        Map<RoofPlan.Column, Integer> ridgeOverhangs = new TreeMap<>();
         CellSet footprint = CellSet.of();
         Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs = new TreeMap<>();
         // A thin L cannot be two rectangles without a step at the elbow: the
@@ -419,7 +418,7 @@ public final class LowerPlatformPlanner {
                         cells, gableTops, gableBottoms, eaveCols, capCols);
             } else {
                 gable(shapeCells, shape, pieceBase, maxY,
-                        cells, gableTops, gableBottoms, eaveCols, capCols);
+                        cells, gableTops, gableBottoms, eaveCols, capCols, ridgeOverhangs);
             }
         }
         // A sliver touching the body is not a roof of its own: it is the
@@ -472,7 +471,9 @@ public final class LowerPlatformPlanner {
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
                 cells, underRoofs, eaveCols, wrappedCols, tripwireCols);
+        markOddRidgeOverhangs(cells, underRoofs, ridgeOverhangs);
         RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
+        RoofEaves.alignPerpendicularSlopeLayers(cells, underRoofs);
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : gableTops.entrySet()) {
             // The gable wall plane starts at the floor row, not at the body row.
@@ -640,7 +641,15 @@ public final class LowerPlatformPlanner {
         for (CellSet.Cell cell : shapeCells) {
             int fromLow = fromLow(wall, shape, cell.x(), cell.z());
             int raw = baseY + fromLow;
-            boolean cap = raw > maxY;
+            int nextX = wall == Direction.WEST ? cell.x() - 1
+                    : wall == Direction.EAST ? cell.x() + 1 : cell.x();
+            int nextZ = wall == Direction.NORTH ? cell.z() - 1
+                    : wall == Direction.SOUTH ? cell.z() + 1 : cell.z();
+            boolean capBoundary = raw == maxY && fromLow < depth - 1
+                    && shapeCells.contains(nextX, nextZ);
+            // Once the high side is capped, a full stair at maxY would drop
+            // half a block before the neighbouring slab at that same row.
+            boolean cap = raw > maxY || capBoundary;
             int y = cap ? maxY : raw;
             RoofPlan.Role role = cap ? RoofPlan.Role.FLAT_COVER
                     : (fromLow == depth - 1 ? RoofPlan.Role.RIDGE : RoofPlan.Role.SLOPE);
@@ -697,7 +706,8 @@ public final class LowerPlatformPlanner {
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
             TreeMap<RoofPlan.Column, Integer> gableTops,
             TreeMap<RoofPlan.Column, Integer> gableBottoms,
-            Set<RoofPlan.Column> eaves, Set<RoofPlan.Column> caps) {
+            Set<RoofPlan.Column> eaves, Set<RoofPlan.Column> caps,
+            Map<RoofPlan.Column, Integer> ridgeOverhangs) {
         boolean alongX = shape.width() >= shape.height();
         int v0 = alongX ? shape.z0() : shape.x0();
         int span = alongX ? shape.height() : shape.width();
@@ -727,6 +737,23 @@ public final class LowerPlatformPlanner {
         }
         int low = alongX ? shape.x0() : shape.z0();
         int high = alongX ? shape.x1() : shape.z1();
+        if (span % 2 == 1) {
+            int ridge = (int) ridgeLine;
+            for (int targetEnd : new int[] {low - 1, high + 1}) {
+                int sourceEnd = targetEnd < low ? low : high;
+                RoofPlan.Column source = alongX
+                        ? new RoofPlan.Column(sourceEnd, ridge)
+                        : new RoofPlan.Column(ridge, sourceEnd);
+                RoofPlan.RoofCell ridgeCell = cells.get(source);
+                if (ridgeCell == null || ridgeCell.role() != RoofPlan.Role.RIDGE) {
+                    continue;
+                }
+                RoofPlan.Column target = alongX
+                        ? new RoofPlan.Column(targetEnd, ridge)
+                        : new RoofPlan.Column(ridge, targetEnd);
+                ridgeOverhangs.put(target, ridgeCell.y());
+            }
+        }
         // The gable planes stand on the body's own end rows. The body is the
         // wall footprint, so an inset plane reads as a roof pulled one cell
         // inward and leaves a second, floating eave row under the end wall.
@@ -734,6 +761,24 @@ public final class LowerPlatformPlanner {
         for (int plane : planes) {
             addGablePlane(plane, shapeCells, shape, alongX, baseY, maxY, ridgeLine, halfSpan,
                     gableTops, gableBottoms);
+        }
+    }
+
+    /** Lower gables have no Piece owner; retain their odd ridge-end geometry explicitly. */
+    private static void markOddRidgeOverhangs(
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
+            Map<RoofPlan.Column, Integer> expected) {
+        for (var entry : expected.entrySet()) {
+            for (Map<RoofPlan.Column, RoofPlan.RoofCell> layer : List.of(cells, underRoofs)) {
+                RoofPlan.RoofCell cell = layer.get(entry.getKey());
+                if (cell == null || cell.role() != RoofPlan.Role.EAVE
+                        || cell.y() != entry.getValue()) {
+                    continue;
+                }
+                layer.put(entry.getKey(), new RoofPlan.RoofCell(
+                        cell.y(), RoofPlan.Role.RIDGE_OVERHANG, null, null));
+            }
         }
     }
 

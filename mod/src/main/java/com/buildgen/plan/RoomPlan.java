@@ -24,9 +24,7 @@ import java.util.Set;
  *
  * <p>{@code cornerPostCells} are the four corner cells of the room's current
  * rectangle. {@link #withCells(CellSet)} rewrites them together with the
- * envelope and the ceiling: a neighbour's commit moves the room's wall lines,
- * and a post left at the creation corner would stand one cell outside the wall
- * it is supposed to fetch.</p>
+ * projection and ceiling so all three use the same current wall lines.</p>
  */
 public record RoomPlan(
         String id,
@@ -37,7 +35,6 @@ public record RoomPlan(
         Set<String> doorIds,
         CellSet cornerPostCells,
         Set<String> openRoomIds,
-        RectInt envelope,
         RoomCeilingPlan ceilingPlan) {
 
     public RoomPlan {
@@ -57,25 +54,14 @@ public record RoomPlan(
         Objects.requireNonNull(cornerPostCells, "cornerPostCells");
         openRoomIds = Collections.unmodifiableSet(
                 new LinkedHashSet<>(Objects.requireNonNull(openRoomIds, "openRoomIds")));
-        Objects.requireNonNull(envelope, "envelope");
         Objects.requireNonNull(ceilingPlan, "ceilingPlan");
-        RectInt clearBounds = cells.bounds()
-                .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
-        if (envelope.x0() > clearBounds.x0()
-                || envelope.z0() > clearBounds.z0()
-                || envelope.x1() < clearBounds.x1()
-                || envelope.z1() < clearBounds.z1()) {
-            throw new IllegalArgumentException("envelope must contain the clear cells");
-        }
         if (openRoomIds.contains(id)) {
             throw new IllegalArgumentException("a room cannot be open to itself: " + id);
         }
     }
 
     /**
-     * Creates a room whose envelope is the current clear-cell rectangle. This
-     * is the constructor planners use; {@link #withCells} rewrites the
-     * envelope when the room is carved or grown.
+     * Creates a room whose projection follows its current clear-cell rectangle.
      */
     public RoomPlan(
             String id,
@@ -87,22 +73,7 @@ public record RoomPlan(
             CellSet cornerPostCells,
             Set<String> openRoomIds) {
         this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
-                openRoomIds, cells.bounds().orElseThrow(),
-                RoomCeilingPlan.of(cells));
-    }
-
-    public RoomPlan(
-            String id,
-            RoomSpec spec,
-            boolean required,
-            CellSet cells,
-            CellSet reservedCells,
-            Set<String> doorIds,
-            CellSet cornerPostCells,
-            Set<String> openRoomIds,
-            RectInt envelope) {
-        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
-                openRoomIds, envelope, RoomCeilingPlan.of(cells));
+                openRoomIds, RoomCeilingPlan.of(cells));
     }
 
     /**
@@ -146,12 +117,12 @@ public record RoomPlan(
     }
 
     /**
-     * The room's clear rectangle recorded at creation. Projections add the wall
-     * band as one rectangle (the cube, design §2.4) and never carve it into an
-     * L: a growth extends this rectangle, a carve does not shrink it.
+     * The current room cube: its corner-aligned clear rectangle plus one wall
+     * cell on every side. L/T clear cells still use their full bounding
+     * rectangle, never the four-neighbour wall envelope.
      */
-    public Optional<RectInt> envelopeBounds() {
-        return Optional.of(envelope);
+    public RectInt projectionCube() {
+        return cells.bounds().orElseThrow().expand(1);
     }
 
     /**
@@ -198,22 +169,12 @@ public record RoomPlan(
     }
 
     /**
-     * Returns a copy with a different clear-cell set. The projection cube may
-     * grow with an extension but never shrinks to a carved L; the corner posts
-     * and the ceiling follow the cells that exist now, so they stay on the walls
-     * a carve left behind.
+     * Returns a copy whose projection, corner posts and ceiling all follow the
+     * new clear-cell rectangle.
      */
     public RoomPlan withCells(CellSet newCells) {
-        RectInt clear = newCells.bounds()
-                .orElseThrow(() -> new IllegalArgumentException("cells must not be empty"));
-        RectInt nextCube = new RectInt(
-                Math.min(envelope.x0(), clear.x0()),
-                Math.max(envelope.x1(), clear.x1()),
-                Math.min(envelope.z0(), clear.z0()),
-                Math.max(envelope.z1(), clear.z1()));
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerCellsOf(newCells), openRoomIds, nextCube,
-                RoomCeilingPlan.of(newCells));
+                cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells));
     }
 
     /**
@@ -229,7 +190,7 @@ public record RoomPlan(
         Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                cornerPostCells, next, envelope, ceilingPlan);
+                cornerPostCells, next, ceilingPlan);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -239,6 +200,6 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners, openRoomIds, envelope, ceilingPlan);
+                corners, openRoomIds, ceilingPlan);
     }
 }

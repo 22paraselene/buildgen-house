@@ -57,6 +57,7 @@ public final class CsgRoomSolid {
         Objects.requireNonNull(room, "room");
         RectInt bounds = room.bounds().orElseThrow(
                 () -> new IllegalArgumentException("room has no bounds: " + room.id()));
+        RectInt cube = room.projectionCube();
         int ceilingY = floorY + FLOOR_RISE;
         int solidTop = ceilingY + 1;
         int airTop = floorY + CLEAR_HEIGHT + 1;
@@ -65,9 +66,7 @@ public final class CsgRoomSolid {
         List<CsgBox> solidBoxes = new ArrayList<>();
         if (rectangular) {
             solidBoxes.add(new CsgBox(
-                    bounds.x0() - 1, bounds.x1() + 1,
-                    floorY, solidTop,
-                    bounds.z0() - 1, bounds.z1() + 1));
+                    cube.x0(), cube.x1(), floorY, solidTop, cube.z0(), cube.z1()));
         } else {
             for (RectInt run : room.envelopeCells().rectangles()) {
                 solidBoxes.add(new CsgBox(

@@ -150,7 +150,7 @@ public final class RoofGenerator {
      * <p>The upper floor has no stair room: the stair shaft is structural. If
      * the roof only consumes wall rings, the structural shaft cells are split
      * into a cross and each arm becomes its own face. The stair room's
-     * generation-time rectangle is the projection envelope instead, so the roof
+     * current corner-aligned rectangle is the projection envelope instead, so the roof
      * sees one rectangle exactly like a normal room. The envelope is added to
      * the room projection too, so structural cells inside it are not appended
      * again.</p>
@@ -181,11 +181,7 @@ public final class RoofGenerator {
         }
         List<RectInt> baseRects = new ArrayList<>();
         for (RoomPlan room : rooms) {
-            RectInt bounds = room.envelopeBounds().orElse(null);
-            if (bounds == null) {
-                continue;
-            }
-            baseRects.add(bounds.expand(1));
+            baseRects.add(room.projectionCube());
         }
         if (extraRoomBounds != null) {
             baseRects.add(extraRoomBounds.expand(1));
@@ -1017,7 +1013,6 @@ public final class RoofGenerator {
                 cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         replaceRidgeAtEaveCrossings(cells);
-        markValleyConflicts(cells, eaveUnder, tripwireCols);
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,
@@ -1033,7 +1028,10 @@ public final class RoofGenerator {
             }
             underRoofs = mergedUnder;
         }
-        underRoofs = dropPerpendicularEaveLayers(cells, underRoofs, tripwireCols);
+        RoofEaves.addLowerGableEnds(cells, underRoofs);
+        markValleyConflicts(cells, underRoofs, tripwireCols);
+        underRoofs = dropPerpendicularEaveLayers(cells, underRoofs, footprint, tripwireCols);
+        RoofEaves.alignPerpendicularSlopeLayers(cells, underRoofs);
         CellSet.Builder tripwireCells = CellSet.builder();
         for (RoofPlan.Column column : tripwireCols) {
             tripwireCells.add(new RectInt(column.x(), column.x() + 1,
@@ -1083,7 +1081,8 @@ public final class RoofGenerator {
             RoofPlan.Column column = entry.getKey();
             RoofPlan.RoofCell cell = entry.getValue();
             if (cell.role() == RoofPlan.Role.FLAT_COVER
-                    || cell.role() == RoofPlan.Role.SOLID) {
+                    || cell.role() == RoofPlan.Role.SOLID
+                    || cell.role() == RoofPlan.Role.RIDGE_OVERHANG) {
                 continue;
             }
             if (cell.role() == RoofPlan.Role.EAVE
@@ -1103,19 +1102,25 @@ public final class RoofGenerator {
                     rising++;
                 }
             }
-            boolean valley = cell.role() != RoofPlan.Role.EAVE
-                    && (oppositeValley || rising >= 3);
+            // A symmetric pocket is a valley for an eave too. Do not extend the
+            // three-way test to eaves: a sloping eave row is not a valley chain.
+            boolean valley = oppositeValley
+                    || cell.role() != RoofPlan.Role.EAVE && rising >= 3;
+            RoofPlan.RoofCell behind = cell.role() == RoofPlan.Role.EAVE
+                    && cell.facing() != null ? layer.get(new RoofPlan.Column(
+                            column.x() - cell.facing().getStepX(),
+                            column.z() - cell.facing().getStepZ())) : null;
             if (!valley && cell.role() == RoofPlan.Role.EAVE
                     && cell.facing() != null
                     && risingTowards(layer, column, cell.facing())
-                    && layer.containsKey(new RoofPlan.Column(
-                            column.x() - cell.facing().getStepX(),
-                            column.z() - cell.facing().getStepZ()))) {
-                // The eave is wedged between the rising slope it faces and
-                // another surface behind it: a real eave/roof valley.
+                    && behind != null
+                    && (behind.y() == cell.y() || behind.y() == cell.y() + 1)) {
+                // The backing surface must share the valley row or rise one
+                // row; a lower or taller roof is separate from this valley.
                 valley = true;
             }
             if (valley) {
+                // Valleys are collected first so neighbouring roles stay stable.
                 hits.add(column);
             }
         }
@@ -1165,10 +1170,12 @@ public final class RoofGenerator {
         RoofPlan.RoofCell neighbour = layer.get(new RoofPlan.Column(
                 column.x() + side.getStepX(), column.z() + side.getStepZ()));
         return neighbour != null
-                && (neighbour.role() == RoofPlan.Role.SLOPE
-                        || neighbour.role() == RoofPlan.Role.VALLEY)
-                && neighbour.facing() == side
-                && neighbour.y() == layer.get(column).y() + 1;
+                && neighbour.y() == layer.get(column).y() + 1
+                && (((neighbour.role() == RoofPlan.Role.SLOPE
+                        || neighbour.role() == RoofPlan.Role.VALLEY
+                        || neighbour.role() == RoofPlan.Role.EAVE)
+                && neighbour.facing() == side)
+                || oneWidthRidgeTowards(neighbour, side));
     }
 
     /** The neighbour on {@code side} is a slope/valley one row up, rising away. */
@@ -1178,37 +1185,47 @@ public final class RoofGenerator {
         RoofPlan.RoofCell neighbour = layer.get(new RoofPlan.Column(
                 column.x() + side.getStepX(), column.z() + side.getStepZ()));
         return neighbour != null
-                && (neighbour.role() == RoofPlan.Role.SLOPE
+                && neighbour.y() == layer.get(column).y() + 1
+                && (((neighbour.role() == RoofPlan.Role.SLOPE
                         || neighbour.role() == RoofPlan.Role.VALLEY)
-                && neighbour.facing() == side
-                && neighbour.y() == layer.get(column).y() + 1;
+                && neighbour.facing() == side)
+                || oneWidthRidgeTowards(neighbour, side));
+    }
+
+    /** A one-width ridge is a bottom slab and rises on both perpendicular sides. */
+    private static boolean oneWidthRidgeTowards(
+            RoofPlan.RoofCell neighbour, Direction side) {
+        if (neighbour.role() != RoofPlan.Role.RIDGE || neighbour.owner() == null
+                || neighbour.owner().ridgeWidth() != 1 || neighbour.facing() != null) {
+            return false;
+        }
+        return neighbour.owner().ridgeAxis() == RoofPlan.RidgeAxis.X
+                ? side.getAxis() == Direction.Axis.Z : side.getAxis() == Direction.Axis.X;
     }
 
     /**
-     * An eave line crossing a one-width ridge ends on the ridge stair. That
-     * block is the eave's step, not a ridge slab: the ridge cell takes the eave
-     * row and its facing. Only a crossing (an eave one row above and
-     * perpendicular to the ridge) is replaced, so no ridge grows decoration.
-     */
-    /**
-     * Two eaves may stack only when they belong to the same slope line (same or
-     * opposite facing). A perpendicular lower eave under a higher one is the
-     * crossing artefact at an interleaved roof face: it renders as a second
-     * parallel stair strip under the cap. Drop that lower layer.
+     * Perpendicular eaves on adjacent rows of an existing roof face form one
+     * crossing: the upper becomes a full block and the lower is removed. At an
+     * open notch outside every source face they are free eave ends, not a
+     * valley bottom, so both stairs stay. A larger height gap also keeps both.
      */
     private static Map<RoofPlan.Column, RoofPlan.RoofCell> dropPerpendicularEaveLayers(
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
             Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
-            Set<RoofPlan.Column> tripwires) {
+            CellSet roofFaces, Set<RoofPlan.Column> tripwires) {
         Map<RoofPlan.Column, RoofPlan.RoofCell> kept = new TreeMap<>();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : underRoofs.entrySet()) {
             RoofPlan.RoofCell top = cells.get(entry.getKey());
             RoofPlan.RoofCell under = entry.getValue();
-            if (top != null && top.role() == RoofPlan.Role.EAVE) {
+            if (top != null && top.role() == RoofPlan.Role.EAVE
+                    && roofFaces.contains(entry.getKey().x(), entry.getKey().z())) {
                 if (under.role() == RoofPlan.Role.EAVE
                         && top.facing() != null && under.facing() != null
                         && top.facing() != under.facing()
-                        && top.facing().getOpposite() != under.facing()) {
+                        && top.facing().getOpposite() != under.facing()
+                        && top.y() == under.y() + 1) {
+                    // Only adjacent rows can form this crossing's valley bottom.
+                    // Separated perpendicular eaves keep both stair layers.
                     // Two eave lines crossing at a valley bottom: the upper stair
                     // becomes a full block, and the row above gets the safety
                     // string, exactly like the same-cell opposite-eave rule.
@@ -1223,6 +1240,12 @@ public final class RoofGenerator {
         return kept;
     }
 
+    /**
+     * An eave line crossing a ridge ends on the ridge stair. That block is the
+     * eave's step, not a ridge slab: the ridge cell takes the eave row and its
+     * facing. This applies to one- and two-column ridges; the separate
+     * RIDGE_OVERHANG cells at one-width ridge ends remain slabs.
+     */
     private static void replaceRidgeAtEaveCrossings(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
         for (RoofPlan.Column column : new ArrayList<>(cells.keySet())) {

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.Map;
 import net.minecraft.core.Direction;
@@ -286,6 +287,169 @@ class LowerPlatformPlannerTest {
                         "seed " + seed + " roof leaves band at " + cell);
             }
         }
+    }
+
+    private record TwoStoreyFeedback(
+            HouseGenerator.HouseAssembly assembly,
+            LowerPlatformPlanner.PlatformPlan platform,
+            RoofPlan upperRoof,
+            GenerationContext context) {
+    }
+
+    @Test
+    void currentRoomCubesDriveLowerPlatformAndUpperRoof() {
+        TwoStoreyFeedback data = twoStoreyFeedback();
+        CellSet stair = data.assembly().ground().floor().roomById("stair_room")
+                .map(room -> CellSet.of(room.projectionCube())).orElse(CellSet.of());
+        CellSet ground = unionProjectionCubes(data.assembly().ground().floor().rooms()).union(stair);
+        CellSet upper = unionProjectionCubes(data.assembly().upper().orElseThrow().rooms().rooms())
+                .union(stair);
+        assertEquals(ground.difference(upper), data.platform().outdoor());
+
+        for (RoomPlan room : data.assembly().upper().orElseThrow().rooms().rooms()) {
+            for (CellSet.Cell cell : CellSet.of(room.projectionCube())) {
+                assertTrue(data.upperRoof().footprint().contains(cell.x(), cell.z()),
+                        "upper roof misses the current cube of " + room.id() + " at " + cell);
+            }
+        }
+    }
+
+    private static CellSet unionProjectionCubes(java.util.Collection<RoomPlan> rooms) {
+        CellSet result = CellSet.of();
+        for (RoomPlan room : rooms) {
+            result = result.union(CellSet.of(room.projectionCube()));
+        }
+        return result;
+    }
+
+    @Test
+    void oddIndependentGableRidgeEndsArePlacedAsSlabs() {
+        int checked = 0;
+        for (long seed : new long[] {3L, 12L, -8678329067310088068L,
+                3570044403054191509L, 6284605438433549558L, 4665667935005930965L}) {
+            RoofPlan lower = plan(seed).lowerRoof();
+            java.util.List<BlockIntent> out = new java.util.ArrayList<>();
+            HouseBlockPlanner.addRoofPlan(out, lower,
+                    MaterialResolver.resolve(new PlainsStyleProfile(), seed),
+                    Orientation.of(Direction.NORTH), "roof.lower", 64);
+            for (var entry : lower.cells().entrySet()) {
+                RoofPlan.RoofCell cell = entry.getValue();
+                if (cell.role() != RoofPlan.Role.RIDGE_OVERHANG) {
+                    continue;
+                }
+                checked++;
+                assertNull(cell.facing());
+                RoofPlan.Column column = entry.getKey();
+                LocalPos position = new LocalPos(column.x(), cell.y() - 64,
+                        column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+                assertTrue(out.stream().anyMatch(intent -> intent.pos().equals(position)
+                                && intent.state().id().equals("minecraft:spruce_slab")
+                                && intent.state().property("type").orElse("").equals("bottom")),
+                        "odd independent ridge end must be a slab at " + column);
+            }
+        }
+        assertTrue(checked > 0, "the fixtures need an odd independent gable ridge end");
+    }
+
+    private static TwoStoreyFeedback twoStoreyFeedback() {
+        long seed = 3570044403054191509L;
+        GenerationContext context = new GenerationContext(
+                "house_chimney", "residential", "plains", seed,
+                new GridPos(1391, -61, 1745), Direction.NORTH, new PlainsStyleProfile());
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
+        UpperFloorPlan upper = assembly.upper().orElseThrow();
+        int floorY = assembly.ground().floor().floorY();
+        int upperY = assembly.flight().orElseThrow().upperY();
+        int roofY = StoreyLevels.twoStorey(
+                floorY, upperY, assembly.ground().program().storeyHeight()).roofBaseY();
+        LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
+                assembly.ground(), upper, assembly.upperShell().orElseThrow(),
+                upperY, roofY, seed);
+        RoofPlan upperRoof = RoofGenerator.generateRectangular(
+                upper.rooms().rooms(), com.buildgen.csg.CsgBuilding.ofUpper(upper).solidXZ(),
+                upper.stairShaftOpeningCells().union(upper.centerColumn()), roofY - 1, seed,
+                assembly.ground().floor().roomById("stair_room")
+                        .flatMap(RoomPlan::bounds).orElse(null),
+                assembly.upperShell().orElseThrow().wallCells());
+        return new TwoStoreyFeedback(assembly, platform, upperRoof, context);
+    }
+
+    private static GridPos feedbackPosition(
+            TwoStoreyFeedback data, RoofPlan.Column column, int y) {
+        return data.context().orientation().toWorld(data.context().origin(),
+                new LocalPos(column.x(), y - data.assembly().ground().floor().floorY(),
+                        column.z() + HouseBlockPlanner.FORWARD_OFFSET));
+    }
+
+    private static void assertFeedbackBlock(
+            TwoStoreyFeedback data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, String blockId) {
+        GridPos position = feedbackPosition(data, column, y);
+        assertTrue(world.stream().anyMatch(candidate -> candidate.pos().equals(position)
+                        && candidate.state().id().equals(blockId)),
+                "expected " + blockId + " at " + position);
+    }
+
+    private static void assertNoFeedbackBlock(
+            TwoStoreyFeedback data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, String blockId) {
+        GridPos position = feedbackPosition(data, column, y);
+        assertTrue(world.stream().noneMatch(candidate -> candidate.pos().equals(position)
+                        && candidate.state().id().equals(blockId)),
+                "unexpected " + blockId + " at " + position);
+    }
+
+    @Test
+    void generatedEavesAreNotReusedAsMainRoofSources() {
+        TwoStoreyFeedback data = twoStoreyFeedback();
+        RoofPlan.Column column = new RoofPlan.Column(15, 6);
+        RoofPlan.RoofCell cell = data.upperRoof().cells().get(column);
+        assertNotNull(cell);
+        assertEquals(RoofPlan.Role.EAVE, cell.role(),
+                "the main ridge contributes its own eave, not an eave grown from another eave");
+        assertEquals(81, cell.y());
+        assertEquals(Direction.NORTH, cell.facing());
+        assertFalse(data.upperRoof().tripwires().contains(15, 6));
+        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        assertFeedbackBlock(data, world, column, 81, "minecraft:spruce_stairs");
+        assertNoFeedbackBlock(data, world, column, 82, "minecraft:tripwire");
+    }
+
+    @Test
+    void shedCapBoundaryKeepsHalfSlabTopContinuous() {
+        TwoStoreyFeedback data = twoStoreyFeedback();
+        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        for (int z : new int[]{6, 11}) {
+            RoofPlan.Column column = new RoofPlan.Column(17, z);
+            RoofPlan.RoofCell cell = data.platform().lowerRoof().cells().get(column);
+            assertNotNull(cell);
+            assertEquals(RoofPlan.Role.FLAT_COVER, cell.role(),
+                    "the row before a capped high side must not drop from stair to slab");
+            assertEquals(73, cell.y());
+            assertFeedbackBlock(data, world, column, 73, "minecraft:spruce_slab");
+        }
+        RoofPlan.Column slope = new RoofPlan.Column(18, 6);
+        RoofPlan.RoofCell cell = data.platform().lowerRoof().cells().get(slope);
+        assertNotNull(cell);
+        assertEquals(RoofPlan.Role.SLOPE, cell.role());
+        assertEquals(72, cell.y());
+        assertEquals(Direction.WEST, cell.facing());
+        assertFeedbackBlock(data, world, slope, 72, "minecraft:spruce_stairs");
+    }
+
+    @Test
+    void flatCoverCapsDoNotGetEaveStrings() {
+        TwoStoreyFeedback data = twoStoreyFeedback();
+        assertFalse(data.platform().lowerRoof().flatCovers().isEmpty());
+        assertTrue(data.assembly().plan().localIntents().stream()
+                        .noneMatch(intent -> intent.owner().equals("roof.lower.eave-string")),
+                "a half-slab cap is a roof surface, not a tripwire line");
+        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        assertFeedbackBlock(data, world, new RoofPlan.Column(15, 6), 73,
+                "minecraft:spruce_slab");
     }
 
 }

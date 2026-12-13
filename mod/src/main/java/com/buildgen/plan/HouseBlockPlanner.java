@@ -312,17 +312,17 @@ public final class HouseBlockPlanner {
         // and deck are cut out; no building-wide rectangle is added, so no
         // floating frame can survive where the ground outline has no weather.
         RoofPlan lowerPlan = platform.lowerRoof();
-        // Lowest roof row per column in local Y, including the eave row that
-        // lands exactly on the ceiling row. Columns are keyed in the intent
-        // frame (forward already carries FORWARD_OFFSET); keying them in plan z
-        // shifted the lookup one row and matched nothing, so the ceiling frame
-        // survived above a dropped roof as a horizontal log.
+        // Lowest roof row per column in local Y across both surface layers,
+        // including the eave row that lands exactly on the ceiling row. Columns
+        // are keyed in the intent frame (forward carries FORWARD_OFFSET).
         Map<Long, Integer> lowerRoofFoot = new HashMap<>();
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
-                : lowerPlan.cells().entrySet()) {
-            lowerRoofFoot.merge(key(entry.getKey().x(),
-                    entry.getKey().z() + FORWARD_OFFSET),
-                    entry.getValue().y() - floorY, Math::min);
+        for (Map<RoofPlan.Column, RoofPlan.RoofCell> layer
+                : List.of(lowerPlan.cells(), lowerPlan.underRoofs())) {
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : layer.entrySet()) {
+                lowerRoofFoot.merge(key(entry.getKey().x(),
+                        entry.getKey().z() + FORWARD_OFFSET),
+                        entry.getValue().y() - floorY, Math::min);
+            }
         }
         // A ceiling cell strictly above the roof surface is not a ceiling: the
         // roof is the visible skin there, so the cell would read as a log
@@ -341,18 +341,20 @@ public final class HouseBlockPlanner {
                 FLOOR_PRIORITY, floorY);
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
         // A lower roof owns the ceiling row in its own columns: its stairs/slabs
-        // must eat the wall/log row instead of losing to the ceiling frame, both
-        // where the roof descends one row below the ceiling (narrow pieces) and
-        // where its eave row sits exactly on it (wide pieces).
-        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
-                : lowerPlan.cells().entrySet()) {
-            RoofPlan.RoofCell cell = entry.getValue();
-            if (cell.y() > upperY) {
-                continue;
+        // must eat the wall/log row instead of losing to the ceiling frame. The
+        // lower layer of a two-wide protrusion needs the same priority: its top
+        // eave is above the ceiling while its dropped eave shares the beam row.
+        for (Map<RoofPlan.Column, RoofPlan.RoofCell> layer
+                : List.of(lowerPlan.cells(), lowerPlan.underRoofs())) {
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : layer.entrySet()) {
+                RoofPlan.RoofCell cell = entry.getValue();
+                if (cell.y() > upperY) {
+                    continue;
+                }
+                out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
+                        roofState(cell, palette, orientation), "roof.lower",
+                        ROOF_PRIORITY + 3, floorY));
             }
-            out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
-                    roofState(cell, palette, orientation), "roof.lower",
-                    ROOF_PRIORITY + 3, floorY));
         }
         for (RoofPlan.GableFill fill : lowerPlan.gableFills()) {
             // The gable wall stands in the storey above the deck floor: its
@@ -366,21 +368,6 @@ public final class HouseBlockPlanner {
                         y <= upperY ? ROOF_PRIORITY + 3 : WALL_PRIORITY,
                         floorY));
             }
-        }
-        // A flat eave cover leaves a walkable surface on the roof, which is a
-        // spawn pad. One wire on top closes it. The wire is decoration: it takes
-        // a cell only if nothing else wants it, and any future roof decoration
-        // may still replace it.
-        for (CellSet.Cell cell : lowerPlan.flatCovers()) {
-            RoofPlan.RoofCell cover = lowerPlan.cellAt(cell.x(), cell.z())
-                    .filter(c -> c.role() == RoofPlan.Role.FLAT_COVER)
-                    .orElse(null);
-            if (cover == null) {
-                continue;
-            }
-            out.add(intent(cell.x(), cover.y() + 1, cell.z(),
-                    palette.valleyMarker(), "roof.lower.eave-string", 0, floorY)
-                    .airOnly());
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
@@ -404,7 +391,7 @@ public final class HouseBlockPlanner {
                 upperY, roofY, palette.cornerPost(), floorY);
         addStairs(out, flight, palette, floorY, orientation);
         RectInt stairEnvelope = ground.floor().roomById("stair_room")
-                .flatMap(RoomPlan::envelopeBounds).orElse(null);
+                .flatMap(RoomPlan::bounds).orElse(null);
         RoofPlan upperPlan = RoofGenerator.generateRectangular(
                 upper.rooms().rooms(), upperSolid,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
@@ -456,31 +443,13 @@ public final class HouseBlockPlanner {
                 upper.stairCoreCells(), keys(upperPosts), upperY, storey, floorY,
                 palette, orientation, ground.rootSeed(), "upper",
                 upper.rooms().rooms().size(), upperWindows, componentRing);
-        // The wire above a flat cover is decoration, not structure: if any other
-        // intent already owns that local cell the wire is dropped here, so the
-        // plan never holds two blocks for one cell and the "only on air" rule
-        // does not have to be relied on at compile time.
-        Set<LocalPos> occupied = new HashSet<>();
-        for (BlockIntent intent : out) {
-            if (!intent.owner().equals("roof.lower.eave-string")) {
-                occupied.add(intent.pos());
-            }
-        }
-        List<BlockIntent> kept = new ArrayList<>(out.size());
-        for (BlockIntent intent : out) {
-            if (intent.owner().equals("roof.lower.eave-string")
-                    && occupied.contains(intent.pos())) {
-                continue;
-            }
-            kept.add(intent);
-        }
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, groundWindows, upperWindows);
-        HouseComponents.applyAll(afterContext, components, kept,
+        HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
-        return List.copyOf(kept);
+        return List.copyOf(out);
     }
 
     private static void addFoundation(
@@ -715,11 +684,20 @@ public final class HouseBlockPlanner {
             if (surface == null || surface.role() != RoofPlan.Role.SOLID) {
                 continue;
             }
+            int lineY = surface.y() + 1;
+            boolean insideGable = plan.gableFills().stream().anyMatch(fill ->
+                    fill.column().equals(column)
+                            && fill.fromY() <= lineY && lineY <= fill.toY());
+            if (insideGable) {
+                // A lower valley may be covered by the gable, but its marker
+                // must not replace the wall block at the same position.
+                continue;
+            }
             BlockSpec state = BlockSpec.with(palette.valleyMarker().id(), Map.of(
                     "attached", "false", "disarmed", "false", "powered", "false",
                     "north", "false", "east", "false", "south", "false",
                     "west", "false"));
-            out.add(intent(cell.x(), surface.y() + 1, cell.z(), state,
+            out.add(intent(cell.x(), lineY, cell.z(), state,
                     "roof.line", ROOF_PRIORITY + 4, floorY));
         }
         out.addAll(cells.values());
@@ -791,8 +769,8 @@ public final class HouseBlockPlanner {
     }
 
     /**
-     * Odd ridge widths use a bottom slab on the ridge and on the whole gable-end
-     * overhang. Even widths keep two stair columns, each facing its own slope,
+     * Odd ridge widths use a bottom slab on the ridge and its two end
+     * overhangs. Even widths keep two stair columns, each facing its own slope,
      * and the end overhang keeps the same stair shape.
      */
     private static BlockSpec ridgeEdgeState(

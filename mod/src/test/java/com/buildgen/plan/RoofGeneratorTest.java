@@ -583,7 +583,7 @@ class RoofGeneratorTest {
 
 
     @Test
-    void interleavedRoofFaceKeepsOnlySameLineEaveLayers() {
+    void separatedPerpendicularEaveLayersKeepTheirStairs() {
         long seed = 22825514818511939L;
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
                 new GenerationContext("house_chimney", "residential", "plains", seed,
@@ -602,7 +602,8 @@ class RoofGeneratorTest {
             RoofPlan.RoofCell under = plan.underRoofs().get(entry.getKey());
             if (top.role() != RoofPlan.Role.EAVE || under == null
                     || under.role() != RoofPlan.Role.EAVE
-                    || top.facing() == null || under.facing() == null) {
+                    || top.facing() == null || under.facing() == null
+                    || top.y() != under.y() + 1) {
                 continue;
             }
             if (top.facing() != under.facing()
@@ -611,19 +612,354 @@ class RoofGeneratorTest {
             }
         }
         assertEquals(0, perpendicularStacks,
-                "perpendicular eave layers at an interleaved face render as a second parallel strip");
+                "only adjacent perpendicular eaves collapse into a valley block");
         RoofPlan.Column crossing = new RoofPlan.Column(-2, 5);
         RoofPlan.RoofCell top = plan.cells().get(crossing);
-        assertNotNull(top, "the crossing at the interleaved face stays planned");
-        assertEquals(RoofPlan.Role.SOLID, top.role(),
-                "two crossing eave lines meet in a valley bottom and become a full block");
-        assertTrue(plan.tripwires().contains(-2, 5),
-                "the full block gets the safety string above it");
-        assertNull(plan.underRoofs().get(crossing),
-                "the perpendicular lower eave under the cap is dropped");
-
-
+        assertNotNull(top, "the upper gable eave stays planned");
+        assertEquals(RoofPlan.Role.EAVE, top.role(),
+                "a four-row gap does not prove a valley or turn the upper eave solid");
+        assertEquals(75, top.y());
+        assertEquals(Direction.NORTH, top.facing());
+        RoofPlan.RoofCell under = plan.underRoofs().get(crossing);
+        assertNotNull(under, "the separate lower gable eave is retained");
+        assertEquals(RoofPlan.Role.EAVE, under.role());
+        assertEquals(71, under.y());
+        assertEquals(Direction.WEST, under.facing());
+        assertFalse(plan.tripwires().contains(-2, 5),
+                "separate eave layers do not get a valley safety string");
     }
 
+    private record ReportedRoof(
+            HouseGenerator.HouseAssembly assembly,
+            RoofPlan roof,
+            GenerationContext context) {
+    }
+
+    private static ReportedRoof reportedRoof() {
+        return reportedRoof(22825514818511939L);
+    }
+
+    private static ReportedRoof reportedRoof(long seed) {
+        GenerationContext context = new GenerationContext(
+                "house_chimney", "residential", "plains", seed,
+                new GridPos(884, -61, 1334), Direction.NORTH, new PlainsStyleProfile());
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
+        int floorY = assembly.ground().floor().floorY();
+        int roofY = floorY + assembly.ground().program().storeyHeight();
+        RoofPlan roof = RoofGenerator.generateRectangular(
+                assembly.ground().floor().rooms(),
+                CsgBuilding.of(assembly.ground().floor()).solidXZ(),
+                CellSet.of(), roofY - 1, seed, null, assembly.groundShell().wallCells());
+        return new ReportedRoof(assembly, roof, context);
+    }
+
+    private static void assertFinalBlock(
+            ReportedRoof data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, String blockId) {
+        int floorY = data.assembly().ground().floor().floorY();
+        LocalPos local = new LocalPos(column.x(), y - floorY,
+                column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+        GridPos position = data.context().orientation().toWorld(
+                data.context().origin(), local);
+        WorldIntent intent = world.stream()
+                .filter(candidate -> candidate.pos().equals(position))
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "no final block at " + position + " for " + column + " y=" + y));
+        assertEquals(blockId, intent.state().id(), "final block at " + position);
+    }
+
+    private static void assertNoFinalBlock(
+            ReportedRoof data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, String blockId) {
+        int floorY = data.assembly().ground().floor().floorY();
+        LocalPos local = new LocalPos(column.x(), y - floorY,
+                column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+        GridPos position = data.context().orientation().toWorld(
+                data.context().origin(), local);
+        assertTrue(world.stream().noneMatch(candidate -> candidate.pos().equals(position)
+                        && candidate.state().id().equals(blockId)),
+                "unexpected " + blockId + " at " + position);
+    }
+
+    private static void assertValleySolid(
+            ReportedRoof data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, boolean under) {
+        RoofPlan.RoofCell cell = under
+                ? data.roof().underRoofs().get(column) : data.roof().cells().get(column);
+        assertNotNull(cell, "missing roof layer at " + column + " under=" + under);
+        assertEquals(RoofPlan.Role.SOLID, cell.role(), "valley bottom at " + column);
+        assertEquals(y, cell.y(), "valley height at " + column);
+        assertTrue(data.roof().tripwires().contains(column.x(), column.z()),
+                "valley safety string at " + column);
+        assertFinalBlock(data, world, column, y + 1, "minecraft:tripwire");
+    }
+
+    @Test
+    void reportedIntersectionsBecomeSolidInEveryRoofLayer() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        for (RoofPlan.Column column : List.of(
+                new RoofPlan.Column(-1, 14),
+                new RoofPlan.Column(4, -1),
+                new RoofPlan.Column(12, -1),
+                new RoofPlan.Column(17, 6))) {
+            assertValleySolid(data, world, column, 70, false);
+            assertFinalBlock(data, world, column, 70, "minecraft:spruce_planks");
+        }
+        RoofPlan.RoofCell wallValley = data.roof().underRoofs().get(new RoofPlan.Column(10, 6));
+        assertNotNull(wallValley);
+        assertEquals(RoofPlan.Role.SOLID, wallValley.role());
+        assertEquals(70, wallValley.y());
+        assertFinalBlock(data, world, new RoofPlan.Column(10, 6), 71,
+                "minecraft:oak_log");
+        assertNull(data.roof().underRoofs().get(new RoofPlan.Column(9, 6)),
+                "an interior eave must not manufacture a lower valley");
+        assertFinalBlock(data, world, new RoofPlan.Column(9, 6), 74,
+                "minecraft:spruce_stairs");
+
+        assertEquals(RoofPlan.Role.EAVE,
+                data.roof().cells().get(new RoofPlan.Column(17, 5)).role(),
+                "the solid valley does not extend along the eave row");
+        assertEquals(RoofPlan.Role.EAVE,
+                data.roof().cells().get(new RoofPlan.Column(17, 7)).role(),
+                "the solid valley does not extend along the eave row");
+    }
+
+    @Test
+    void lowerGableEavesStayOutOfRoofInterior() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        for (RoofPlan.Column column : List.of(
+                new RoofPlan.Column(0, 2), new RoofPlan.Column(0, 3),
+                new RoofPlan.Column(9, 3), new RoofPlan.Column(9, 4),
+                new RoofPlan.Column(9, 5), new RoofPlan.Column(9, 6),
+                new RoofPlan.Column(9, 7), new RoofPlan.Column(11, 9),
+                new RoofPlan.Column(11, 10))) {
+            assertNull(data.roof().underRoofs().get(column),
+                    "no lower eave may be placed inside another roof at " + column);
+        }
+        for (var expected : Map.of(
+                new RoofPlan.Column(9, 4), 72,
+                new RoofPlan.Column(9, 5), 71).entrySet()) {
+            RoofPlan.Column column = expected.getKey();
+            RoofPlan.RoofCell top = data.roof().cells().get(column);
+            assertNotNull(top, "the primary ridge stays planned at " + column);
+            assertEquals(RoofPlan.Role.RIDGE, top.role());
+            assertEquals(75, top.y(), "the primary ridge is not displaced");
+            assertNoFinalBlock(data, world, column, expected.getValue(),
+                    "minecraft:spruce_stairs");
+            assertFinalBlock(data, world, column, 75, "minecraft:spruce_stairs");
+        }
+    }
+
+    @Test
+    void gableWallBlocksSuppressCoveredValleyLines() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        RoofPlan.Column covered = new RoofPlan.Column(10, 6);
+        RoofPlan.RoofCell valley = data.roof().underRoofs().get(covered);
+        assertNotNull(valley);
+        assertEquals(RoofPlan.Role.SOLID, valley.role());
+        assertFinalBlock(data, world, covered, 71, "minecraft:oak_log");
+        assertNoFinalBlock(data, world, covered, 71, "minecraft:tripwire");
+        for (RoofPlan.GableFill fill : data.roof().gableFills()) {
+            for (int y = fill.fromY(); y <= fill.toY(); y++) {
+                assertNoFinalBlock(data, world, fill.column(), y, "minecraft:tripwire");
+            }
+        }
+        assertFinalBlock(data, world, new RoofPlan.Column(10, 8), 73,
+                "minecraft:tripwire");
+    }
+
+    @Test
+    void hiddenEavesWithDistantBackingStayStairs() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        for (int x = -5; x <= -3; x++) {
+            RoofPlan.Column column = new RoofPlan.Column(x, 4);
+            RoofPlan.RoofCell cell = data.roof().cells().get(column);
+            assertNotNull(cell);
+            assertEquals(RoofPlan.Role.EAVE, cell.role(),
+                    "a backing roof three or four rows higher is not a valley");
+            assertEquals(69, cell.y());
+            assertEquals(Direction.NORTH, cell.facing());
+            assertFalse(data.roof().tripwires().contains(x, 4));
+            assertFinalBlock(data, world, column, 69, "minecraft:spruce_stairs");
+        }
+        RoofPlan.Column hidden = new RoofPlan.Column(-2, 4);
+        RoofPlan.RoofCell lower = data.roof().underRoofs().get(hidden);
+        assertNotNull(lower);
+        assertEquals(RoofPlan.Role.EAVE, lower.role());
+        assertEquals(69, lower.y());
+        assertEquals(Direction.NORTH, lower.facing());
+        assertFalse(data.roof().tripwires().contains(-2, 4));
+        assertFinalBlock(data, world, hidden, 69, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, hidden, 75, "minecraft:spruce_stairs");
+
+        RoofPlan.Column separated = new RoofPlan.Column(-2, 5);
+        assertFinalBlock(data, world, separated, 71, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, separated, 75, "minecraft:spruce_stairs");
+        assertFalse(data.roof().tripwires().contains(-2, 5));
+    }
+
+    @Test
+    void oneWidthRidgeSlabsCloseAdjacentValleys() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        for (int x : new int[]{10, 11}) {
+            RoofPlan.Column column = new RoofPlan.Column(x, 8);
+            assertValleySolid(data, world, column, 72, false);
+            assertFinalBlock(data, world, column, 72, "minecraft:spruce_planks");
+        }
+        assertFinalBlock(data, world, new RoofPlan.Column(10, 9), 73,
+                "minecraft:spruce_slab");
+        assertEquals(RoofPlan.Role.SLOPE,
+                data.roof().cells().get(new RoofPlan.Column(16, 8)).role(),
+                "an ordinary stair leading to the same ridge is not a valley");
+        assertFinalBlock(data, world, new RoofPlan.Column(16, 8), 72,
+                "minecraft:spruce_stairs");
+    }
+
+    @Test
+    void oneWidthRidgeSlabTouchedByHigherEaveBecomesAnEaveFacingStair() {
+        ReportedRoof data = reportedRoof();
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        int crossings = 0;
+        for (RoofPlan.Piece piece : data.roof().pieces()) {
+            if (piece.ridgeWidth() != 1) {
+                continue;
+            }
+            for (var entry : data.roof().cells().entrySet()) {
+                RoofPlan.Column column = entry.getKey();
+                RoofPlan.RoofCell cell = entry.getValue();
+                if (!piece.domain().contains(column.x(), column.z())
+                        || !piece.isRidge(column.x(), column.z())
+                        || cell.y() != piece.ridgeY()
+                        || cell.owner() != null && cell.owner() != piece) {
+                    continue;
+                }
+                if (cell.role() == RoofPlan.Role.EAVE) {
+                    crossings++;
+                    assertNull(cell.owner());
+                    assertNotNull(cell.facing(), "the ridge stair takes the eave facing");
+                    assertFinalBlock(data, world, column, cell.y(), "minecraft:spruce_stairs");
+                    assertFinalStairFacing(data, world, column, cell.y(), cell.facing());
+                } else if (cell.role() == RoofPlan.Role.RIDGE) {
+                    assertNull(cell.facing());
+                    assertFinalBlock(data, world, column, cell.y(), "minecraft:spruce_slab");
+                }
+            }
+        }
+        assertTrue(crossings > 0, "the fixture needs an eave touching a one-width ridge");
+    }
+
+    @Test
+    void oneWidthRidgeEndOverhangsUseTheSlabRoleDuringEavePlacement() {
+        RoofPlan plan = plan(rect(0, 5, 0, 6));
+        RoofPlan.Piece piece = plan.pieces().get(0);
+        assertEquals(1, piece.ridgeWidth());
+        int ridgeX = (int) piece.ridgeLine();
+
+        for (RoofPlan.Column column : List.of(
+                new RoofPlan.Column(ridgeX, -1), new RoofPlan.Column(ridgeX, 6))) {
+            RoofPlan.RoofCell cell = plan.cells().get(column);
+            assertNotNull(cell, "missing ridge-end overhang at " + column);
+            assertEquals(RoofPlan.Role.RIDGE_OVERHANG, cell.role());
+            assertEquals(piece.ridgeY(), cell.y());
+            assertEquals(piece, cell.owner());
+            assertNull(cell.facing());
+        }
+    }
+
+    @Test
+    void exteriorPerpendicularEavesAtANotchKeepTheirStairs() {
+        ReportedRoof data = reportedRoof(769036190853567255L);
+        RoofPlan plan = data.roof();
+        RoofPlan.Column column = new RoofPlan.Column(-7, 2);
+
+        RoofPlan.RoofCell top = plan.cells().get(column);
+        RoofPlan.RoofCell under = plan.underRoofs().get(column);
+        assertNotNull(top);
+        assertNotNull(under);
+        assertEquals(RoofPlan.Role.EAVE, top.role());
+        assertEquals(70, top.y());
+        assertEquals(Direction.EAST, top.facing());
+        assertEquals(RoofPlan.Role.EAVE, under.role());
+        assertEquals(69, under.y());
+        assertEquals(Direction.SOUTH, under.facing());
+        assertFalse(plan.tripwires().contains(column.x(), column.z()));
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        assertFinalBlock(data, world, column, 70, "minecraft:spruce_stairs");
+        assertFinalBlock(data, world, column, 69, "minecraft:spruce_stairs");
+        assertNoFinalBlock(data, world, column, 71, "minecraft:tripwire");
+    }
+
+    @Test
+    void perpendicularLowerSlopesAdoptTheReportedEaveFacings() {
+        ReportedRoof data = reportedRoof(769036190853567255L);
+        List<WorldIntent> world = BlockIntentCompiler.compile(
+                data.assembly().plan(), data.context());
+        Map<RoofPlan.Column, Direction> expected = Map.of(
+                new RoofPlan.Column(-2, 1), Direction.SOUTH,
+                new RoofPlan.Column(5, 12), Direction.SOUTH,
+                new RoofPlan.Column(5, 13), Direction.NORTH);
+
+        for (var entry : expected.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            Direction facing = entry.getValue();
+            RoofPlan.RoofCell top = data.roof().cells().get(column);
+            RoofPlan.RoofCell under = data.roof().underRoofs().get(column);
+            assertNotNull(top);
+            assertNotNull(under);
+            assertEquals(RoofPlan.Role.EAVE, top.role());
+            assertEquals(72, top.y());
+            assertEquals(facing, top.facing());
+            assertEquals(RoofPlan.Role.VALLEY, under.role());
+            assertEquals(71, under.y());
+            assertEquals(facing, under.facing(), "lower stair at " + column);
+            assertNotNull(under.owner(), "the original slope keeps its piece");
+            assertFinalBlock(data, world, column, 71, "minecraft:spruce_stairs");
+            assertFinalStairFacing(data, world, column, 71, facing);
+        }
+    }
+
+    @Test
+    void studyRoofUsesTheProjectionAfterCornerAlignment() {
+        ReportedRoof data = reportedRoof(769036190853567255L);
+        RoomPlan study = data.assembly().ground().floor().roomById("study").orElseThrow();
+        assertEquals(new RectInt(1, 6, 11, 16), study.bounds().orElseThrow());
+        assertEquals(new RectInt(0, 7, 10, 17), study.projectionCube());
+
+        RoofPlan.Piece wing = data.roof().pieces().stream()
+                .filter(piece -> piece.rect().equals(new RectInt(0, 7, 11, 17)))
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "study wing does not use the moved cube: " + data.roof().pieces()));
+        assertEquals(RoofPlan.RidgeAxis.Z, wing.ridgeAxis());
+        for (int z = 11; z < 17; z++) {
+            RoofPlan.RoofCell oldColumn = data.roof().cells().get(new RoofPlan.Column(-1, z));
+            assertTrue(oldColumn == null || oldColumn.owner() != wing,
+                    "the pre-alignment west column is no longer a study slope at z=" + z);
+        }
+    }
+
+    private static void assertFinalStairFacing(
+            ReportedRoof data, java.util.Collection<WorldIntent> world,
+            RoofPlan.Column column, int y, Direction localFacing) {
+        int floorY = data.assembly().ground().floor().floorY();
+        LocalPos local = new LocalPos(column.x(), y - floorY,
+                column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+        GridPos position = data.context().orientation().toWorld(data.context().origin(), local);
+        WorldIntent intent = world.stream().filter(candidate -> candidate.pos().equals(position))
+                .findFirst().orElseThrow();
+        assertEquals(data.context().orientation().toWorldDirection(localFacing).getName(),
+                intent.state().property("facing").orElseThrow(), "final stair facing at " + position);
+    }
 
 }

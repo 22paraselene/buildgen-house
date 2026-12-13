@@ -9,22 +9,33 @@ import org.junit.jupiter.api.Test;
 
 class RoomPlanTest {
     @Test
-    void carveKeepsTheCubeButMovesPostsAndCeilingWithTheRoom() {
-        RectInt envelope = new RectInt(0, 10, 0, 10);
-        CellSet cells = CellSet.of(envelope);
+    void carveMovesProjectionPostsAndCeilingWithTheRoom() {
+        CellSet cells = CellSet.of(new RectInt(0, 10, 0, 10));
         RoomPlan room = new RoomPlan(
                 "living", new RoomSpec(RoomType.LIVING, 4, 4), true,
-                cells, CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(cells),
-                Set.of(), envelope);
+                cells, CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(cells), Set.of());
 
         RoomPlan carved = room.withCells(CellSet.of(new RectInt(0, 10, 0, 5)));
 
-        assertEquals(new RectInt(0, 10, 0, 5), carved.bounds().orElseThrow());
-        // Design §2.4: the projection stays the room's cube, never the carved L.
-        assertEquals(envelope, carved.envelopeBounds().orElseThrow());
-        // Design §2.2: posts and ceiling sit on the walls that exist now, so a
-        // carve moves them with the room instead of leaving them outside it.
-        assertEquals(RoomPlan.cornerCellsOf(carved.cells()), carved.cornerPostCells());
-        assertEquals(RoomCeilingPlan.of(carved.cells()), carved.ceilingPlan());
+        assertRoomUsesCurrentCube(carved, new RectInt(0, 10, 0, 5));
+    }
+
+    @Test
+    void wholeRoomMoveDropsThePreviousProjectionColumn() {
+        CellSet cells = CellSet.of(new RectInt(0, 5, 11, 16));
+        RoomPlan room = new RoomPlan(
+                "study", new RoomSpec(RoomType.STUDY, 5, 5), true,
+                cells, CellSet.of(), Set.of());
+
+        RoomPlan moved = room.withCells(CellSet.of(new RectInt(1, 6, 11, 16)));
+
+        assertRoomUsesCurrentCube(moved, new RectInt(1, 6, 11, 16));
+    }
+
+    private static void assertRoomUsesCurrentCube(RoomPlan room, RectInt clearBounds) {
+        assertEquals(clearBounds, room.bounds().orElseThrow());
+        assertEquals(clearBounds.expand(1), room.projectionCube());
+        assertEquals(RoomPlan.cornerCellsOf(room.cells()), room.cornerPostCells());
+        assertEquals(RoomCeilingPlan.of(room.cells()), room.ceilingPlan());
     }
 }

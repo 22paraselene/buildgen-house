@@ -46,6 +46,10 @@
       "mode": "fixed",
       "id": "minecraft:oak_slab"
     },
+    "LADDER": {
+      "mode": "fixed",
+      "id": "minecraft:ladder"
+    },
     "FENCE": {
       "mode": "fixed",
       "id": "minecraft:oak_fence"

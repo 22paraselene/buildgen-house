@@ -374,7 +374,7 @@ public final class PlanPreviewRenderer {
     }
 
     private static void drawLegend(Graphics2D graphics, int width, int height) {
-        String[] labels = {"屋顶", "墙", "楼梯", "半砖", "玻璃", "门", "栏杆"};
+        String[] labels = {"屋顶", "墙", "楼梯", "半砖", "玻璃", "门", "栏杆", "梯子"};
         int[] colors = {
             0xFF4A3320,
             0xFFB08050,
@@ -382,7 +382,8 @@ public final class PlanPreviewRenderer {
             0xFFD0A06A,
             GLASS_OPAQUE,
             0xFF9A6A38,
-            0xFFA87848
+            0xFFA87848,
+            0xFF8B6B3A
         };
         int columns = 4;
         int cellW = 74;
@@ -499,6 +500,9 @@ public final class PlanPreviewRenderer {
         }
         if (id.contains("fence")) {
             return 0xFFA87848;
+        }
+        if (id.contains("ladder")) {
+            return 0xFF8B6B3A;
         }
         if (id.contains("cobblestone") || id.contains("stone")) {
             return 0xFF7C7C7C;

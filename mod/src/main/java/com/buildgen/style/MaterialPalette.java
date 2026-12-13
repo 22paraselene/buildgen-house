@@ -118,6 +118,10 @@ public final class MaterialPalette {
         return require(MaterialSlot.SLAB);
     }
 
+    public BlockSpec ladder() {
+        return require(MaterialSlot.LADDER);
+    }
+
     public BlockSpec fence() {
         return require(MaterialSlot.FENCE);
     }

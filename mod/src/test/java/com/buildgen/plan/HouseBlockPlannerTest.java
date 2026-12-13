@@ -979,7 +979,9 @@ class HouseBlockPlannerTest {
                             "storey height " + storey + " needs a ceiling or a roof at seed "
                                     + seed + " column " + cell.x() + "," + cell.z());
                     if (above != null) {
-                        assertTrue(isCeiling(above.owner()),
+                        // The attic ladder opens the ceiling on its own column.
+                        assertTrue(isCeiling(above.owner())
+                                        || above.owner().startsWith("ladder.attic"),
                                 "row " + expected + " above the floor is " + above.owner()
                                         + ", not a ceiling, at seed " + seed
                                         + " column " + cell.x() + "," + cell.z());

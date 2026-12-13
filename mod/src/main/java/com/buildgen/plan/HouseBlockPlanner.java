@@ -127,10 +127,10 @@ public final class HouseBlockPlanner {
         addWalls(out, shell.wallCells(), floorY, roofY, palette.wall(), floorY, passageColumns);
         addPostColumns(out, posts, floorY, roofY, palette.cornerPost(), "corner.post", floorY);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        addRoofPlan(out, RoofGenerator.generateRectangular(
+        RoofPlan topRoof = RoofGenerator.generateRectangular(
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
-                ground.rootSeed(), null, shell.wallCells()),
-                palette, orientation, "roof", floorY);
+                ground.rootSeed(), null, shell.wallCells());
+        addRoofPlan(out, topRoof, palette, orientation, "roof", floorY);
         addRoomCeilings(out, ground.floor().rooms(), CellSet.of(), roofY, floorY,
                 palette, orientation);
         ComponentContext context = new ComponentContext(
@@ -152,6 +152,12 @@ public final class HouseBlockPlanner {
                 windows, List.of());
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
+        Map<GridPos, String> topOwners = winningOwners(out, floorY);
+        addAtticLadders(out, AtticLadderPlanner.plan(
+                        ground.floor().rooms(), topRoof, topOwners,
+                        doors.doorWallCells().union(wideDoorCells(wide)),
+                        floorY, roofY, ground.rootSeed()),
+                topOwners, palette, orientation, floorY, roofY, floorY);
         return List.copyOf(out);
     }
 
@@ -449,6 +455,11 @@ public final class HouseBlockPlanner {
                 floorY, storey, upperY, roofY, groundWindows, upperWindows);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
+        Map<GridPos, String> topOwners = winningOwners(out, floorY);
+        addAtticLadders(out, AtticLadderPlanner.plan(
+                        upper.rooms().rooms(), upperPlan, topOwners,
+                        doorColumnsOf(upperDoorWalls), upperY, roofY, ground.rootSeed()),
+                topOwners, palette, orientation, upperY, roofY, floorY);
         return List.copyOf(out);
     }
 
@@ -1848,6 +1859,63 @@ public final class HouseBlockPlanner {
             case SOUTH -> Direction.SOUTH;
             case WEST -> Direction.WEST;
         };
+    }
+
+    /** Owner of every planned cell after priority resolution, in plan coordinates. */
+    private static Map<GridPos, String> winningOwners(List<BlockIntent> out, int floorY) {
+        Map<LocalPos, BlockIntent> byPos = new HashMap<>();
+        for (BlockIntent intent : out) {
+            BlockIntent previous = byPos.get(intent.pos());
+            if (previous == null || previous.priority() <= intent.priority()) {
+                byPos.put(intent.pos(), intent);
+            }
+        }
+        Map<GridPos, String> owners = new HashMap<>();
+        for (BlockIntent intent : byPos.values()) {
+            owners.put(new GridPos(intent.pos().right(), intent.pos().y() + floorY,
+                    intent.pos().forward() - FORWARD_OFFSET), intent.owner());
+        }
+        return owners;
+    }
+
+    private static CellSet doorColumnsOf(Set<Long> columns) {
+        CellSet.Builder builder = CellSet.builder();
+        for (long column : columns) {
+            builder.add(new RectInt(
+                    xOf(column), xOf(column) + 1, zOf(column), zOf(column) + 1));
+        }
+        return builder.build();
+    }
+
+    /**
+     * Writes the attic ladders. The ceiling cell on the ladder column is removed
+     * first (the ladder itself is the opening), then the ladder column runs from
+     * the storey floor to the ceiling row and the wall-top support cell behind
+     * the top ladder block is added: the wall ends one row below the ceiling.
+     */
+    private static void addAtticLadders(
+            List<BlockIntent> out, AtticLadderPlanner.LadderPlan ladders,
+            Map<GridPos, String> owners, MaterialPalette palette, Orientation orientation,
+            int storeyFloorY, int ceilingY, int intentFloorY) {
+        for (AtticLadderPlanner.Ladder ladder : ladders.ladders()) {
+            LocalPos top = new LocalPos(ladder.x(), ceilingY - intentFloorY,
+                    ladder.z() + FORWARD_OFFSET);
+            out.removeIf(intent -> intent.pos().equals(top)
+                    && intent.owner().startsWith("ceiling."));
+            Direction facing = orientation.toWorldDirection(ladder.wall().getOpposite());
+            BlockSpec ladderBlock = BlockSpec.with(palette.ladder().id(),
+                    Map.of("facing", facing.getName()));
+            for (int y = storeyFloorY + 1; y <= ceilingY; y++) {
+                out.add(intent(ladder.x(), y, ladder.z(), ladderBlock,
+                        "ladder.attic", OPENING_PRIORITY, intentFloorY));
+            }
+            int wallX = ladder.x() + ladder.wall().getStepX();
+            int wallZ = ladder.z() + ladder.wall().getStepZ();
+            if (owners.get(new GridPos(wallX, ceilingY, wallZ)) == null) {
+                out.add(intent(wallX, ceilingY, wallZ, palette.wall(),
+                        "ladder.support", WALL_PRIORITY, intentFloorY));
+            }
+        }
     }
 
     private static BlockIntent intent(

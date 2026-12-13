@@ -87,6 +87,8 @@ class HousePlanTest {
                         SlotRule.pinned(BlockSpec.of("minecraft:birch_stairs"))),
                 java.util.Map.entry(MaterialSlot.SLAB,
                         SlotRule.pinned(BlockSpec.of("minecraft:birch_slab"))),
+                java.util.Map.entry(MaterialSlot.LADDER,
+                        SlotRule.pinned(BlockSpec.of("minecraft:ladder"))),
                 java.util.Map.entry(MaterialSlot.FENCE,
                         SlotRule.pinned(BlockSpec.of("minecraft:birch_fence"))),
                 java.util.Map.entry(MaterialSlot.GLASS_PANE,

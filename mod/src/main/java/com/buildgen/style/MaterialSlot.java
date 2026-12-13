@@ -40,6 +40,8 @@ public enum MaterialSlot {
     DOOR,
     STAIRS,
     SLAB,
+    /** Attic ladder block (a climbable ladder, never a stair). */
+    LADDER,
     FENCE,
     GLASS_PANE,
     /** Thin marker block laid at eave valleys; not a structural material. */

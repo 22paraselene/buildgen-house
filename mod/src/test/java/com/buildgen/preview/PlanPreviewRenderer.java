@@ -604,7 +604,8 @@ public final class PlanPreviewRenderer {
         String owner = intent.owner();
         return "roof".equals(owner)
                 || "roof.lower".equals(owner)
-                || "roof.upper".equals(owner);
+                || "roof.upper".equals(owner)
+                || "component.dormer".equals(owner);
     }
 
     private static boolean isWall(BlockIntent intent) {

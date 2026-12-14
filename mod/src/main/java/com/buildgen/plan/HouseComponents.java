@@ -24,6 +24,7 @@ public final class HouseComponents {
         register(components, new WindowComponent());
         register(components, new ChimneyComponent());
         register(components, new AtticLadderComponent());
+        register(components, new DormerComponent());
         return Map.copyOf(components);
     }
 

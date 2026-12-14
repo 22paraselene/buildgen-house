@@ -48,11 +48,12 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(4, building.components().size());
+        assertEquals(5, building.components().size());
         assertTrue(building.components().containsKey("stair_rooms"));
         assertTrue(building.components().containsKey("doors"));
         assertTrue(building.components().containsKey("windows"));
         assertTrue(building.components().containsKey("attic_ladder"));
+        assertTrue(building.components().containsKey("dormer"));
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(40, building.floors().get(1).weight());
         assertEquals(10, building.floors().get(2).weight());
@@ -391,12 +392,13 @@ class ConfigLoaderTest {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house_chimney");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(4, demo.components().size());
+        assertEquals(5, demo.components().size());
         assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
         assertTrue(demo.components().containsKey("doors"));
         assertTrue(demo.components().containsKey("windows"));
         assertTrue(demo.components().containsKey("attic_ladder"));
+        assertTrue(demo.components().containsKey("dormer"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","
@@ -584,6 +586,12 @@ class ConfigLoaderTest {
         assertEquals(List.of("%#%", "%L%", "%%%"), ladder.get(2).grid());
         assertEquals(List.of(".#.", ".L.", "..."), ladder.get(3).grid());
         assertEquals(List.of("...", "...", "..."), ladder.get(4).grid());
+
+        ComponentProfile dormer = ConfigLoader.loadBundledComponentProfile("dormer");
+        assertEquals(3, dormer.widths().get(0).width());
+        assertEquals(6, dormer.widths().get(0).sections().size());
+        assertEquals(List.of(ComponentProfile.Anchor.ROOF_PLUS),
+                dormer.widths().get(0).sections().get(0).anchors());
     }
 
     @Test

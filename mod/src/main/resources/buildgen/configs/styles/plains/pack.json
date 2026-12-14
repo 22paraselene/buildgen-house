@@ -4,6 +4,7 @@
   "components": [
     "attic_ladder",
     "chimney",
+    "dormer",
     "entry_door_double",
     "entry_door_single",
     "room_door_double",

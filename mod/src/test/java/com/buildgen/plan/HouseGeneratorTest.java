@@ -49,7 +49,8 @@ class HouseGeneratorTest {
             LocalPos other = entry.getKey();
             if (other.right() == pos.right() && other.forward() == pos.forward()
                     && other.y() >= pos.y()
-                    && entry.getValue().owner().startsWith("roof")) {
+                    && (entry.getValue().owner().startsWith("roof")
+                            || entry.getValue().owner().startsWith("component.dormer"))) {
                 return true;
             }
         }

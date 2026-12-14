@@ -3,7 +3,7 @@ package com.buildgen.plan;
 import java.util.List;
 
 /**
- * An attachable house component: a window, a chimney, an attic ladder, later a
+ * An attachable house component: a window, a chimney, an attic ladder, a
  * dormer or a balcony. Implementations are registered in {@link HouseComponents} and
  * building configs may only name ids that exist there. A component receives the
  * planned house; it does not re-run the room layout or roof geometry.

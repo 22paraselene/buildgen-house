@@ -113,7 +113,7 @@ class TopRoofCoverageTest {
             List<WorldIntent> compiled = BlockIntentCompiler.compile(assembly.plan(), context);
             Set<GridPos> compiledRoof = new HashSet<>();
             for (WorldIntent intent : compiled) {
-                if (intent.owner().equals(owner)) {
+                if (intent.owner().equals(owner) || intent.owner().equals("component.dormer")) {
                     compiledRoof.add(intent.pos());
                 }
             }
@@ -199,7 +199,8 @@ class TopRoofCoverageTest {
             }
             Set<Long> compiled = new HashSet<>();
             for (WorldIntent intent : BlockIntentCompiler.compile(assembly.plan(), context)) {
-                if (intent.owner().equals("roof.upper")) {
+                if (intent.owner().equals("roof.upper")
+                        || intent.owner().equals("component.dormer")) {
                     compiled.add(key(intent.pos().x(), intent.pos().z()));
                 }
             }

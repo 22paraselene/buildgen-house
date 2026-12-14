@@ -113,6 +113,12 @@
       "chance": 100,
       "count": {"min": 1, "max": 2},
       "secondChance": 50
+    },
+    "dormer": {
+      "enabled": true,
+      "chance": 100,
+      "count": 1,
+      "widthPriority": [3]
     }
   }
 }

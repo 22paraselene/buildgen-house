@@ -1,0 +1,86 @@
+{
+  "id": "dormer",
+  "tokens": {
+    "W": "WALL",
+    "G": "GLASS_PANE",
+    "~": "AIR",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 0,
+          "grid": [
+            "WWW",
+            "W~W",
+            "W~W",
+            "W~W",
+            "◀~▶"
+          ]
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 1,
+          "grid": [
+            "WGW",
+            "W~W",
+            "W~W",
+            "◀~▶",
+            ".▁."
+          ]
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 2,
+          "grid": [
+            "WGW",
+            "W~W",
+            "◀~▶",
+            ".▁.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 3,
+          "grid": [
+            "WWW",
+            "◀~▶",
+            ".▁.",
+            "...",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 4,
+          "grid": [
+            "◀W▶",
+            ".▁.",
+            "...",
+            "...",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["ROOF_PLUS"],
+          "offset": 5,
+          "grid": [
+            ".▁.",
+            "...",
+            "...",
+            "...",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -6,8 +6,8 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，613,154B，SHA256 `f7a19eac…`，`GENERATOR_VERSION 50`（2026-12-14 21:14 部署，待实机）；回滚 `.bak-v49-20261214-2031`。
-- 当前源码：t955–t960（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表）。
+- 当前部署：`mods/buildgen-1.0.0.jar`，621,872B，SHA256 `e3be60ca…`，`GENERATOR_VERSION 51`（2026-12-14 23:46 部署，t961 老虎窗，待实机）；回滚 `.bak-v50-20261214-2346`。
+- 当前源码：t955–t961（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表、老虎窗构件）。
 - Git：本地提交 t955–t960（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
@@ -30,6 +30,20 @@
 - 讨论项：规则1（正上方 1～2 格有反方向檐时下方是否补檐）、1F 檐是否并入全局后置阶段；未获用户新指令前不推进。
 
 ## 当前批次
+
+## 2026-12-14 · t961 老虎窗构件（dormer）
+
+- 要改什么：
+  - 新增 `DormerComponent`（`dormer`，`AFTER_OPENINGS`）：在顶层 `RoofPlan` 的 SLOPE 坡面按宽度 3、深度 5 选位，避开山墙端、屋脊/谷/檐与已有非屋面构件；墙、玻璃、小屋顶全部由风格包 `components/dormer.json` 的 `ROOF_PLUS` 段写入。
+  - `styles/plains/components/dormer.json` 与 `pack.json` 增加默认老虎窗层表；`house`/`house_chimney` 默认建筑配置启用 `dormer`（chance 100、count 1、widthPriority [3]）。
+  - `ConfigLoader` 允许 `dormer` 的 `widthPriority`；`ComponentRuleResolver` 默认宽度 [3]；预览屋顶视图纳入 `component.dormer` 以便目视；`GENERATOR_VERSION 51`。
+- 增加 `DormerComponentTest` 与配置/预览断言；补配置指南、设计文档和 AGENTS 当前注册构件列表。
+- 影响面：构件注册/规则解析、风格包配置、默认 building 配置、预览器测试工具；受影响 plan/config/style 套件与 `PlanPreviewTest`。
+- 状态：已完成（待实机）
+- 结果：
+  - `plan`/`config`/`style` 338/338 通过；`PlanPreviewTest` 8 种子 72 张、`scripts/preview.ps1` 4 种子 36 张通过，目视 `seed-0`/`seed-3` 正视图可见屋顶老虎窗；`build -x test` 通过。
+  - 测试更新：`ConfigLoaderTest` 增加 dormer 配置/层表断言；`HouseGeneratorTest` 与 `TopRoofCoverageTest` 把 `component.dormer` 计入顶部覆盖；预览屋顶视图纳入 `component.dormer`。
+  - `GENERATOR_VERSION 51`；已部署 `mods/buildgen-1.0.0.jar`（621,872B，SHA256 `e3be60ca…`），回滚 `.bak-v50-20261214-2346`；未跑全量测试。
 
 ## 2026-12-14 · 版本整理与 t961 2F 屋顶投影核对
 

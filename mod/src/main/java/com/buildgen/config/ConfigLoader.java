@@ -1117,6 +1117,7 @@ public final class ConfigLoader {
     private static Set<String> componentSpecificKeys(String id) {
         return switch (id) {
             case "windows" -> Set.of("widthPriority", "storeyLimit", "fallbackOne");
+            case "dormer" -> Set.of("widthPriority");
             case "attic_ladder" -> Set.of("secondChance");
             default -> Set.of();
         };

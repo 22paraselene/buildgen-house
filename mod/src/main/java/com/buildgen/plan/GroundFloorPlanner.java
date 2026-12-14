@@ -333,12 +333,6 @@ public final class GroundFloorPlanner {
         if (!entrance.landing().intersection(floor.structuralCells()).isEmpty()) {
             throw new AttemptFailed("entry landing overlaps a wall grown beside the porch");
         }
-        // Wall overrides are resolved here, against the final wall band, so the
-        // Shell reads a plan-stage decision instead of re-deriving it later.
-        Map<GridPos, MaterialSlot> wallOverrides = placedStairPlan == null
-                ? Map.of()
-                : SpecialRoomHandler.wallSlots(placedStairPlan, placedStairPlan.roomId(),
-                        placedStairSide, floor, FLOOR_Y, program.storeyHeight());
         return new GroundFloorPlan(
                 floor,
                 program,
@@ -348,8 +342,7 @@ public final class GroundFloorPlanner {
                 entrance.anchor(),
                 rootSeed,
                 skew == null ? null : skew.side(),
-                corridorExtension.cells(),
-                wallOverrides);
+                corridorExtension.cells());
     }
 
     // ---------------------------------------------------------------- stages

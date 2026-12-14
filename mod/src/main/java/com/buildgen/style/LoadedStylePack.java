@@ -4,7 +4,6 @@ import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.SpecialRoomTemplate;
-import com.buildgen.plan.DoorProfile;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -17,8 +16,7 @@ public record LoadedStylePack(
         MaterialConfig material,
         Map<String, ComponentProfile> components,
         Map<String, RoomStructureProfile> roomStructures,
-        Map<String, SpecialRoomTemplate> specialRooms,
-        Map<String, DoorProfile> doors) implements StylePack {
+        Map<String, SpecialRoomTemplate> specialRooms) implements StylePack {
 
     public LoadedStylePack {
         Objects.requireNonNull(id, "id");
@@ -27,12 +25,10 @@ public record LoadedStylePack(
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(roomStructures, "roomStructures");
         Objects.requireNonNull(specialRooms, "specialRooms");
-        Objects.requireNonNull(doors, "doors");
         biomes = Set.copyOf(biomes);
         components = Map.copyOf(components);
         roomStructures = Map.copyOf(roomStructures);
         specialRooms = Map.copyOf(specialRooms);
-        doors = Map.copyOf(doors);
     }
 
     @Override

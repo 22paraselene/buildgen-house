@@ -1,0 +1,62 @@
+{
+  "id": "stair_rooms",
+  "tokens": {
+    "W": "WALL",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB"
+  },
+  "widths": [
+    {
+      "width": 11,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "grid": [
+            "W.........W",
+            "W.........W",
+            "W.........W",
+            "WWWWWWWWWWW"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 7,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "grid": [
+            "W.....W",
+            "W.....W",
+            "W.....W",
+            "W.....W",
+            "WWWWWWW"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 5,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "grid": [
+            "W...W",
+            "W...W",
+            "W...W",
+            "W...W",
+            "W...W",
+            "W...W",
+            "WWWWW"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -236,6 +236,8 @@ final class ComponentProfileRenderer {
             }
             case SLAB -> new BlockIntent(pos, slabState(action, context),
                     owner, priority);
+            case DOOR -> new BlockIntent(pos, doorState(action, placement, context),
+                    owner, priority);
         };
         if (intent == null) {
             return;
@@ -266,11 +268,79 @@ final class ComponentProfileRenderer {
             properties.putAll(action.properties());
             return BlockSpec.with(base.id(), properties);
         }
-        if (action.properties().isEmpty()) {
+        Map<String, String> properties = new LinkedHashMap<>(base.properties());
+        properties.putAll(orientedProperties(action.properties(), placement, context));
+        if (properties.equals(base.properties())) {
             return base;
         }
+        return BlockSpec.with(base.id(), properties);
+    }
+
+    /**
+     * Explicit component properties that name a direction are authored in the
+     * component frame. Translate them through the placement frame and the house
+     * orientation so a log axis or a sign rotation never keeps a local label.
+     */
+    private static Map<String, String> orientedProperties(
+            Map<String, String> authored,
+            ComponentPlacement placement,
+            ComponentContext context) {
+        if (authored.isEmpty()) {
+            return authored;
+        }
+        Map<String, String> result = new LinkedHashMap<>(authored);
+        String facing = result.get("facing");
+        if (facing != null) {
+            result.put("facing", worldFrameDirection(facing, placement, context)
+                    .getSerializedName());
+        }
+        String axis = result.get("axis");
+        if (axis != null && (axis.equals("x") || axis.equals("z"))) {
+            Direction local = axis.equals("x") ? Direction.EAST : Direction.NORTH;
+            result.put("axis", worldFrameDirection(local, placement, context).getAxis().getName());
+        }
+        return result;
+    }
+
+    private static Direction worldFrameDirection(
+            String name, ComponentPlacement placement, ComponentContext context) {
+        Direction local = switch (name.toUpperCase(java.util.Locale.ROOT)) {
+            case "NORTH" -> Direction.NORTH;
+            case "SOUTH" -> Direction.SOUTH;
+            case "EAST" -> Direction.EAST;
+            case "WEST" -> Direction.WEST;
+            default -> Direction.NORTH;
+        };
+        return worldFrameDirection(local, placement, context);
+    }
+
+    private static Direction worldFrameDirection(
+            Direction local, ComponentPlacement placement, ComponentContext context) {
+        Direction planDirection = switch (local) {
+            case NORTH -> placement.glyphNorth();
+            case SOUTH -> placement.glyphNorth().getOpposite();
+            case EAST -> placement.tangent();
+            case WEST -> placement.tangent().getOpposite();
+            default -> placement.glyphNorth();
+        };
+        return context.orientation().toWorldDirection(planDirection);
+    }
+
+    private static BlockSpec doorState(
+            ComponentProfile.TokenAction action,
+            ComponentPlacement placement,
+            ComponentContext context) {
+        BlockSpec base = context.materials().require(action.slot());
         Map<String, String> properties = new LinkedHashMap<>(base.properties());
-        properties.putAll(action.properties());
+        Direction worldFacing = context.orientation()
+                .toWorldDirection(placement.inward().getOpposite());
+        properties.put("facing", worldFacing.getSerializedName());
+        properties.put("half", action.properties().getOrDefault("half", "lower"));
+        properties.put("hinge", action.properties().getOrDefault("hinge", "left"));
+        Map<String, String> authored = new LinkedHashMap<>(action.properties());
+        authored.remove("half");
+        authored.remove("hinge");
+        properties.putAll(orientedProperties(authored, placement, context));
         return BlockSpec.with(base.id(), properties);
     }
 

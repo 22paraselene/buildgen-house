@@ -180,82 +180,6 @@ public record SpecialRoomPlan(
         return builder.build();
     }
 
-    /**
-     * Wall material overrides for the annex wall band, expressed at the plan
-     * stage. The template's {@code defaultSlot} replaces the Shell default wall
-     * on every wall cell touching the annex; non-NONE section tokens replace the
-     * default slot on their cell and row. NONE token cells stay at the template
-     * default wall.
-     */
-    public Map<GridPos, MaterialSlot> wallSlots(
-            CellSet roomCells, CellSet wallCells, Side placementSide,
-            int floorY, int storeyHeight) {
-        Objects.requireNonNull(roomCells, "roomCells");
-        Objects.requireNonNull(wallCells, "wallCells");
-        Map<GridPos, MaterialSlot> out = new LinkedHashMap<>();
-        // Baseline: the template's own wall slot for its whole wall band.
-        CellSet band = annexWallBand(roomCells, wallCells);
-        if (template.defaultWallSlot() != MaterialSlot.WALL) {
-            for (CellSet.Cell cell : band) {
-                for (int row = 0; row < storeyHeight; row++) {
-                    out.put(new GridPos(cell.x(), floorY + row, cell.z()),
-                            template.defaultWallSlot());
-                }
-            }
-        }
-        Side join = joinWorldSide(placementSide);
-        RectInt bounds = roomCells.bounds().orElseThrow();
-        for (SpecialRoomTemplate.WallSection section : template.sections()) {
-            Side worldSide = worldSide(section.side(), join);
-            int width = template.width();
-            int depth = template.depth();
-            for (int column = 0; column < section.side().runLength(width, depth); column++) {
-                int[] plane = sectionPlaneCell(section.side(), column, width, depth);
-                int[] world = planeToWorld(bounds, join, plane[0], plane[1]);
-                if (!roomCells.contains(world[0], world[1])) {
-                    continue;
-                }
-                int wallX = world[0] + worldSide.dx();
-                int wallZ = world[1] + worldSide.dz();
-                if (!wallCells.contains(wallX, wallZ)) {
-                    continue;
-                }
-                for (int row = 0; row < storeyHeight; row++) {
-                    Optional<MaterialSlot> slot = section.slotAt(row, column);
-                    if (slot.isPresent()) {
-                        out.put(new GridPos(wallX, floorY + row, wallZ), slot.get());
-                    }
-                }
-            }
-        }
-        return out;
-    }
-
-    private static CellSet annexWallBand(CellSet roomCells, CellSet wallCells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : roomCells) {
-            for (Side side : Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                if (wallCells.contains(x, z) && !roomCells.contains(x, z)) {
-                    builder.add(new RectInt(x, x + 1, z, z + 1));
-                }
-            }
-        }
-        return builder.build();
-    }
-
-    /** Plane cell of one template side at {@code column} of that side's run. */
-    private static int[] sectionPlaneCell(
-            SpecialRoomTemplate.PlaneSide side, int column, int width, int depth) {
-        return switch (side) {
-            case TOP -> new int[] {column, 0};
-            case BOTTOM -> new int[] {column, depth - 1};
-            case LEFT -> new int[] {0, column};
-            case RIGHT -> new int[] {width - 1, column};
-        };
-    }
-
     /** Maps a plane grid cell to a world cell for the rotated placement. */
     static int[] planeToWorld(RectInt rect, Side join, int u, int v) {
         return switch (join) {
@@ -266,33 +190,4 @@ public record SpecialRoomPlan(
         };
     }
 
-    /** Maps a plane-local template side to the world side after rotation. */
-    static Side worldSide(SpecialRoomTemplate.PlaneSide plane, Side join) {
-        return switch (join) {
-            case SOUTH -> switch (plane) {
-                case TOP -> Side.NORTH;
-                case BOTTOM -> Side.SOUTH;
-                case LEFT -> Side.WEST;
-                case RIGHT -> Side.EAST;
-            };
-            case NORTH -> switch (plane) {
-                case TOP -> Side.SOUTH;
-                case BOTTOM -> Side.NORTH;
-                case LEFT -> Side.EAST;
-                case RIGHT -> Side.WEST;
-            };
-            case EAST -> switch (plane) {
-                case TOP -> Side.WEST;
-                case BOTTOM -> Side.EAST;
-                case LEFT -> Side.NORTH;
-                case RIGHT -> Side.SOUTH;
-            };
-            case WEST -> switch (plane) {
-                case TOP -> Side.EAST;
-                case BOTTOM -> Side.WEST;
-                case LEFT -> Side.NORTH;
-                case RIGHT -> Side.SOUTH;
-            };
-        };
-    }
 }

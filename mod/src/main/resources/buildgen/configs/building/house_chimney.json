@@ -16,8 +16,7 @@
   },
   "floors": [
     {"floors": 1, "weight": 50},
-    {"floors": 2, "weight": 40},
-    {"floors": 3, "weight": 10}
+    {"floors": 2, "weight": 50}
   ],
   "sizes": [
     {"size": "SMALL", "weight": 55},
@@ -80,14 +79,8 @@
        "dimensions": {"SMALL": {"width": 5, "depth": 6}, "MEDIUM": {"width": 6, "depth": 6}}},
       {"id": "study", "type": "STUDY", "chance": 100, "maxCount": 1,
        "dimensions": {"SMALL": {"width": 5, "depth": 5}, "MEDIUM": {"width": 5, "depth": 5}}},
-      {
-        "id": "bedroom_2",
-        "type": "BEDROOM",
-        "chance": 100,
-        "maxCount": 1,
-        "sizes": ["MEDIUM"],
-        "dimensions": {"MEDIUM": {"width": 7, "depth": 8}}
-      }
+      {"id": "bedroom_2", "type": "BEDROOM", "chance": 100, "maxCount": 1, "sizes": ["MEDIUM"],
+        "dimensions": {"MEDIUM": {"width": 7, "depth": 8}}}
     ],
     "upperRequired": [
       {"id": "bathroom", "type": "BATHROOM",
@@ -106,6 +99,8 @@
     ]
   },
   "components": {
+    "stair_rooms": {"enabled": true, "chance": 100, "count": 1},
+    "doors": {"enabled": true, "chance": 100, "count": 1},
     "windows": {
       "enabled": true,
       "chance": 75,

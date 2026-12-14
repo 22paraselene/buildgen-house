@@ -48,7 +48,9 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(2, building.components().size());
+        assertEquals(4, building.components().size());
+        assertTrue(building.components().containsKey("stair_rooms"));
+        assertTrue(building.components().containsKey("doors"));
         assertTrue(building.components().containsKey("windows"));
         assertTrue(building.components().containsKey("attic_ladder"));
         assertEquals(50, building.floors().get(0).weight());
@@ -389,8 +391,10 @@ class ConfigLoaderTest {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house_chimney");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(2, demo.components().size());
+        assertEquals(4, demo.components().size());
+        assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
+        assertTrue(demo.components().containsKey("doors"));
         assertTrue(demo.components().containsKey("windows"));
         assertTrue(demo.components().containsKey("attic_ladder"));
 
@@ -649,23 +653,41 @@ class ConfigLoaderTest {
     void specialRoomTemplatesRejectBadSidesStoreysAndGrids() {
         String valid = "{\"kind\":\"stair\",\"size\":{\"width\":9,\"depth\":2},"
                 + "\"storeys\":[1],\"optional\":true,\"joinable\":true,"
-                + "\"join\":{\"side\":\"BOTTOM\"},\"mergeIntoHost\":true,"
-                + "\"walls\":{\"defaultSlot\":\"WALL\",\"sections\":[]}}";
+                + "\"join\":{\"side\":\"BOTTOM\"},\"mergeIntoHost\":true}";
         assertEquals(9, ConfigLoader.parseSpecialRoomTemplate("stair", valid).width());
 
         assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
                 "stair", valid.replace("\"BOTTOM\"", "\"NORTH\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
-                "stair", valid.replace("\"defaultSlot\":\"WALL\"",
-                        "\"defaultSlot\":\"BOGUS\"")));
+                "stair", valid.replace("}",
+                        ",\"walls\":{\"defaultSlot\":\"WALL\",\"sections\":[]}}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
                 "stair", valid.replace("\"joinable\":true", "\"joinable\":false")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
-                "stair", valid.replace("\"sections\":[]",
-                        "\"sections\":[{\"side\":\"BOTTOM\",\"grid\":[\"WALL\"]}]")));
-        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
-                "stair", valid.replace("\"sections\":[]",
-                        "\"sections\":[{\"side\":\"BOTTOM\",\"grid\":[\"WALL WALL WALL WALL WALL WALL WALL WALL WALL BOGUS\"]}]")));
+                "stair", valid.replace("}",
+                        ",\"components\":{}}")));
+    }
+
+    @Test
+    void doorsAndStairRoomsAreOrdinaryComponentProfiles() {
+        StylePack plains = ConfigLoader.loadBundledStylePack("plains");
+        for (String id : List.of("entry_door_single", "entry_door_double",
+                "room_door_single", "room_door_double", "stair_rooms")) {
+            assertTrue(plains.components().containsKey(id), id);
+            assertTrue(plains.doors().containsKey(id)
+                    || id.equals("stair_rooms"), "door metadata for " + id);
+        }
+        assertEquals(4, plains.doors().size(),
+                "exactly the four door layer tables are the door contract");
+        ComponentProfile single = ConfigLoader.loadBundledComponentProfile("entry_door_single");
+        assertEquals(3, single.widths().get(0).width());
+        assertTrue(single.tokens().values().stream()
+                .anyMatch(token -> token.kind() == ComponentProfile.TokenKind.DOOR));
+        ComponentProfile doubleDoor = ConfigLoader.loadBundledComponentProfile("room_door_double");
+        assertEquals(4, doubleDoor.widths().get(0).width());
+        ComponentProfile stairs = ConfigLoader.loadBundledComponentProfile("stair_rooms");
+        assertEquals(List.of(11, 7, 5), stairs.widths().stream()
+                .map(ComponentProfile.WidthProfile::width).toList());
     }
 
     @Test

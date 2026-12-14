@@ -38,7 +38,7 @@ class SpecialRoomPlanTest {
         Map<String, SpecialRoomTemplate> templates = new LinkedHashMap<>(plains.specialRooms());
         templates.putAll(extra);
         return new LoadedStylePack("test_special", false, Set.<String>of(), plains.material(),
-                plains.components(), plains.roomStructures(), templates, plains.doors());
+                plains.components(), plains.roomStructures(), templates);
     }
 
     private static SpecialRoomTemplate template(String id, String json) {
@@ -54,10 +54,7 @@ class SpecialRoomPlanTest {
         return template("stair_override", """
                 {"kind":"stair","size":{"width":9,"depth":2},"storeys":[1],
                  "optional":true,"joinable":true,"join":{"side":"BOTTOM"},
-                 "mergeIntoHost":true,
-                 "walls":{"defaultSlot":"CORNER_POST","sections":[
-                   {"side":"BOTTOM","grid":["WALL WALL WALL WALL WALL WALL WALL WALL WALL"]},
-                   {"side":"TOP","grid":["WALL WALL WALL WALL WALL WALL WALL WALL WALL"]}]}}
+                 "mergeIntoHost":true}
                 """);
     }
 
@@ -103,17 +100,15 @@ class SpecialRoomPlanTest {
     void aTemplateThatDoesNotFitAnyRealStairShapeFailsAtLoad() {
         assertThrows(ConfigException.class, () -> template("bad", """
                 {"kind":"stair","size":{"width":8,"depth":2},"storeys":[1],
-                 "joinable":true,"join":{"side":"BOTTOM"},"mergeIntoHost":true,
-                 "walls":{"defaultSlot":"WALL","sections":[]}}
+                 "joinable":true,"join":{"side":"BOTTOM"},"mergeIntoHost":true}
                 """));
         assertThrows(ConfigException.class, () -> template("bad", """
                 {"kind":"porch","size":{"width":3,"depth":3},"storeys":[1],
-                 "walls":{"defaultSlot":"WALL","sections":[]}}
+                 }
                 """));
         assertThrows(ConfigException.class, () -> template("bad", """
                 {"kind":"stair","size":{"width":9,"depth":2},"storeys":[2],
-                 "joinable":true,"join":{"side":"BOTTOM"},"mergeIntoHost":true,
-                 "walls":{"defaultSlot":"WALL","sections":[]}}
+                  "joinable":true,"join":{"side":"BOTTOM"},"mergeIntoHost":true}
                 """));
     }
 
@@ -131,48 +126,13 @@ class SpecialRoomPlanTest {
             assertTrue(cell.x() < 5);
         }
 
-        CellSet wallCells = ShellBuilder.dilate(annex)
-                .difference(annex).difference(host);
-        Map<GridPos, MaterialSlot> slots =
-                plan.wallSlots(annex, wallCells, Side.NORTH, FLOOR_Y, STOREY);
-        for (int x = 5; x < 9; x++) {
-            assertEquals(MaterialSlot.WALL, slots.get(new GridPos(x, FLOOR_Y, 0)),
-                    "bottom cells off the contact segment keep the declared wall");
-        }
-        for (int x = 0; x < 5; x++) {
-            assertFalse(slots.containsKey(new GridPos(x, FLOOR_Y, 0)),
-                    "the joined contact segment carries no wall to override");
-        }
-        assertEquals(MaterialSlot.WALL, slots.get(new GridPos(0, FLOOR_Y, -3)),
-                "TOP section row 0 overrides the template default wall");
-        assertEquals(MaterialSlot.CORNER_POST, slots.get(new GridPos(0, FLOOR_Y + 1, -3)),
-                "rows without a section token keep the template default slot");
-    }
-
-    @Test
-    void unjoinedBottomEdgeStillKeepsItsNormalWall() {
-        SpecialRoomPlan plan = overridePlan();
-        RectInt rect = new RectInt(0, 9, -5, -3);
-        CellSet annex = plan.roomCells(rect, Side.NORTH);
-        CellSet host = CellSet.of(new RectInt(0, 10, 0, 10));
-        assertTrue(plan.contactCells(annex, host, Side.NORTH).isEmpty(),
-                "a gap between the annex and the host means no join");
-
-        CellSet wallCells = ShellBuilder.dilate(annex).difference(annex).difference(host);
-        Map<GridPos, MaterialSlot> slots =
-                plan.wallSlots(annex, wallCells, Side.NORTH, FLOOR_Y, STOREY);
-        for (int x = 0; x < 9; x++) {
-            assertEquals(MaterialSlot.WALL, slots.get(new GridPos(x, FLOOR_Y, -3)),
-                    "unjoined BOTTOM edge still receives the declared wall");
-        }
     }
 
     @Test
     void nonJoinableTemplateCannotPlaceAStairRoom() {
         SpecialRoomTemplate noJoin = template("stair_no_join", """
                 {"kind":"stair","size":{"width":9,"depth":2},"storeys":[1],
-                 "optional":true,"joinable":false,"mergeIntoHost":false,
-                 "walls":{"defaultSlot":"WALL","sections":[]}}
+                  "optional":true,"joinable":false,"mergeIntoHost":false}
                 """);
         assertFalse(new SpecialRoomPlan("stair", noJoin, StairKind.STRAIGHT,
                 SpecialRoomPlan.STAIR_ROOM_ID, 1).canJoin());
@@ -200,33 +160,6 @@ class SpecialRoomPlanTest {
                 StairKind.STRAIGHT, null, LayoutConfig.DEFAULT, plans);
         assertEquals(1, plan.effectiveFloors());
         assertTrue(plan.stair().isEmpty());
-    }
-
-    @Test
-    void wallOverridesFlowFromPlanThroughShellIntoBlockIntents() {
-        StylePack style = styleWith(Map.of("stair_override", straightOverrideTemplate()));
-        List<SpecialRoomPlan> plans = SpecialRoomHandler.select(SEED, style,
-                rules("stair", "stair_override", 100));
-        GroundFloorPlan ground = GroundFloorPlanner.plan(
-                SEED, TestPlans.program(2, HouseSize.MEDIUM), TestPlans.BIG_SITE,
-                StairKind.STRAIGHT, null, LayoutConfig.DEFAULT, plans);
-        assertFalse(ground.wallOverrides().isEmpty(),
-                "the plan stage must carry the template wall overlay");
-        BuildingShell shell = ShellBuilder.build(ground);
-        assertEquals(ground.wallOverrides(), shell.wallSlots(),
-                "the Shell carries the plan override map filtered to real walls");
-        assertFalse(shell.wallSlots().isEmpty());
-
-        MaterialPalette palette = MaterialResolver.resolve(new PlainsStyleProfile(), SEED);
-        DoorPlan doors = DoorPlanner.plan(ground);
-        List<BlockIntent> intents = HouseBlockPlanner.singleFloor(
-                ground, shell, doors, palette, Orientation.of(Direction.NORTH),
-                List.of(), ConfigLoader.loadBundledBuilding("house"));
-        assertTrue(intents.stream()
-                        .filter(intent -> intent.owner().equals("wall"))
-                        .anyMatch(intent -> intent.state().id()
-                                .equals(palette.cornerPost().id())),
-                "the overridden wall column must be written with the template slot block");
     }
 
     @Test

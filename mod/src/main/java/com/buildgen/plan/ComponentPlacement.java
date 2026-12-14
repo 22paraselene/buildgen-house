@@ -19,7 +19,8 @@ public record ComponentPlacement(
         int width,
         List<StoreySpan> storeys,
         boolean confinedToRoom,
-        String profileVariant) {
+        String profileVariant,
+        String owner) {
 
     public static final String DEFAULT_PROFILE = "";
 
@@ -28,6 +29,7 @@ public record ComponentPlacement(
         Objects.requireNonNull(tangent, "tangent");
         Objects.requireNonNull(glyphNorth, "glyphNorth");
         profileVariant = Objects.requireNonNull(profileVariant, "profileVariant");
+        owner = Objects.requireNonNull(owner, "owner");
         if (inward.getStepY() != 0 || tangent.getStepY() != 0 || glyphNorth.getStepY() != 0) {
             throw new IllegalArgumentException("component directions must be horizontal");
         }
@@ -47,7 +49,7 @@ public record ComponentPlacement(
             RoomPlan room, int x, int z, Direction inward, Direction glyphNorth, int width,
             List<StoreySpan> storeys, boolean confinedToRoom) {
         this(room, x, z, inward, inward.getCounterClockWise(), glyphNorth, width,
-                storeys, confinedToRoom, DEFAULT_PROFILE);
+                storeys, confinedToRoom, DEFAULT_PROFILE, "");
     }
 
     public ComponentPlacement(
@@ -55,7 +57,22 @@ public record ComponentPlacement(
             Direction glyphNorth, int width, List<StoreySpan> storeys,
             boolean confinedToRoom) {
         this(room, x, z, inward, tangent, glyphNorth, width, storeys,
-                confinedToRoom, DEFAULT_PROFILE);
+                confinedToRoom, DEFAULT_PROFILE, "");
+    }
+
+    public ComponentPlacement(
+            RoomPlan room,
+            int x,
+            int z,
+            Direction inward,
+            Direction tangent,
+            Direction glyphNorth,
+            int width,
+            List<StoreySpan> storeys,
+            boolean confinedToRoom,
+            String profileVariant) {
+        this(room, x, z, inward, tangent, glyphNorth, width, storeys,
+                confinedToRoom, profileVariant, "");
     }
 
     /** Row zero is the back row, row one the anchor, row two the inward row. */

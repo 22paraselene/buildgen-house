@@ -5,6 +5,7 @@ import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.SpecialRoomTemplate;
 import com.buildgen.plan.DoorProfile;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -21,8 +22,18 @@ public interface StylePack extends StyleProfile {
 
     Map<String, SpecialRoomTemplate> specialRooms();
 
-    /** Door variants by profile id; the ids are the style-side door contract. */
-    Map<String, DoorProfile> doors();
+    /**
+     * Door component profiles by id. The four layer tables are the door
+     * contract; the metadata table only says which group and leaf count each id
+     * has, so a pack never carries a second door-file source.
+     */
+    default Map<String, DoorProfile> doors() {
+        Map<String, DoorProfile> doors = new LinkedHashMap<>();
+        for (String id : components().keySet()) {
+            DoorProfile.find(id).ifPresent(profile -> doors.put(id, profile));
+        }
+        return Map.copyOf(doors);
+    }
 
     default ComponentProfile component(String id) {
         ComponentProfile profile = components().get(id);

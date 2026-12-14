@@ -80,9 +80,8 @@ public final class ConfigLoader {
         String base = ROOT + "styles/" + name + "/";
         JsonObject pack = object(readResource(base + "pack.json"),
                 "style pack '" + name + "'");
-        strictKeys(pack, Set.of(
-                "prototype", "biomes", "components", "roomStructures", "specialRooms",
-                "doors"),
+          strictKeys(pack, Set.of(
+                  "prototype", "biomes", "components", "roomStructures", "specialRooms"),
                 "style pack '" + name + "'");
         boolean prototype = optionalBoolean(pack, "prototype", false);
         Set<String> biomes = stringSet(pack, "biomes");
@@ -112,43 +111,8 @@ public final class ConfigLoader {
                         base + "special_rooms/" + profile + ".json")));
             }
         }
-        Map<String, DoorProfile> doors = new LinkedHashMap<>();
-        if (pack.has("doors")) {
-            for (String profile : stringList(requiredArray(
-                    pack, "doors", "style pack '" + name + "'"))) {
-                doors.put(profile, parseDoorProfile(profile, readResource(
-                        base + "doors/" + profile + ".json")));
-            }
-        }
         return new LoadedStylePack(
-                name, prototype, biomes, material, components, roomStructures, specialRooms,
-                doors);
-    }
-
-    /**
-     * One {@code styles/<pack>/doors/<id>.json} file: the id must match the
-     * pack list entry, the use fixes the weight group and the leaf count is 1 or
-     * 2. A file's weight is the profile's own default, used when a building
-     * leaves its group weights implicit.
-     */
-    public static DoorProfile parseDoorProfile(String id, String json) {
-        JsonObject root = object(json, "door profile '" + id + "'");
-        strictKeys(root, Set.of("id", "use", "leafCount", "weight"),
-                "door profile '" + id + "'");
-        String fileId = requiredString(root, "id", "door profile '" + id + "'");
-        if (!id.equals(fileId)) {
-            throw new ConfigException("door profile file '" + id + ".json' declares id '"
-                    + fileId + "'");
-        }
-        DoorKind use = doorUse(requiredString(root, "use", "door profile '" + id + "'"));
-        int leafCount = intValue(root.get("leafCount"), "door leaf count");
-        int weight = intValue(root.get("weight"), "door default weight");
-        try {
-            return new DoorProfile(fileId, use, leafCount, weight);
-        } catch (IllegalArgumentException invalid) {
-            throw new ConfigException("invalid door profile '" + id + "': "
-                    + invalid.getMessage(), invalid);
-        }
+                name, prototype, biomes, material, components, roomStructures, specialRooms);
     }
 
     private static MaterialConfig parseStyleMaterial(
@@ -199,7 +163,7 @@ public final class ConfigLoader {
     public static SpecialRoomTemplate parseSpecialRoomTemplate(String id, String json) {
         JsonObject root = object(json, "special room template '" + id + "'");
         strictKeys(root, Set.of("kind", "size", "storeys", "optional", "joinable", "join",
-                "mergeIntoHost", "walls", "components"), "special room template '" + id + "'");
+                "mergeIntoHost"), "special room template '" + id + "'");
         String kind = requiredString(root, "kind", "special room template '" + id + "'");
         JsonObject size = requiredObject(root, "size", "special room template '" + id + "'");
         int width = intValue(size.get("width"), "special room width");
@@ -218,51 +182,12 @@ public final class ConfigLoader {
             joinSide = planeSide(requiredString(join, "side", "special room join"));
         }
         boolean mergeIntoHost = optionalBoolean(root, "mergeIntoHost", false);
-        JsonObject walls = requiredObject(root, "walls", "special room template '" + id + "'");
-        strictKeys(walls, Set.of("defaultSlot", "sections"), "special room walls");
-        com.buildgen.style.MaterialSlot wallSlot =
-                materialSlot(requiredString(walls, "defaultSlot", "special room walls"));
-        List<SpecialRoomTemplate.WallSection> sections = new ArrayList<>();
-        if (walls.has("sections")) {
-            for (JsonElement element : requiredArray(walls, "sections", "special room walls")) {
-                JsonObject section = object(element, "special room wall section");
-                strictKeys(section, Set.of("side", "grid"), "special room wall section");
-                SpecialRoomTemplate.PlaneSide side =
-                        planeSide(requiredString(section, "side", "special room wall section"));
-                List<List<java.util.Optional<com.buildgen.style.MaterialSlot>>> rows =
-                        new ArrayList<>();
-                for (String row : grid(requiredArray(
-                        section, "grid", "special room wall section"))) {
-                    rows.add(wallTokens(row));
-                }
-                sections.add(new SpecialRoomTemplate.WallSection(side, rows));
-            }
-        }
         SpecialRoomTemplate template = new SpecialRoomTemplate(id, kind, width, depth, storeys,
-                optional, joinable, joinSide, mergeIntoHost, wallSlot, sections);
+                optional, joinable, joinSide, mergeIntoHost);
         // Kind registration and fixed stair-variant size checks live with the
         // handler: the config layer must not grow a second stair-size table.
         com.buildgen.plan.SpecialRoomHandler.validateTemplate(template);
         return template;
-    }
-
-    private static List<java.util.Optional<com.buildgen.style.MaterialSlot>> wallTokens(
-            String row) {
-        List<java.util.Optional<com.buildgen.style.MaterialSlot>> tokens = new ArrayList<>();
-        for (String token : row.trim().split("\\s+")) {
-            if (token.isEmpty()) {
-                continue;
-            }
-            if (token.equals(".") || token.equalsIgnoreCase("NONE")) {
-                tokens.add(java.util.Optional.empty());
-            } else {
-                tokens.add(java.util.Optional.of(materialSlot(token)));
-            }
-        }
-        if (tokens.isEmpty()) {
-            throw new ConfigException("special room wall section row must not be empty");
-        }
-        return List.copyOf(tokens);
     }
 
     private static SpecialRoomTemplate.PlaneSide planeSide(String name) {
@@ -373,8 +298,8 @@ public final class ConfigLoader {
             throw new ConfigException("component token '" + symbol + "' needs a string or object");
         }
         JsonObject value = object(element, "component token '" + symbol + "'");
-        strictKeys(value, Set.of("kind", "slot", "facing", "half", "shape",
-                "waterlogged", "properties"), "component token '" + symbol + "'");
+          strictKeys(value, Set.of("kind", "slot", "facing", "half", "hinge", "shape",
+                  "waterlogged", "properties"), "component token '" + symbol + "'");
         String kindName = requiredString(value, "kind", "component token '" + symbol + "'");
         ComponentProfile.TokenKind kind;
         try {
@@ -385,7 +310,8 @@ public final class ConfigLoader {
         }
         if (kind == ComponentProfile.TokenKind.AIR || kind == ComponentProfile.TokenKind.NONE) {
             if (value.has("slot") || value.has("facing") || value.has("half")
-                    || value.has("shape") || value.has("waterlogged") || value.has("properties")) {
+                    || value.has("hinge")
+                      || value.has("shape") || value.has("waterlogged") || value.has("properties")) {
                 throw new ConfigException("token kind " + kind + " cannot carry block state");
             }
             return kind == ComponentProfile.TokenKind.AIR
@@ -402,14 +328,56 @@ public final class ConfigLoader {
                         kind == ComponentProfile.TokenKind.SLAB
                                 ? com.buildgen.style.MaterialSlot.SLAB
                                 : com.buildgen.style.MaterialSlot.STAIRS);
-        Map<String, String> properties = new LinkedHashMap<>();
+          Map<String, String> properties = new LinkedHashMap<>();
         if (value.has("shape")) {
             properties.put("shape", requiredString(value, "shape", "component token '" + symbol + "'"));
         }
-        if (value.has("waterlogged")) {
-            boolean logged = optionalBoolean(value, "waterlogged", false);
-            properties.put("waterlogged", Boolean.toString(logged));
-        }
+          if (value.has("waterlogged")) {
+              boolean logged = optionalBoolean(value, "waterlogged", false);
+              properties.put("waterlogged", Boolean.toString(logged));
+          }
+          if (kind == ComponentProfile.TokenKind.DOOR) {
+              if (value.has("facing")) {
+                  throw new ConfigException(
+                          "DOOR facing follows the placement; do not author a facing field");
+              }
+              if (value.has("half")) {
+                  String half = requiredString(value, "half", "component token '" + symbol + "'")
+                          .toLowerCase(java.util.Locale.ROOT);
+                  if (!half.equals("lower") && !half.equals("upper")
+                          && !half.equals("bottom") && !half.equals("top")) {
+                      throw new ConfigException("DOOR half must be lower or upper: " + half);
+                  }
+                  properties.put("half", half.equals("top") || half.equals("upper")
+                          ? "upper" : "lower");
+              }
+              if (value.has("hinge")) {
+                  String hinge = requiredString(value, "hinge", "component token '" + symbol + "'")
+                          .toLowerCase(java.util.Locale.ROOT);
+                  if (!hinge.equals("left") && !hinge.equals("right")) {
+                      throw new ConfigException("DOOR hinge must be left or right: " + hinge);
+                  }
+                  properties.put("hinge", hinge);
+              }
+              if (value.has("properties")) {
+                  for (Map.Entry<String, JsonElement> entry
+                          : requiredObject(value, "properties",
+                                  "component token '" + symbol + "'").entrySet()) {
+                      JsonElement property = entry.getValue();
+                      if (!property.isJsonPrimitive()
+                              || !property.getAsJsonPrimitive().isString()) {
+                          throw new ConfigException("component token '" + symbol
+                                  + "' property '" + entry.getKey() + "' must be a string");
+                      }
+                      properties.put(entry.getKey(), property.getAsString());
+                  }
+              }
+              return new ComponentProfile.TokenAction(
+                      kind, slot, null, false, properties);
+          }
+          if (value.has("hinge")) {
+              throw new ConfigException("hinge is only valid for DOOR tokens");
+          }
         if (value.has("properties")) {
             for (Map.Entry<String, JsonElement> entry
                     : requiredObject(value, "properties", "component token '" + symbol + "'")
@@ -835,11 +803,14 @@ public final class ConfigLoader {
         }
         for (DoorKind use : DoorKind.values()) {
             for (BuildingConfig.DoorEntry entry : building.doors().forUse(use)) {
-                DoorProfile profile = pack.doors().get(entry.profileId());
-                if (profile == null) {
+                DoorProfile profile = DoorProfile.find(entry.profileId()).orElseThrow(
+                        () -> new ConfigException("door weight profile '" + entry.profileId()
+                                + "' in building '" + building.id()
+                                + "' is not one of the four door component profiles"));
+                if (!pack.components().containsKey(profile.id())) {
                     throw new ConfigException("door weight profile '" + entry.profileId()
                             + "' in building '" + building.id()
-                            + "' references no profile of style '" + pack.id() + "'");
+                            + "' references no component of style '" + pack.id() + "'");
                 }
                 if (profile.use() != use) {
                     throw new ConfigException("door weight profile '" + entry.profileId()

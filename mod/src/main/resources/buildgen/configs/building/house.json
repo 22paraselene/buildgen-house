@@ -94,6 +94,8 @@
     ]
   },
   "components": {
+    "stair_rooms": {"enabled": true, "chance": 100, "count": 1},
+    "doors": {"enabled": true, "chance": 100, "count": 1},
     "windows": {
       "enabled": true,
       "chance": 75,

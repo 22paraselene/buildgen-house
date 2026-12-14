@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,7 +31,8 @@ public record ComponentContext(
         RoofPlan topRoof,
         RoofSurfaceIndex roofSurfaces,
         BuildingConfig config,
-        StylePack style) {
+        StylePack style,
+        List<DoorSite> doorSites) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -46,6 +48,32 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(roofSurfaces, "roofSurfaces");
         java.util.Objects.requireNonNull(config, "config");
         java.util.Objects.requireNonNull(style, "style");
+        doorSites = List.copyOf(java.util.Objects.requireNonNull(doorSites, "doorSites"));
+    }
+
+    /** Readers that do not need door layer-table sites (tests, component-only passes). */
+    public ComponentContext(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan doors,
+            Optional<UpperFloorPlan> upper,
+            Optional<BuildingShell> upperShell,
+            Optional<StairFlight> flight,
+            MaterialPalette materials,
+            Orientation orientation,
+            long seed,
+            int floorY,
+            int storey,
+            int upperY,
+            int roofY,
+            Optional<RoofPlan> lowerRoof,
+            RoofPlan topRoof,
+            RoofSurfaceIndex roofSurfaces,
+            BuildingConfig config,
+            StylePack style) {
+        this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
+                seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
+                config, style, List.of());
     }
 
     public boolean twoStorey() {

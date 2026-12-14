@@ -5,7 +5,5 @@
   "optional": true,
   "joinable": true,
   "join": {"side": "BOTTOM"},
-  "mergeIntoHost": true,
-  "walls": {"defaultSlot": "WALL", "sections": []},
-  "components": {}
+  "mergeIntoHost": true
 }

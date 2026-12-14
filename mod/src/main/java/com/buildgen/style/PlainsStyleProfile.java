@@ -55,8 +55,4 @@ public final class PlainsStyleProfile implements StylePack {
         return PACK.specialRooms();
     }
 
-    @Override
-    public Map<String, DoorProfile> doors() {
-        return PACK.doors();
-    }
 }

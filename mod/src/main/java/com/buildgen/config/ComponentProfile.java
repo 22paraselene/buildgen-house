@@ -59,7 +59,9 @@ public record ComponentProfile(
         AIR,
         NONE,
         STAIR,
-        SLAB
+        SLAB,
+        /** A two-block-high door; facing comes from the placement, half/hinge from the token. */
+        DOOR
     }
 
     /**
@@ -80,7 +82,7 @@ public record ComponentProfile(
         public TokenAction {
             properties = Map.copyOf(properties == null ? Map.of() : properties);
             if (kind == TokenKind.MATERIAL || kind == TokenKind.STAIR
-                    || kind == TokenKind.SLAB) {
+                    || kind == TokenKind.SLAB || kind == TokenKind.DOOR) {
                 if (slot == null) {
                     throw new ConfigException("token kind " + kind + " needs a material slot");
                 }
@@ -92,6 +94,22 @@ public record ComponentProfile(
             if ((kind == TokenKind.STAIR || kind == TokenKind.SLAB)
                     && properties.containsKey("half")) {
                 throw new ConfigException("half must use the token half field, not properties");
+            }
+            if (kind == TokenKind.DOOR) {
+                if (facing != null) {
+                    throw new ConfigException(
+                            "DOOR facing follows the placement; do not author a facing field");
+                }
+                String half = properties.getOrDefault("half", "lower");
+                if (!half.equals("lower") && !half.equals("upper")) {
+                    throw new ConfigException(
+                            "DOOR half must be lower or upper: " + half);
+                }
+                String hinge = properties.getOrDefault("hinge", "left");
+                if (!hinge.equals("left") && !hinge.equals("right")) {
+                    throw new ConfigException(
+                            "DOOR hinge must be left or right: " + hinge);
+                }
             }
             if (properties.containsKey("waterlogged")
                     && !properties.get("waterlogged").equals("true")

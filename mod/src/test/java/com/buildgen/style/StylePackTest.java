@@ -37,7 +37,8 @@ class StylePackTest {
     void aPackCannotSilentlyBorrowAnotherPacksProfile() {
         StylePack pack = StylePackRegistry.defaultPack();
         assertThrows(IllegalArgumentException.class,
-                () -> pack.component("entry_door_single"));
+                () -> pack.component("missing_window"));
+        assertTrue(pack.components().containsKey("entry_door_single"));
         assertThrows(ConfigException.class,
                 () -> ConfigLoader.loadBundledStylePack("missing_pack"));
     }

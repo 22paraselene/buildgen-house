@@ -99,7 +99,9 @@ public final class HouseBlockPlanner {
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
     /** Windows are core house geometry, so the component-less overloads still build them. */
     private static final List<ComponentSetting> DEFAULT_COMPONENTS =
-            List.of(new ComponentSetting(WindowComponent.ID));
+            List.of(new ComponentSetting(StairRoomComponent.ID),
+                    new ComponentSetting(DoorComponent.ID),
+                    new ComponentSetting(WindowComponent.ID));
 
     private HouseBlockPlanner() {
     }
@@ -162,6 +164,7 @@ public final class HouseBlockPlanner {
         DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
         DoorVariantPlanner.Plan doorVariants = DoorVariantPlanner.planGround(
                 ground.floor(), shell, doors, ground.rootSeed(), posts, doorCatalog);
+        List<DoorSite> doorSites = groundDoorSites(ground, doors, doorVariants);
         List<BlockIntent> out = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
@@ -188,11 +191,11 @@ public final class HouseBlockPlanner {
                 Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
-        addGroundDoors(out, doors, doorVariants, floorY, palette.door(), orientation);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
+                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
+                doorSites);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -478,27 +481,27 @@ public final class HouseBlockPlanner {
         HouseComponents.applyAll(componentContext, components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
         Set<Long> componentRing = componentRing(out);
+        List<DoorSite> groundDoorSites = groundDoorSites(
+                ground, groundDoors, groundDoorVariants);
         // Upper doors are chosen now so they can yield to a chimney; when no wall
         // remains, the doors win and the chimney placement is dropped whole.
-        int beforeUpperDoors = out.size();
+        List<DoorSite> upperDoorSites;
         try {
-            addUpperDoors(out, upper, upperShell, flight, floorY,
-                    palette.door(), orientation, ground.rootSeed(), terraceDoorColumns,
-                    componentRing, doorCatalog);
+            upperDoorSites = addUpperDoors(upper, upperShell, flight,
+                    ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
         } catch (PlanValidationException noUpperDoor) {
-            out.subList(beforeUpperDoors, out.size()).clear();
             out.removeIf(intent -> intent.owner().startsWith("component."));
             componentRing = new HashSet<>();
-            addUpperDoors(out, upper, upperShell, flight, floorY,
-                    palette.door(), orientation, ground.rootSeed(), terraceDoorColumns,
-                    componentRing, doorCatalog);
+            upperDoorSites = addUpperDoors(upper, upperShell, flight,
+                    ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
         }
-        addGroundDoors(out, groundDoors, groundDoorVariants, floorY, palette.door(), orientation);
+        List<DoorSite> allDoorSites = new ArrayList<>(groundDoorSites);
+        allDoorSites.addAll(upperDoorSites);
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config, stylePack(styleProfile));
+                roofSurfaces, config, stylePack(styleProfile), allDoorSites);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -901,20 +904,18 @@ public final class HouseBlockPlanner {
      * profile, the second leaf column and the mirrored hinges; this writer only
      * converts the door axis to a world facing and lays the leaves out.
      */
-    private static void addGroundDoors(
-            List<BlockIntent> out, DoorPlan doors, DoorVariantPlanner.Plan variants,
-            int floorY, BlockSpec doorBlock, Orientation orientation) {
+    /** Ground door sites resolved once; the door component renders every leaf itself. */
+    private static List<DoorSite> groundDoorSites(
+            GroundFloorPlan ground, DoorPlan doors, DoorVariantPlanner.Plan variants) {
+        List<DoorSite> sites = new ArrayList<>();
         for (Door door : doors.doors()) {
             DoorVariantPlanner.Layout layout = variants.at(door.wallCell()).orElseThrow(
                     () -> new PlanValidationException("block_plan",
                             "no door variant planned at " + door.wallCell()));
-            Direction facing = orientation.toWorldDirection(directionOf(door.axis()));
-            String owner = "door." + door.kind().name().toLowerCase(Locale.ROOT);
-            for (DoorVariantPlanner.Leaf leaf : layout.leaves()) {
-                addDoorLeaf(out, leaf.cell().x(), leaf.cell().z(), facing, floorY, floorY,
-                        doorBlock, owner, leaf.rightHinge());
-            }
+            RoomPlan room = ground.floor().roomById(door.roomA()).orElse(null);
+            sites.add(DoorSite.ground(door, room, layout));
         }
+        return List.copyOf(sites);
     }
 
     /** Columns owned by any attached component plus one cell of clearance. */
@@ -940,14 +941,10 @@ public final class HouseBlockPlanner {
      * door for every private room so the upper floor is reachable. Every second
      * leaf is reserved before windows run, so a later opening cannot take it.
      */
-    private static void addUpperDoors(
-            List<BlockIntent> out,
+    private static List<DoorSite> addUpperDoors(
             UpperFloorPlan upper,
             BuildingShell shell,
             StairFlight flight,
-            int floorY,
-            BlockSpec doorBlock,
-            Orientation orientation,
             long seed,
             Set<Long> reservedColumns,
             Set<Long> blockedColumns,
@@ -986,6 +983,7 @@ public final class HouseBlockPlanner {
         Set<Long> variantReserved = new HashSet<>(reserved);
         variantReserved.addAll(blockedColumns);
         Map<String, UpperDoorLocation> locations = new HashMap<>();
+        List<DoorSite> sites = new ArrayList<>();
         for (RoomPlan room : rooms) {
             // Only private rooms need a leaf on the upper floor: the corridor,
             // the stair edge and the copied living room are open circulation,
@@ -1014,8 +1012,6 @@ public final class HouseBlockPlanner {
             if (location == null) {
                 continue;
             }
-            Direction facing = orientation.toWorldDirection(location.facing());
-            String owner = "door." + room.id();
             GridPos wall = new GridPos(location.x(), upper.floorY(), location.z());
             DoorVariantPlanner.Layout layout = DoorVariantPlanner.planDoor(
                     wall, location.facing(), DoorKind.ROOM, random.nextLong(), shell,
@@ -1024,11 +1020,9 @@ public final class HouseBlockPlanner {
                     pos -> ownersAt(owners, pos.x(), pos.z()).stream()
                             .anyMatch(publicIds::contains),
                     variantReserved, upperPostKeys, doorCatalog);
-            for (DoorVariantPlanner.Leaf leaf : layout.leaves()) {
-                addDoorLeaf(out, leaf.cell().x(), leaf.cell().z(), facing,
-                        upper.floorY(), floorY, doorBlock, owner, leaf.rightHinge());
-            }
+            sites.add(DoorSite.upper(room, wall, location.facing(), layout));
         }
+        return List.copyOf(sites);
     }
 
     private record UpperDoorLocation(int x, int z, Direction facing) {

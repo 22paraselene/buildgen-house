@@ -4,6 +4,11 @@
   "components": [
     "attic_ladder",
     "chimney",
+    "entry_door_double",
+    "entry_door_single",
+    "room_door_double",
+    "room_door_single",
+    "stair_rooms",
     "window_gable_1",
     "window_gable_2",
     "window_wall_1",
@@ -11,11 +16,5 @@
     "window_wall_3"
   ],
   "roomStructures": ["default"],
-  "specialRooms": ["stair_room", "stair_room_spiral"],
-  "doors": [
-    "entry_door_single",
-    "entry_door_double",
-    "room_door_single",
-    "room_door_double"
-  ]
+  "specialRooms": ["stair_room", "stair_room_spiral"]
 }

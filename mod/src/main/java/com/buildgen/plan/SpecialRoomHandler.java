@@ -356,27 +356,6 @@ public final class SpecialRoomHandler {
         return new StairPlacement(result.plan(), reservation, committed.cells(), placementSide, plan);
     }
 
-    /**
-     * The final plan-stage wall override map for one placed annex: the actual
-     * wall cells after every later room stage are known here, never recomputed
-     * from a read-only component context.
-     */
-    public static Map<GridPos, MaterialSlot> wallSlots(
-            SpecialRoomPlan plan, String roomId, Side placementSide,
-            FloorPlan floor, int floorY, int storeyHeight) {
-        Objects.requireNonNull(plan, "plan");
-        Objects.requireNonNull(floor, "floor");
-        if (placementSide == null) {
-            return Map.of();
-        }
-        RoomPlan annex = floor.roomById(roomId).orElse(null);
-        if (annex == null) {
-            return Map.of();
-        }
-        return plan.wallSlots(annex.cells(), floor.wallCells(), placementSide,
-                floorY, storeyHeight);
-    }
-
     /** One committed stair annex plus the real reservation and its host side. */
     public record StairPlacement(
             FloorPlan floor,

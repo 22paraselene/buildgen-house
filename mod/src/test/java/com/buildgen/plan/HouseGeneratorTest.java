@@ -254,8 +254,9 @@ class HouseGeneratorTest {
             return false;
         }
         String owner = intent.owner();
-        return owner.equals("wall")
-                || owner.startsWith("corner.post")
+          return owner.equals("wall")
+                  || owner.equals("component.stair_rooms")
+                  || owner.startsWith("corner.post")
                 || owner.equals("floor.upper")
                 || owner.startsWith("ceiling.")
                 || owner.startsWith("roof.terrace");

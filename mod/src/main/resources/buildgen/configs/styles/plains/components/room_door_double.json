@@ -1,0 +1,74 @@
+{
+  "id": "room_door_double",
+  "tokens": {
+    "d": {
+      "kind": "DOOR",
+      "slot": "DOOR",
+      "half": "LOWER",
+      "hinge": "RIGHT"
+    },
+    "D": {
+      "kind": "DOOR",
+      "slot": "DOOR",
+      "half": "LOWER",
+      "hinge": "LEFT"
+    },
+    "u": {
+      "kind": "DOOR",
+      "slot": "DOOR",
+      "half": "UPPER",
+      "hinge": "RIGHT"
+    },
+    "U": {
+      "kind": "DOOR",
+      "slot": "DOOR",
+      "half": "UPPER",
+      "hinge": "LEFT"
+    },
+    ".": "NONE"
+  },
+  "glyphSlots": {},
+  "widths": [
+    {
+      "width": 4,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "grid": [
+            "....",
+            "....",
+            "...."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 1,
+          "grid": [
+            "....",
+            ".dD.",
+            "...."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 2,
+          "grid": [
+            "....",
+            ".uU.",
+            "...."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 3,
+          "grid": [
+            "....",
+            "....",
+            "...."
+          ]
+        }
+      ]
+    }
+  ]
+}

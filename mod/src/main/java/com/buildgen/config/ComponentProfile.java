@@ -20,8 +20,8 @@ import net.minecraft.core.Direction;
  * built-in direction glyphs below; or {@code '.'} meaning "claim but write
  * nothing". Glyph directions are in the component frame supplied by the
  * placement; the block facing is the opposite of the glyph direction.
- * A hollow glyph is an upside-down (top-half) block: △▽▷◁. {@code ▁} is a bottom
- * slab and {@code ▔} a top slab. The stair/slab material slots come from
+ * A hollow glyph is an upside-down (top-half) block: △▽▷◁. {@code ■} is a bottom
+ * slab and {@code □} a top slab. The stair/slab material slots come from
  * {@code glyphSlots} (default STAIRS/SLAB).</p>
  */
 public record ComponentProfile(
@@ -257,8 +257,8 @@ public record ComponentProfile(
             case '▽' -> stair(Direction.SOUTH, true, stair);
             case '▷' -> stair(Direction.EAST, true, stair);
             case '◁' -> stair(Direction.WEST, true, stair);
-            case '▁' -> new TokenAction(TokenKind.SLAB, slab, null, false);
-            case '▔' -> new TokenAction(TokenKind.SLAB, slab, null, true);
+            case '■' -> new TokenAction(TokenKind.SLAB, slab, null, false);
+            case '□' -> new TokenAction(TokenKind.SLAB, slab, null, true);
             default -> null;
         };
     }

@@ -452,7 +452,7 @@ class ConfigLoaderTest {
         String json = "{\"id\":\"tower\",\"glyphSlots\":{\"STAIR\":\"CHIMNEY_STAIRS\","
                 + "\"SLAB\":\"ROOF_SLAB\"},\"tokens\":{\"X\":\"STAIR:EAST:TOP:STAIRS\","
                 + "\"#\":\"CHIMNEY_BRICK\"},\"widths\":[{\"width\":3,\"sections\":"
-                + "[{\"anchors\":[\"STOREY_1\"],\"grid\":[\"#▲△▁\",\"##\"]}]}]}";
+                + "[{\"anchors\":[\"STOREY_1\"],\"grid\":[\"#▲△■\",\"##\"]}]}]}";
         ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
         ComponentProfile.SectionSpec section = profile.widths().get(0).sections().get(0);
         assertEquals(List.of(ComponentProfile.Anchor.STOREY_1), section.anchors());
@@ -468,10 +468,15 @@ class ConfigLoaderTest {
         assertTrue(upsideDown.top());
         assertEquals(net.minecraft.core.Direction.NORTH, upsideDown.facing());
 
-        ComponentProfile.TokenAction slab = profile.actionAt('▁');
+        ComponentProfile.TokenAction slab = profile.actionAt('■');
         assertEquals(ComponentProfile.TokenKind.SLAB, slab.kind());
         assertEquals(false, slab.top());
         assertEquals(MaterialSlot.ROOF_SLAB, slab.slot());
+
+        ComponentProfile.TokenAction topSlab = profile.actionAt('□');
+        assertEquals(ComponentProfile.TokenKind.SLAB, topSlab.kind());
+        assertTrue(topSlab.top());
+        assertEquals(MaterialSlot.ROOF_SLAB, topSlab.slot());
 
         ComponentProfile.TokenAction explicit = profile.actionAt('X');
         assertEquals(ComponentProfile.TokenKind.STAIR, explicit.kind());

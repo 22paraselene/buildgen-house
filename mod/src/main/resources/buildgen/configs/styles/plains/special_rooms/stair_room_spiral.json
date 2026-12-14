@@ -1,0 +1,11 @@
+{
+  "kind": "stair",
+  "size": {"width": 3, "depth": 5},
+  "storeys": [1],
+  "optional": true,
+  "joinable": true,
+  "join": {"side": "BOTTOM"},
+  "mergeIntoHost": true,
+  "walls": {"defaultSlot": "WALL", "sections": []},
+  "components": {}
+}

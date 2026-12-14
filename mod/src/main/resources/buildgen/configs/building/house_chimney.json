@@ -23,6 +23,33 @@
     {"size": "SMALL", "weight": 55},
     {"size": "MEDIUM", "weight": 45}
   ],
+  "roomStructure": {"kind": "rectangle", "profile": "default"},
+  "rules": {
+    "upperSupport": {"enabled": true, "kind": "poles", "reach": 2, "braces": true},
+    "layout": {
+      "roomOrder": {"sequence": [], "chance": 0},
+      "passes": [],
+      "candidateScan": {"mode": "CYCLIC", "headChoices": 3},
+      "entranceSkew": {"chance": 25, "relaxFromAttempt": 6},
+      "cornerAlignment": {"extension": 0, "includeMiddle": true},
+      "finalAlign": {"maxPasses": 2, "step": 1},
+      "weldGaps": {"maxPasses": 3, "step": 1}
+    }
+  },
+  "specialRooms": {
+    "stair_straight": {"template": "stair_room", "chance": 100, "count": 1},
+    "stair_spiral": {"template": "stair_room_spiral", "chance": 100, "count": 1}
+  },
+  "doors": {
+    "entry": [
+      {"profile": "entry_door_single", "weight": 20},
+      {"profile": "entry_door_double", "weight": 80}
+    ],
+    "room": [
+      {"profile": "room_door_single", "weight": 75},
+      {"profile": "room_door_double", "weight": 25}
+    ]
+  },
   "rooms": {
     "required": [
       {

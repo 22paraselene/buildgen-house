@@ -201,13 +201,7 @@ public final class CsgShellPlan {
      */
     public static CellSet stairCornerPosts(
             GroundFloorPlan groundPlan, UpperFloorPlan upperPlan, StairFlight flight) {
-        RoomPlan stairRoom = null;
-        for (RoomPlan room : groundPlan.floor().rooms()) {
-            if ("stair_room".equals(room.id())) {
-                stairRoom = room;
-                break;
-            }
-        }
+        RoomPlan stairRoom = groundPlan.stairRoom().orElse(null);
         if (stairRoom == null) {
             return CellSet.of();
         }

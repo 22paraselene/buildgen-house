@@ -37,16 +37,26 @@ public final class ShellBuilder {
 
     public static BuildingShell build(GroundFloorPlan plan) {
         Objects.requireNonNull(plan, "plan");
-        return build(plan.floor(), plan.entryLanding(), plan.entranceAnchor());
+        return build(plan.floor(), plan.entryLanding(), plan.entranceAnchor(),
+                plan.wallOverrides());
     }
 
     static BuildingShell build(
             FloorPlan floor,
             CellSet entryLanding,
             BoundaryEdge entranceAnchor) {
+        return build(floor, entryLanding, entranceAnchor, java.util.Map.of());
+    }
+
+    static BuildingShell build(
+            FloorPlan floor,
+            CellSet entryLanding,
+            BoundaryEdge entranceAnchor,
+            java.util.Map<GridPos, com.buildgen.style.MaterialSlot> wallOverrides) {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(entryLanding, "entryLanding");
         Objects.requireNonNull(entranceAnchor, "entranceAnchor");
+        Objects.requireNonNull(wallOverrides, "wallOverrides");
         if (entryLanding.isEmpty()) {
             throw fail("entry landing must not be empty");
         }
@@ -65,6 +75,11 @@ public final class ShellBuilder {
         // floor/wall/shaft partition and every WallInfo on the envelope.
         CellSet wall = CsgShellPlan.wallColumns(floor).intersection(structural).difference(shaft);
         CellSet openOutdoor = site.difference(structural);
+        for (GridPos pos : wallOverrides.keySet()) {
+            if (!wall.contains(pos.x(), pos.z())) {
+                throw fail("wall override " + pos + " is not a ground-floor wall cell");
+            }
+        }
 
         requireDisjoint(floorCells, shaft, "floor cells", "stair shaft");
         requireDisjoint(floorCells, wall, "floor cells", "wall cells");
@@ -215,6 +230,7 @@ public final class ShellBuilder {
                 shared.build(),
                 shaftWall.build(),
                 walls,
+                wallOverrides,
                 entryWall);
     }
 
@@ -352,6 +368,7 @@ public final class ShellBuilder {
                 shared.build(),
                 shaftWall.build(),
                 walls,
+                java.util.Map.of(),
                 BuildingShell.NO_ENTRY_WALL);
     }
 

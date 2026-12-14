@@ -15,6 +15,7 @@ import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialTags;
+import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
 import com.google.gson.JsonObject;
 import java.util.List;
@@ -558,6 +559,76 @@ class ConfigLoaderTest {
                 json.replace("\"STOREY_1\"", "\"ROOF\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
                 json.replace("\"TOP\"", "\"UNKNOWN\"")));
+    }
+
+    @Test
+    void specialRoomsAreTypedAndValidatedAgainstTheStylePack() {
+        BuildingConfig house = ConfigLoader.loadBundledBuilding("house");
+        assertEquals(2, house.specialRooms().size());
+        assertEquals("stair_room", house.specialRooms().get("stair_straight").template());
+        assertEquals(100, house.specialRooms().get("stair_straight").chance());
+        assertEquals(1, house.specialRooms().get("stair_straight").count());
+        assertEquals("stair_room_spiral",
+                house.specialRooms().get("stair_spiral").template());
+
+        StylePack plains = ConfigLoader.loadBundledStylePack("plains");
+        ConfigLoader.validateSpecialRoomReferences(plains, house);
+
+        String valid = "{\"id\":\"special\",\"category\":\"residential\","
+                + "\"style\":\"plains\",\"content\":\"house_content\","
+                + "\"roof\":{\"kind\":\"default\"},"
+                + "\"floors\":[{\"floors\":2,\"weight\":100}],"
+                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"specialRooms\":{\"stair\":{\"template\":\"stair_room\","
+                + "\"chance\":100,\"count\":1}},\"components\":{}}";
+        BuildingConfig parsed = ConfigLoader.parseBuilding(valid);
+        assertEquals("stair_room", parsed.specialRooms().get("stair").template());
+        assertEquals(100, parsed.specialRooms().get("stair").chance());
+        assertEquals(1, parsed.specialRooms().get("stair").count());
+
+        ConfigLoader.validateSpecialRoomReferences(plains, parsed);
+        BuildingConfig missing = ConfigLoader.parseBuilding(
+                valid.replace("\"stair_room\"", "\"missing_template\""));
+        assertThrows(ConfigException.class,
+                () -> ConfigLoader.validateSpecialRoomReferences(plains, missing));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"chance\":100", "\"chance\":101")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"count\":1", "\"count\":0")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"count\":1", "\"count\":9")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"template\":\"stair_room\"", "\"template\":\"\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"count\":1", "\"count\":1,\"extra\":1")));
+
+        ContentConfig content = ConfigLoader.loadBundledContent("house_content");
+        ConfigLoader.Bundle bundle = ConfigLoader.loadBundle(plains, parsed, content);
+        assertEquals(parsed, bundle.building());
+    }
+
+    @Test
+    void specialRoomTemplatesRejectBadSidesStoreysAndGrids() {
+        String valid = "{\"kind\":\"stair\",\"size\":{\"width\":9,\"depth\":2},"
+                + "\"storeys\":[1],\"optional\":true,\"joinable\":true,"
+                + "\"join\":{\"side\":\"BOTTOM\"},\"mergeIntoHost\":true,"
+                + "\"walls\":{\"defaultSlot\":\"WALL\",\"sections\":[]}}";
+        assertEquals(9, ConfigLoader.parseSpecialRoomTemplate("stair", valid).width());
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
+                "stair", valid.replace("\"BOTTOM\"", "\"NORTH\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
+                "stair", valid.replace("\"defaultSlot\":\"WALL\"",
+                        "\"defaultSlot\":\"BOGUS\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
+                "stair", valid.replace("\"joinable\":true", "\"joinable\":false")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
+                "stair", valid.replace("\"sections\":[]",
+                        "\"sections\":[{\"side\":\"BOTTOM\",\"grid\":[\"WALL\"]}]")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseSpecialRoomTemplate(
+                "stair", valid.replace("\"sections\":[]",
+                        "\"sections\":[{\"side\":\"BOTTOM\",\"grid\":[\"WALL WALL WALL WALL WALL WALL WALL WALL WALL BOGUS\"]}]")));
     }
 
     @Test

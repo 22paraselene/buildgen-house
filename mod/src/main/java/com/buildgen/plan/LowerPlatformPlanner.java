@@ -75,20 +75,27 @@ public final class LowerPlatformPlanner {
     public static PlatformPlan plan(
             GroundFloorPlan ground, UpperFloorPlan upper, BuildingShell upperShell,
             int upperY, int roofY, long seed) {
-        CellSet stairProjection = ground.floor().roomById("stair_room")
-                .map(room -> CellSet.of(room.projectionCube()))
-                .orElse(CellSet.of());
-        CellSet stairCells = ground.floor().roomById("stair_room")
-                .map(RoomPlan::cells)
-                .orElse(CellSet.of());
+        CellSet stairProjection;
+        CellSet stairCells;
+        String stairRoomId;
+        RoomPlan stairRoom = ground.stairRoom().orElse(null);
+        if (stairRoom == null) {
+            stairProjection = CellSet.of();
+            stairCells = CellSet.of();
+            stairRoomId = null;
+        } else {
+            stairProjection = CellSet.of(stairRoom.projectionCube());
+            stairCells = stairRoom.cells();
+            stairRoomId = stairRoom.id();
+        }
 
         CellSet w1 = projections(ground.floor().rooms()).union(stairProjection);
         CellSet w2 = projections(upper.rooms().rooms()).union(stairProjection);
         CellSet outdoor = w1.difference(w2);
 
-        CellSet deck = chooseDeck(outdoor, upperShell, stairProjection, stairCells);
+        CellSet deck = chooseDeck(outdoor, upperShell, stairProjection, stairCells, stairRoomId);
         Door door = deck.isEmpty() ? null
-                : chooseDoor(deck, upperShell, stairProjection, stairCells, seed);
+                : chooseDoor(deck, upperShell, stairProjection, stairCells, stairRoomId, seed);
 
         CellSet eave = deck.isEmpty() ? CellSet.of() : eaveRing(deck, w2);
         Map<RoofPlan.Column, Direction> eaveStairs = eaveStairs(eave, deck);
@@ -138,7 +145,7 @@ public final class LowerPlatformPlanner {
 
     private static CellSet chooseDeck(
             CellSet outdoor, BuildingShell shell, CellSet stairProjection,
-            CellSet stairCells) {
+            CellSet stairCells, String stairRoomId) {
         List<CellSet> components = components(outdoor);
         components.sort(Comparator.comparingInt(LowerPlatformPlanner::count).reversed());
         for (CellSet component : components) {
@@ -146,7 +153,8 @@ public final class LowerPlatformPlanner {
             if (bounds.width() < 2 || bounds.height() < 2) {
                 continue;
             }
-            if (!doorCandidates(component, shell, stairProjection, stairCells).isEmpty()) {
+            if (!doorCandidates(component, shell, stairProjection, stairCells, stairRoomId)
+                    .isEmpty()) {
                 return component;
             }
         }
@@ -195,13 +203,13 @@ public final class LowerPlatformPlanner {
 
     private static List<Door> doorCandidates(
             CellSet deck, BuildingShell shell, CellSet stairProjection,
-            CellSet stairCells) {
+            CellSet stairCells, String stairRoomId) {
         List<Door> candidates = new ArrayList<>();
         for (Map.Entry<GridPos, WallInfo> entry : shell.walls().entrySet()) {
             GridPos wall = entry.getKey();
             WallInfo info = entry.getValue();
             if (!info.exterior() || info.roomIds().isEmpty()
-                    || info.roomIds().contains("stair_room")) {
+                    || (stairRoomId != null && info.roomIds().contains(stairRoomId))) {
                 continue;
             }
             for (Direction out : Direction.Plane.HORIZONTAL) {
@@ -235,8 +243,9 @@ public final class LowerPlatformPlanner {
 
     private static Door chooseDoor(
             CellSet deck, BuildingShell shell, CellSet stairProjection,
-            CellSet stairCells, long seed) {
-        List<Door> candidates = doorCandidates(deck, shell, stairProjection, stairCells);
+            CellSet stairCells, String stairRoomId, long seed) {
+        List<Door> candidates = doorCandidates(deck, shell, stairProjection, stairCells,
+                stairRoomId);
         if (candidates.isEmpty()) {
             return null;
         }

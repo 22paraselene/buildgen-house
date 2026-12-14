@@ -1,6 +1,7 @@
 package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.style.MaterialSlot;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -34,11 +35,31 @@ public record BuildingShell(
         CellSet sharedWallCells,
         CellSet shaftWallCells,
         Map<GridPos, WallInfo> walls,
+        Map<GridPos, MaterialSlot> wallSlots,
         GridPos entryWallCell) {
 
     /** Sentinel for a storey without an entrance door (the upper floor). */
     public static final GridPos NO_ENTRY_WALL =
             new GridPos(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+
+    /** Compatibility constructor for shells without plan-stage wall overlays. */
+    public BuildingShell(
+            CellSet site,
+            CellSet structuralCells,
+            CellSet floorCells,
+            CellSet shaftCells,
+            CellSet wallCells,
+            CellSet openOutdoorCells,
+            CellSet exteriorWallCells,
+            CellSet interiorWallCells,
+            CellSet sharedWallCells,
+            CellSet shaftWallCells,
+            Map<GridPos, WallInfo> walls,
+            GridPos entryWallCell) {
+        this(site, structuralCells, floorCells, shaftCells, wallCells, openOutdoorCells,
+                exteriorWallCells, interiorWallCells, sharedWallCells, shaftWallCells,
+                walls, Map.of(), entryWallCell);
+    }
 
     public BuildingShell {
         Objects.requireNonNull(site, "site");
@@ -52,8 +73,10 @@ public record BuildingShell(
         Objects.requireNonNull(sharedWallCells, "sharedWallCells");
         Objects.requireNonNull(shaftWallCells, "shaftWallCells");
         Objects.requireNonNull(walls, "walls");
+        Objects.requireNonNull(wallSlots, "wallSlots");
         Objects.requireNonNull(entryWallCell, "entryWallCell");
         walls = Collections.unmodifiableMap(new LinkedHashMap<>(walls));
+        wallSlots = Map.copyOf(wallSlots);
     }
 
     /** False for the upper storey, which has no door in an exterior wall. */

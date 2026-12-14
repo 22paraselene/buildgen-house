@@ -1,0 +1,10 @@
+{
+  "id": "default",
+  "cornerPosts": {"enabled": true},
+  "ceilingCap": true,
+  "ceiling": {
+    "beamRing": {"enabled": true, "slot": "CORNER_POST"},
+    "trim": {"enabled": true, "slot": "STAIRS", "minArea": 4},
+    "fill": {"enabled": true, "slot": "SLAB"}
+  }
+}

@@ -269,8 +269,13 @@ final class WindowPlanner {
     }
 
     private static Set<Long> groundPostKeys(ComponentContext context) {
-        CellSet posts = usableCornerPosts(context.ground().floor(),
-                context.doors().doorWallCells().union(context.doors().doorHeadCells()));
+        // The block planner writes every planned ground corner post except the
+        // cells it hands to a door; a post that lands inside a room's clear cells
+        // is still a real post, so the window planner must avoid it too.
+        CellSet posts = HouseBlockPlanner.plannedCornerPosts(
+                context.ground().floor(), context.config(), context.style());
+        posts = posts.difference(context.doors().doorWallCells())
+                .difference(context.doors().doorHeadCells());
         return keys(posts);
     }
 

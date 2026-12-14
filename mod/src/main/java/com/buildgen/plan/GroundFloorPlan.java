@@ -4,6 +4,7 @@ import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
+import com.buildgen.style.MaterialSlot;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -24,7 +25,23 @@ public record GroundFloorPlan(
         BoundaryEdge entranceAnchor,
         long rootSeed,
         Side skewSide,
-        CellSet corridorCells) {
+        CellSet corridorCells,
+        Map<GridPos, MaterialSlot> wallOverrides) {
+
+    /** Compatibility constructor for plans without special-room wall overlays. */
+    public GroundFloorPlan(
+            FloorPlan floor,
+            RoomProgram program,
+            int effectiveFloors,
+            Optional<StairReservation> stair,
+            CellSet entryLanding,
+            BoundaryEdge entranceAnchor,
+            long rootSeed,
+            Side skewSide,
+            CellSet corridorCells) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed,
+                skewSide, corridorCells, Map.of());
+    }
 
     public GroundFloorPlan {
         Objects.requireNonNull(floor, "floor");
@@ -33,6 +50,21 @@ public record GroundFloorPlan(
         Objects.requireNonNull(entryLanding, "entryLanding");
         Objects.requireNonNull(entranceAnchor, "entranceAnchor");
         Objects.requireNonNull(corridorCells, "corridorCells");
+        Objects.requireNonNull(wallOverrides, "wallOverrides");
+        wallOverrides = Map.copyOf(wallOverrides);
+        for (Map.Entry<GridPos, MaterialSlot> entry : wallOverrides.entrySet()) {
+            GridPos pos = entry.getKey();
+            Objects.requireNonNull(entry.getValue(), "wall override slot");
+            if (!floor.wallCells().contains(pos.x(), pos.z())) {
+                throw new IllegalArgumentException(
+                        "wall override " + pos + " is not a wall cell");
+            }
+            if (pos.y() < floor.floorY()
+                    || pos.y() >= floor.floorY() + program.storeyHeight()) {
+                throw new IllegalArgumentException(
+                        "wall override " + pos + " is outside the ground-floor wall rows");
+            }
+        }
 
         if (effectiveFloors < 1 || effectiveFloors > 3) {
             throw new IllegalArgumentException("effectiveFloors must be 1..3: " + effectiveFloors);
@@ -116,7 +148,7 @@ public record GroundFloorPlan(
             RoomPlan host = floor.roomById(reservation.hostRoomId()).orElseThrow(
                     () -> new IllegalArgumentException(
                             "stair host room not found: " + reservation.hostRoomId()));
-            RoomPlan stairRoom = floor.roomById("stair_room").orElseThrow(
+            RoomPlan stairRoom = stairRoomFor(floor, reservation).orElseThrow(
                     () -> new IllegalArgumentException(
                             "stair room is missing from the floor"));
             if (!reservation.cells().difference(stairRoom.cells()).isEmpty()) {
@@ -157,5 +189,28 @@ public record GroundFloorPlan(
                         "upper stair edge must open onto a ground structural cell");
             }
         }
+    }
+
+    /**
+     * The stair annex is derived from the real reservation, not a room name: the
+     * room that contains every reservation cell and is open to the host. CSG,
+     * platform and block stages use this instead of {@code "stair_room"}.
+     */
+    public Optional<RoomPlan> stairRoom() {
+        return stair.flatMap(reservation -> stairRoomFor(floor, reservation));
+    }
+
+    private static Optional<RoomPlan> stairRoomFor(
+            FloorPlan floor, StairReservation reservation) {
+        for (RoomPlan room : floor.rooms()) {
+            if (room.id().equals(reservation.hostRoomId())) {
+                continue;
+            }
+            if (reservation.cells().difference(room.cells()).isEmpty()
+                    && room.openRoomIds().contains(reservation.hostRoomId())) {
+                return Optional.of(room);
+            }
+        }
+        return Optional.empty();
     }
 }

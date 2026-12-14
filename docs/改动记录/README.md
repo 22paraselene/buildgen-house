@@ -6,9 +6,9 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，516,937B，SHA256 `cf3df931…`，`GENERATOR_VERSION 47`（2026-12-14 11:22 部署，待实机）；回滚 `.bak-v45-20261214-0943`（v46 的未提交源码已被本批吸收，旧 jar 未留存）。
-- 当前源码：t954 配置驱动房子/房间组件与屋顶；保留 t950–t952 的统一窗户、`TOP` 层表和 v46 组件替换契约，尚待实机验收。
-- Git：提交 `19a06e0`；直连推送多次 `Connection was reset`，本地领先 origin 1 个提交，待网络恢复后推送。
+- 当前部署：`mods/buildgen-1.0.0.jar`，605,041B，SHA256 `42608202…`，`GENERATOR_VERSION 48`（2026-12-14 14:24 部署，待实机）；回滚 `.bak-v47-20261214-1424`。
+- 当前源码：t955–t958 文件夹式风格包、内联房间尺寸/房间结构/2F 上房与支撑、可配置布局/角点、特殊房间模板（楼梯间）、四种门结构件；保留统一窗户、`TOP` 层表、`RoofCatalog`、动态山墙窗和非 NONE 替换契约。
+- Git：本地提交 t955、t956、t957/t958+F（HEAD）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
@@ -18,7 +18,10 @@
   - 配置：`BuildingConfig` typed 房间身份（`id`、`configRoomId`/`copyIndex`）、`RoofConfig`、`ComponentRule`/`CountSpec`；`ComponentRuleResolver` 按房子默认→房子楼层→房间规则→房间楼层解析。
   - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（按实际房间/楼层规则选位）+ `RoofPlan.GableWindow`（roof 的 `GableWindowRule` 动态高度）；五张层表外观不变。
   - 阁楼梯子：房子规则顶层 chance/count/`secondChance`，房间规则过滤候选；`AtticLadderComponent` → `AtticLadderPlanner.plan` → 统一 renderer。
-- 最近验证：18 个相关套件 162/162 通过（配置/规则解析/房间身份/窗户/梯子/烟囱/屋顶/房屋集成/审计/CSG/预览）；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视窗户与山墙窗；`build -x test` 通过。未跑全量测试。
+  - 门：`DoorVariantPlanner.planGround/planDoor` 按 building 权重选四个 `DoorProfile`，写 `DoorPlan` 主叶与第二叶；双门不合法回退单门。
+  - 特殊房间：`BuildingConfig.specialRooms` + `StylePack.specialRooms` → `SpecialRoomPlan` → `SpecialRoomHandler` → `GroundFloorPlanner` 提交，`GroundFloorPlan.wallOverrides` 进入 Shell 墙面覆盖。
+  - 配置/风格：`styles/<id>/` 文件夹包由 `StylePackRegistry` 注册，building 内联尺寸/结构/布局/支撑/特殊房间/门权重。
+- 最近验证：`plan`/`config`/`style` 333 用例通过，`csg`/`world`/`command`/`seed`/`geom`、`PlanPreviewTest` 均通过；规定脚本 4 种子 36 张并目视 iso/cutaway/屋顶；`build -x test` 通过。未跑全量测试。
 
 ## 未结事项
 
@@ -34,14 +37,14 @@
   - 批次 B：`RoomDimensionsConfig` 按 `SMALL`/`MEDIUM` 提供 width/depth 与可选 `minWidth`/`minDepth`；`RoomCount`/`OptionalRoom` 内联 `dimensions`/`roomStructure`；`RoomProgramPolicy` 只从 building 生成 `RoomSpec`；2F 自由房来自 `rooms.upperRequired`/`upperOptional`，不再查 `RoomCatalog`；`OverhangSupport.reach/braces` 改读 `rules.upperSupport`；`RoomStructureProfile` 的角柱/天花板/横梁/挂边/填板开关与材料槽接入 `HouseBlockPlanner`。
 - 影响面：配置加载、风格注册、房间程序、2F 上房、外挑支撑、角柱/天花板、构件材质来源、房屋集成/预览。
 - 状态：已完成（批次 A/B；待实机）
-- 结果：`ConfigLoaderTest`、`RoomProgramPolicyTest`、`BuildingBlueprintTest`、`HouseGeneratorTest`、`HouseBlockPlannerTest`、`UpperFloorPlannerTest`、`WindowComponentTest`、`StylePackTest`、`MaterialResolverTest` 通过；`build -x test` 通过；提交 `t955` 已在本地（未推送、未部署、未跑预览/全量）。后续批次 C/D/E/F 未做。
+- 结果：`ConfigLoaderTest`、`RoomProgramPolicyTest`、`BuildingBlueprintTest`、`HouseGeneratorTest`、`HouseBlockPlannerTest`、`UpperFloorPlannerTest`、`WindowComponentTest`、`StylePackTest`、`MaterialResolverTest` 通过；`build -x test` 通过；提交 `8d4a548`；后续 C/D/E/F 已在本批补齐。
 
 ## 2026-12-14 · t956 布局与角点配置
 
 - 要改什么：新增 `LayoutConfig`（`roomOrder.sequence/chance`、有序 `passes`、`candidateScan.mode/headChoices`、`entranceSkew.chance/relaxFromAttempt`、`cornerAlignment.extension/includeMiddle`、`finalAlign.maxPasses/step`、`weldGaps.maxPasses/step`），作为 `building.rules.layout` 严格解析；`GroundFloorPlanner` 通过 `LayoutConfig` 选择 needed room 顺序、可选 pass 开关、候选头部数量、Skew 概率/放宽 attempt、角点偏移扩展、finalAlign/weldGaps 参数；全部默认值复现 B1 行为，硬校验不变。
 - 影响面：building 配置、地面层布局、房屋集成。
 - 状态：已完成
-- 结果：`ConfigLoaderTest` 新增 layout typed/default 断言通过；`HouseGeneratorTest`、`HouseBlockPlannerTest`、`GroundFloorPlanTest`、`AuditTest` 通过；`build -x test` 通过；未跑全量/预览，未提交（待本批统一提交）。
+- 结果：`ConfigLoaderTest` 新增 layout typed/default 断言通过；`HouseGeneratorTest`、`HouseBlockPlannerTest`、`GroundFloorPlanTest`、`AuditTest` 通过；`build -x test` 通过；提交 `fcdaa61`。
 
 ## 2026-12-14 · t950 窗户改为统一构件（五种层表 + 天花板向下锚点）
 
@@ -82,6 +85,25 @@
 - 影响面：配置加载、房间程序、四类组件、屋顶/山墙、房屋集成、预览。
 - 状态：已完成（待实机）
 - 结果：18 个相关套件 162/162 通过（新增 `ComponentRuleResolverTest`、`WindowPolicyTest`，更新配置/蓝图/房间身份/组件/屋顶测试）；`PlanPreviewTest` 72 张、脚本 4 种子 36 张，目视窗户与山墙窗；`build -x test` 通过；已部署 516,937B SHA `cf3df931…`，回滚 `.bak-v45-20261214-0943`；全量测试未跑；待实机验收。
+
+## 2026-12-14 · t957 批次 D：特殊房间模板与楼梯间模板化
+
+- 要改什么：
+  - 配置层：`SpecialRoomTemplate` 增加固定 `storeys=[1]`、平面侧枚举（`join.side=BOTTOM` = 平面网格最后一行）与 typed 墙面 section；`BuildingConfig` 增加 `specialRooms`（规则 id → template/chance/count，chance 0..100、count 1..8）；`ConfigLoader` 严格解析，未知模板/跨包引用在 `loadBundle` 阶段拒绝；`styles/plains/special_rooms/` 增加 `stair_room_spiral.json`（3x5），`stair_room.json` 保持直梯 9x2；`pack.json` 与 `house*.json` 的 `specialRooms` 接线。
+  - 计划层：新增 `SpecialRoomPlan`/`SpecialRoomHandler`；`GroundFloorPlanner` 的硬编码 `stair_room` 迁移为模板驱动（按实际 `StairKind` 选模板变体，模板矩形必须通过 `StairReservation` 实际尺寸校验）；固定 1F、BOTTOM 拼接只开接触段、未拼接底边仍放墙、`joinable=false` 全边普通墙、`mergeIntoHost` 保持 LIVING annex 语义；多层失败沿用重试/降单层链。
+  - 墙面覆盖：`GroundFloorPlan.wallOverrides`（plan 阶段计算）→ `ShellBuilder` → `BuildingShell.wallSlots` → `HouseBlockPlanner.addWalls` 按槽写块；非 NONE section token 覆盖模板 `defaultSlot` 默认墙，NONE 保留。
+  - 下游读取：`GroundFloorPlan.stairRoom()` 由 reservation 推导；CSG 角柱、LowerPlatform、HouseBlockPlanner 楼梯包络改读实际 reservation/房间，不再按房间名。
+- 影响面：配置加载/风格包、地面层布局、外壳、1F/2F 楼梯、CSG/LowerPlatform、房屋集成；受影响套件 + `build -x test`。
+- 状态：已完成（D 批；待实机）
+- 结果：新增 `SpecialRoomPlanTest` 9/9；`plan`/`config`/`style` 合跑 333/333 通过（含 D/E 接线后的 `HouseBlockPlannerTest`）；`build -x test` 通过；已在 HEAD 批次提交。
+- 交错文件：E 批留下的 `DoorProfile`/`DoorVariantPlanner`/`styles/plains/doors/`/`pack.json doors`/`BuildingConfig.DoorRules`/`LoadedStylePack.doors`/`house*.json doors` 在工作树中，`compileJava` 已通过；D 未回退它们。
+
+## 2026-12-14 · t958 批次 E：四种门结构件
+
+- 要改什么：新增 `DoorProfile`（`entry_door_single`/`entry_door_double`/`room_door_single`/`room_door_double`，ENTRY/ROOM 用途与 1/2 叶校验）与 `DoorVariantPlanner`；building `doors.entry/room` 权重列表，默认 20/80、75/25；`styles/plains/doors/` 四份资源与 `pack.json` doors 列表；双门第二叶校验同墙同侧、门洞/角柱/保护区/楼梯井/外墙性质，失败回退合法单门；第二叶先于窗等开口预留；坐标/facing/hinge 经 Orientation 转换，种子确定。
+- 影响面：门图/门写块、上房门、窗户避让、配置加载、风格包。
+- 状态：已完成（待实机）
+- 结果：`DoorVariantPlannerTest` 13 项、`DoorPlannerTest`、`HouseBlockPlannerTest`、`HouseGeneratorTest`、配置/风格套件均通过；`plan`/`config`/`style` 333/333；`build -x test` 通过；已在 HEAD 批次提交。
 
 ## 最近收口（一行一条，细节查 Git 历史）
 

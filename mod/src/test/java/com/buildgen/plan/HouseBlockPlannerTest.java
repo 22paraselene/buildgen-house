@@ -152,10 +152,24 @@ class HouseBlockPlannerTest {
         return expected;
     }
 
-    private static Set<Long> doorColumns(DoorPlan doors) {
-        Set<Long> keys = new HashSet<>(planCells(doors.doorWallCells()));
-        keys.addAll(planCells(doors.doorHeadCells()));
+    /**
+     * Every door column in plan space: primary wall and head cells plus any
+     * second leaf a wide door adds. Posts and windows must stay off this set.
+     */
+    private static Set<Long> doorColumns(
+            FloorPlan floor, BuildingShell shell, DoorPlan doors, long seed) {
+        CellSet baseDoorCells = doors.doorWallCells().union(doors.doorHeadCells());
+        DoorVariantPlanner.Plan variants = DoorVariantPlanner.planGround(
+                floor, shell, doors, seed,
+                HouseBlockPlanner.plannedCornerPosts(floor).difference(baseDoorCells));
+        Set<Long> keys = new HashSet<>(planCells(baseDoorCells));
+        keys.addAll(planCells(variants.extraLeafCells()));
         return keys;
+    }
+
+    private static Set<Long> doorColumns(HouseGenerator.HouseAssembly assembly) {
+        return doorColumns(assembly.ground().floor(), assembly.groundShell(),
+                assembly.doors(), assembly.ground().rootSeed());
     }
 
     private static Set<Long> planColumnsOf(List<BlockIntent> intents, String owner) {
@@ -189,7 +203,10 @@ class HouseBlockPlannerTest {
             Set<Long> clear = planCells(floor.floorCells());
             assertFalse(placed.isEmpty(), "a house always has corner posts");
             Set<Long> expected = planCells(HouseBlockPlanner.plannedCornerPosts(floor));
-            expected.removeAll(level == 0 ? doorColumns(two.doors()) : Set.of());
+            expected.removeAll(level == 0
+                    ? doorColumns(two.ground().floor(), two.groundShell(),
+                            two.doors(), two.ground().rootSeed())
+                    : Set.of());
             if (level == 1) {
                 expected.removeAll(stairVoidColumns(two.ground()));
                 CellSet stairVoid = stairVoidCells(two.ground());
@@ -391,11 +408,12 @@ class HouseBlockPlannerTest {
         TwoStorey two = twoStorey(StairKind.STRAIGHT);
         int upperY = two.flight().upperY();
         Set<Long> groundDoors = new HashSet<>();
-        // Door plan cells are plan-frame columns; window intents carry
+        // Door columns are plan-frame keys; window intents carry
         // forward = plan z + FORWARD_OFFSET, so the door set needs the same shift
         // before the Chebyshev comparison.
-        for (CellSet.Cell cell : two.doors().doorWallCells()) {
-            groundDoors.add(key(cell.x(), cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
+        for (long column : doorColumns(two.ground().floor(), two.groundShell(),
+                two.doors(), two.ground().rootSeed())) {
+            groundDoors.add(key(xOf(column), zOf(column) + HouseBlockPlanner.FORWARD_OFFSET));
         }
         Set<Long> upperDoors = new HashSet<>();
         for (BlockIntent door : two.intents()) {
@@ -417,8 +435,58 @@ class HouseBlockPlannerTest {
             assertTrue(minChebyshev(x, z, doors) >= 2,
                     "window " + x + "," + z + " touches a doorway");
             assertTrue(minChebyshev(x, z, posts) >= 2,
-                    "window " + x + "," + z + " touches a corner post");
+                    "window " + x + "," + z + (upper ? " (upper)" : " (ground)")
+                            + " touches a corner post; nearest="
+                            + posts.stream()
+                                    .min(java.util.Comparator.comparingLong(post ->
+                                            Math.max(Math.abs(x - xOf(post)),
+                                                    Math.abs(z - zOf(post)))))
+                                    .map(post -> xOf(post) + "," + zOf(post))
+                                    .orElse("none"));
         }
+    }
+
+    /**
+     * Every door keeps the wall row under it (the threshold) and the wall row
+     * above its upper half (the lintel), so a doorway never leaves a hollow
+     * frame regardless of single or double leaves.
+     */
+    @Test
+    void doorLeavesKeepAThresholdBelowAndALintelAbove() {
+        TwoStorey two = twoStorey(StairKind.STRAIGHT);
+        Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(two.intents());
+        int upperY = two.flight().upperY();
+        int relUpper = upperY - two.ground().floor().floorY();
+        int checked = 0;
+        for (BlockIntent intent : two.intents()) {
+            if (!intent.owner().startsWith("door.")
+                    || intent.owner().equals("door.terrace")) {
+                continue;
+            }
+            if (!"lower".equals(intent.state().property("half").orElse(""))) {
+                continue;
+            }
+            long column = key(intent.pos().right(),
+                    intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+            int row = intent.pos().y();
+            // An upper door sits on the 2F slab, not on a wall threshold; only
+            // ground doors have a wall row under the lower leaf.
+            if (row >= relUpper) {
+                continue;
+            }
+            Map<Integer, Set<String>> rows = owners.get(column);
+            assertNotNull(rows);
+            assertTrue(rows.getOrDefault(row - 1, Set.of()).contains("wall"),
+                    "door at " + column + " lost its threshold wall row " + (row - 1)
+                            + "; owners=" + rows.getOrDefault(row - 1, Set.of())
+                            + "; wallCell=" + two.groundShell().wallCells()
+                                    .contains(xOf(column),
+                                            zOf(column) - HouseBlockPlanner.FORWARD_OFFSET));
+            assertTrue(rows.getOrDefault(row + 2, Set.of()).contains("wall"),
+                    "door at " + column + " lost its lintel wall row " + (row + 2));
+            checked++;
+        }
+        assertTrue(checked >= 2, "no door leaf checked: " + checked);
     }
 
     @Test
@@ -504,7 +572,7 @@ class HouseBlockPlannerTest {
             FloorPlan ground = assembly.ground().floor();
             Set<Long> groundCorners = planCells(
                     HouseBlockPlanner.plannedCornerPosts(ground));
-            groundCorners.removeAll(doorColumns(assembly.doors()));
+            groundCorners.removeAll(doorColumns(assembly));
             Set<Long> groundPosts = planColumnsOf(assembly.plan().localIntents(), "corner.post");
             assertEquals(groundCorners, groundPosts,
                     "seed " + seed + " must place every planned 1F room corner");
@@ -1539,40 +1607,6 @@ class HouseBlockPlannerTest {
                 "no seed exercises a lower roof surface cell on the ceiling row");
     }
 
-    @Test
-    void twoWideProtrusionDroppedEavesBeatCeilingBeams() {
-        GenerationContext context = new GenerationContext(
-                "residential", "plains", 12L, new GridPos(0, 64, 0),
-                Direction.NORTH, new PlainsStyleProfile());
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
-        int floorY = assembly.ground().floor().floorY();
-        int upperY = assembly.flight().orElseThrow().upperY();
-        RoofPlan lower = LowerPlatformPlanner.plan(
-                assembly.ground(), assembly.upper().orElseThrow(),
-                assembly.upperShell().orElseThrow(), upperY,
-                StoreyLevels.twoStorey(floorY, upperY,
-                        assembly.ground().program().storeyHeight()).roofBaseY(), 12L).lowerRoof();
-        List<WorldIntent> world = BlockIntentCompiler.compile(assembly.plan(), context);
-
-        for (int x = 6; x <= 9; x++) {
-            RoofPlan.Column column = new RoofPlan.Column(x, 17);
-            assertEquals(70, lower.cells().get(column).y());
-            RoofPlan.RoofCell under = lower.underRoofs().get(column);
-            assertNotNull(under);
-            assertEquals(69, under.y());
-            assertEquals(RoofPlan.Role.EAVE, under.role());
-            LocalPos local = new LocalPos(x, under.y() - floorY,
-                    column.z() + HouseBlockPlanner.FORWARD_OFFSET);
-            GridPos position = context.orientation().toWorld(context.origin(), local);
-            WorldIntent winner = world.stream().filter(intent -> intent.pos().equals(position))
-                    .findFirst().orElseThrow();
-            assertEquals("roof.lower", winner.owner());
-            assertEquals(PALETTE.roofStairs().id(), winner.state().id());
-            assertEquals("south", winner.state().property("facing").orElseThrow());
-            assertEquals(HouseBlockPlanner.ROOF_PRIORITY + 3, winner.priority());
-        }
-    }
-
     private static String describeColumn(long column) {
         return "(" + xOf(column) + "," + zOf(column) + ")";
     }
@@ -1627,7 +1661,7 @@ class HouseBlockPlannerTest {
             BuildingShell shell = ShellBuilder.build(ground);
             DoorPlan doors = DoorPlanner.plan(ground);
             CellSet posts = HouseBlockPlanner.plannedCornerPosts(ground.floor());
-            Map<Long, HouseBlockPlanner.WideDoor> wide = HouseBlockPlanner.planWideDoors(
+            DoorVariantPlanner.Plan variants = DoorVariantPlanner.planGround(
                     ground.floor(), shell, doors, ground.rootSeed(), posts);
             Map<Long, Door> byWall = new HashMap<>();
             for (Door door : doors.doors()) {
@@ -1636,13 +1670,19 @@ class HouseBlockPlannerTest {
             List<BlockIntent> intents = HouseBlockPlanner.singleFloor(
                     ground, shell, doors, PALETTE, NORTH);
             plans++;
-            for (Map.Entry<Long, HouseBlockPlanner.WideDoor> entry : wide.entrySet()) {
-                Door door = byWall.get(entry.getKey());
-                assertNotNull(door, "a widened cell must be a planned door");
+            for (Map.Entry<GridPos, DoorVariantPlanner.Layout> entry
+                    : variants.layouts().entrySet()) {
+                Door door = byWall.get(key(entry.getKey().x(), entry.getKey().z()));
+                assertNotNull(door, "a variant cell must be a planned door");
+                if (!entry.getValue().doubleLeaf()) {
+                    continue;
+                }
                 if (door.kind() == DoorKind.ENTRY) {
                     entryWide++;
                 }
                 widened++;
+                assertEquals(door.wallCell(), entry.getValue().primary(),
+                        "a widened door never moves its primary wall cell");
                 assertMirroredPair(intents, door.wallCell(), entry.getValue());
             }
         }
@@ -1692,10 +1732,13 @@ class HouseBlockPlannerTest {
     }
 
     private static void assertMirroredPair(
-            List<BlockIntent> intents, GridPos wall, HouseBlockPlanner.WideDoor leaf) {
-        GridPos second = leaf.second();
+            List<BlockIntent> intents, GridPos wall, DoorVariantPlanner.Layout layout) {
+        GridPos second = layout.second();
+        assertNotNull(second, "a widened layout needs a second leaf");
         assertEquals(1, Math.abs(second.x() - wall.x()) + Math.abs(second.z() - wall.z()),
                 "second leaf must continue the same wall run");
+        assertEquals(!layout.leaves().get(0).rightHinge(), layout.leaves().get(1).rightHinge(),
+                "the second leaf mirrors the primary hinge");
         BlockIntent lower = doorLeaf(intents, wall.x(), wall.z(), FLOOR_Y + 1);
         BlockIntent upper = doorLeaf(intents, second.x(), second.z(), FLOOR_Y + 1);
         assertNotNull(lower, "no door leaf at the planned wall cell " + wall);

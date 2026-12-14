@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.csg.CsgBuilding;
+import com.buildgen.config.BuildingConfig;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -65,6 +66,29 @@ public final class HouseBlockPlanner {
     }
 
     /**
+     * Door profiles come from the style pack and the two group weight lists from
+     * the building; the catalog validates both against each other before any
+     * door is planned, so a mismatched profile purpose fails at generation time.
+     */
+    private static DoorVariantPlanner.Catalog doorCatalog(
+            BuildingConfig config, StyleProfile style) {
+        BuildingConfig.DoorRules rules = config.doors();
+        return new DoorVariantPlanner.Catalog(
+                stylePack(style).doors(),
+                new DoorVariantPlanner.WeightTable(
+                        doorWeights(rules.entry()), doorWeights(rules.room())));
+    }
+
+    private static List<DoorVariantPlanner.Weight> doorWeights(
+            List<BuildingConfig.DoorEntry> entries) {
+        List<DoorVariantPlanner.Weight> weights = new ArrayList<>(entries.size());
+        for (BuildingConfig.DoorEntry entry : entries) {
+            weights.add(new DoorVariantPlanner.Weight(entry.profileId(), entry.weight()));
+        }
+        return List.copyOf(weights);
+    }
+
+    /**
      * B1 plan z=-3 is the outermost stoop row. Mapping it to forward=1 keeps the
      * whole house in front of the player, so no floor block lands at the
      * player's feet.
@@ -73,26 +97,9 @@ public final class HouseBlockPlanner {
     /** Deck depth in front of a terrace door; a shallower strip is a sill, not an exit. */
     static final int MIN_TERRACE_DEPTH = 2;
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
-    /**
-     * A widened door is two mirrored leaves in adjacent wall cells. The entry
-     * door is usually wide; interior doors only widen when the shared wall run
-     * leaves a full second cell.
-     */
-    private static final double ENTRY_WIDE_CHANCE = 0.8;
-    private static final double ROOM_WIDE_CHANCE = 0.25;
-    private static final double UPPER_WIDE_CHANCE = 0.25;
     /** Windows are core house geometry, so the component-less overloads still build them. */
     private static final List<ComponentSetting> DEFAULT_COMPONENTS =
             List.of(new ComponentSetting(WindowComponent.ID));
-
-    /**
-     * Second leaf of a widened door. {@code primaryRightHinge} says the original
-     * wall cell is the right-hand leaf as the door is viewed from the side it
-     * faces: the left leaf takes {@code hinge=left}, the right one
-     * {@code hinge=right}, so the two handles meet and the hinges stay outside.
-     */
-    record WideDoor(GridPos second, boolean primaryRightHinge) {
-    }
 
     private HouseBlockPlanner() {
     }
@@ -152,8 +159,9 @@ public final class HouseBlockPlanner {
         Set<Long> passageColumns = passageColumns(doors);
         CellSet posts = usableCornerPosts(ground.floor(),
                 doors.doorWallCells().union(doors.doorHeadCells()), config, styleProfile);
-        Map<Long, WideDoor> wide = planWideDoors(ground.floor(), shell, doors,
-                ground.rootSeed(), posts);
+        DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
+        DoorVariantPlanner.Plan doorVariants = DoorVariantPlanner.planGround(
+                ground.floor(), shell, doors, ground.rootSeed(), posts, doorCatalog);
         List<BlockIntent> out = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         addLayer(out, shell.floorCells(), floorY, palette.floor(), "floor.ground",
@@ -162,7 +170,8 @@ public final class HouseBlockPlanner {
         // written outside the walls. Road/path material will decide that surface
         // later, so the generator leaves the outer cell untouched.
 
-        addWalls(out, shell.wallCells(), floorY, roofY, palette.wall(), floorY, passageColumns);
+        addWalls(out, shell.wallCells(), floorY, roofY, palette, floorY, passageColumns,
+                shell.wallSlots());
         addPostColumns(out, posts, floorY, roofY, palette.cornerPost(), "corner.post", floorY);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
         RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
@@ -179,7 +188,7 @@ public final class HouseBlockPlanner {
                 Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
-        addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
+        addGroundDoors(out, doors, doorVariants, floorY, palette.door(), orientation);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
@@ -257,8 +266,10 @@ public final class HouseBlockPlanner {
 
         Set<Long> passageColumns = passageColumns(groundDoors);
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
-        Map<Long, WideDoor> groundWide = planWideDoors(ground.floor(), groundShell, groundDoors,
-                ground.rootSeed(), plannedCornerPosts(ground.floor()).difference(baseDoorCells));
+        DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
+        DoorVariantPlanner.Plan groundDoorVariants = DoorVariantPlanner.planGround(
+                ground.floor(), groundShell, groundDoors, ground.rootSeed(),
+                plannedCornerPosts(ground.floor()).difference(baseDoorCells), doorCatalog);
         LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
                 ground, upper, upperShell, upperY, roofY, ground.rootSeed());
         Set<Long> terraceDoorColumns = new HashSet<>();
@@ -271,7 +282,7 @@ public final class HouseBlockPlanner {
         // alone. Whether a 2F post has a ground column under it is a support
         // question handled separately, so nothing here moves a post to gain support.
         CellSet groundDoorCells = baseDoorCells
-                .union(wideDoorCells(groundWide));
+                .union(groundDoorVariants.extraLeafCells());
         // A small room that opens into the living room must keep its own corner
         // posts; the shell wall ownership already bites into the mother room, and
         // the ceiling frame uses the same rule. Do not drop them just because the
@@ -325,8 +336,8 @@ public final class HouseBlockPlanner {
                 .union(supportColumns), floorY, palette);
         addLayer(out, groundShell.floorCells(), floorY, palette.floor(), "floor.ground",
                 FLOOR_PRIORITY, floorY);
-        addWalls(out, groundShell.wallCells(), floorY, upperY, palette.wall(), floorY,
-                passageColumns);
+        addWalls(out, groundShell.wallCells(), floorY, upperY, palette, floorY,
+                passageColumns, groundShell.wallSlots());
         // The ground post must own the ceiling row too. The cap ring skips the
         // four corners; without this row the post stops one block below the
         // ceiling and the floor slab shows as the post top.
@@ -433,16 +444,17 @@ public final class HouseBlockPlanner {
         List<Map.Entry<RoofPlan.Column, Direction>> terraceDoors =
                 new ArrayList<>(platform.doors().entrySet());
         for (Map.Entry<RoofPlan.Column, Direction> door : terraceDoors) {
-            addDoorHalves(out, door.getKey().x(), door.getKey().z(),
+            addDoorLeaf(out, door.getKey().x(), door.getKey().z(),
                     orientation.toWorldDirection(door.getValue()), upperY, floorY,
                     palette.door(), "door.terrace", false);
         }
 
-        addWalls(out, upperShell.wallCells(), upperY, roofY, palette.wall(), floorY, Set.of());
+        addWalls(out, upperShell.wallCells(), upperY, roofY, palette, floorY, Set.of(),
+                java.util.Map.of());
         addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
                 upperY, roofY, palette.cornerPost(), floorY);
         addStairs(out, flight, palette, floorY, orientation);
-        RectInt stairEnvelope = ground.floor().roomById("stair_room")
+        RectInt stairEnvelope = ground.stairRoom()
                 .flatMap(RoomPlan::bounds).orElse(null);
         RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
                 upper.rooms().rooms(), upperSolid,
@@ -469,20 +481,19 @@ public final class HouseBlockPlanner {
         // Upper doors are chosen now so they can yield to a chimney; when no wall
         // remains, the doors win and the chimney placement is dropped whole.
         int beforeUpperDoors = out.size();
-        Set<Long> upperDoorWalls;
         try {
-            upperDoorWalls = addUpperDoors(out, upper, upperShell, flight, floorY,
+            addUpperDoors(out, upper, upperShell, flight, floorY,
                     palette.door(), orientation, ground.rootSeed(), terraceDoorColumns,
-                    componentRing);
+                    componentRing, doorCatalog);
         } catch (PlanValidationException noUpperDoor) {
             out.subList(beforeUpperDoors, out.size()).clear();
             out.removeIf(intent -> intent.owner().startsWith("component."));
             componentRing = new HashSet<>();
-            upperDoorWalls = addUpperDoors(out, upper, upperShell, flight, floorY,
+            addUpperDoors(out, upper, upperShell, flight, floorY,
                     palette.door(), orientation, ground.rootSeed(), terraceDoorColumns,
-                    componentRing);
+                    componentRing, doorCatalog);
         }
-        addGroundDoors(out, groundDoors, floorY, palette.door(), orientation, groundWide);
+        addGroundDoors(out, groundDoors, groundDoorVariants, floorY, palette.door(), orientation);
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
@@ -510,7 +521,9 @@ public final class HouseBlockPlanner {
 
     private static void addWalls(
             List<BlockIntent> out, CellSet wallCells, int baseY, int topExclusive,
-            BlockSpec wall, int floorY, Set<Long> passageColumns) {
+            MaterialPalette palette, int floorY, Set<Long> passageColumns,
+            Map<GridPos, com.buildgen.style.MaterialSlot> wallSlots) {
+        BlockSpec wall = palette.wall();
         for (CellSet.Cell cell : wallCells) {
             boolean passage = passageColumns.contains(key(cell.x(), cell.z()));
             for (int y = baseY; y < topExclusive; y++) {
@@ -520,7 +533,10 @@ public final class HouseBlockPlanner {
                 if (passage && (y == baseY + 1 || y == baseY + 2)) {
                     continue;
                 }
-                out.add(intent(cell.x(), y, cell.z(), wall, "wall", WALL_PRIORITY, floorY));
+                com.buildgen.style.MaterialSlot slot = wallSlots.get(
+                        new GridPos(cell.x(), y, cell.z()));
+                BlockSpec block = slot == null ? wall : palette.require(slot);
+                out.add(intent(cell.x(), y, cell.z(), block, "wall", WALL_PRIORITY, floorY));
             }
         }
     }
@@ -880,43 +896,27 @@ public final class HouseBlockPlanner {
                 || owner.startsWith("corner.post");
     }
 
+    /**
+     * Writes every ground door from the variant plan. The plan already fixed the
+     * profile, the second leaf column and the mirrored hinges; this writer only
+     * converts the door axis to a world facing and lays the leaves out.
+     */
     private static void addGroundDoors(
-            List<BlockIntent> out, DoorPlan doors, int floorY, BlockSpec doorBlock,
-            Orientation orientation, Map<Long, WideDoor> wide) {
+            List<BlockIntent> out, DoorPlan doors, DoorVariantPlanner.Plan variants,
+            int floorY, BlockSpec doorBlock, Orientation orientation) {
         for (Door door : doors.doors()) {
+            DoorVariantPlanner.Layout layout = variants.at(door.wallCell()).orElseThrow(
+                    () -> new PlanValidationException("block_plan",
+                            "no door variant planned at " + door.wallCell()));
             Direction facing = orientation.toWorldDirection(directionOf(door.axis()));
             String owner = "door." + door.kind().name().toLowerCase(Locale.ROOT);
-            GridPos wall = door.wallCell();
-            WideDoor leaf = wide.get(key(wall.x(), wall.z()));
-            if (leaf == null) {
-                addDoorHalves(out, wall.x(), wall.z(), facing, floorY, floorY, doorBlock, owner,
-                        false);
-            } else {
-                addDoorPair(out, wall, leaf, facing, floorY, floorY, doorBlock, owner);
+            for (DoorVariantPlanner.Leaf leaf : layout.leaves()) {
+                addDoorLeaf(out, leaf.cell().x(), leaf.cell().z(), facing, floorY, floorY,
+                        doorBlock, owner, leaf.rightHinge());
             }
         }
     }
 
-    /**
-     * A widened door is two leaves in adjacent cells with the same facing and
-     * opposite hinges; their handles meet on the middle seam and both hinges sit
-     * on the outside edges, so the pair opens symmetrically instead of both
-     * leaves swinging the same way.
-     */
-    private static void addDoorPair(
-            List<BlockIntent> out, GridPos wall, WideDoor leaf, Direction facing,
-            int wallY, int floorY, BlockSpec doorBlock, String owner) {
-        addDoorHalves(out, wall.x(), wall.z(), facing, wallY, floorY, doorBlock, owner,
-                leaf.primaryRightHinge());
-        addDoorHalves(out, leaf.second().x(), leaf.second().z(), facing, wallY, floorY,
-                doorBlock, owner, !leaf.primaryRightHinge());
-    }
-
-    /**
-     * Decides which doors widen. The seed is derived from the house seed, so a
-     * widened pair is reproducible; the decision is made before windows and
-     * posts so the extra leaf column is reserved like any other door column.
-     */
     /** Columns owned by any attached component plus one cell of clearance. */
     private static Set<Long> componentRing(List<BlockIntent> out) {
         Set<Long> ring = new HashSet<>();
@@ -935,131 +935,12 @@ public final class HouseBlockPlanner {
         return ring;
     }
 
-    static Map<Long, WideDoor> planWideDoors(
-            FloorPlan floor, BuildingShell shell, DoorPlan plan, long seed, CellSet posts) {
-        StableRandom random = new StableRandom(SeedResolver.derive(seed, "doors.wide"));
-        Set<Long> reserved = keys(plan.doorWallCells());
-        reserved.addAll(keys(plan.doorHeadCells()));
-        reserved.addAll(keys(plan.passageWallCells()));
-        reserved.addAll(keys(plan.passageHeadCells()));
-        Set<Long> postKeys = keys(posts);
-        Map<Long, WideDoor> wide = new HashMap<>();
-        for (Door door : plan.doors()) {
-            double chance = door.kind() == DoorKind.ENTRY
-                    ? ENTRY_WIDE_CHANCE
-                    : ROOM_WIDE_CHANCE;
-            if (random.nextDouble() >= chance) {
-                continue;
-            }
-            Direction facing = directionOf(door.axis());
-            GridPos wall = door.wallCell();
-            GridPos second = secondLeaf(
-                    door.kind(), floor, shell, wall, facing, door.roomA(), door.roomB(),
-                    postKeys, reserved);
-            if (second == null) {
-                continue;
-            }
-            // The viewer-left leaf takes hinge=left; the other leaf mirrors it
-            // so the two handles meet on the seam and the hinges sit outside.
-            boolean secondIsLeft = second.equals(leftCell(wall, facing));
-            wide.put(key(wall.x(), wall.z()), new WideDoor(second, secondIsLeft));
-            reserved.add(key(second.x(), second.z()));
-        }
-        return wide;
-    }
-
-    private static GridPos secondLeaf(
-            DoorKind kind, FloorPlan floor, BuildingShell shell, GridPos wall, Direction facing,
-            String roomA, String roomB, Set<Long> postKeys, Set<Long> reserved) {
-        for (GridPos candidate : new GridPos[] {
-                leftCell(wall, facing), rightCell(wall, facing)}) {
-            long candidateKey = key(candidate.x(), candidate.z());
-            GridPos beyond = new GridPos(
-                    2 * candidate.x() - wall.x(), candidate.y(),
-                    2 * candidate.z() - wall.z());
-            if (postKeys.contains(candidateKey) || reserved.contains(candidateKey)
-                    || reserved.contains(key(beyond.x(), beyond.z()))
-                    || postKeys.contains(key(beyond.x(), beyond.z()))) {
-                continue;
-            }
-            WallInfo info = shell.wallAt(candidate).orElse(null);
-            if (info == null || info.shaftAdjacent()) {
-                continue;
-            }
-            if (kind == DoorKind.ENTRY) {
-                if (!info.exterior() || info.entryDoorWall()) {
-                    continue;
-                }
-            } else {
-                if (info.exterior()
-                        || floor.protectedCells().contains(candidate.x(), candidate.z())) {
-                    continue;
-                }
-            }
-            if (!sameWallRun(floor, candidate, facing, kind, roomA, roomB)) {
-                continue;
-            }
-            return candidate;
-        }
-        return null;
-    }
-
-    /**
-     * A second leaf may only continue the same straight wall run: the two rooms
-     * must still sit on the same sides of the candidate cell. This rejects wall
-     * corners where the shared boundary turns, even when both cells touch the
-     * same room pair.
-     */
-    private static boolean sameWallRun(
-            FloorPlan floor, GridPos wall, Direction facing, DoorKind kind,
-            String roomA, String roomB) {
-        int dx = facing.getStepX();
-        int dz = facing.getStepZ();
-        if (kind == DoorKind.ENTRY) {
-            RoomPlan outsideRoom = floor.roomById(roomA).orElse(null);
-            return outsideRoom != null
-                    && outsideRoom.cells().contains(wall.x() - dx, wall.z() - dz)
-                    && !outsideRoom.cells().contains(wall.x() + dx, wall.z() + dz);
-        }
-        RoomPlan parent = floor.roomById(roomA).orElse(null);
-        RoomPlan child = floor.roomById(roomB).orElse(null);
-        return parent != null && child != null
-                && parent.cells().contains(wall.x() - dx, wall.z() - dz)
-                && child.cells().contains(wall.x() + dx, wall.z() + dz);
-    }
-
-    /**
-     * Cell on the leaf that takes {@code hinge=left}. In game the authored
-     * facing reads as the direction the door front points, so the left jamb is
-     * on the {@code (-dz, dx)} side; the 2026-12-12 in-game check showed the
-     * mirrored assignment from the placing-player reading, so this side is the
-     * one that matches vanilla's default double-door look.
-     */
-    private static GridPos leftCell(GridPos wall, Direction facing) {
-        return new GridPos(wall.x() - facing.getStepZ(), wall.y(),
-                wall.z() + facing.getStepX());
-    }
-
-    private static GridPos rightCell(GridPos wall, Direction facing) {
-        return new GridPos(wall.x() + facing.getStepZ(), wall.y(),
-                wall.z() - facing.getStepX());
-    }
-
-    private static CellSet wideDoorCells(Map<Long, WideDoor> wide) {
-        CellSet.Builder builder = CellSet.builder();
-        for (WideDoor leaf : wide.values()) {
-            GridPos second = leaf.second();
-            builder.add(new RectInt(second.x(), second.x() + 1, second.z(), second.z() + 1));
-        }
-        return builder.build();
-    }
-
     /**
      * The upper storey has no DoorPlan; it needs the stair exit door plus one
-     * door for every private room so the upper floor is reachable. Returns the
-     * wall cells it consumed so later components treat them as openings.
+     * door for every private room so the upper floor is reachable. Every second
+     * leaf is reserved before windows run, so a later opening cannot take it.
      */
-    private static Set<Long> addUpperDoors(
+    private static void addUpperDoors(
             List<BlockIntent> out,
             UpperFloorPlan upper,
             BuildingShell shell,
@@ -1069,10 +950,11 @@ public final class HouseBlockPlanner {
             Orientation orientation,
             long seed,
             Set<Long> reservedColumns,
-            Set<Long> blockedColumns) {
-        Set<Long> consumed = new HashSet<>();
-        StableRandom random = new StableRandom(SeedResolver.derive(seed, "doors.wide.upper"));
+            Set<Long> blockedColumns,
+            DoorVariantPlanner.Catalog doorCatalog) {
+        StableRandom random = new StableRandom(SeedResolver.derive(seed, "doors.variant.upper"));
         CellSet upperPosts = plannedCornerPosts(upper.rooms());
+        Set<Long> upperPostKeys = keys(upperPosts);
         // The stair is a sub-region of the ground living room and the upper
         // corridor starts on the first cell beyond the exit landing: that edge
         // is an open floor edge, so no stair door or wall block is placed here.
@@ -1099,6 +981,10 @@ public final class HouseBlockPlanner {
         }
         List<RoomPlan> rooms = new ArrayList<>(upper.rooms().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
+        // Component columns already written are openings the second leaf must
+        // not take; the primary sites were found with the same blocked set.
+        Set<Long> variantReserved = new HashSet<>(reserved);
+        variantReserved.addAll(blockedColumns);
         Map<String, UpperDoorLocation> locations = new HashMap<>();
         for (RoomPlan room : rooms) {
             // Only private rooms need a leaf on the upper floor: the corridor,
@@ -1131,65 +1017,18 @@ public final class HouseBlockPlanner {
             Direction facing = orientation.toWorldDirection(location.facing());
             String owner = "door." + room.id();
             GridPos wall = new GridPos(location.x(), upper.floorY(), location.z());
-            GridPos second = random.nextDouble() < UPPER_WIDE_CHANCE
-                    ? secondUpperLeaf(shell, owners, publicIds, location, room.id(), reserved,
-                            upperPosts, upper.floorY())
-                    : null;
-            if (second == null) {
-                addDoorHalves(out, wall.x(), wall.z(), facing, upper.floorY(), floorY,
-                        doorBlock, owner, false);
-                consumed.add(key(wall.x(), wall.z()));
-            } else {
-                boolean secondIsLeft = second.equals(leftCell(wall, location.facing()));
-                addDoorPair(out, wall, new WideDoor(second, secondIsLeft), facing,
-                        upper.floorY(), floorY, doorBlock, owner);
-                consumed.add(key(wall.x(), wall.z()));
-                consumed.add(key(second.x(), second.z()));
-                reserved.add(key(second.x(), second.z()));
+            DoorVariantPlanner.Layout layout = DoorVariantPlanner.planDoor(
+                    wall, location.facing(), DoorKind.ROOM, random.nextLong(), shell,
+                    (info, pos) -> !info.exterior() && !info.shaftAdjacent(),
+                    pos -> ownersAt(owners, pos.x(), pos.z()).contains(room.id()),
+                    pos -> ownersAt(owners, pos.x(), pos.z()).stream()
+                            .anyMatch(publicIds::contains),
+                    variantReserved, upperPostKeys, doorCatalog);
+            for (DoorVariantPlanner.Leaf leaf : layout.leaves()) {
+                addDoorLeaf(out, leaf.cell().x(), leaf.cell().z(), facing,
+                        upper.floorY(), floorY, doorBlock, owner, leaf.rightHinge());
             }
         }
-        return consumed;
-    }
-
-    /**
-     * A 2F room door may take the neighbouring wall cell when the corridor/room
-     * pair still occupies the same sides there. {@code facing} points at the
-     * public side, so the room sits behind it.
-     */
-    private static GridPos secondUpperLeaf(
-            BuildingShell shell, Map<Long, Set<String>> owners, Set<String> publicIds,
-            UpperDoorLocation location, String roomId, Set<Long> reserved, CellSet posts,
-            int wallY) {
-        Direction facing = location.facing();
-        GridPos wall = new GridPos(location.x(), wallY, location.z());
-        for (GridPos candidate : new GridPos[] {
-                leftCell(wall, facing), rightCell(wall, facing)}) {
-            if (reserved.contains(key(candidate.x(), candidate.z()))
-                    || posts.contains(candidate.x(), candidate.z())) {
-                continue;
-            }
-            WallInfo info = shell.wallAt(candidate).orElse(null);
-            if (info == null || info.exterior() || info.shaftAdjacent()) {
-                continue;
-            }
-            int dx = facing.getStepX();
-            int dz = facing.getStepZ();
-            Set<String> roomSide = ownersAt(
-                    owners, candidate.x() - dx, candidate.z() - dz);
-            Set<String> publicSide = ownersAt(
-                    owners, candidate.x() + dx, candidate.z() + dz);
-            if (!roomSide.contains(roomId)
-                    || publicSide.stream().noneMatch(publicIds::contains)) {
-                continue;
-            }
-            GridPos beyond = new GridPos(
-                    2 * candidate.x() - wall.x(), wallY, 2 * candidate.z() - wall.z());
-            if (reserved.contains(key(beyond.x(), beyond.z()))) {
-                continue;
-            }
-            return candidate;
-        }
-        return null;
     }
 
     private record UpperDoorLocation(int x, int z, Direction facing) {
@@ -1265,7 +1104,12 @@ public final class HouseBlockPlanner {
         return owners.getOrDefault(key(x, z), Set.of());
     }
 
-    private static void addDoorHalves(
+    /**
+     * Writes one 1x2 door leaf. The wall row at {@code wallY} stays a wall block
+     * (the threshold) and the rows above the two door halves stay wall (the
+     * lintel), so the frame is never hollow and the door keeps its sill.
+     */
+    private static void addDoorLeaf(
             List<BlockIntent> out,
             int x,
             int z,
@@ -1275,8 +1119,6 @@ public final class HouseBlockPlanner {
             BlockSpec doorBlock,
             String owner,
             boolean rightHinge) {
-        // The wall cell at wallY stays a wall block; the door fills the two open
-        // cells above it, so the frame is one lintel above and never hollow.
         out.add(intent(x, wallY + 1, z,
                 BlockSpec.door(doorBlock.id(), facing, false, rightHinge), owner,
                 OPENING_PRIORITY, floorY));

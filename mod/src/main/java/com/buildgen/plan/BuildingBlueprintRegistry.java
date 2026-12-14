@@ -1,7 +1,10 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ConfigException;
 import com.buildgen.config.ConfigLoader;
+import com.buildgen.style.StylePack;
+import com.buildgen.style.StylePackRegistry;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +30,17 @@ public final class BuildingBlueprintRegistry {
     private static final Map<String, BuildingBlueprint> BY_ID = blueprintsById();
     private static final BuildingBlueprint HOUSE = BY_ID.get(HOUSE_ID);
     private static final Map<String, String> CATEGORY_TO_BLUEPRINT = categories();
+
+    static {
+        // Special-room references resolve against the building's own style pack;
+        // loading never silently falls back to another package.
+        for (BuildingConfig config : CONFIGS) {
+            StylePack pack = StylePackRegistry.find(config.styleId())
+                    .orElseThrow(() -> new ConfigException("building '" + config.id()
+                            + "' references unknown style pack '" + config.styleId() + "'"));
+            ConfigLoader.validateSpecialRoomReferences(pack, config);
+        }
+    }
 
     private BuildingBlueprintRegistry() {
     }

@@ -1,4 +1,4 @@
-﻿{
+{
   "prototype": true,
   "biomes": [],
   "components": [
@@ -11,5 +11,11 @@
     "window_wall_3"
   ],
   "roomStructures": ["default"],
-  "specialRooms": ["stair_room"]
+  "specialRooms": ["stair_room", "stair_room_spiral"],
+  "doors": [
+    "entry_door_single",
+    "entry_door_double",
+    "room_door_single",
+    "room_door_double"
+  ]
 }

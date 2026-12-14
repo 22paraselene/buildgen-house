@@ -1,6 +1,7 @@
 package com.buildgen.config;
 
 import com.buildgen.plan.BuildingBlueprint;
+import com.buildgen.plan.DoorKind;
 import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomProgram;
 import com.buildgen.plan.RoomType;
@@ -29,11 +30,13 @@ public record BuildingConfig(
         List<RoomCount> requiredRooms,
         List<OptionalRoom> optionalRooms,
         Map<String, ComponentRule> components,
+        Map<String, SpecialRoomRule> specialRooms,
         RoomStructureRef roomStructure,
         Integer storeyHeight,
         BuildingRules rules,
         List<RoomCount> upperRequiredRooms,
-        List<OptionalRoom> upperOptionalRooms) {
+        List<OptionalRoom> upperOptionalRooms,
+        DoorRules doors) {
 
     public record FloorChoice(int floors, int weight) {
         public FloorChoice {
@@ -117,6 +120,86 @@ public record BuildingConfig(
         }
     }
 
+    /**
+     * One special-room entry: which style-pack template is used and how often.
+     * {@code chance} is a percent per house attempt; {@code count} is the number
+     * of copies the rule asks for. A stair handler can only carry one stair
+     * reservation per plan, so a stair rule is clamped to one copy at runtime.
+     */
+    public record SpecialRoomRule(String template, int chance, int count) {
+        public SpecialRoomRule {
+            if (template == null || template.isBlank()) {
+                throw new ConfigException("special room rule needs a template");
+            }
+            if (chance < 0 || chance > 100) {
+                throw new ConfigException("special room chance must be 0..100: " + chance);
+            }
+            if (count < 1 || count > 8) {
+                throw new ConfigException("special room count must be 1..8: " + count);
+            }
+        }
+    }
+
+    /**
+     * One door weight entry: the style-pack door profile and its share of its
+     * purpose group. The group is fixed by which list the entry belongs to; the
+     * profile's own ENTRY/ROOM purpose is cross-checked against the style pack.
+     */
+    public record DoorEntry(String profileId, int weight) {
+        public DoorEntry {
+            if (profileId == null || profileId.isBlank()) {
+                throw new ConfigException("door weight profile id must not be blank");
+            }
+            if (weight < 1 || weight > 100) {
+                throw new ConfigException("door weight must be 1..100: " + weight);
+            }
+        }
+    }
+
+    /**
+     * Entry and room door weight lists. Only enabled profiles are listed, so each
+     * group sums to 100; a zero-weight disabled entry does not exist.
+     */
+    public record DoorRules(List<DoorEntry> entry, List<DoorEntry> room) {
+        public static final DoorRules DEFAULT = new DoorRules(
+                List.of(new DoorEntry("entry_door_single", 20),
+                        new DoorEntry("entry_door_double", 80)),
+                List.of(new DoorEntry("room_door_single", 75),
+                        new DoorEntry("room_door_double", 25)));
+
+        public DoorRules {
+            entry = requireGroup(entry, "entry");
+            room = requireGroup(room, "room");
+        }
+
+        /** The weight list of one door purpose, already checked. */
+        public List<DoorEntry> forUse(DoorKind use) {
+            Objects.requireNonNull(use, "use");
+            return use == DoorKind.ENTRY ? entry : room;
+        }
+
+        private static List<DoorEntry> requireGroup(List<DoorEntry> weights, String group) {
+            Objects.requireNonNull(weights, "door weight group " + group);
+            if (weights.isEmpty()) {
+                throw new ConfigException("door weight group '" + group + "' must not be empty");
+            }
+            Set<String> profileIds = new java.util.LinkedHashSet<>();
+            int total = 0;
+            for (DoorEntry weight : weights) {
+                if (!profileIds.add(weight.profileId())) {
+                    throw new ConfigException("door weight group '" + group
+                            + "' lists profile '" + weight.profileId() + "' twice");
+                }
+                total += weight.weight();
+            }
+            if (total != 100) {
+                throw new ConfigException(
+                        "door weight group '" + group + "' must sum to 100: " + total);
+            }
+            return List.copyOf(weights);
+        }
+    }
+
     public BuildingConfig {
         requireId(id, "building config id");
         requireId(category, "category");
@@ -128,6 +211,8 @@ public record BuildingConfig(
         Objects.requireNonNull(requiredRooms, "requiredRooms");
         Objects.requireNonNull(optionalRooms, "optionalRooms");
         Objects.requireNonNull(components, "components");
+        Objects.requireNonNull(specialRooms, "specialRooms");
+        doors = doors == null ? DoorRules.DEFAULT : doors;
         if (!ComponentCatalog.supportsRoofKind(roof.kind())) {
             throw new ConfigException("unknown roof kind '" + roof.kind() + "'; supported: "
                     + ComponentCatalog.roofKinds());
@@ -137,6 +222,16 @@ public record BuildingConfig(
         requiredRooms = List.copyOf(requiredRooms);
         optionalRooms = List.copyOf(optionalRooms);
         components = componentRules(components);
+        Map<String, SpecialRoomRule> specialCopy = new LinkedHashMap<>();
+        for (Map.Entry<String, SpecialRoomRule> entry : specialRooms.entrySet()) {
+            String ruleId = entry.getKey();
+            if (ruleId == null || ruleId.isBlank()) {
+                throw new ConfigException("special room rule id must not be blank");
+            }
+            specialCopy.put(ruleId, Objects.requireNonNull(
+                    entry.getValue(), "special room rule " + ruleId));
+        }
+        specialRooms = Collections.unmodifiableMap(specialCopy);
         roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
         if (storeyHeight == null) {
             storeyHeight = RoomProgram.DEFAULT_STOREY_HEIGHT;

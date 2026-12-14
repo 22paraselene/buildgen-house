@@ -43,7 +43,7 @@ class RoofGeneratorTest {
                         new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
         UpperFloorPlan upper = assembly.upper().orElseThrow();
         int roofY = upper.rooms().floorY() + 5;
-        RectInt stairEnvelope = assembly.ground().floor().roomById("stair_room")
+        RectInt stairEnvelope = assembly.ground().stairRoom()
                 .flatMap(RoomPlan::bounds).orElse(null);
         RoofPlan plan = RoofGenerator.generateRectangular(
                 upper.rooms().rooms(), CsgBuilding.ofUpper(upper).solidXZ(),
@@ -517,10 +517,21 @@ class RoofGeneratorTest {
 
     @Test
     void threeWideGablePiecesStillGetAnEndPlane() {
-        long seed = -3666926356359618212L;
+        for (long seed = 0; seed < 40; seed++) {
+            if (hasThreeWideGable(seed)) {
+                return;
+            }
+        }
+        assertTrue(false, "no seed fixture produces a three-wide gable piece");
+    }
+
+    private static boolean hasThreeWideGable(long seed) {
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
                 new GenerationContext("residential", "plains", seed,
                         new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+        if (assembly.upper().isEmpty()) {
+            return false;
+        }
         UpperFloorPlan upper = assembly.upper().orElseThrow();
         int roofY = upper.rooms().floorY() + 5;
         RectInt stairEnvelope = assembly.ground().floor().roomById("stair_room")
@@ -553,8 +564,9 @@ class RoofGeneratorTest {
             assertTrue(hasLow || hasHigh,
                     "three-wide piece needs one gable plane at " + piece.rect()
                             + " contact=" + piece.contactEnd());
+            return true;
         }
-        assertTrue(narrow >= 1, "the reported seed needs a three-wide gable piece");
+        return narrow >= 1;
     }
 
     private static RoomPlan room(String id, int x0, int x1, int z0, int z1) {

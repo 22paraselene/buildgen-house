@@ -4,6 +4,8 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.StylePack;
+import com.buildgen.style.StylePackRegistry;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -32,7 +34,7 @@ import net.minecraft.core.Direction;
  */
 public final class HouseGenerator {
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 47;
+    public static final int GENERATOR_VERSION = 48;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -65,18 +67,34 @@ public final class HouseGenerator {
         BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
         com.buildgen.config.BuildingConfig config =
                 BuildingBlueprintRegistry.configFor(blueprint.id());
+        StylePack stylePack = resolveStylePack(context);
+        List<SpecialRoomPlan> specialRooms = SpecialRoomHandler.select(
+                seed, stylePack, config.specialRooms());
         List<ComponentSetting> components = componentSettings(config);
         RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
         List<RoomProgram> attempts = attempts(policy);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {
             try {
-                return assemble(context, attempt, policy.targetFloors(), components, config);
+                return assemble(context, attempt, policy.targetFloors(), components, config,
+                        specialRooms);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
         }
         throw lastFailure;
+    }
+
+    /** The style pack that owns this plan's templates; the command style if registered. */
+    private static StylePack resolveStylePack(GenerationContext context) {
+        Optional<StylePack> registered = StylePackRegistry.find(context.styleId());
+        if (registered.isPresent()) {
+            return registered.get();
+        }
+        if (context.style() instanceof StylePack pack) {
+            return pack;
+        }
+        return StylePackRegistry.defaultPack();
     }
 
     private static List<RoomProgram> attempts(RoomProgram policy) {
@@ -112,10 +130,12 @@ public final class HouseGenerator {
     private static HouseAssembly assemble(
             GenerationContext context, RoomProgram program, int requestedFloors,
             List<ComponentSetting> components,
-            com.buildgen.config.BuildingConfig config) {
+            com.buildgen.config.BuildingConfig config,
+            List<SpecialRoomPlan> specialRooms) {
         long seed = context.resolvedSeed();
         if (program.targetFloors() <= 1) {
-            return assembleWithKind(context, program, requestedFloors, null, components, config);
+            return assembleWithKind(context, program, requestedFloors, null, components, config,
+                    specialRooms);
         }
         // The seed-preferred kind may not fit the grown rooms or the upper plan.
         // Retrying the other kind keeps the storey count without touching the
@@ -125,7 +145,8 @@ public final class HouseGenerator {
         PlanValidationException lastFailure = null;
         for (StairKind kind : List.of(preferred, other)) {
             try {
-                return assembleWithKind(context, program, requestedFloors, kind, components, config);
+                return assembleWithKind(context, program, requestedFloors, kind, components,
+                        config, specialRooms);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -136,10 +157,11 @@ public final class HouseGenerator {
     private static HouseAssembly assembleWithKind(
             GenerationContext context, RoomProgram program, int requestedFloors,
             StairKind stairKind, List<ComponentSetting> components,
-            com.buildgen.config.BuildingConfig config) {
+            com.buildgen.config.BuildingConfig config,
+            List<SpecialRoomPlan> specialRooms) {
         long seed = context.resolvedSeed();
         GroundFloorPlan ground = GroundFloorPlanner.plan(
-                seed, program, SITE, stairKind, null, config.rules().layout());
+                seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms);
         int builtFloors = ground.effectiveFloors();
         BuildingShell groundShell = ShellBuilder.build(ground);
         DoorPlan groundDoors = DoorPlanner.plan(ground);

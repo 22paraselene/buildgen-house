@@ -5,6 +5,7 @@ import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.SpecialRoomTemplate;
+import com.buildgen.plan.DoorProfile;
 import java.util.Map;
 
 /**
@@ -52,5 +53,10 @@ public final class PlainsStyleProfile implements StylePack {
     @Override
     public Map<String, SpecialRoomTemplate> specialRooms() {
         return PACK.specialRooms();
+    }
+
+    @Override
+    public Map<String, DoorProfile> doors() {
+        return PACK.doors();
     }
 }

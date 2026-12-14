@@ -294,7 +294,8 @@ class HouseGeneratorTest {
         for (BlockIntent intent : plan.localIntents()) {
             // Ground windows sit at local y 2..4 (sill is surface+2, height at most
             // 3); an upper storey starts at local y = storey >= 5.
-            if (intent.owner().equals("component.windows") && intent.pos().y() < 5) {
+            if (intent.owner().equals("component.windows")
+                    && intent.state().id().equals("minecraft:glass_pane") && intent.pos().y() < 5) {
                 columns.add(new LocalPos(intent.pos().right(), 0, intent.pos().forward()));
             }
         }
@@ -351,7 +352,8 @@ class HouseGeneratorTest {
                 default -> {
                 }
             }
-            if (intent.owner().equals("component.windows")) {
+            if (intent.owner().equals("component.windows")
+                    && intent.state().id().equals("minecraft:glass_pane")) {
                 long column = ((long) world.x() << 32) ^ (world.z() & 0xFFFFFFFFL);
                 (ground ? groundWindowBottoms : upperWindowBottoms)
                         .merge(column, world.y(), Math::min);

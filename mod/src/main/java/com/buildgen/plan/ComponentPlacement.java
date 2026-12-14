@@ -7,7 +7,7 @@ import net.minecraft.core.Direction;
 
 /**
  * One code-selected site and the actual vertical bands available to its profile.
- * A gable placement works on a wall plane above the rooms and carries no room.
+ * The variant selects data, never permission to replace an existing structure.
  */
 public record ComponentPlacement(
         RoomPlan room,
@@ -19,16 +19,15 @@ public record ComponentPlacement(
         int width,
         List<StoreySpan> storeys,
         boolean confinedToRoom,
-        boolean fixedLadderColumn,
-        /** Whether the profile may replace lower roofs and support beams. */
-        boolean replaceStructuralShell,
-        /** Whether storey rows may replace gable-fill roof cells at the wall depth. */
-        boolean replaceRoofFill) {
+        String profileVariant) {
+
+    public static final String DEFAULT_PROFILE = "";
 
     public ComponentPlacement {
         Objects.requireNonNull(inward, "inward");
         Objects.requireNonNull(tangent, "tangent");
         Objects.requireNonNull(glyphNorth, "glyphNorth");
+        profileVariant = Objects.requireNonNull(profileVariant, "profileVariant");
         if (inward.getStepY() != 0 || tangent.getStepY() != 0 || glyphNorth.getStepY() != 0) {
             throw new IllegalArgumentException("component directions must be horizontal");
         }
@@ -46,26 +45,17 @@ public record ComponentPlacement(
 
     public ComponentPlacement(
             RoomPlan room, int x, int z, Direction inward, Direction glyphNorth, int width,
-            List<StoreySpan> storeys, boolean confinedToRoom, boolean fixedLadderColumn) {
+            List<StoreySpan> storeys, boolean confinedToRoom) {
         this(room, x, z, inward, inward.getCounterClockWise(), glyphNorth, width,
-                storeys, confinedToRoom, fixedLadderColumn, false, false);
+                storeys, confinedToRoom, DEFAULT_PROFILE);
     }
 
     public ComponentPlacement(
             RoomPlan room, int x, int z, Direction inward, Direction tangent,
             Direction glyphNorth, int width, List<StoreySpan> storeys,
-            boolean confinedToRoom, boolean fixedLadderColumn) {
+            boolean confinedToRoom) {
         this(room, x, z, inward, tangent, glyphNorth, width, storeys,
-                confinedToRoom, fixedLadderColumn, false, false);
-    }
-
-    public ComponentPlacement(
-            RoomPlan room, int x, int z, Direction inward, Direction tangent,
-            Direction glyphNorth, int width, List<StoreySpan> storeys,
-            boolean confinedToRoom, boolean fixedLadderColumn,
-            boolean replaceStructuralShell) {
-        this(room, x, z, inward, tangent, glyphNorth, width, storeys,
-                confinedToRoom, fixedLadderColumn, replaceStructuralShell, false);
+                confinedToRoom, DEFAULT_PROFILE);
     }
 
     /** Row zero is the back row, row one the anchor, row two the inward row. */

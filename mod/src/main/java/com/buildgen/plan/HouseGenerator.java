@@ -32,7 +32,7 @@ import net.minecraft.core.Direction;
  */
 public final class HouseGenerator {
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 45;
+    public static final int GENERATOR_VERSION = 47;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -63,14 +63,15 @@ public final class HouseGenerator {
         Objects.requireNonNull(context, "context");
         long seed = context.resolvedSeed();
         BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
-        List<ComponentSetting> components = componentSettings(
-                BuildingBlueprintRegistry.configFor(blueprint.id()));
+        com.buildgen.config.BuildingConfig config =
+                BuildingBlueprintRegistry.configFor(blueprint.id());
+        List<ComponentSetting> components = componentSettings(config);
         RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
         List<RoomProgram> attempts = attempts(policy);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {
             try {
-                return assemble(context, attempt, policy.targetFloors(), components);
+                return assemble(context, attempt, policy.targetFloors(), components, config);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -101,28 +102,20 @@ public final class HouseGenerator {
 
     private static List<ComponentSetting> componentSettings(
             com.buildgen.config.BuildingConfig config) {
-        var roomChances = config.roomComponentChances();
         List<ComponentSetting> settings = new ArrayList<>();
-        for (com.buildgen.config.BuildingConfig.ComponentConfig component
-                : config.components()) {
-            Map<String, String> parameters = new LinkedHashMap<>(component.parameters());
-            for (var entry : roomChances.entrySet()) {
-                Integer chance = entry.getValue().get(component.id());
-                if (chance != null) {
-                    parameters.put("room." + entry.getKey().name(), chance.toString());
-                }
-            }
-            settings.add(new ComponentSetting(component.id(), parameters));
+        for (String componentId : config.componentIds()) {
+            settings.add(new ComponentSetting(componentId));
         }
         return settings;
     }
 
     private static HouseAssembly assemble(
             GenerationContext context, RoomProgram program, int requestedFloors,
-            List<ComponentSetting> components) {
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config) {
         long seed = context.resolvedSeed();
         if (program.targetFloors() <= 1) {
-            return assembleWithKind(context, program, requestedFloors, null, components);
+            return assembleWithKind(context, program, requestedFloors, null, components, config);
         }
         // The seed-preferred kind may not fit the grown rooms or the upper plan.
         // Retrying the other kind keeps the storey count without touching the
@@ -132,7 +125,7 @@ public final class HouseGenerator {
         PlanValidationException lastFailure = null;
         for (StairKind kind : List.of(preferred, other)) {
             try {
-                return assembleWithKind(context, program, requestedFloors, kind, components);
+                return assembleWithKind(context, program, requestedFloors, kind, components, config);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -142,7 +135,8 @@ public final class HouseGenerator {
 
     private static HouseAssembly assembleWithKind(
             GenerationContext context, RoomProgram program, int requestedFloors,
-            StairKind stairKind, List<ComponentSetting> components) {
+            StairKind stairKind, List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config) {
         long seed = context.resolvedSeed();
         GroundFloorPlan ground = GroundFloorPlanner.plan(seed, program, SITE, stairKind);
         int builtFloors = ground.effectiveFloors();
@@ -162,10 +156,11 @@ public final class HouseGenerator {
             new MultiFloorPlan(ground, upper, flight);
             intents = HouseBlockPlanner.twoFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
-                    context.orientation(), components);
+                    context.orientation(), components, config);
         } else {
             intents = HouseBlockPlanner.singleFloor(
-                    ground, groundShell, groundDoors, palette, context.orientation(), components);
+                    ground, groundShell, groundDoors, palette, context.orientation(),
+                    components, config);
         }
 
         List<String> notes = new ArrayList<>();

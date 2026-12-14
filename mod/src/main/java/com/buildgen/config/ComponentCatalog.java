@@ -1,6 +1,7 @@
 package com.buildgen.config;
 
 import com.buildgen.plan.HouseComponents;
+import com.buildgen.plan.RoofCatalog;
 import java.util.Set;
 
 /**
@@ -12,9 +13,9 @@ import java.util.Set;
  * and attic-ladder components. Unknown ids are rejected at load time.</p>
  */
 public final class ComponentCatalog {
-    public static final String ROOF_DEFAULT = "default";
+    public static final String ROOF_DEFAULT = RoofCatalog.DEFAULT;
 
-    private static final Set<String> ROOF_KINDS = Set.of(ROOF_DEFAULT);
+    private static final Set<String> ROOF_KINDS = RoofCatalog.kinds();
     private static final Set<String> COMPONENT_IDS = HouseComponents.supportedIds();
 
     private ComponentCatalog() {

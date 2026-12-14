@@ -226,7 +226,9 @@ public final class GroundFloorPlanner {
                 true,
                 CellSet.of(root),
                 doorCell,
-                Set.of());
+                Set.of(),
+                livingRequest.configRoomId(),
+                livingRequest.copyIndex());
         CommitResult livingResult = RoomCommitter.tryCommit(
                 floor, living, entrance.anchor(), limits(livingRequest, program.size(), 0, 0));
         if (!livingResult.accepted()) {
@@ -497,7 +499,9 @@ public final class GroundFloorPlanner {
                     request.required(),
                     candidate.cells(),
                     empty(),
-                    Set.of());
+                    Set.of(),
+                    request.configRoomId(),
+                    request.copyIndex());
             CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits);
             if (!result.accepted()) {
                 continue;

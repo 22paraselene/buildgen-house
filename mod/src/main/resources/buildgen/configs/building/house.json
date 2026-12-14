@@ -3,80 +3,64 @@
   "category": "residential",
   "style": "plains",
   "content": "house_content",
-  "roof": "default",
-  "floors": [
-    {
-      "floors": 1,
-      "weight": 50
-    },
-    {
-      "floors": 2,
-      "weight": 40
-    },
-    {
-      "floors": 3,
-      "weight": 10
+  "roof": {
+    "kind": "default",
+    "gableWindows": {
+      "enabled": true,
+      "chance": 25,
+      "count": 1,
+      "widthPriority": [2, 1],
+      "maxTotal": 0,
+      "height": "AUTO"
     }
+  },
+  "floors": [
+    {"floors": 1, "weight": 50},
+    {"floors": 2, "weight": 40},
+    {"floors": 3, "weight": 10}
   ],
   "sizes": [
-    {
-      "size": "SMALL",
-      "weight": 55
-    },
-    {
-      "size": "MEDIUM",
-      "weight": 45
-    }
+    {"size": "SMALL", "weight": 55},
+    {"size": "MEDIUM", "weight": 45}
   ],
   "rooms": {
     "required": [
-      {
-        "type": "LIVING"
-      },
-      {
-        "type": "KITCHEN"
-      },
-      {
-        "type": "BATHROOM"
-      },
-      {
-        "type": "BEDROOM"
-      }
+      {"id": "living", "type": "LIVING"},
+      {"id": "kitchen", "type": "KITCHEN"},
+      {"id": "bathroom", "type": "BATHROOM"},
+      {"id": "bedroom", "type": "BEDROOM"}
     ],
     "optional": [
+      {"id": "storage", "type": "STORAGE", "chance": 100, "maxCount": 1},
+      {"id": "dining", "type": "DINING", "chance": 100, "maxCount": 1},
+      {"id": "study", "type": "STUDY", "chance": 100, "maxCount": 1},
       {
-        "type": "STORAGE",
-        "weight": 100,
-        "maxCount": 1
-      },
-      {
-        "type": "DINING",
-        "weight": 100,
-        "maxCount": 1
-      },
-      {
-        "type": "STUDY",
-        "weight": 100,
-        "maxCount": 1
-      },
-      {
+        "id": "bedroom_2",
         "type": "BEDROOM",
-        "weight": 100,
+        "chance": 100,
         "maxCount": 1,
-        "sizes": [
-          "MEDIUM"
-        ]
+        "sizes": ["MEDIUM"]
       }
     ]
   },
-  "components": [
-    {
-      "id": "windows",
-      "parameters": {}
+  "components": {
+    "windows": {
+      "enabled": true,
+      "chance": 75,
+      "count": 1,
+      "storeys": {
+        "1": {"chance": 75, "count": 1},
+        "2": {"chance": 75, "count": 1}
+      },
+      "widthPriority": [3, 2, 1],
+      "storeyLimit": 0,
+      "fallbackOne": true
     },
-    {
-      "id": "attic_ladder",
-      "parameters": {}
+    "attic_ladder": {
+      "enabled": true,
+      "chance": 100,
+      "count": {"min": 1, "max": 2},
+      "secondChance": 50
     }
-  ]
+  }
 }

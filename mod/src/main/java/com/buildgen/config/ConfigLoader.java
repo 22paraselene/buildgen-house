@@ -386,7 +386,7 @@ public final class ConfigLoader {
         String category = requiredString(root, "category", "building config '" + id + "'");
         String style = requiredString(root, "style", "building config '" + id + "'");
         String content = requiredString(root, "content", "building config '" + id + "'");
-        String roof = requiredString(root, "roof", "building config '" + id + "'");
+        RoofConfig roof = parseRoof(requiredObject(root, "roof", "building config '" + id + "'"));
 
         List<BuildingConfig.FloorChoice> floors = new ArrayList<>();
         for (JsonElement element : requiredArray(root, "floors", "building config '" + id + "'")) {
@@ -410,61 +410,177 @@ public final class ConfigLoader {
         List<BuildingConfig.RoomCount> required = new ArrayList<>();
         for (JsonElement element : requiredArray(rooms, "required", "rooms of '" + id + "'")) {
             JsonObject room = object(element, "required room");
-            strictKeys(room, Set.of("type", "count", "components"), "required room");
+            strictKeys(room, Set.of("id", "type", "count", "components"), "required room");
+            RoomType type = roomType(requiredString(room, "type", "required room"));
+            String roomId = room.has("id")
+                    ? requiredString(room, "id", "required room")
+                    : type.name().toLowerCase(java.util.Locale.ROOT);
             int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
             required.add(new BuildingConfig.RoomCount(
-                    roomType(requiredString(room, "type", "required room")), count,
-                    componentChances(room)));
+                    roomId, type, count, componentRules(room)));
         }
         List<BuildingConfig.OptionalRoom> optional = new ArrayList<>();
         if (rooms.has("optional")) {
             for (JsonElement element : requiredArray(rooms, "optional", "rooms of '" + id + "'")) {
                 JsonObject room = object(element, "optional room");
                 strictKeys(room, Set.of(
-                        "type", "weight", "maxCount", "sizes", "components"), "optional room");
+                        "id", "type", "chance", "maxCount", "sizes", "components"),
+                        "optional room");
+                RoomType type = roomType(requiredString(room, "type", "optional room"));
+                String roomId = room.has("id")
+                        ? requiredString(room, "id", "optional room")
+                        : type.name().toLowerCase(java.util.Locale.ROOT);
                 optional.add(new BuildingConfig.OptionalRoom(
-                        roomType(requiredString(room, "type", "optional room")),
-                        intValue(room.get("weight"), "optional room weight"),
+                        roomId, type,
+                        room.has("chance")
+                                ? intValue(room.get("chance"), "optional room chance") : 100,
                         room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
-                        sizeFilter(room), componentChances(room)));
+                        sizeFilter(room), componentRules(room)));
             }
         }
 
-        List<BuildingConfig.ComponentConfig> components = new ArrayList<>();
-        if (root.has("components")) {
-            for (JsonElement element : requiredArray(root, "components", "building config '" + id + "'")) {
-                JsonObject component = object(element, "component");
-                strictKeys(component, Set.of("id", "parameters"), "component");
-                Map<String, String> parameters = new LinkedHashMap<>();
-                if (component.has("parameters")) {
-                    for (Map.Entry<String, JsonElement> entry : requiredObject(
-                            component, "parameters", "component").entrySet()) {
-                        if (!entry.getValue().isJsonPrimitive()) {
-                            throw new ConfigException("component parameter '" + entry.getKey()
-                                    + "' must be a string");
-                        }
-                        parameters.put(entry.getKey(), entry.getValue().getAsString());
-                    }
-                }
-                components.add(new BuildingConfig.ComponentConfig(
-                        requiredString(component, "id", "component"), parameters));
-            }
-        }
+        Map<String, ComponentRule> components = componentRules(root);
 
         return new BuildingConfig(id, category, style, content, roof, floors, sizes,
                 required, optional, components);
     }
 
-    private static Map<String, Integer> componentChances(JsonObject room) {
-        Map<String, Integer> chances = new LinkedHashMap<>();
-        if (room.has("components")) {
-            for (Map.Entry<String, JsonElement> entry
-                    : requiredObject(room, "components", "room").entrySet()) {
-                chances.put(entry.getKey(),
-                        intValue(entry.getValue(), "component chance of " + entry.getKey()));
+    private static RoofConfig parseRoof(JsonObject roof) {
+        strictKeys(roof, Set.of("kind", "gableWindows"), "roof");
+        String kind = requiredString(roof, "kind", "roof");
+        GableWindowRule gable = GableWindowRule.disabled();
+        if (roof.has("gableWindows")) {
+            JsonObject object = requiredObject(roof, "gableWindows", "roof");
+            gable = parseGableWindows(object);
+        }
+        return new RoofConfig(kind, gable);
+    }
+
+    private static GableWindowRule parseGableWindows(JsonObject windows) {
+        strictKeys(windows, Set.of(
+                "enabled", "chance", "count", "widthPriority", "maxTotal", "height"),
+                "gableWindows");
+        boolean enabled = optionalBoolean(windows, "enabled", true);
+        int chance = windows.has("chance")
+                ? intValue(windows.get("chance"), "gable window chance") : 25;
+        CountSpec count = windows.has("count")
+                ? parseCount(windows.get("count"), "gable window count") : CountSpec.ONE;
+        List<Integer> widths = new ArrayList<>();
+        if (windows.has("widthPriority")) {
+            for (JsonElement element : requiredArray(windows, "widthPriority",
+                    "gableWindows")) {
+                widths.add(intValue(element, "gable window width"));
+            }
+        } else {
+            widths.addAll(List.of(2, 1));
+        }
+        int maxTotal = windows.has("maxTotal")
+                ? intValue(windows.get("maxTotal"), "gable window maxTotal") : 0;
+        if (windows.has("height")) {
+            String height = requiredString(windows, "height", "gableWindows");
+            if (!height.equals("AUTO")) {
+                throw new ConfigException(
+                        "gable window height must be AUTO (dynamic in this batch): " + height);
             }
         }
-        return chances;
+        return new GableWindowRule(enabled, chance, count, widths, maxTotal);
+    }
+
+    private static Map<String, ComponentRule> componentRules(JsonObject holder) {
+        Map<String, ComponentRule> rules = new LinkedHashMap<>();
+        if (!holder.has("components")) {
+            return rules;
+        }
+        for (Map.Entry<String, JsonElement> entry
+                : requiredObject(holder, "components", "components").entrySet()) {
+            String id = entry.getKey();
+            if (!ComponentCatalog.supportsComponent(id)) {
+                throw new ConfigException("unknown component '" + id
+                        + "'; supported: " + ComponentCatalog.componentIds());
+            }
+            rules.put(id, parseComponentRule(id, object(entry.getValue(),
+                    "component rule '" + id + "'"), false));
+        }
+        return rules;
+    }
+
+    private static ComponentRule parseComponentRule(
+            String id, JsonObject rule, boolean storeyRule) {
+        Set<String> allowed = new java.util.LinkedHashSet<>(
+                Set.of("enabled", "chance", "count", "storeys"));
+        if (!storeyRule) {
+            allowed.addAll(componentSpecificKeys(id));
+        }
+        strictKeys(rule, allowed, "component rule '" + id + "'");
+        Boolean enabled = rule.has("enabled")
+                ? optionalBoolean(rule, "enabled", true) : null;
+        Integer chance = rule.has("chance")
+                ? intValue(rule.get("chance"), "component chance") : null;
+        CountSpec count = rule.has("count")
+                ? parseCount(rule.get("count"), "component count") : null;
+        Map<Integer, ComponentRule> storeys = new LinkedHashMap<>();
+        if (rule.has("storeys")) {
+            if (storeyRule) {
+                throw new ConfigException("component storeys cannot nest");
+            }
+            for (Map.Entry<String, JsonElement> entry : requiredObject(
+                    rule, "storeys", "component rule '" + id + "'").entrySet()) {
+                int storey = parseIntKey(entry.getKey(), "component storey");
+                storeys.put(storey, parseComponentRule(id,
+                        object(entry.getValue(), "storey rule"), true));
+            }
+        }
+        List<Integer> widthPriority = null;
+        Integer storeyLimit = null;
+        Boolean fallbackOne = null;
+        Integer secondChance = null;
+        if (!storeyRule) {
+            if (rule.has("widthPriority")) {
+                widthPriority = new ArrayList<>();
+                for (JsonElement element : requiredArray(rule, "widthPriority",
+                        "component rule '" + id + "'")) {
+                    widthPriority.add(intValue(element, "widthPriority value"));
+                }
+            }
+            if (rule.has("storeyLimit")) {
+                storeyLimit = intValue(rule.get("storeyLimit"), "storeyLimit");
+            }
+            if (rule.has("fallbackOne")) {
+                fallbackOne = optionalBoolean(rule, "fallbackOne", false);
+            }
+            if (rule.has("secondChance")) {
+                secondChance = intValue(rule.get("secondChance"), "secondChance");
+            }
+        }
+        return new ComponentRule(enabled, chance, count, storeys,
+                widthPriority, storeyLimit, fallbackOne, secondChance);
+    }
+
+    private static Set<String> componentSpecificKeys(String id) {
+        return switch (id) {
+            case "windows" -> Set.of("widthPriority", "storeyLimit", "fallbackOne");
+            case "attic_ladder" -> Set.of("secondChance");
+            default -> Set.of();
+        };
+    }
+
+    private static CountSpec parseCount(JsonElement element, String what) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
+            return CountSpec.of(intValue(element, what));
+        }
+        JsonObject object = object(element, what);
+        strictKeys(object, Set.of("min", "max"), what);
+        int min = intValue(object.get("min"), what + " min");
+        int max = intValue(object.get("max"), what + " max");
+        return CountSpec.between(min, max);
+    }
+
+    private static int parseIntKey(String key, String what) {
+        try {
+            return Integer.parseInt(key);
+        } catch (NumberFormatException failure) {
+            throw new ConfigException(what + " must be an integer: " + key);
+        }
     }
 
     private static Set<HouseSize> sizeFilter(JsonObject room) {

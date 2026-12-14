@@ -47,7 +47,7 @@ public final class HouseBlockPlanner {
     static final int STAIR_TREAD_PRIORITY = 30;
     static final int OPENING_PRIORITY = 40;
     static final int ROOF_PRIORITY = 50;
-    /** Attached components own their cells above roofs; a blocked cell is skipped first. */
+    /** Base component priority; profile replacement raises it above the incumbent. */
     static final int COMPONENT_PRIORITY = 60;
 
     /**
@@ -99,6 +99,18 @@ public final class HouseBlockPlanner {
             MaterialPalette palette,
             Orientation orientation,
             List<ComponentSetting> components) {
+        return singleFloor(ground, shell, doors, palette, orientation, components,
+                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
+    }
+
+    static List<BlockIntent> singleFloor(
+            GroundFloorPlan ground,
+            BuildingShell shell,
+            DoorPlan doors,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(shell, "shell");
@@ -125,9 +137,10 @@ public final class HouseBlockPlanner {
         addWalls(out, shell.wallCells(), floorY, roofY, palette.wall(), floorY, passageColumns);
         addPostColumns(out, posts, floorY, roofY, palette.cornerPost(), "corner.post", floorY);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        RoofPlan topRoof = RoofGenerator.generateRectangular(
+        RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
-                ground.rootSeed(), null, shell.wallCells());
+                ground.rootSeed(), null, shell.wallCells(),
+                config.roof().gableWindows()));
         addRoofPlan(out, topRoof, palette, orientation, "roof", floorY);
         addRoomCeilings(out, ground.floor().rooms(), CellSet.of(), roofY, floorY,
                 palette, orientation);
@@ -135,14 +148,14 @@ public final class HouseBlockPlanner {
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces);
+                Optional.empty(), topRoof, roofSurfaces, config);
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces);
+                Optional.empty(), topRoof, roofSurfaces, config);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -171,6 +184,22 @@ public final class HouseBlockPlanner {
             MaterialPalette palette,
             Orientation orientation,
             List<ComponentSetting> components) {
+        return twoFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
+                palette, orientation, components,
+                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
+    }
+
+    static List<BlockIntent> twoFloors(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan groundDoors,
+            UpperFloorPlan upper,
+            BuildingShell upperShell,
+            StairFlight flight,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
@@ -380,11 +409,11 @@ public final class HouseBlockPlanner {
         addStairs(out, flight, palette, floorY, orientation);
         RectInt stairEnvelope = ground.floor().roomById("stair_room")
                 .flatMap(RoomPlan::bounds).orElse(null);
-        RoofPlan upperPlan = RoofGenerator.generateRectangular(
+        RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
                 upper.rooms().rooms(), upperSolid,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
-                upperShell.wallCells());
+                upperShell.wallCells(), config.roof().gableWindows()));
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
         // The upper storey uses the ground floor's ceiling cap instead of an
         // attic slab: same beams/trim/fill, at the row where the roof starts.
@@ -395,7 +424,8 @@ public final class HouseBlockPlanner {
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan, roofSurfaces);
+                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
+                roofSurfaces, config);
         // Chimney before the ground openings; upper doors/terrace doors already
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
@@ -421,7 +451,8 @@ public final class HouseBlockPlanner {
         ComponentContext afterContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan, roofSurfaces);
+                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
+                roofSurfaces, config);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);

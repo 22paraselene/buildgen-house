@@ -7,33 +7,28 @@ import com.buildgen.plan.RoomType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * Structure configuration of one building function: how many storeys and which
- * size it rolls, which rooms it requires or may add, which roof implementation
- * it names and which components it attaches. It never names a block: the
- * {@code styleId} points at a material config and the {@code contentId} points
- * at a content config.
- *
- * <p>The runtime {@link BuildingBlueprint} is derived from here, so the data can
- * move to a datapack without the planner noticing.</p>
+ * Structure configuration of one building function: storey/size weights, room
+ * entries with stable ids and typed component rules, the roof implementation
+ * and the gable-window policy. It never names a block: the {@code styleId}
+ * points at a material config and the {@code contentId} at a content config.
  */
 public record BuildingConfig(
         String id,
         String category,
         String styleId,
         String contentId,
-        String roofKind,
+        RoofConfig roof,
         List<FloorChoice> floors,
         List<SizeChoice> sizes,
         List<RoomCount> requiredRooms,
         List<OptionalRoom> optionalRooms,
-        List<ComponentConfig> components) {
+        Map<String, ComponentRule> components) {
 
     public record FloorChoice(int floors, int weight) {
         public FloorChoice {
@@ -55,51 +50,51 @@ public record BuildingConfig(
         }
     }
 
-    public record RoomCount(RoomType type, int count, Map<String, Integer> components) {
+    /** One required-room entry; {@code id} is the stable config room identity. */
+    public record RoomCount(
+            String id,
+            RoomType type,
+            int count,
+            Map<String, ComponentRule> components) {
         public RoomCount {
+            requireRoomId(id);
             Objects.requireNonNull(type, "type");
-            Objects.requireNonNull(components, "components");
             if (count < 1 || count > 8) {
                 throw new ConfigException("room count must be 1..8: " + count);
             }
-            components = componentChances(components);
+            components = componentRules(components);
         }
 
-        public RoomCount(RoomType type, int count) {
-            this(type, count, Map.of());
+        public RoomCount(String id, RoomType type, int count) {
+            this(id, type, count, Map.of());
         }
     }
 
+    /** One optional-room entry; {@code chance} is the percent chance per copy. */
     public record OptionalRoom(
-            RoomType type, int weight, int maxCount, Set<HouseSize> sizes,
-            Map<String, Integer> components) {
+            String id,
+            RoomType type,
+            int chance,
+            int maxCount,
+            Set<HouseSize> sizes,
+            Map<String, ComponentRule> components) {
         public OptionalRoom {
+            requireRoomId(id);
             Objects.requireNonNull(type, "type");
-            Objects.requireNonNull(sizes, "sizes");
-            Objects.requireNonNull(components, "components");
-            if (weight <= 0 || weight > 100) {
-                throw new ConfigException("optional room weight must be 1..100: " + weight);
+            if (chance <= 0 || chance > 100) {
+                throw new ConfigException("optional room chance must be 1..100: " + chance);
             }
             if (maxCount < 1) {
                 throw new ConfigException("optional room maxCount must be >= 1: " + maxCount);
             }
+            Objects.requireNonNull(sizes, "sizes");
             sizes = Set.copyOf(sizes);
-            components = componentChances(components);
+            components = componentRules(components);
         }
 
-        public OptionalRoom(RoomType type, int weight, int maxCount, Set<HouseSize> sizes) {
-            this(type, weight, maxCount, sizes, Map.of());
-        }
-    }
-
-    public record ComponentConfig(String id, Map<String, String> parameters) {
-        public ComponentConfig {
-            Objects.requireNonNull(id, "id");
-            Objects.requireNonNull(parameters, "parameters");
-            if (id.isBlank()) {
-                throw new ConfigException("component id must not be blank");
-            }
-            parameters = Collections.unmodifiableMap(new LinkedHashMap<>(parameters));
+        public OptionalRoom(String id, RoomType type, int chance, int maxCount,
+                Set<HouseSize> sizes) {
+            this(id, type, chance, maxCount, sizes, Map.of());
         }
     }
 
@@ -108,21 +103,21 @@ public record BuildingConfig(
         requireId(category, "category");
         requireId(styleId, "style reference");
         requireId(contentId, "content reference");
-        requireId(roofKind, "roof kind");
+        Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(floors, "floors");
         Objects.requireNonNull(sizes, "sizes");
         Objects.requireNonNull(requiredRooms, "requiredRooms");
         Objects.requireNonNull(optionalRooms, "optionalRooms");
         Objects.requireNonNull(components, "components");
-        if (!ComponentCatalog.supportsRoofKind(roofKind)) {
-            throw new ConfigException("unknown roof kind '" + roofKind + "'; supported: "
+        if (!ComponentCatalog.supportsRoofKind(roof.kind())) {
+            throw new ConfigException("unknown roof kind '" + roof.kind() + "'; supported: "
                     + ComponentCatalog.roofKinds());
         }
         floors = List.copyOf(floors);
         sizes = List.copyOf(sizes);
         requiredRooms = List.copyOf(requiredRooms);
         optionalRooms = List.copyOf(optionalRooms);
-        components = List.copyOf(components);
+        components = componentRules(components);
         if (floors.isEmpty() || sizes.isEmpty()) {
             throw new ConfigException("building config '" + id + "' needs floor and size choices");
         }
@@ -140,70 +135,58 @@ public record BuildingConfig(
             throw new ConfigException(
                     "building config '" + id + "' needs a LIVING room to anchor the entrance");
         }
-        for (ComponentConfig component : components) {
-            if (!ComponentCatalog.supportsComponent(component.id())) {
-                throw new ConfigException("unknown component '" + component.id()
-                        + "'; supported: " + ComponentCatalog.componentIds());
-            }
-        }
-    }
-
-    /**
-     * Room-level component chances (component id to percent). They bind a
-     * component to room types through the building config, so another style or
-     * building can simply omit them instead of inheriting a hardcoded chimney.
-     */
-    static Map<String, Integer> componentChances(Map<String, Integer> components) {
-        Map<String, Integer> copy = new LinkedHashMap<>();
-        for (Map.Entry<String, Integer> entry : components.entrySet()) {
-            String id = entry.getKey();
-            Integer chance = entry.getValue();
-            if (id == null || id.isBlank()) {
-                throw new ConfigException("room component id must not be blank");
-            }
-            if (!ComponentCatalog.supportsComponent(id)) {
-                throw new ConfigException("unknown room component '" + id
-                        + "'; supported: " + ComponentCatalog.componentIds());
-            }
-            if (chance == null || chance <= 0 || chance > 100) {
-                throw new ConfigException(
-                        "room component chance must be 1..100: " + id + "=" + chance);
-            }
-            copy.put(id, chance);
-        }
-        return Collections.unmodifiableMap(copy);
-    }
-
-    /** Component chances per room type over all room rules of this building. */
-    public Map<RoomType, Map<String, Integer>> roomComponentChances() {
-        Map<RoomType, Map<String, Integer>> merged = new java.util.EnumMap<>(RoomType.class);
+        Set<String> roomIds = new java.util.LinkedHashSet<>();
         for (RoomCount room : requiredRooms) {
-            mergeChances(merged, room.type(), room.components());
+            if (!roomIds.add(room.id())) {
+                throw new ConfigException("duplicate room id '" + room.id() + "'");
+            }
         }
         for (OptionalRoom room : optionalRooms) {
-            mergeChances(merged, room.type(), room.components());
+            if (!roomIds.add(room.id())) {
+                throw new ConfigException("duplicate room id '" + room.id() + "'");
+            }
         }
-        return Collections.unmodifiableMap(merged);
-    }
-
-    private static void mergeChances(
-            Map<RoomType, Map<String, Integer>> merged,
-            RoomType type,
-            Map<String, Integer> chances) {
-        if (chances.isEmpty()) {
-            return;
+        for (String componentId : components.keySet()) {
+            requireKnownComponent(componentId, "building");
         }
-        Map<String, Integer> existing = merged.computeIfAbsent(
-                type, ignored -> new LinkedHashMap<>());
-        for (Map.Entry<String, Integer> entry : chances.entrySet()) {
-            existing.merge(entry.getKey(), entry.getValue(), Math::max);
+        for (RoomCount room : requiredRooms) {
+            validateRoomComponents(room.id(), room.components());
+        }
+        for (OptionalRoom room : optionalRooms) {
+            validateRoomComponents(room.id(), room.components());
         }
     }
 
-    private static void requireId(String value, String what) {
-        if (value == null || value.isBlank()) {
-            throw new ConfigException(what + " must not be blank");
+    /** The legacy scalar accessor kept for command diagnostics and tests. */
+    public String roofKind() {
+        return roof.kind();
+    }
+
+    /** Every component id that can be activated by this building. */
+    public Set<String> componentIds() {
+        Set<String> ids = new java.util.LinkedHashSet<>(components.keySet());
+        for (RoomCount room : requiredRooms) {
+            ids.addAll(room.components().keySet());
         }
+        for (OptionalRoom room : optionalRooms) {
+            ids.addAll(room.components().keySet());
+        }
+        return Collections.unmodifiableSet(ids);
+    }
+
+    /** Room-level rule by stable config room id, or null for a runtime-only room. */
+    public Map<String, ComponentRule> roomRules(String configRoomId) {
+        for (RoomCount room : requiredRooms) {
+            if (room.id().equals(configRoomId)) {
+                return room.components();
+            }
+        }
+        for (OptionalRoom room : optionalRooms) {
+            if (room.id().equals(configRoomId)) {
+                return room.components();
+            }
+        }
+        return null;
     }
 
     /** Projects the structure config onto the runtime blueprint record. */
@@ -216,16 +199,18 @@ public record BuildingConfig(
         for (SizeChoice choice : sizes) {
             sizeWeights.add(new BuildingBlueprint.SizeWeight(choice.size(), choice.weight()));
         }
-        List<RoomType> required = new ArrayList<>();
+        List<BuildingBlueprint.RequiredRoomRule> required = new ArrayList<>();
         for (RoomCount room : requiredRooms) {
             for (int copy = 0; copy < room.count(); copy++) {
-                required.add(room.type());
+                required.add(new BuildingBlueprint.RequiredRoomRule(
+                        room.id(), copy, room.type(), room.components()));
             }
         }
         List<BuildingBlueprint.OptionalRoomRule> optional = new ArrayList<>();
         for (OptionalRoom room : optionalRooms) {
             optional.add(new BuildingBlueprint.OptionalRoomRule(
-                    room.type(), room.weight(), room.maxCount(), room.sizes()));
+                    room.id(), room.type(), room.chance(), room.maxCount(), room.sizes(),
+                    room.components()));
         }
         return new BuildingBlueprint(
                 id,
@@ -233,6 +218,48 @@ public record BuildingConfig(
                 floorWeights,
                 sizeWeights,
                 required,
-                optional);
+                optional,
+                components,
+                roof);
+    }
+
+    private static void validateRoomComponents(
+            String roomId, Map<String, ComponentRule> rules) {
+        for (String componentId : rules.keySet()) {
+            requireKnownComponent(componentId, "room '" + roomId + "'");
+        }
+    }
+
+    private static void requireKnownComponent(String id, String what) {
+        if (!ComponentCatalog.supportsComponent(id)) {
+            throw new ConfigException("unknown component '" + id + "' in " + what
+                    + "; supported: " + ComponentCatalog.componentIds());
+        }
+    }
+
+    private static Map<String, ComponentRule> componentRules(
+            Map<String, ComponentRule> components) {
+        Objects.requireNonNull(components, "components");
+        Map<String, ComponentRule> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, ComponentRule> entry : components.entrySet()) {
+            String id = entry.getKey();
+            if (id == null || id.isBlank()) {
+                throw new ConfigException("component id must not be blank");
+            }
+            copy.put(id, Objects.requireNonNull(entry.getValue(), "component rule " + id));
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+
+    private static void requireRoomId(String value) {
+        if (value == null || value.isBlank()) {
+            throw new ConfigException("room id must not be blank");
+        }
+    }
+
+    private static void requireId(String value, String what) {
+        if (value == null || value.isBlank()) {
+            throw new ConfigException(what + " must not be blank");
+        }
     }
 }

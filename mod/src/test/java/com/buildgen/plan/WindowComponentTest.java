@@ -35,19 +35,20 @@ class WindowComponentTest {
             }
             int floorY = assembly.ground().floor().floorY();
             for (RoofPlan.GableWindow window : roof.windows()) {
+                assertTrue(window.height() >= 3,
+                        "the gable component needs its two placeholder rows");
                 for (RoofPlan.Column column : window.cells()) {
-                    for (int y = window.fromY(); y < window.fromY() + window.height(); y++) {
-                        LocalPos expected = new LocalPos(column.x(), y - floorY,
-                                column.z() + HouseBlockPlanner.FORWARD_OFFSET);
-                        List<BlockIntent> at = assembly.plan().localIntents().stream()
-                                .filter(intent -> intent.pos().equals(expected)).toList();
-                        assertFalse(at.isEmpty(),
-                                "no block at gable window cell " + column + "@" + y);
-                        assertTrue(at.stream().anyMatch(intent ->
-                                        intent.owner().startsWith("component.windows")
-                                                && intent.state().id().equals("minecraft:glass_pane")),
-                                "gable window cell is not a component pane: " + at);
-                    }
+                    int y = window.fromY();
+                    LocalPos expected = new LocalPos(column.x(), y - floorY,
+                            column.z() + HouseBlockPlanner.FORWARD_OFFSET);
+                    List<BlockIntent> at = assembly.plan().localIntents().stream()
+                            .filter(intent -> intent.pos().equals(expected)).toList();
+                    assertFalse(at.isEmpty(),
+                            "no block at gable window cell " + column + "@" + y);
+                    assertTrue(at.stream().anyMatch(intent ->
+                                    intent.owner().startsWith("component.windows")
+                                            && intent.state().id().equals("minecraft:glass_pane")),
+                            "gable window cell is not a component pane: " + at);
                 }
                 gables++;
             }
@@ -70,13 +71,18 @@ class WindowComponentTest {
                     upper.rooms().rooms(), upperSolid,
                     upper.stairShaftOpeningCells().union(upper.centerColumn()),
                     roofY - 1, assembly.plan().resolvedSeed(), stairEnvelope,
-                    upperShell.wallCells());
+                    upperShell.wallCells(), gableRule());
         }
         int roofY = floorY + storey;
         CellSet solid = CsgBuilding.of(assembly.ground().floor()).solidXZ();
         return RoofGenerator.generateRectangular(
                 assembly.ground().floor().rooms(), solid, CellSet.of(),
                 roofY - 1, assembly.plan().resolvedSeed(), null,
-                assembly.groundShell().wallCells());
+                assembly.groundShell().wallCells(), gableRule());
+    }
+
+    private static com.buildgen.config.GableWindowRule gableRule() {
+        return com.buildgen.config.ConfigLoader.loadBundledBuilding("house")
+                .roof().gableWindows();
     }
 }

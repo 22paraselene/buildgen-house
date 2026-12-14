@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import com.buildgen.config.RoofConfig;
 import org.junit.jupiter.api.Test;
 
 class RoomProgramPolicyTest {
@@ -219,8 +221,10 @@ class RoomProgramPolicyTest {
                 RoomProgram.DEFAULT_STOREY_HEIGHT,
                 List.of(new BuildingBlueprint.FloorWeight(1, 100)),
                 List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100)),
-                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BEDROOM),
-                List.of());
+                List.of(required("living", 0, RoomType.LIVING),
+                        required("kitchen", 0, RoomType.KITCHEN),
+                        required("bedroom", 0, RoomType.BEDROOM)),
+                List.of(), Map.of(), RoofConfig.defaults());
         for (long seed = 0; seed < 50; seed++) {
             RoomProgram program = RoomProgramPolicy.choose(seed, cottage);
             assertEquals(1, program.targetFloors(), "seed " + seed);
@@ -243,11 +247,14 @@ class RoomProgramPolicyTest {
                 List.of(
                         new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 50),
                         new BuildingBlueprint.SizeWeight(HouseSize.MEDIUM, 50)),
-                List.of(RoomType.LIVING),
+                List.of(required("living", 0, RoomType.LIVING)),
                 List.of(
-                        new BuildingBlueprint.OptionalRoomRule(RoomType.STORAGE, 100, 2),
                         new BuildingBlueprint.OptionalRoomRule(
-                                RoomType.DINING, 100, 1, java.util.Set.of(HouseSize.MEDIUM))));
+                                "storage", RoomType.STORAGE, 100, 2, Set.of(), Map.of()),
+                        new BuildingBlueprint.OptionalRoomRule(
+                                "dining", RoomType.DINING, 100, 1,
+                                Set.of(HouseSize.MEDIUM), Map.of())),
+                Map.of(), RoofConfig.defaults());
         int small = 0;
         int medium = 0;
         for (long seed = 0; seed < 60; seed++) {
@@ -280,8 +287,10 @@ class RoomProgramPolicyTest {
                 RoomProgram.DEFAULT_STOREY_HEIGHT,
                 List.of(new BuildingBlueprint.FloorWeight(1, 100)),
                 List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100)),
-                List.of(RoomType.LIVING),
-                List.of(new BuildingBlueprint.OptionalRoomRule(RoomType.DINING, 50, 1)));
+                List.of(required("living", 0, RoomType.LIVING)),
+                List.of(new BuildingBlueprint.OptionalRoomRule(
+                        "dining", RoomType.DINING, 50, 1, Set.of(), Map.of())),
+                Map.of(), RoofConfig.defaults());
         int withDining = 0;
         for (long seed = 0; seed < 80; seed++) {
             RoomProgram program = RoomProgramPolicy.choose(seed, blueprint);
@@ -296,5 +305,28 @@ class RoomProgramPolicyTest {
                 "a 50% rule must sometimes add and sometimes skip: " + withDining);
     }
 
+    @Test
+    void programKeepsConfigRoomIdAndCopyIndex() {
+        BuildingBlueprint blueprint = new BuildingBlueprint(
+                "identity",
+                RoomProgram.DEFAULT_STOREY_HEIGHT,
+                List.of(new BuildingBlueprint.FloorWeight(1, 100)),
+                List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100)),
+                List.of(required("living_a", 0, RoomType.LIVING),
+                        required("bedroom_a", 0, RoomType.BEDROOM),
+                        required("bedroom_b", 1, RoomType.BEDROOM)),
+                List.of(),
+                Map.of(), RoofConfig.defaults());
+        RoomProgram program = RoomProgramPolicy.choose(0L, blueprint);
+        assertEquals(List.of("living_a", "bedroom_a", "bedroom_b"),
+                program.required().stream().map(RoomRequest::configRoomId).toList());
+        assertEquals(List.of(0, 0, 1),
+                program.required().stream().map(RoomRequest::copyIndex).toList());
+    }
+
+    private static BuildingBlueprint.RequiredRoomRule required(
+            String id, int copyIndex, RoomType type) {
+        return new BuildingBlueprint.RequiredRoomRule(id, copyIndex, type, Map.of());
+    }
 
 }

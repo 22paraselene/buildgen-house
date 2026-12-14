@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.csg.CsgBuilding;
+import com.buildgen.config.CountSpec;
+import com.buildgen.config.GableWindowRule;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
@@ -585,6 +587,68 @@ class RoofGeneratorTest {
                 "the cap faces the gable's pitch, not the lower roof's");
     }
 
+    @Test
+    void gableRuleControlsChanceWidthAndDynamicHeight() {
+        GableWindowRule disabled = new GableWindowRule(
+                false, 0, CountSpec.ONE, List.of(1), 0);
+        assertTrue(houseTopRoof(3L, disabled).windows().isEmpty());
+
+        GableWindowRule single = new GableWindowRule(
+                true, 100, CountSpec.ONE, List.of(1), 0);
+        RoofPlan plan = null;
+        for (long seed = 0; seed < 24 && plan == null; seed++) {
+            RoofPlan attempt = houseTopRoof(seed, single);
+            if (!attempt.windows().isEmpty()) {
+                plan = attempt;
+            }
+        }
+        assertNotNull(plan, "the sampled houses need one gable window");
+        for (RoofPlan.GableWindow window : plan.windows()) {
+            assertEquals(1, window.cells().size());
+            assertTrue(window.height() >= 3, "dynamic span must fit the TOP placeholders");
+            for (RoofPlan.Column column : window.cells()) {
+                RoofPlan.GableFill fill = plan.gableFills().stream()
+                        .filter(candidate -> candidate.column().equals(column))
+                        .findFirst().orElseThrow();
+                assertTrue(window.fromY() >= fill.fromY());
+                assertTrue(window.fromY() + window.height() - 1 <= fill.toY());
+            }
+        }
+
+        GableWindowRule wide = new GableWindowRule(
+                true, 100, CountSpec.ONE, List.of(2), 0);
+        RoofPlan widePlan = houseTopRoof(3L, wide);
+        if (!widePlan.windows().isEmpty()) {
+            assertEquals(2, widePlan.windows().get(0).cells().size());
+        }
+    }
+
+    private static RoofPlan houseTopRoof(long seed, GableWindowRule rule) {
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                new GenerationContext("residential", "plains", seed,
+                        new GridPos(0, 64, 0), Direction.NORTH,
+                        new PlainsStyleProfile()));
+        int floorY = assembly.ground().floor().floorY();
+        int roofY = floorY + assembly.ground().program().storeyHeight();
+        if (assembly.upper().isPresent()) {
+            UpperFloorPlan upper = assembly.upper().orElseThrow();
+            BuildingShell upperShell = assembly.upperShell().orElseThrow();
+            roofY = upper.floorY() + assembly.ground().program().storeyHeight();
+            return RoofGenerator.generateRectangular(
+                    upper.rooms().rooms(), CsgBuilding.ofUpper(upper).solidXZ(),
+                    upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                    roofY - 1, seed,
+                    assembly.ground().floor().roomById("stair_room")
+                            .flatMap(RoomPlan::bounds).orElse(null),
+                    upperShell.wallCells(), rule);
+        }
+        return RoofGenerator.generateRectangular(
+                assembly.ground().floor().rooms(),
+                CsgBuilding.of(assembly.ground().floor()).solidXZ(),
+                CellSet.of(), roofY - 1, seed, null,
+                assembly.groundShell().wallCells(), rule);
+    }
+
 
     @Test
     void separatedPerpendicularEaveLayersKeepTheirStairs() {
@@ -716,7 +780,7 @@ class RoofGeneratorTest {
         assertEquals(RoofPlan.Role.SOLID, wallValley.role());
         assertEquals(70, wallValley.y());
         assertFinalBlock(data, world, new RoofPlan.Column(10, 6), 71,
-                "minecraft:oak_log");
+                PALETTE.cornerPost().id());
         assertNull(data.roof().underRoofs().get(new RoofPlan.Column(9, 6)),
                 "an interior eave must not manufacture a lower valley");
         assertFinalBlock(data, world, new RoofPlan.Column(9, 6), 74,
@@ -767,7 +831,7 @@ class RoofGeneratorTest {
         RoofPlan.RoofCell valley = data.roof().underRoofs().get(covered);
         assertNotNull(valley);
         assertEquals(RoofPlan.Role.SOLID, valley.role());
-        assertFinalBlock(data, world, covered, 71, "minecraft:oak_log");
+        assertFinalBlock(data, world, covered, 71, PALETTE.cornerPost().id());
         assertNoFinalBlock(data, world, covered, 71, "minecraft:tripwire");
         for (RoofPlan.GableFill fill : data.roof().gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {

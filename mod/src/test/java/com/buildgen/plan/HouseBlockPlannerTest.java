@@ -171,6 +171,12 @@ class HouseBlockPlannerTest {
         return intents.stream().filter(intent -> intent.owner().equals(owner)).toList();
     }
 
+    private static List<BlockIntent> windowPanes(List<BlockIntent> intents) {
+        return owner(intents, "component.windows").stream()
+                .filter(intent -> intent.state().id().equals("minecraft:glass_pane"))
+                .toList();
+    }
+
 
 
     @Test
@@ -303,7 +309,7 @@ class HouseBlockPlannerTest {
     @Test
     void windowsStartAboveTheStandingRow() {
         List<BlockIntent> intents = singleStorey();
-        List<BlockIntent> windows = owner(intents, "component.windows");
+        List<BlockIntent> windows = windowPanes(intents);
         assertFalse(windows.isEmpty(), "the seeded roll must keep at least one window");
 
         Map<Long, List<Integer>> rows = new HashMap<>();
@@ -329,8 +335,7 @@ class HouseBlockPlannerTest {
                 "residential", "plains", 11L, new GridPos(0, 64, 0),
                 Direction.NORTH, new PlainsStyleProfile()));
         int upperY = upperHouse.upper().orElseThrow().floorY();
-        List<BlockIntent> upperOnly = owner(
-                upperHouse.plan().localIntents(), "component.windows").stream()
+        List<BlockIntent> upperOnly = windowPanes(upperHouse.plan().localIntents()).stream()
                 .filter(window -> window.pos().y() + FLOOR_Y >= upperY)
                 .toList();
         assertFalse(upperOnly.isEmpty(), "the upper floor needs windows too");
@@ -344,7 +349,7 @@ class HouseBlockPlannerTest {
     void windowsSitOnSingleRoomExteriorWalls() {
         TwoStorey two = twoStorey(StairKind.STRAIGHT);
         int upperY = two.flight().upperY();
-        for (BlockIntent window : owner(two.intents(), "component.windows")) {
+        for (BlockIntent window : windowPanes(two.intents())) {
             int y = window.pos().y() + FLOOR_Y;
             int x = window.pos().right();
             int z = window.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
@@ -362,7 +367,7 @@ class HouseBlockPlannerTest {
 
     @Test
     void paneStatesAreExplicitOnEveryWindowCell() {
-        List<BlockIntent> windows = owner(singleStorey(), "component.windows");
+        List<BlockIntent> windows = windowPanes(singleStorey());
         Map<Long, Map<String, String>> propsByColumn = new HashMap<>();
         for (BlockIntent window : windows) {
             Map<String, String> props = window.state().properties();
@@ -401,7 +406,7 @@ class HouseBlockPlannerTest {
         Set<Long> groundPosts = columnsOf(two.intents(), "corner.post");
         Set<Long> upperPosts = columnsOf(two.intents(), "corner.post.upper");
 
-        List<BlockIntent> windows = owner(two.intents(), "component.windows");
+        List<BlockIntent> windows = windowPanes(two.intents());
         assertFalse(windows.isEmpty());
         for (BlockIntent window : windows) {
             int x = window.pos().right();

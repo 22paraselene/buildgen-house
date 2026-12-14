@@ -35,7 +35,9 @@ public record RoomPlan(
         Set<String> doorIds,
         CellSet cornerPostCells,
         Set<String> openRoomIds,
-        RoomCeilingPlan ceilingPlan) {
+        RoomCeilingPlan ceilingPlan,
+        String configRoomId,
+        int copyIndex) {
 
     public RoomPlan {
         if (id == null || id.isBlank()) {
@@ -55,6 +57,12 @@ public record RoomPlan(
         openRoomIds = Collections.unmodifiableSet(
                 new LinkedHashSet<>(Objects.requireNonNull(openRoomIds, "openRoomIds")));
         Objects.requireNonNull(ceilingPlan, "ceilingPlan");
+        if (configRoomId == null || configRoomId.isBlank()) {
+            throw new IllegalArgumentException("configRoomId must not be blank");
+        }
+        if (copyIndex < 0) {
+            throw new IllegalArgumentException("copyIndex must be >= 0");
+        }
         if (openRoomIds.contains(id)) {
             throw new IllegalArgumentException("a room cannot be open to itself: " + id);
         }
@@ -73,7 +81,7 @@ public record RoomPlan(
             CellSet cornerPostCells,
             Set<String> openRoomIds) {
         this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
-                openRoomIds, RoomCeilingPlan.of(cells));
+                openRoomIds, RoomCeilingPlan.of(cells), id, 0);
     }
 
     /**
@@ -88,7 +96,8 @@ public record RoomPlan(
             CellSet cells,
             CellSet reservedCells,
             Set<String> doorIds) {
-        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells), Set.of());
+        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells),
+                Set.of(), RoomCeilingPlan.of(cells), id, 0);
     }
 
     /**
@@ -105,7 +114,22 @@ public record RoomPlan(
             CellSet reservedCells,
             Set<String> doorIds,
             CellSet cornerPostCells) {
-        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells, Set.of());
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                Set.of(), RoomCeilingPlan.of(cells), id, 0);
+    }
+
+    /** Creates a room that carries its building-config identity. */
+    public RoomPlan(
+            String id,
+            RoomSpec spec,
+            boolean required,
+            CellSet cells,
+            CellSet reservedCells,
+            Set<String> doorIds,
+            String configRoomId,
+            int copyIndex) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerCellsOf(cells),
+                Set.of(), RoomCeilingPlan.of(cells), configRoomId, copyIndex);
     }
 
     public int area() {
@@ -174,7 +198,8 @@ public record RoomPlan(
      */
     public RoomPlan withCells(CellSet newCells) {
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells));
+                cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells),
+                configRoomId, copyIndex);
     }
 
     /**
@@ -190,7 +215,7 @@ public record RoomPlan(
         Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                cornerPostCells, next, ceilingPlan);
+                cornerPostCells, next, ceilingPlan, configRoomId, copyIndex);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -200,6 +225,6 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners, openRoomIds, ceilingPlan);
+                corners, openRoomIds, ceilingPlan, configRoomId, copyIndex);
     }
 }

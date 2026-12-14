@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.Direction;
@@ -33,54 +32,42 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     @Override
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        Map<RoomType, Integer> chances = roomChances(setting);
-        if (chances.isEmpty()) {
-            return List.of();
-        }
         List<RoomPlan> rooms = new ArrayList<>(context.ground().floor().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
         List<ComponentPlacement> placements = new ArrayList<>();
         for (RoomPlan room : rooms) {
-            Integer chance = chances.get(room.spec().type());
-            if (chance == null || chance <= 0) {
+            ComponentRuleResolver.ResolvedRule rule = context.rule(room, ID, 1);
+            if (!rule.enabled() || rule.chance() <= 0) {
                 continue;
             }
             StableRandom random = new StableRandom(
                     SeedResolver.derive(context.seed(), "components.chimney." + room.id()));
-            if (random.nextInt(100) >= chance) {
+            if (!ComponentRuleResolver.roll(rule.chance(), random)) {
                 continue;
             }
-            ComponentPlacement placement = findPlacement(context, room, world);
-            if (placement != null) {
+            int count = ComponentRuleResolver.chooseCount(rule.count(), random);
+            Set<Long> usedWalls = new HashSet<>();
+            for (int i = 0; i < count; i++) {
+                ComponentPlacement placement = findPlacement(context, room, world, usedWalls);
+                if (placement == null) {
+                    break;
+                }
+                usedWalls.add(columnKey(placement.x(), placement.z()));
                 placements.add(placement);
             }
         }
         return List.copyOf(placements);
     }
 
-    private static Map<RoomType, Integer> roomChances(ComponentSetting setting) {
-        Map<RoomType, Integer> chances = new java.util.EnumMap<>(RoomType.class);
-        for (Map.Entry<String, String> entry : setting.parameters().entrySet()) {
-            if (!entry.getKey().startsWith("room.")) {
-                continue;
-            }
-            try {
-                RoomType type = RoomType.valueOf(
-                        entry.getKey().substring("room.".length()).toUpperCase(Locale.ROOT));
-                chances.put(type, Integer.parseInt(entry.getValue()));
-            } catch (IllegalArgumentException ignored) {
-                // Room entries unknown to this component do not select a placement.
-            }
-        }
-        return chances;
-    }
-
     private static ComponentPlacement findPlacement(
-            ComponentContext context, RoomPlan room, ComponentWorld world) {
+            ComponentContext context, RoomPlan room, ComponentWorld world, Set<Long> usedWalls) {
         BuildingShell shell = context.groundShell();
         List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
         walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         for (GridPos wall : walls) {
+            if (usedWalls.contains(columnKey(wall.x(), wall.z()))) {
+                continue;
+            }
             WallInfo info = shell.walls().get(wall);
             if (!info.exterior() || !info.roomIds().equals(Set.of(room.id()))) {
                 continue;
@@ -111,7 +98,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
         Direction inward = directionOf(outside.opposite());
         return new ComponentPlacement(room, wall.x(), wall.z(), inward,
                 directionOf(tangentOf(outside)), directionOf(outside), width,
-                storeys, false, false, true);
+                storeys, false);
     }
 
     /** A candidate is accepted only when its actual expanded storey rows fit. */
@@ -133,11 +120,6 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                         for (int column = 0; column < line.length(); column++) {
                             int[] cell = placement.cell(depth, column - (line.length() - 1) / 2);
                             if (!cellAllowed(context, placement, depth, cell)) {
-                                return false;
-                            }
-                            BlockIntent existing = world.get(local(cell[0], row.getKey(), cell[1], context));
-                            if (existing != null
-                                    && existing.priority() >= HouseBlockPlanner.COMPONENT_PRIORITY) {
                                 return false;
                             }
                         }
@@ -229,10 +211,6 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
 
     private static long columnKey(int x, int z) {
         return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
-    }
-
-    private static LocalPos local(int x, int y, int z, ComponentContext context) {
-        return new LocalPos(x, y - context.floorY(), z + HouseBlockPlanner.FORWARD_OFFSET);
     }
 
     private static Side outsideSide(BuildingShell shell, int x, int z) {

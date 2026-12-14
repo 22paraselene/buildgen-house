@@ -47,8 +47,8 @@ class ConfigLoaderTest {
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
         assertEquals(2, building.components().size());
-        assertEquals("windows", building.components().get(0).id());
-        assertEquals("attic_ladder", building.components().get(1).id());
+        assertTrue(building.components().containsKey("windows"));
+        assertTrue(building.components().containsKey("attic_ladder"));
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(40, building.floors().get(1).weight());
         assertEquals(10, building.floors().get(2).weight());
@@ -59,7 +59,11 @@ class ConfigLoaderTest {
         assertEquals(BuildingBlueprintRegistry.defaultBlueprint(), blueprint);
         assertEquals(
                 List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM),
-                blueprint.requiredRooms());
+                blueprint.requiredRooms().stream()
+                        .map(BuildingBlueprint.RequiredRoomRule::type).toList());
+        assertEquals(List.of("living", "kitchen", "bathroom", "bedroom"),
+                blueprint.requiredRooms().stream()
+                        .map(BuildingBlueprint.RequiredRoomRule::configRoomId).toList());
         assertEquals(RoomType.STORAGE, blueprint.optionalRooms().get(0).type());
         assertEquals(RoomType.BEDROOM,
                 blueprint.optionalRooms().get(blueprint.optionalRooms().size() - 1).type());
@@ -197,44 +201,24 @@ class ConfigLoaderTest {
 
     @Test
     void malformedBuildingConfigsAreRejected() {
+        String valid = "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
+                + "\"content\":\"house_content\",\"roof\":{\"kind\":\"default\"},"
+                + "\"floors\":[{\"floors\":1,\"weight\":100}],"
+                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"components\":{}}";
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"unknown\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},\"components\":[]}"));
+                valid.replace("{\"kind\":\"default\"}", "{\"kind\":\"unknown\"}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"default\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":50}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},\"components\":[]}"));
+                valid.replace("\"weight\":100}", "\"weight\":50}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"default\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"KITCHEN\"}]},\"components\":[]}"));
+                valid.replace("\"type\":\"LIVING\"", "\"type\":\"KITCHEN\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"default\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"GARAGE\"}]},\"components\":[]}"));
+                valid.replace("\"type\":\"LIVING\"", "\"type\":\"GARAGE\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"default\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},"
-                        + "\"components\":[{\"id\":\"tower\"}]}"));
+                valid.replace("\"components\":{}", "\"components\":{\"tower\":{}}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
-                        + "\"content\":\"house_content\",\"roof\":\"default\","
-                        + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                        + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                        + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},"
-                        + "\"components\":[],\"extra\":1}"));
+                valid.replace("\"components\":{}", "\"components\":{},\"extra\":1")));
     }
 
     @Test
@@ -248,6 +232,42 @@ class ConfigLoaderTest {
         ContentConfig otherContent = new ContentConfig("other_content", List.of(), List.of(), List.of());
         assertThrows(ConfigException.class,
                 () -> ConfigLoader.loadBundle(material, building, otherContent));
+    }
+
+    @Test
+    void typedComponentSchemaRejectsOldOrInvalidFields() {
+        String valid = "{\"id\":\"typed\",\"category\":\"residential\",\"style\":\"plains\","
+                + "\"content\":\"house_content\",\"roof\":"
+                + "{\"kind\":\"default\",\"gableWindows\":{\"enabled\":true,\"chance\":25,"
+                + "\"count\":1,\"height\":\"AUTO\",\"widthPriority\":[2,1]}},"
+                + "\"floors\":[{\"floors\":1,\"weight\":100}],"
+                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\","
+                + "\"components\":{\"windows\":{\"storeys\":"
+                + "{\"1\":{\"chance\":80,\"count\":2}}}}}]},"
+                + "\"components\":{\"attic_ladder\":{\"count\":{\"min\":1,\"max\":2},"
+                + "\"secondChance\":50}}}";
+        BuildingConfig config = ConfigLoader.parseBuilding(valid);
+        assertEquals(80, config.roomRules("living").get("windows")
+                .storey(1).chance());
+        assertEquals(2, config.components().get("attic_ladder").count().max());
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"type\":\"LIVING\"", "\"type\":\"LIVING\",\"weight\":100")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"chance\":25", "\"chance\":101")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"count\":2", "\"count\":-1")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("{\"1\":{\"chance\":80", "{\"0\":{\"chance\":80")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"height\":\"AUTO\"", "\"height\":\"FIXED\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"id\":\"living\"", "\"id\":\"living\",\"extra\":1")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"id\":\"living\",\"type\":\"LIVING\"",
+                        "\"id\":\"living\",\"type\":\"LIVING\"},"
+                                + "{\"id\":\"living\",\"type\":\"KITCHEN\"")));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -293,15 +313,15 @@ class ConfigLoaderTest {
     void aRegisteredComponentCanBeConfigured() {
         String building = "{\"id\":\"silled\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","
-                + "\"roof\":\"default\","
+                + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
                 + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"type\":\"LIVING\"}]},"
-                + "\"components\":[{\"id\":\"windows\","
-                + "\"parameters\":{\"note\":\"test\"}}]}";
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"components\":{\"windows\":{\"chance\":75,"
+                + "\"widthPriority\":[3,2,1]}}}";
         BuildingConfig config = ConfigLoader.parseBuilding(building);
-        assertEquals("windows", config.components().get(0).id());
-        assertEquals("test", config.components().get(0).parameters().get("note"));
+        assertEquals(75, config.components().get("windows").chance());
+        assertEquals(List.of(3, 2, 1), config.components().get("windows").widthPriority());
         assertTrue(ComponentCatalog.supportsComponent("windows"));
     }
 
@@ -310,28 +330,28 @@ class ConfigLoaderTest {
     @Test
     void roomComponentChancesAreDataDrivenAndValidated() {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house_chimney");
-        Map<RoomType, Map<String, Integer>> chances = demo.roomComponentChances();
-        assertEquals(100, chances.get(RoomType.LIVING).get("chimney"));
-        assertEquals(50, chances.get(RoomType.KITCHEN).get("chimney"));
-        assertEquals(3, demo.components().size());
-        assertEquals("chimney", demo.components().get(0).id());
-        assertEquals("windows", demo.components().get(1).id());
-        assertEquals("attic_ladder", demo.components().get(2).id());
+        assertEquals(100, demo.roomRules("living").get("chimney").chance());
+        assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
+        assertEquals(2, demo.components().size());
+        assertFalse(demo.components().containsKey("chimney"));
+        assertTrue(demo.components().containsKey("windows"));
+        assertTrue(demo.components().containsKey("attic_ladder"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","
-                + "\"roof\":\"default\","
+                + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
                 + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"type\":\"LIVING\","
-                + "\"components\":{\"chimney\":40}}]},\"components\":[]}";
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\","
+                + "\"components\":{\"chimney\":{\"chance\":40}}}]},\"components\":{}}";
         BuildingConfig parsed = ConfigLoader.parseBuilding(valid);
-        assertEquals(40, parsed.roomComponentChances().get(RoomType.LIVING).get("chimney"));
+        assertEquals(40, parsed.roomRules("living").get("chimney").chance());
 
-        String unknownComponent = valid.replace("\"chimney\":40", "\"bogus\":40");
+        String unknownComponent = valid.replace("\"chimney\":{\"chance\":40}",
+                "\"bogus\":{\"chance\":40}");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(unknownComponent));
 
-        String badChance = valid.replace("\"chimney\":40", "\"chimney\":0");
+        String badChance = valid.replace("\"chance\":40", "\"chance\":101");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(badChance));
     }
 
@@ -458,13 +478,13 @@ class ConfigLoaderTest {
         assertEquals(storeys, ladder.get(0).anchors());
         assertEquals(storeys, ladder.get(1).anchors());
         assertEquals(List.of(".#.", "...", "..."), ladder.get(0).grid());
-        assertEquals(List.of(".#.", "$L$", "..."), ladder.get(1).grid());
+        assertEquals(List.of("%#%", "$L$", "..."), ladder.get(1).grid());
         for (int index = 2; index <= 4; index++) {
             assertEquals(List.of(ComponentProfile.Anchor.ROOF), ladder.get(index).anchors());
             assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, ladder.get(index).roofHeight());
             assertEquals(index - 2, ladder.get(index).offset());
         }
-        assertEquals(List.of(".#.", "...", "..."), ladder.get(2).grid());
+        assertEquals(List.of("%#%", "%L%", "%%%"), ladder.get(2).grid());
         assertEquals(List.of(".#.", ".L.", "..."), ladder.get(3).grid());
         assertEquals(List.of("...", "...", "..."), ladder.get(4).grid());
     }
@@ -497,6 +517,22 @@ class ConfigLoaderTest {
                 .widths().get(0).width());
         assertEquals(4, ConfigLoader.loadBundledComponentProfile("window_gable_2")
                 .widths().get(0).width());
+        for (String id : List.of("window_gable_1", "window_gable_2")) {
+            List<ComponentProfile.SectionSpec> sections = ConfigLoader
+                    .loadBundledComponentProfile(id).widths().get(0).sections();
+            assertEquals(2, sections.size());
+            for (int index = 0; index < 2; index++) {
+                assertEquals(ComponentProfile.OffsetFrom.TOP, sections.get(index).from());
+                assertEquals(index + 1, sections.get(index).offset());
+                if (index == 0) {
+                    assertFalse(sections.get(index).grid().get(1).contains("G"),
+                            id + " keeps the row under the glass as wall");
+                } else {
+                    assertTrue(sections.get(index).grid().get(1).contains("G"),
+                            id + " writes glass on the lower gable row");
+                }
+            }
+        }
         assertTrue(ComponentCatalog.supportsComponent("windows"));
         assertFalse(ComponentCatalog.supportsComponent("window_sill"));
     }

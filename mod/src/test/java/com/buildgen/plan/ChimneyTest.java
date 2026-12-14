@@ -1,5 +1,7 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ConfigLoader;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,7 +27,7 @@ class ChimneyTest {
 
     @Test
     void aChanceOnTheLivingRoomBuildsAHearth() {
-        List<BlockIntent> intents = singleFloor(chances("LIVING", 100));
+        List<BlockIntent> intents = singleFloor(100, "living");
 
         List<BlockIntent> hearth = owned(intents);
         assertFalse(hearth.isEmpty(), "the configured chimney must place blocks");
@@ -51,10 +53,10 @@ class ChimneyTest {
 
     @Test
     void aRoomWithoutChanceGetsNoChimney() {
-        assertTrue(singleFloor(chances("STUDY", 100)).stream()
+        assertTrue(singleFloor(100, "study").stream()
                 .noneMatch(intent -> intent.owner().equals(OWNER)),
                 "only the configured room type may host a chimney; the fixture has no study");
-        assertTrue(singleFloor(Map.of()).stream()
+        assertTrue(singleFloorWithoutChimney().stream()
                 .noneMatch(intent -> intent.owner().equals(OWNER)));
     }
 
@@ -119,12 +121,12 @@ class ChimneyTest {
 
     @Test
     void roofSurfaceAndCapHaveExactRelativeRows() {
-        assertRoofAndCapRows(singleFloor(chances("LIVING", 100)));
+        assertRoofAndCapRows(singleFloor(100, "living"));
     }
 
     @Test
     void flueAndBricksReplaceTheCeilingAtTheirExactColumns() {
-        assertCeilingChannel(singleFloor(chances("LIVING", 100)), List.of(5));
+        assertCeilingChannel(singleFloor(100, "living"), List.of(5));
         HouseGenerator.HouseAssembly assembly = integrated(3L);
         int upper = assembly.upper().orElseThrow().floorY()
                 - assembly.ground().floor().floorY();
@@ -153,14 +155,6 @@ class ChimneyTest {
         return HouseGenerator.assemble(new GenerationContext(
                 "house_chimney", "residential", "plains", seed,
                 new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
-    }
-
-    private static ComponentSetting chimney(Map<String, String> parameters) {
-        return new ComponentSetting(ChimneyComponent.ID, parameters);
-    }
-
-    private static Map<String, String> chances(String roomType, int percent) {
-        return Map.of("room." + roomType, Integer.toString(percent));
     }
 
     private static List<BlockIntent> owned(List<BlockIntent> intents) {
@@ -201,12 +195,48 @@ class ChimneyTest {
                 "the flue must extend two rows above the surface");
     }
 
-    private static List<BlockIntent> singleFloor(Map<String, String> parameters) {
+    private static List<BlockIntent> singleFloor(int chance, String roomId) {
+        BuildingConfig config = chimneyConfig(roomId, chance);
         GroundFloorPlan ground = TestPlans.straight(7L, 5);
         BuildingShell shell = ShellBuilder.build(ground);
         DoorPlan doors = DoorPlanner.plan(ground);
         return HouseBlockPlanner.singleFloor(ground, shell, doors, PALETTE, NORTH,
-                List.of(chimney(parameters)));
+                List.of(new ComponentSetting(ChimneyComponent.ID)), config);
+    }
+
+    private static List<BlockIntent> singleFloorWithoutChimney() {
+        BuildingConfig config = ConfigLoader.parseBuilding("""
+                {"id":"chimney_test","category":"residential","style":"plains",
+                "content":"house_content","roof":{"kind":"default"},
+                "floors":[{"floors":1,"weight":100}],
+                "sizes":[{"size":"SMALL","weight":100}],
+                "rooms":{"required":[{"id":"living","type":"LIVING"}]},
+                "components":{}}
+                """);
+        GroundFloorPlan ground = TestPlans.straight(7L, 5);
+        BuildingShell shell = ShellBuilder.build(ground);
+        DoorPlan doors = DoorPlanner.plan(ground);
+        return HouseBlockPlanner.singleFloor(ground, shell, doors, PALETTE, NORTH,
+                List.of(), config);
+    }
+
+    private static BuildingConfig chimneyConfig(String roomId, int chance) {
+        String roomComponent = "{\"chimney\":{\"chance\":" + chance + ",\"count\":1}}";
+        String rooms = roomId.equals("living")
+                ? "{\"id\":\"living\",\"type\":\"LIVING\",\"components\":"
+                        + roomComponent + "}"
+                : "{\"id\":\"living\",\"type\":\"LIVING\"},"
+                        + "{\"id\":\"study\",\"type\":\"STUDY\",\"components\":"
+                        + roomComponent + "}";
+        String json = """
+                {"id":"chimney_test","category":"residential","style":"plains",
+                "content":"house_content","roof":{"kind":"default"},
+                "floors":[{"floors":1,"weight":100}],
+                "sizes":[{"size":"SMALL","weight":100}],
+                "rooms":{"required":[%s]},
+                "components":{}}
+                """.formatted(rooms);
+        return ConfigLoader.parseBuilding(json);
     }
 
     private static void assertCeilingChannel(List<BlockIntent> intents, List<Integer> ceilingRows) {

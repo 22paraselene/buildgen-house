@@ -4,6 +4,7 @@
     "L": "LADDER",
     "$": "FENCE",
     "#": "ATTIC_TRIM",
+    "%": "WALL",
     "~": "AIR",
     ".": "NONE"
   },
@@ -28,7 +29,7 @@
           "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 1,
           "grid": [
-            ".#.",
+            "%#%",
             "$L$",
             "..."
           ]
@@ -38,9 +39,9 @@
           "offset": 0,
           "height": "PER_COLUMN",
           "grid": [
-            ".#.",
-            "...",
-            "..."
+            "%#%",
+            "%L%",
+            "%%%"
           ]
         },
         {

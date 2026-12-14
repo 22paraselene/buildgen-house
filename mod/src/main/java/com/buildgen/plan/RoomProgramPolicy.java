@@ -30,8 +30,9 @@ public final class RoomProgramPolicy {
         HouseSize size = blueprint.chooseSize(sizeRoll);
 
         List<RoomRequest> required = new ArrayList<>();
-        for (RoomType type : blueprint.requiredRooms()) {
-            required.add(request(type, size, true));
+        for (BuildingBlueprint.RequiredRoomRule rule : blueprint.requiredRooms()) {
+            required.add(request(rule.type(), size, true, rule.configRoomId(),
+                    rule.copyIndex()));
         }
 
         // Optional rules: the first applicable rule is tried first (the storage
@@ -54,15 +55,17 @@ public final class RoomProgramPolicy {
         }
         List<RoomRequest> optional = new ArrayList<>();
         for (BuildingBlueprint.OptionalRoomRule rule : applicable) {
-            if (rule.weight() == 100) {
+            if (rule.chance() == 100) {
                 for (int copy = 0; copy < rule.maxCount(); copy++) {
-                    optional.add(request(rule.type(), size, false));
+                    optional.add(request(rule.type(), size, false,
+                            rule.configRoomId(), copy));
                 }
                 continue;
             }
             for (int copy = 0; copy < rule.maxCount(); copy++) {
-                if (optionalRandom.nextInt(100) < rule.weight()) {
-                    optional.add(request(rule.type(), size, false));
+                if (optionalRandom.nextInt(100) < rule.chance()) {
+                    optional.add(request(rule.type(), size, false,
+                            rule.configRoomId(), copy));
                 }
             }
         }
@@ -74,10 +77,12 @@ public final class RoomProgramPolicy {
         return (int) Math.floorMod(derivedSeed, 100L);
     }
 
-    private static RoomRequest request(RoomType type, HouseSize size, boolean required) {
+    private static RoomRequest request(
+            RoomType type, HouseSize size, boolean required,
+            String configRoomId, int copyIndex) {
         RoomDimensions target = RoomCatalog.DEFAULT.target(type, size);
         return new RoomRequest(
                 type, RoomCatalog.DEFAULT.spec(type, size), target.width(), target.height(),
-                required);
+                required, configRoomId, copyIndex);
     }
 }

@@ -1,7 +1,6 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
-import com.buildgen.geom.CellSet;
 import com.buildgen.style.MaterialSlot;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -12,17 +11,12 @@ import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.core.Direction;
 
-/** Expands a component profile over actual storeys and the roof surface index. */
+/**
+ * Expands a component profile over actual storeys and the roof surface index.
+ * NONE preserves the incumbent; every other token replaces it without an owner
+ * or material allowlist and receives a strictly higher priority.
+ */
 final class ComponentProfileRenderer {
-    private static final Set<String> REPLACEABLE = Set.of(
-            "wall", "floor.ground", "floor.upper", "floor.upper.infill",
-            "ceiling.beam", "ceiling.trim", "ceiling.fill");
-    private static final Set<MaterialSlot> SOLID_MATERIALS = Set.of(
-            MaterialSlot.FOUNDATION, MaterialSlot.FLOOR, MaterialSlot.WALL,
-            MaterialSlot.CORNER_POST, MaterialSlot.ROOF_SURFACE, MaterialSlot.GLASS,
-            MaterialSlot.CHIMNEY_BRICK, MaterialSlot.CHIMNEY_FLOOR,
-            MaterialSlot.ATTIC_TRIM);
-
     private ComponentProfileRenderer() {
     }
 
@@ -39,22 +33,13 @@ final class ComponentProfileRenderer {
         }
         Set<LocalPos> claimed = new HashSet<>();
         for (ComponentPlacement.StoreySpan span : placement.storeys()) {
-            if (placement.fixedLadderColumn()) {
-                for (int y = span.floorY() + 1; y < span.ceilingY(); y++) {
-                    emitFixedLadder(context, placement, owner, span, y, world, claimed, out);
-                }
-            }
             for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> row
                     : storeyRows(variant, span).entrySet()) {
                 for (ComponentProfile.SectionSpec section : row.getValue()) {
                     renderRow(context, profile, placement, owner, world, out, claimed,
-                            span, section, row.getKey(), false);
+                            section, row.getKey(), false);
                 }
             }
-        }
-        if (placement.fixedLadderColumn()) {
-            ComponentPlacement.StoreySpan top = placement.storeys().get(placement.storeys().size() - 1);
-            emitFixedLadder(context, placement, owner, top, context.roofY(), world, claimed, out);
         }
         renderRoof(context, profile, placement, variant, owner, world, claimed, out);
         renderRoofPlus(context, profile, placement, variant, owner, world, claimed, out);
@@ -112,7 +97,6 @@ final class ComponentProfileRenderer {
         if (explicit.isEmpty() || maxSurface == Integer.MIN_VALUE) {
             return;
         }
-        ComponentPlacement.StoreySpan top = placement.storeys().get(placement.storeys().size() - 1);
         List<ComponentProfile.SectionSpec> previous = null;
         int maxOffset = maxSurface - context.roofY();
         for (int offset = 0; offset < maxOffset; offset++) {
@@ -127,7 +111,7 @@ final class ComponentProfileRenderer {
             }
             for (ComponentProfile.SectionSpec section : at) {
                 renderRow(context, profile, placement, owner, world, out, claimed,
-                        top, section, context.roofY() + offset, true);
+                        section, context.roofY() + offset, true);
             }
         }
     }
@@ -141,7 +125,6 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             Set<LocalPos> claimed,
             List<BlockIntent> out) {
-        ComponentPlacement.StoreySpan top = placement.storeys().get(placement.storeys().size() - 1);
         for (ComponentProfile.SectionSpec section : variant.sections()) {
             if (!section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS)) {
                 continue;
@@ -163,8 +146,8 @@ final class ComponentProfileRenderer {
                     OptionalInt surface = shared != null
                             ? OptionalInt.of(shared) : localSurface;
                     int y = surface.getAsInt() + section.offset();
-                    renderCell(context, profile, placement, owner, world, out, claimed, top,
-                            section, depth, column, row.charAt(column), cell, y, true);
+                    renderCell(context, profile, placement, owner, world, out, claimed,
+                            row.charAt(column), cell, y, true);
                 }
             }
         }
@@ -178,7 +161,6 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             List<BlockIntent> out,
             Set<LocalPos> claimed,
-            ComponentPlacement.StoreySpan span,
             ComponentProfile.SectionSpec section,
             int y,
             boolean roof) {
@@ -200,8 +182,8 @@ final class ComponentProfileRenderer {
                         continue;
                     }
                 }
-                renderCell(context, profile, placement, owner, world, out, claimed, span,
-                        section, depth, column, row.charAt(column), cell, y, roof);
+                renderCell(context, profile, placement, owner, world, out, claimed,
+                        row.charAt(column), cell, y, roof);
             }
         }
     }
@@ -214,10 +196,6 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             List<BlockIntent> out,
             Set<LocalPos> claimed,
-            ComponentPlacement.StoreySpan span,
-            ComponentProfile.SectionSpec section,
-            int depth,
-            int column,
             char token,
             int[] cell,
             int y,
@@ -228,18 +206,18 @@ final class ComponentProfileRenderer {
         }
         ComponentProfile.TokenAction action = profile.actionAt(token);
         BlockIntent current = world.get(pos);
-        if (!allowed(context, placement, span, section, action, current,
-                depth, column, cell, y, roof, world)) {
+        if (!canWrite(placement, current, cell, roof)) {
             return;
         }
         claimed.add(pos);
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
             return;
         }
+        int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
+                : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
         BlockIntent intent = switch (action.kind()) {
             case NONE -> null;
-            case AIR -> new BlockIntent(pos, BlockSpec.AIR, owner,
-                    HouseBlockPlanner.COMPONENT_PRIORITY);
+            case AIR -> new BlockIntent(pos, BlockSpec.AIR, owner, priority);
             case MATERIAL -> {
                 BlockSpec state = context.materials().require(action.slot());
                 if (action.slot() == MaterialSlot.LADDER) {
@@ -248,7 +226,7 @@ final class ComponentProfileRenderer {
                 } else if (action.slot() == MaterialSlot.GLASS_PANE) {
                     state = paneState(context, placement, state);
                 }
-                yield new BlockIntent(pos, state, owner, HouseBlockPlanner.COMPONENT_PRIORITY);
+                yield new BlockIntent(pos, state, owner, priority);
             }
             case STAIR -> {
                 Direction planSide = switch (action.facing()) {
@@ -262,11 +240,11 @@ final class ComponentProfileRenderer {
                         .toWorldDirection(planSide.getOpposite());
                 yield new BlockIntent(pos, BlockSpec.stair(
                         context.materials().require(action.slot()).id(), facing, action.top()),
-                        owner, HouseBlockPlanner.COMPONENT_PRIORITY);
+                        owner, priority);
             }
             case SLAB -> new BlockIntent(pos, BlockSpec.slab(
                     context.materials().require(action.slot()).id(), action.top()),
-                    owner, HouseBlockPlanner.COMPONENT_PRIORITY);
+                    owner, priority);
         };
         if (intent == null) {
             return;
@@ -279,85 +257,13 @@ final class ComponentProfileRenderer {
         }
     }
 
-    private static boolean allowed(
-            ComponentContext context,
-            ComponentPlacement placement,
-            ComponentPlacement.StoreySpan span,
-            ComponentProfile.SectionSpec section,
-            ComponentProfile.TokenAction action,
-            BlockIntent current,
-            int depth,
-            int column,
-            int[] cell,
-            int y,
-            boolean roof,
-            ComponentWorld world) {
-        if (placement.fixedLadderColumn()) {
-            boolean centre = depth == 1 && column == 1;
-            boolean fixedCore = centre && y > span.floorY() && y <= span.ceilingY();
-            if (fixedCore) {
-                return false;
-            }
-            if (nearDoor(world.doorColumns(span.floorY(), span.ceilingY()), cell[0], cell[1])) {
-                return false;
-            }
-            if (depth == 0 && column == 1 && y > span.floorY()
-                    && (action.kind() != ComponentProfile.TokenKind.MATERIAL
-                    || !SOLID_MATERIALS.contains(action.slot()))) {
-                return false;
-            }
-        }
-        if (current == null) {
-            return roof || !placement.confinedToRoom()
-                    || placement.room().cells().contains(cell[0], cell[1]);
-        }
-        if (REPLACEABLE.contains(current.owner())) {
+    private static boolean canWrite(
+            ComponentPlacement placement, BlockIntent current, int[] cell, boolean roof) {
+        if (current != null) {
             return true;
         }
-        if (current.owner().equals("support.beam") && placement.replaceStructuralShell()) {
-            return true;
-        }
-        if (current.owner().startsWith("roof") && placement.replaceStructuralShell()) {
-            return !roof
-                    || section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
-                    || section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS)
-                    && section.offset() == 0;
-        }
-        if (!roof && placement.replaceRoofFill() && depth == 1
-                && (current.owner().startsWith("roof") || current.owner().equals("wall"))) {
-            return true;
-        }
-        if (roof && current.owner().startsWith("roof")) {
-            return section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
-                    || section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS)
-                    && section.offset() == 0;
-        }
-        return false;
-    }
-
-    private static void emitFixedLadder(
-            ComponentContext context,
-            ComponentPlacement placement,
-            String owner,
-            ComponentPlacement.StoreySpan span,
-            int y,
-            ComponentWorld world,
-            Set<LocalPos> claimed,
-            List<BlockIntent> out) {
-        LocalPos pos = local(placement.x(), y, placement.z(), context);
-        claimed.add(pos);
-        if (world.get(pos) != null) {
-            BlockIntent current = world.get(pos);
-            if (!REPLACEABLE.contains(current.owner())) {
-                return;
-            }
-        }
-        BlockSpec state = BlockSpec.with(context.materials().require(MaterialSlot.LADDER).id(),
-                Map.of("facing", context.orientation().toWorldDirection(placement.inward()).getName()));
-        BlockIntent intent = new BlockIntent(pos, state, owner, HouseBlockPlanner.COMPONENT_PRIORITY);
-        out.add(intent);
-        world.put(intent);
-        addLadderSupport(context, placement, owner, pos, world, out);
+        return roof || !placement.confinedToRoom()
+                || placement.room() != null && placement.room().cells().contains(cell[0], cell[1]);
     }
 
     private static void addLadderSupport(
@@ -433,14 +339,5 @@ final class ComponentProfileRenderer {
 
     private static LocalPos local(int x, int y, int z, ComponentContext context) {
         return new LocalPos(x, y - context.floorY(), z + HouseBlockPlanner.FORWARD_OFFSET);
-    }
-
-    private static boolean nearDoor(CellSet doors, int x, int z) {
-        for (CellSet.Cell door : doors) {
-            if (Math.max(Math.abs(x - door.x()), Math.abs(z - door.z())) <= 1) {
-                return true;
-            }
-        }
-        return false;
     }
 }

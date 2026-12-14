@@ -47,7 +47,8 @@ class T06WallEaveTest {
                     roofAt.computeIfAbsent(k, key0 -> new HashSet<>())
                             .add(intent.pos().y());
                 }
-                if (owner.equals("component.windows")) {
+                if (owner.equals("component.windows")
+                        && intent.state().id().contains("glass_pane")) {
                     Set<Integer> ys = roofAt.get(k);
                     assertFalse(ys != null && ys.contains(intent.pos().y()),
                             "seed " + seed + " window " + x + ","

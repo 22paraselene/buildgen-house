@@ -440,7 +440,8 @@ class HouseBlockPlannerWindowAuditTest {
                 if (intent.owner().startsWith("door")) {
                     doors.add(columnKey);
                 }
-                if (intent.owner().equals("component.windows")) {
+                if (intent.owner().equals("component.windows")
+                        && intent.state().id().equals("minecraft:glass_pane")) {
                     (planY >= upperY ? upperRows : groundRows)
                             .computeIfAbsent(columnKey, ignored -> new ArrayList<>())
                             .add(new WindowCell(x, planY, z));

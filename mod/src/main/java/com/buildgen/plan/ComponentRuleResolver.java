@@ -1,0 +1,112 @@
+package com.buildgen.plan;
+
+import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ComponentRule;
+import com.buildgen.config.CountSpec;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Resolves one component rule for one actual room and storey.
+ *
+ * <p>Resolution order is house default, house storey, room rule, room storey.
+ * A more specific rule replaces enabled/chance/count wholesale; component-wide
+ * parameters such as width priority stay on the top-level rule. An unwritten
+ * storey keeps inheriting, while {@code enabled=false} on a room rule blocks
+ * the house default for every storey of that room.</p>
+ */
+public final class ComponentRuleResolver {
+    private ComponentRuleResolver() {
+    }
+
+    /** Fully defaulted rule; no nulls remain. */
+    public record ResolvedRule(
+            boolean enabled,
+            int chance,
+            CountSpec count,
+            List<Integer> widthPriority,
+            int storeyLimit,
+            boolean fallbackOne,
+            int secondChance) {
+    }
+
+    public static ResolvedRule resolve(
+            BuildingConfig config,
+            String componentId,
+            String configRoomId,
+            int copyIndex,
+            int storey) {
+        ComponentRule house = config.components().get(componentId);
+        Map<String, ComponentRule> roomRules = configRoomId == null
+                ? null : config.roomRules(configRoomId);
+        ComponentRule room = roomRules == null ? null : roomRules.get(componentId);
+        if (room != null) {
+            ComponentRule roomStorey = room.storey(storey);
+            if (roomStorey != null) {
+                return effective(roomStorey, room, componentId);
+            }
+            if (room.hasExplicitTopLevel()) {
+                return effective(room, room, componentId);
+            }
+            // A room rule with only other-storey entries keeps inheriting.
+        }
+        if (house == null) {
+            return disabled(componentId);
+        }
+        return effective(house.storey(storey), house, componentId);
+    }
+
+    /** House-level rule, used for components that are not room-attached. */
+    public static ResolvedRule resolve(
+            BuildingConfig config, String componentId, int storey) {
+        return resolve(config, componentId, null, 0, storey);
+    }
+
+    private static ResolvedRule effective(
+            ComponentRule storeyRule, ComponentRule top, String componentId) {
+        ComponentRule specific = storeyRule == null ? top : storeyRule;
+        boolean enabled = specific.enabled() != null
+                ? specific.enabled()
+                : top.enabled() != null ? top.enabled() : true;
+        int chance = specific.chance() != null
+                ? specific.chance()
+                : top.chance() != null ? top.chance() : 100;
+        CountSpec count = specific.count() != null
+                ? specific.count()
+                : top.count() != null ? top.count() : CountSpec.ONE;
+        List<Integer> widths = top.widthPriority() != null
+                ? top.widthPriority() : defaultWidths(componentId);
+        int limit = top.storeyLimit() != null ? top.storeyLimit() : 0;
+        boolean fallback = top.fallbackOne() != null && top.fallbackOne();
+        int second = top.secondChance() != null ? top.secondChance() : 0;
+        if (!enabled) {
+            return new ResolvedRule(false, 0, CountSpec.of(0), widths, limit, false, 0);
+        }
+        return new ResolvedRule(true, chance, count, widths, limit, fallback, second);
+    }
+
+    private static ResolvedRule disabled(String componentId) {
+        return new ResolvedRule(false, 0, CountSpec.of(0), defaultWidths(componentId),
+                0, false, 0);
+    }
+
+    private static List<Integer> defaultWidths(String componentId) {
+        return switch (componentId) {
+            case "windows" -> List.of(3, 2, 1);
+            default -> List.of();
+        };
+    }
+
+    /** Uniform inclusive count from a resolved rule. */
+    public static int chooseCount(CountSpec spec, StableRandom random) {
+        if (spec.max() <= spec.min()) {
+            return spec.min();
+        }
+        return spec.min() + random.nextInt(spec.max() - spec.min() + 1);
+    }
+
+    /** True when a percent roll succeeds; chance 100 always succeeds. */
+    public static boolean roll(int chance, StableRandom random) {
+        return chance >= 100 || (chance > 0 && random.nextInt(100) < chance);
+    }
+}

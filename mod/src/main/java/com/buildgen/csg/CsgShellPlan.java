@@ -120,8 +120,10 @@ public final class CsgShellPlan {
         }
 
         for (BlockIntent intent : productionIntents) {
-            if (!intent.owner().equals("window")
-                    && !intent.owner().equals("component.windows")) {
+            boolean legacyWindow = intent.owner().equals("window");
+            boolean componentPane = intent.owner().equals("component.windows")
+                    && intent.state().id().equals("minecraft:glass_pane");
+            if (!legacyWindow && !componentPane) {
                 continue;
             }
             int x = intent.pos().right();

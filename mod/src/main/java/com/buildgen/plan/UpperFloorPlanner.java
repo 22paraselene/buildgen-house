@@ -93,7 +93,9 @@ public final class UpperFloorPlanner {
         RoomPlan living = new RoomPlan(
                 LIVING_ID, GroundFloorSizing.spec(RoomType.LIVING, ground.program().size()),
                 true, livingCells, CellSet.of(), Set.of(),
-                RoomPlan.cornerCellsOf(livingCells), livingOpen);
+                RoomPlan.cornerCellsOf(livingCells), livingOpen,
+                RoomCeilingPlan.of(livingCells),
+                groundLiving.configRoomId(), groundLiving.copyIndex());
         List<RoomPlan> baseRooms = new ArrayList<>();
         baseRooms.add(living);
         Set<String> publicIds = Set.of(CORRIDOR_ID, LIVING_ID);

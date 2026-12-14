@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import com.buildgen.config.RoofConfig;
 import org.junit.jupiter.api.Test;
 
 /** Blueprints carry the program data; the policy only applies it. */
@@ -45,7 +47,8 @@ class BuildingBlueprintTest {
     void houseRequiresFourRoomsAndGatesTheSecondBedroom() {
         assertEquals(
                 List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM),
-                HOUSE.requiredRooms());
+                HOUSE.requiredRooms().stream()
+                        .map(BuildingBlueprint.RequiredRoomRule::type).toList());
 
         BuildingBlueprint.OptionalRoomRule bedroom = HOUSE.optionalRooms().stream()
                 .filter(rule -> rule.type() == RoomType.BEDROOM)
@@ -69,34 +72,41 @@ class BuildingBlueprintTest {
                 List.of(new BuildingBlueprint.FloorWeight(1, 100));
         List<BuildingBlueprint.SizeWeight> sizesOk =
                 List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 100));
-        List<RoomType> roomsOk = List.of(RoomType.LIVING);
+        List<BuildingBlueprint.RequiredRoomRule> roomsOk = List.of(required("living", 0, RoomType.LIVING));
+        RoofConfig roof = RoofConfig.defaults();
+        Map<String, com.buildgen.config.ComponentRule> components = Map.of();
 
         assertThrows(IllegalArgumentException.class,
                 () -> new BuildingBlueprint("bad", 5,
                         List.of(new BuildingBlueprint.FloorWeight(1, 40),
                                 new BuildingBlueprint.FloorWeight(2, 40)),
-                        sizesOk, roomsOk, List.of()),
+                        sizesOk, roomsOk, List.of(), components, roof),
                 "floor weights must sum to 100");
         assertThrows(IllegalArgumentException.class,
                 () -> new BuildingBlueprint("bad", 5, floorsOk,
                         List.of(new BuildingBlueprint.SizeWeight(HouseSize.SMALL, 40),
                                 new BuildingBlueprint.SizeWeight(HouseSize.MEDIUM, 40)),
-                        roomsOk, List.of()),
+                        roomsOk, List.of(), components, roof),
                 "size weights must sum to 100");
         assertThrows(IllegalArgumentException.class,
                 () -> new BuildingBlueprint("bad", 5, floorsOk, sizesOk,
-                        List.of(RoomType.KITCHEN), List.of()),
+                        List.of(required("kitchen", 0, RoomType.KITCHEN)), List.of(),
+                        components, roof),
                 "the living room anchors the entrance");
         assertThrows(IllegalArgumentException.class,
-                () -> new BuildingBlueprint("bad", 0, floorsOk, sizesOk, roomsOk, List.of()));
+                () -> new BuildingBlueprint("bad", 0, floorsOk, sizesOk, roomsOk, List.of(),
+                        components, roof));
         assertThrows(IllegalArgumentException.class,
                 () -> new BuildingBlueprint("bad", 5, floorsOk, sizesOk,
-                        List.of(RoomType.LIVING, RoomType.CORRIDOR), List.of()),
+                        List.of(required("living", 0, RoomType.LIVING),
+                                required("corridor", 0, RoomType.CORRIDOR)), List.of(),
+                        components, roof),
                 "circulation types cannot be required program rooms");
         assertThrows(IllegalArgumentException.class,
                 () -> new BuildingBlueprint("bad", 5, floorsOk, sizesOk, roomsOk,
                         List.of(new BuildingBlueprint.OptionalRoomRule(
-                                RoomType.DINING, 0, 1))));
+                                "dining", RoomType.DINING, 0, 1, Set.of(), Map.of())),
+                        components, roof));
     }
 
     @Test
@@ -108,5 +118,10 @@ class BuildingBlueprintTest {
                 () -> BuildingBlueprintRegistry.forCategory("smithy"));
         assertThrows(IllegalArgumentException.class,
                 () -> BuildingBlueprintRegistry.byId("missing"));
+    }
+
+    private static BuildingBlueprint.RequiredRoomRule required(
+            String id, int copyIndex, RoomType type) {
+        return new BuildingBlueprint.RequiredRoomRule(id, copyIndex, type, Map.of());
     }
 }

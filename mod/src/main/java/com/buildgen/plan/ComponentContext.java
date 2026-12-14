@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.BuildingConfig;
 import com.buildgen.style.MaterialPalette;
 import java.util.Optional;
 
@@ -26,7 +27,8 @@ public record ComponentContext(
         int roofY,
         Optional<RoofPlan> lowerRoof,
         RoofPlan topRoof,
-        RoofSurfaceIndex roofSurfaces) {
+        RoofSurfaceIndex roofSurfaces,
+        BuildingConfig config) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -40,9 +42,22 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(lowerRoof, "lowerRoof");
         java.util.Objects.requireNonNull(topRoof, "topRoof");
         java.util.Objects.requireNonNull(roofSurfaces, "roofSurfaces");
+        java.util.Objects.requireNonNull(config, "config");
     }
 
     public boolean twoStorey() {
         return upper.isPresent();
+    }
+
+    /** Resolved component rule for one actual room and storey. */
+    public ComponentRuleResolver.ResolvedRule rule(
+            RoomPlan room, String componentId, int storey) {
+        return ComponentRuleResolver.resolve(
+                config, componentId, room.configRoomId(), room.copyIndex(), storey);
+    }
+
+    /** Resolved house-level rule for components without a room identity. */
+    public ComponentRuleResolver.ResolvedRule rule(String componentId, int storey) {
+        return ComponentRuleResolver.resolve(config, componentId, storey);
     }
 }

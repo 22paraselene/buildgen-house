@@ -163,7 +163,7 @@ class ComponentProfileRendererTest {
         ComponentContext context = fixture.context(Map.of(), fixture.roofY);
         ComponentPlacement placement = new ComponentPlacement(
                 fixture.placement().room(), 0, 0, NORTH, NORTH,
-                4, fixture.placement().storeys(), false, false);
+                4, fixture.placement().storeys(), false);
         int topOffset = placement.storeys().get(0).height() - 1;
         ComponentProfile profile = new ComponentProfile(
                 "even_width_test",
@@ -266,7 +266,7 @@ class ComponentProfileRendererTest {
     }
 
     @Test
-    void nonePreservesAirOnlyClearsReplaceableStructureAndEarlierSectionsWin() {
+    void nonePreservesAndEveryOtherTokenReplacesAnyOwner() {
         Fixture fixture = Fixture.create();
         ComponentPlacement placement = fixture.placement();
         ComponentContext context = fixture.context(Map.of(), fixture.roofY);
@@ -291,15 +291,46 @@ class ComponentProfileRendererTest {
 
         Rendered rendered = render(context, profile, placement, initial);
         Map<LocalPos, BlockIntent> added = byPosition(rendered.added);
-        assertEquals(2, added.size(), "NONE and the protected door emit nothing; later sections cannot claim again");
+        assertEquals(3, added.size(), "NONE alone emits nothing; later sections cannot claim again");
         assertEquals(PALETTE.require(MaterialSlot.ATTIC_TRIM),
                 added.get(pos(placement, context, 0, y)).state());
         assertEquals(BlockSpec.AIR, added.get(pos(placement, context, 2, y)).state());
-        assertSame(door, rendered.world.get(door.pos()), "AIR must not clear a protected opening");
+        assertEquals(BlockSpec.AIR, rendered.world.get(door.pos()).state(),
+                "AIR replaces any existing owner");
         assertEquals(PALETTE.wall(), rendered.world.get(pos(placement, context, 1, y)).state(),
                 "NONE preserves the existing structure");
         assertTrue(added.values().stream().noneMatch(intent -> PALETTE.fence().equals(intent.state())),
                 "a later section must not overwrite a cell claimed by an earlier section");
+    }
+
+    @Test
+    void nonPlaceholderOutranksArbitraryOwnersAndHigherExistingPriorities() {
+        Fixture fixture = Fixture.create();
+        ComponentPlacement placement = fixture.placement();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        int y = fixture.floorY;
+        String[] owners = {"wall", "corner.post.ceiling", "unknown.structure"};
+        int[] priorities = {HouseBlockPlanner.COMPONENT_PRIORITY,
+                HouseBlockPlanner.COMPONENT_PRIORITY + 40, 200};
+        List<BlockIntent> initial = new ArrayList<>();
+        for (int column = 0; column < 3; column++) {
+            initial.add(new BlockIntent(pos(placement, context, column, y),
+                    PALETTE.wall(), owners[column], priorities[column]));
+        }
+        ComponentProfile profile = profile(
+                Map.of('#', material(MaterialSlot.ATTIC_TRIM)),
+                section(ComponentProfile.Anchor.STOREY_1, 0, "###"),
+                section(ComponentProfile.Anchor.STOREY_1, 1, "..."));
+
+        Rendered rendered = render(context, profile, placement, initial);
+        assertEquals(3, rendered.added.size());
+        for (int column = 0; column < 3; column++) {
+            BlockIntent previous = initial.get(column);
+            BlockIntent replacement = rendered.world.get(previous.pos());
+            assertEquals(PALETTE.require(MaterialSlot.ATTIC_TRIM), replacement.state());
+            assertTrue(replacement.priority() > previous.priority(),
+                    "replacement must outrank " + previous.owner());
+        }
     }
 
     @Test
@@ -450,14 +481,15 @@ class ComponentProfileRendererTest {
         ComponentPlacement placement() {
             return new ComponentPlacement(room, 0, 0, NORTH, NORTH, 3,
                     List.of(new ComponentPlacement.StoreySpan(
-                            ComponentProfile.Anchor.STOREY_1, floorY, roofY)), false, false);
+                            ComponentProfile.Anchor.STOREY_1, floorY, roofY)), false);
         }
 
         ComponentContext context(Map<RoofPlan.Column, Integer> surfaces, int contextRoofY) {
             return new ComponentContext(
                     ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                     PALETTE, Orientation.of(NORTH), 0L, floorY, roofY - floorY, -1,
-                    contextRoofY, Optional.empty(), topRoof, new RoofSurfaceIndex(surfaces));
+                    contextRoofY, Optional.empty(), topRoof, new RoofSurfaceIndex(surfaces),
+                    com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
         }
     }
 }

@@ -14,6 +14,7 @@ import net.minecraft.core.Direction;
  */
 public final class WindowComponent extends ProfiledHouseComponent {
     public static final String ID = "windows";
+    private static final String GABLE_PROFILE = "gable";
 
     private static final ComponentProfile WALL_1 =
             ConfigLoader.loadBundledComponentProfile("window_wall_1");
@@ -43,7 +44,7 @@ public final class WindowComponent extends ProfiledHouseComponent {
 
     @Override
     protected ComponentProfile profileFor(ComponentPlacement placement) {
-        if (placement.replaceRoofFill()) {
+        if (GABLE_PROFILE.equals(placement.profileVariant())) {
             return placement.width() == 3 ? GABLE_1 : GABLE_2;
         }
         return switch (placement.width()) {
@@ -59,7 +60,7 @@ public final class WindowComponent extends ProfiledHouseComponent {
     protected String ownerFor(ComponentPlacement placement) {
         // Wall and gable windows share one component but stay distinguishable in
         // audits: only the wall owner counts as a wall opening.
-        return placement.replaceRoofFill()
+        return GABLE_PROFILE.equals(placement.profileVariant())
                 ? "component.windows.gable" : "component.windows";
     }
 
@@ -72,7 +73,7 @@ public final class WindowComponent extends ProfiledHouseComponent {
                     site.room(), site.x(), site.z(), site.inward(), site.tangent(),
                     site.glyphNorth(), site.componentWidth(),
                     List.of(new StoreySpan(site.anchor(), site.floorY(), site.ceilingY())),
-                    false, false));
+                    false));
         }
         for (RoofPlan.GableWindow window : context.topRoof().windows()) {
             ComponentPlacement placement = gablePlacement(context.topRoof(), window);
@@ -102,7 +103,7 @@ public final class WindowComponent extends ProfiledHouseComponent {
                 null, first.x(), first.z(), inward, tangent, tangent, componentWidth,
                 List.of(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
                         window.fromY(), window.fromY() + window.height())),
-                false, false, false, true);
+                false, GABLE_PROFILE);
     }
 
     private static Direction gableTangent(RoofPlan.GableWindow window, RoofPlan.Column first) {

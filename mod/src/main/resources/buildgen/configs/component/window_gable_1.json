@@ -15,17 +15,17 @@
         {
           "anchors": ["STOREY_1"],
           "from": "TOP",
-          "offset": 0,
+          "offset": 1,
           "grid": [
             "...",
-            ".G.",
+            "...",
             "..."
           ]
         },
         {
           "anchors": ["STOREY_1"],
           "from": "TOP",
-          "offset": 1,
+          "offset": 2,
           "grid": [
             "...",
             ".G.",

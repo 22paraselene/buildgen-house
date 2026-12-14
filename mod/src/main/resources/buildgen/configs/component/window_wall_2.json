@@ -13,6 +13,15 @@
       "width": 4,
       "sections": [
         {
+          "anchors": ["STOREY_2"],
+          "offset": 1,
+          "grid": [
+            "◁▽▽▷",
+            "....",
+            "...."
+          ]
+        },
+        {
           "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 2,
           "grid": [

@@ -6,17 +6,19 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，496,502B，SHA256 `14373b73…`，`GENERATOR_VERSION 45`（2026-12-14 04:46 部署，待实机）；回滚 `.bak-v43-20261214-0354`。
-- 当前源码：t952 默认墙窗层表恢复旧外观；t951 已把窗户选位迁入 `WindowPlanner` 并删除 `HouseBlockPlanner` 旧实现；尚待实机验收。
+- 当前部署：`mods/buildgen-1.0.0.jar`，516,937B，SHA256 `cf3df931…`，`GENERATOR_VERSION 47`（2026-12-14 11:22 部署，待实机）；回滚 `.bak-v45-20261214-0943`（v46 的未提交源码已被本批吸收，旧 jar 未留存）。
+- 当前源码：t954 配置驱动房子/房间组件与屋顶；保留 t950–t952 的统一窗户、`TOP` 层表和 v46 组件替换契约，尚待实机验收。
+- Git：提交 `19a06e0`；直连推送多次 `Connection was reset`，本地领先 origin 1 个提交，待网络恢复后推送。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
-  - 主屋顶：`RoofGenerator.generateRectangular` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
+  - 主屋顶：`RoofCatalog.generate(RoofConfig, RoofRequest)`（`default` → `RoofGenerator.generateRectangular`）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 当前体块外凸角 − 1F 当前结构膨胀 2 格）。
   - 网格构件：`ProfiledHouseComponent` 代码选位 → `ComponentPlacement`（实际 `StoreySpan`，可选 `TOP` 向下锚点）→ `ComponentProfileRenderer`；`RoofSurfaceIndex` 合并主/下层屋面。
-  - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（从上下文/占用快照选墙窗位）读取顶层 `RoofPlan.GableWindow`，五张层表 `window_wall_1/2/3`、`window_gable_1/2`；`HouseBlockPlanner` 不再有窗户选位/写块代码。
-  - 阁楼梯子：`AtticLadderComponent`（`AFTER_OPENINGS`）→ `AtticLadderPlanner.plan` → 统一 renderer；固定梯柱、天花板开口和背墙支撑都在该路径内。
-- 最近验证：14 个相关套件 138/138 通过（配置/构件渲染/窗户/梯子/烟囱/房屋集成/窗口审计/CSG/屋顶/预览等）；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视 `seed-0`/`seed-3` 的 2 格高墙窗与山墙窗；`build -x test` 通过。未跑全量测试。
+  - 配置：`BuildingConfig` typed 房间身份（`id`、`configRoomId`/`copyIndex`）、`RoofConfig`、`ComponentRule`/`CountSpec`；`ComponentRuleResolver` 按房子默认→房子楼层→房间规则→房间楼层解析。
+  - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（按实际房间/楼层规则选位）+ `RoofPlan.GableWindow`（roof 的 `GableWindowRule` 动态高度）；五张层表外观不变。
+  - 阁楼梯子：房子规则顶层 chance/count/`secondChance`，房间规则过滤候选；`AtticLadderComponent` → `AtticLadderPlanner.plan` → 统一 renderer。
+- 最近验证：18 个相关套件 162/162 通过（配置/规则解析/房间身份/窗户/梯子/烟囱/屋顶/房屋集成/审计/CSG/预览）；`PlanPreviewTest` 8 种子 72 张，规定脚本 4 种子 36 张并目视窗户与山墙窗；`build -x test` 通过。未跑全量测试。
 
 ## 未结事项
 
@@ -52,8 +54,22 @@
 - 状态：已完成（待实机）
 - 结果：14 个相关套件 138/138 通过；`PlanPreviewTest` 72 张、脚本 4 种子 36 张，目视 `seed-0`/`seed-3` 墙窗为 2 格高且窗顶上方留墙；`build -x test` 通过；已部署 496,502B SHA `14373b73…`，回滚 `.bak-v43-20261214-0354`；全量测试未跑；待实机验收。
 
+## 2026-12-14 · t954 房子/房间组件与屋顶配置
+
+- 要改什么：
+  - 批次 A：`BuildingConfig` 改为 `RoofConfig`（kind + `GableWindowRule`）与 `Map<String,ComponentRule>`；新增 `ComponentRule`/`CountSpec`/`GableWindowRule`；房间条目带稳定 `id`，可选房 `weight` 改名 `chance`；`ConfigLoader` 严格解析 typed 规则、count 简写/区间、storeys、组件专属参数、roof gable 规则；旧 `roof` 字符串/`weight`/扁平参数报错。
+  - 批次 B：`BuildingBlueprint`/`RoomRequest`/`RoomPlan` 保留 `configRoomId + copyIndex`；1F 从 RoomRequest 写入，2F 一对一房间继承源身份、自由房回退房子默认；新增 `ComponentRuleResolver`（房子默认→房子楼层→房间规则→房间楼层，同粒度整体替换，`enabled=false` 阻断继承）。
+  - 批次 C：`HouseGenerator` 按配置并集激活组件；`ChimneyComponent` 读房间规则 chance/count；`AtticLadderComponent` 读顶层 chance/count/`secondChance`，房间规则过滤候选，`count.max` 为总量上限。
+  - 批次 D：`WindowPlanner` 改为按实际房间+楼层 chance/count/宽度优先级选位，房子默认被每房间继承，房间同层覆盖，`storeyLimit`/`fallbackOne` 来自规则；无 2F 时不执行 2F 规则。
+  - 批次 E：新增 `RoofCatalog`（kind→实现，当前只注册 `default`）；`RoofGenerator` 接收 `GableWindowRule`，山墙窗按 enabled/chance/count/widthPriority/maxTotal 选位，`height=AUTO` 用真实 GableFill 可用行，`RoofPlan.GableWindow.height` 动态并传给 `WindowComponent`；保留用户 `window_gable_1/2` 的 `TOP offset=1/2`。
+  - 批次 F：迁移 `house`/`house_chimney` 默认配置、AGENTS/设计/配置/构件文档；`GENERATOR_VERSION 47`。
+- 影响面：配置加载、房间程序、四类组件、屋顶/山墙、房屋集成、预览。
+- 状态：已完成（待实机）
+- 结果：18 个相关套件 162/162 通过（新增 `ComponentRuleResolverTest`、`WindowPolicyTest`，更新配置/蓝图/房间身份/组件/屋顶测试）；`PlanPreviewTest` 72 张、脚本 4 种子 36 张，目视窗户与山墙窗；`build -x test` 通过；已部署 516,937B SHA `cf3df931…`，回滚 `.bak-v45-20261214-0943`；全量测试未跑；待实机验收。
+
 ## 最近收口（一行一条，细节查 Git 历史）
 
+- t953 非占位符始终替换：删除 renderer 的 owner/材料/结构白名单、固定梯柱隐藏写入与 `replaceStructuralShell`/`replaceRoofFill` 权限；非 NONE 使用 `max(COMPONENT_PRIORITY, 原优先级+1)` 覆盖任意已有格，NONE 保留；`profileVariant` 仅选层表/owner；烟囱高优先级选位拦截移除，山墙窗两行玻璃改为合法 `TOP 0/1`，CSG/审计只把玻璃当窗口。14 套件 149/149，预览与 `build -x test` 通过；`GENERATOR_VERSION 46`，已部署，待实机。
 - t949 烟囱穿透天花板：`ComponentPlacement.replaceStructuralShell` 由烟囱显式开启，允许替换双层 1F 天花板行的 `roof.lower` 与四邻 `support.beam`，其他组件/梯子默认禁止；新增单层、双层及多种子烟道中心/四邻最终获胜方块断言。11 套件 95/95，预览与 `build -x test` 通过；`GENERATOR_VERSION 43`，已部署，待实机。
 - t948 统一网格构件：`ComponentProfile` v3 使用 `anchors`，实际层高由 `StoreySpan` 决定并在同层复制缺行；`ComponentProfileRenderer` 统一 token/方向/占用/屋面写入，`RoofSurfaceIndex` 支持逐列与 footprint 最高两种高度；烟囱和梯子共用该路径，旧 `AFTER_LADDERS`、`HouseBlockPlanner.addAtticLadders` 与旧 FLOOR/CEILING 锚点删除，旧设计中的未实现/待实施记录同步清掉；`GENERATOR_VERSION 42`；11 套件 94/94，预览与 `build -x test` 通过，已部署，待实机。
 - t947 阁楼梯子组件与烟囱写法统一：新增 `ATTIC_TRIM` 槽（`plains` = `minecraft:stripped_oak_log`，27 槽）；`attic_ladder` 改用烟囱同一套 anchor（`FLOOR`/`STOREY_1`/`STOREY_2`/`CEILING_1`/`CEILING_2`），可写范围内缺层自动复制上一行；`.` 保留原方块，非占位符替换地板/墙/天花板，门/窗/屋顶/楼梯/角柱/梯子支撑受保护，梯子列与背后支撑固定；默认 profile 为去皮原木竖条 + 梯子两侧栅栏 + 天花板行 `.L.` 自动复制出阁楼上方一梯；`GENERATOR_VERSION 41`；受影响 18 套件 158/158，`build -x test` 通过，已部署，待实机。

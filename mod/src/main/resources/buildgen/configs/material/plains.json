@@ -16,7 +16,7 @@
     },
     "CORNER_POST": {
       "mode": "fixed",
-      "id": "minecraft:oak_log"
+      "id": "minecraft:spruce_log"
     },
     "ROOF_SURFACE": {
       "mode": "fixed",

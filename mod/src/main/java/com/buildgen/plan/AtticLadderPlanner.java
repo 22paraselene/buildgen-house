@@ -21,8 +21,8 @@ import net.minecraft.core.Direction;
  * attic admits no legal spot. With one ladder placed, the seed decides whether a
  * second ladder is attempted under the main piece in a different room.</p>
  *
- * <p>Only geometry is planned here. The shared component renderer owns the
- * fixed ladder cells, the ceiling opening and any missing wall-top support.</p>
+ * <p>Only geometry is planned here. Profile tokens own every ladder, ceiling
+ * opening and decorative block; missing ladder support is added on demand.</p>
  */
 public final class AtticLadderPlanner {
 
@@ -91,12 +91,33 @@ public final class AtticLadderPlanner {
             int floorY,
             int ceilingY,
             long seed) {
+        return plan(rooms, roof, owners, doorColumns, floorY, ceilingY, seed,
+                null, 2, SECOND_LADDER_PERCENT);
+    }
+
+    /**
+     * Rule-aware variant: only {@code eligibleRoomIds} may host a ladder,
+     * {@code requestedCount} caps the total and {@code secondChance} replaces
+     * the historical fixed 50 percent.
+     */
+    public static LadderPlan plan(
+            List<RoomPlan> rooms,
+            RoofPlan roof,
+            Map<GridPos, String> owners,
+            CellSet doorColumns,
+            int floorY,
+            int ceilingY,
+            long seed,
+            Set<String> eligibleRoomIds,
+            int requestedCount,
+            int secondChance) {
         Objects.requireNonNull(rooms, "rooms");
         Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(owners, "owners");
         Objects.requireNonNull(doorColumns, "doorColumns");
         Ladder first = mainPiece(roof).map(piece -> firstLadder(
-                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed))
+                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
+                        eligibleRoomIds))
                 .orElse(null);
         if (first == null) {
             // The main piece failed: try the remaining pieces in roof order.
@@ -105,7 +126,8 @@ public final class AtticLadderPlanner {
                     continue;
                 }
                 Ladder candidate = firstLadder(
-                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed);
+                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
+                        eligibleRoomIds);
                 if (candidate != null) {
                     first = candidate;
                     break;
@@ -115,8 +137,10 @@ public final class AtticLadderPlanner {
         if (first == null) {
             return LadderPlan.empty();
         }
-        Optional<Ladder> second = secondLadder(
-                rooms, roof, first, owners, doorColumns, floorY, ceilingY, seed);
+        Optional<Ladder> second = requestedCount >= 2
+                ? secondLadder(rooms, roof, first, owners, doorColumns, floorY, ceilingY,
+                        seed, eligibleRoomIds, secondChance)
+                : Optional.empty();
         return new LadderPlan(Optional.of(first), second);
     }
 
@@ -138,9 +162,10 @@ public final class AtticLadderPlanner {
     private static Ladder firstLadder(
             List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
             Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, long seed) {
+            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds) {
         List<Ladder> candidates = candidates(
-                rooms, roof, piece, owners, doorColumns, floorY, ceilingY, null);
+                rooms, roof, piece, owners, doorColumns, floorY, ceilingY, null,
+                eligibleRoomIds);
         if (candidates.isEmpty()) {
             return null;
         }
@@ -151,9 +176,10 @@ public final class AtticLadderPlanner {
     private static Optional<Ladder> secondLadder(
             List<RoomPlan> rooms, RoofPlan roof, Ladder first,
             Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, long seed) {
+            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
+            int secondChance) {
         long roll = Math.floorMod(SeedResolver.derive(seed, "attic.ladder.second"), 100);
-        if (roll >= SECOND_LADDER_PERCENT) {
+        if (secondChance <= 0 || roll >= secondChance) {
             return Optional.empty();
         }
         Optional<RoofPlan.Piece> main = mainPiece(roof);
@@ -162,7 +188,7 @@ public final class AtticLadderPlanner {
         }
         List<Ladder> candidates = candidates(
                 rooms, roof, main.orElseThrow(), owners, doorColumns,
-                floorY, ceilingY, first.roomId());
+                floorY, ceilingY, first.roomId(), eligibleRoomIds);
         if (candidates.isEmpty()) {
             return Optional.empty();
         }
@@ -178,11 +204,15 @@ public final class AtticLadderPlanner {
     private static List<Ladder> candidates(
             List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
             Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, String excludedRoomId) {
+            int floorY, int ceilingY, String excludedRoomId,
+            Set<String> eligibleRoomIds) {
         List<Ladder> out = new ArrayList<>();
         RectInt rect = piece.rect();
         for (RoomPlan room : rooms) {
             if (room.id().equals(excludedRoomId)) {
+                continue;
+            }
+            if (eligibleRoomIds != null && !eligibleRoomIds.contains(room.id())) {
                 continue;
             }
             for (CellSet.Cell cell : room.cells()) {

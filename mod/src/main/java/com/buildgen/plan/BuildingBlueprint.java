@@ -1,28 +1,28 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.ComponentRule;
+import com.buildgen.config.RoofConfig;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * Data for one building function: how many storeys and which size it rolls,
- * which rooms it always needs, and which optional rooms it may add. A farmhouse
- * and a smithy share the same planner; they differ by a blueprint plus a style
- * package, not by another generator class.
- *
- * <p>Weights are percentages and each list must sum to 100, so the selection is
- * stable across versions. {@code requiredRooms} may repeat a type when a
- * function needs two of one room; {@code LIVING} is mandatory because the
- * entrance anchors the door graph in it.</p>
+ * Data for one building function: storey/size weights, required/optional room
+ * entries with their stable config identity, and the component/roof policy.
+ * A farmhouse and a smithy share the same planner; they differ by a blueprint
+ * plus a style package, not by another generator class.
  */
 public record BuildingBlueprint(
         String id,
         int storeyHeight,
         List<FloorWeight> floorWeights,
         List<SizeWeight> sizeWeights,
-        List<RoomType> requiredRooms,
-        List<OptionalRoomRule> optionalRooms) {
+        List<RequiredRoomRule> requiredRooms,
+        List<OptionalRoomRule> optionalRooms,
+        Map<String, ComponentRule> components,
+        RoofConfig roof) {
 
     public record FloorWeight(int floors, int weight) {
         public FloorWeight {
@@ -44,27 +44,50 @@ public record BuildingBlueprint(
         }
     }
 
+    public record RequiredRoomRule(
+            String configRoomId,
+            int copyIndex,
+            RoomType type,
+            Map<String, ComponentRule> components) {
+        public RequiredRoomRule {
+            if (configRoomId == null || configRoomId.isBlank()) {
+                throw new IllegalArgumentException("required room id must not be blank");
+            }
+            Objects.requireNonNull(type, "type");
+            components = Map.copyOf(Objects.requireNonNull(components, "components"));
+        }
+    }
+
     /**
-     * One optional room rule. {@code weight} is the percent chance the rule adds
+     * One optional room rule. {@code chance} is the percent chance the rule adds
      * a room, {@code maxCount} caps how many copies it may add, and
      * {@code sizes} limits the rule to those house buckets (empty = all).
      */
     public record OptionalRoomRule(
-            RoomType type, int weight, int maxCount, Set<HouseSize> sizes) {
+            String configRoomId,
+            RoomType type,
+            int chance,
+            int maxCount,
+            Set<HouseSize> sizes,
+            Map<String, ComponentRule> components) {
         public OptionalRoomRule {
+            if (configRoomId == null || configRoomId.isBlank()) {
+                throw new IllegalArgumentException("optional room id must not be blank");
+            }
             Objects.requireNonNull(type, "type");
             Objects.requireNonNull(sizes, "sizes");
-            if (weight <= 0 || weight > 100) {
-                throw new IllegalArgumentException("optional weight must be 1..100: " + weight);
+            if (chance <= 0 || chance > 100) {
+                throw new IllegalArgumentException("optional chance must be 1..100: " + chance);
             }
             if (maxCount < 1) {
                 throw new IllegalArgumentException("optional maxCount must be >= 1: " + maxCount);
             }
             sizes = Set.copyOf(sizes);
+            components = Map.copyOf(Objects.requireNonNull(components, "components"));
         }
 
-        public OptionalRoomRule(RoomType type, int weight, int maxCount) {
-            this(type, weight, maxCount, Set.of());
+        public OptionalRoomRule(String configRoomId, RoomType type, int chance, int maxCount) {
+            this(configRoomId, type, chance, maxCount, Set.of(), Map.of());
         }
 
         public boolean appliesTo(HouseSize size) {
@@ -78,6 +101,8 @@ public record BuildingBlueprint(
         Objects.requireNonNull(sizeWeights, "sizeWeights");
         Objects.requireNonNull(requiredRooms, "requiredRooms");
         Objects.requireNonNull(optionalRooms, "optionalRooms");
+        Objects.requireNonNull(components, "components");
+        Objects.requireNonNull(roof, "roof");
         if (id.isBlank()) {
             throw new IllegalArgumentException("blueprint id must not be blank");
         }
@@ -88,6 +113,7 @@ public record BuildingBlueprint(
         sizeWeights = List.copyOf(sizeWeights);
         requiredRooms = List.copyOf(requiredRooms);
         optionalRooms = List.copyOf(optionalRooms);
+        components = Map.copyOf(components);
         if (floorWeights.isEmpty() || sizeWeights.isEmpty()) {
             throw new IllegalArgumentException("blueprint " + id + " needs floor and size weights");
         }
@@ -104,19 +130,25 @@ public record BuildingBlueprint(
         if (requiredRooms.isEmpty()) {
             throw new IllegalArgumentException("blueprint " + id + " needs required rooms");
         }
-        if (!requiredRooms.contains(RoomType.LIVING)) {
+        if (requiredRooms.stream().noneMatch(rule -> rule.type() == RoomType.LIVING)) {
             throw new IllegalArgumentException(
                     "blueprint " + id + " needs a LIVING room to anchor the entrance");
         }
-        Set<RoomType> seenRequired = new HashSet<>();
-        for (RoomType type : requiredRooms) {
-            Objects.requireNonNull(type, "required room");
-            if (type == RoomType.CORRIDOR || type == RoomType.ENTRY_HALL
-                    || type == RoomType.PORCH || type == RoomType.BALCONY) {
+        Set<String> seenRoomIds = new HashSet<>();
+        for (RequiredRoomRule rule : requiredRooms) {
+            Objects.requireNonNull(rule, "required room");
+            if (rule.type() == RoomType.CORRIDOR || rule.type() == RoomType.ENTRY_HALL
+                    || rule.type() == RoomType.PORCH || rule.type() == RoomType.BALCONY) {
                 throw new IllegalArgumentException(
-                        "blueprint " + id + " cannot require circulation type " + type);
+                        "blueprint " + id + " cannot require circulation type " + rule.type());
             }
-            seenRequired.add(type);
+            if (!seenRoomIds.add(rule.configRoomId())) {
+                throw new IllegalArgumentException(
+                        "blueprint " + id + " has duplicate room id " + rule.configRoomId());
+            }
+            if (rule.copyIndex() < 0) {
+                throw new IllegalArgumentException("room copy index must be >= 0");
+            }
         }
     }
 

@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
+import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Direction;
@@ -45,14 +46,39 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
     }
 
     private static List<ComponentPlacement> placements(ComponentContext context, ComponentWorld world) {
+        int storeyNumber = context.twoStorey() ? 2 : 1;
+        ComponentRuleResolver.ResolvedRule rule = context.rule(ID, storeyNumber);
+        if (!rule.enabled() || rule.chance() <= 0) {
+            return List.of();
+        }
+        StableRandom random = new StableRandom(
+                SeedResolver.derive(context.seed(), "components.attic_ladder"));
+        if (!ComponentRuleResolver.roll(rule.chance(), random)) {
+            return List.of();
+        }
+        int wanted = rule.count().max();
+        if (wanted <= 0) {
+            return List.of();
+        }
         int storeyFloor = context.twoStorey() ? context.upperY() : context.floorY();
         int ceiling = context.roofY();
         List<RoomPlan> rooms = context.twoStorey()
                 ? context.upper().orElseThrow().rooms().rooms()
                 : context.ground().floor().rooms();
+        java.util.Set<String> eligible = new java.util.HashSet<>();
+        for (RoomPlan room : rooms) {
+            ComponentRuleResolver.ResolvedRule roomRule = context.rule(room, ID, storeyNumber);
+            if (roomRule.enabled() && roomRule.chance() > 0) {
+                eligible.add(room.id());
+            }
+        }
+        if (eligible.isEmpty()) {
+            return List.of();
+        }
         AtticLadderPlanner.LadderPlan plan = AtticLadderPlanner.plan(
                 rooms, context.topRoof(), world.owners(),
-                world.doorColumns(storeyFloor, ceiling), storeyFloor, ceiling, context.seed());
+                world.doorColumns(storeyFloor, ceiling), storeyFloor, ceiling, context.seed(),
+                eligible, wanted, rule.secondChance());
         ComponentProfile.Anchor level = context.twoStorey()
                 ? ComponentProfile.Anchor.STOREY_2 : ComponentProfile.Anchor.STOREY_1;
         List<ComponentPlacement> out = new ArrayList<>();
@@ -63,7 +89,7 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
             }
             Direction inward = ladder.wall().getOpposite();
             out.add(new ComponentPlacement(room, ladder.x(), ladder.z(), inward, inward, WIDTH,
-                    List.of(new StoreySpan(level, storeyFloor, ceiling)), true, true));
+                    List.of(new StoreySpan(level, storeyFloor, ceiling)), true));
         }
         return List.copyOf(out);
     }

@@ -8,7 +8,7 @@
 
 - 当前部署：`mods/buildgen-1.0.0.jar`，613,827B，SHA256 `b4bbffaa…`，`GENERATOR_VERSION 50`（2026-12-14 20:42 部署，待实机）；回滚 `.bak-v49-20261214-2031`。
 - 当前源码：t955–t959 文件夹式风格包、内联房间尺寸/房间结构/2F 上房与支撑、可配置布局/角点、特殊房间模板（楼梯间）、构件 token 显式方块状态；t960 门/楼梯间改为统一构件层表（详见当前批次）。
-- Git：本地提交 t955–t960（HEAD `94097ef`）；origin 仍停留在旧提交，推送待网络恢复。
+- Git：本地提交 t955–t960（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
   - 1F 下层屋顶：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。

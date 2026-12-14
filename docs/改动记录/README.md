@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，613,827B，SHA256 `b4bbffaa…`，`GENERATOR_VERSION 50`（2026-12-14 20:42 部署，待实机）；回滚 `.bak-v49-20261214-2031`。
+- 当前部署：`mods/buildgen-1.0.0.jar`，613,154B，SHA256 `f7a19eac…`，`GENERATOR_VERSION 50`（2026-12-14 21:14 部署，待实机）；回滚 `.bak-v49-20261214-2031`。
 - 当前源码：t955–t959 文件夹式风格包、内联房间尺寸/房间结构/2F 上房与支撑、可配置布局/角点、特殊房间模板（楼梯间）、构件 token 显式方块状态；t960 门/楼梯间改为统一构件层表（详见当前批次）。
 - Git：本地提交 t955–t960（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
@@ -19,7 +19,7 @@
   - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（按实际房间/楼层规则选位）+ `RoofPlan.GableWindow`（roof 的 `GableWindowRule` 动态高度）；五张层表外观不变。
   - 阁楼梯子：房子规则顶层 chance/count/`secondChance`，房间规则过滤候选；`AtticLadderComponent` → `AtticLadderPlanner.plan` → 统一 renderer。
   - 门：`DoorVariantPlanner` 只选单/双叶 → `DoorSite`；`DoorComponent`（`doors`）用四张 3×3/4×3 层表写门方块，`DOOR` token 的 facing 由 placement 推导；双门不合法回退单门。
-  - 楼梯间：`BuildingConfig.specialRooms` + `StylePack.specialRooms` → `SpecialRoomPlan` → `SpecialRoomHandler` 选位/保留 → `StairRoomComponent`（`stair_rooms`）用 11×4/5×7/7×5 表写墙圈；模板不再有 `walls`。
+  - 楼梯间：`BuildingConfig.specialRooms` + `StylePack.specialRooms` → `SpecialRoomPlan` → `SpecialRoomHandler` 选位/保留 → `StairRoomComponent`（`stair_rooms`）用 11×4/5×7/7×7 表逐层写墙圈与梯级；模板不再有 `walls`。
   - 配置/风格：`styles/<id>/` 文件夹包由 `StylePackRegistry` 注册，building 内联尺寸/结构/布局/支撑/特殊房间/门权重。
 - 最近验证：`plan`/`config`/`style` 333 用例通过，`csg`/`world`/`command`/`seed`/`geom`、`PlanPreviewTest` 均通过；规定脚本 4 种子 36 张并目视 iso/cutaway/屋顶；`build -x test` 通过。未跑全量测试。
 
@@ -35,11 +35,11 @@
 - 要改什么：
   - `ComponentProfile` 新增 `DOOR` token；`DOOR` 只能配 `slot`/`half(LOWER/UPPER)`/`hinge(LEFT/RIGHT)`/`waterlogged`/`properties`，`facing` 由 placement 推导；`ComponentProfileRenderer` 写门方块并统一旋转 `facing`/`axis` 等方向状态。
   - 新增四张门层表 `entry_door_single/double`（宽 3/4）、`room_door_single/double`（宽 3/4），深度 3、墙平面为中间行；新增 `DoorSite`（单/双叶、右/左叶列、owner），`DoorComponent`（`doors`，`AFTER_OPENINGS`）负责全部门方块写入；删除固定 `addGroundDoors`/`addUpperDoors` 写字路径和 `styles/plains/doors/`、`pack.json doors`、`parseDoorProfile`。
-  - 新增 `StairRoomComponent`（`stair_rooms`，`BEFORE_OPENINGS`）和 `components/stair_rooms.json`（宽 11/7/5，深度 4/5/7）；placement 深度行 0 对着 host 开口，其余三边走默认 `W` 墙，可换材料或 `AIR`；删除 `SpecialRoomTemplate.walls`/`WallSection`/`SpecialRoomPlan.wallSlots` 与 `GroundFloorPlanner` 的墙覆盖写入。
+  - 新增 `StairRoomComponent`（`stair_rooms`，`BEFORE_OPENINGS`）和 `components/stair_rooms.json`：宽 11/5/7 分别是直梯/顺时针旋梯/逆时针旋梯，深度 4/7/7；同一张表逐层写墙圈、直梯踏步与反填、旋梯半砖和中心柱，`offset 5` 是 2F 地板行的收口。删除 `HouseBlockPlanner.addStairs`、`addStairs` 的固定梯级写入，以及 `SpecialRoomTemplate.walls`/`WallSection`/`SpecialRoomPlan.wallSlots` 与 `GroundFloorPlanner` 的墙覆盖写入。
   - `house`/`house_chimney` 的 `components` 增加 `stair_rooms`、`doors`（均排在 `windows` 前）；`GENERATOR_VERSION 50`。
 - 影响面：配置加载/风格包、门与楼梯间方块层、组件渲染器、房屋集成；配置指南与说明文档。
 - 状态：已完成（待实机）
-- 结果：`plan`/`config`/`style` 336 用例通过（新增 `StairRoomComponentTest`、`DoorComponentTest`、门/楼梯间层表断言；修复旧模板墙测试）；`build -x test` 通过；`PlanPreviewTest` 36 张通过并目视 seed-0/3/12 正面与 cutaway；部署 613,827B SHA `b4bbffaa…`，回滚 `.bak-v49-20261214-2031`；未跑全量测试。
+- 结果：`plan` 全套通过（`StairStatePlanTest` 改为按 `component.stair_rooms` + 方块状态断言，直梯踏步/反填、旋梯半砖/中心柱均逐层来自层表）；`config`/`style` 通过；新增 `StairRoomComponentTest`、`DoorComponentTest`；`build -x test` 通过；部署 613,154B SHA `f7a19eac…`，回滚 `.bak-v49-20261214-2031`；未跑全量测试。
 
 ## 2026-12-14 · t959 构件 token 显式方块状态
 

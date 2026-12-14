@@ -1,4 +1,4 @@
-{
+﻿{
   "id": "stair_rooms",
   "tokens": {
     "W": "WALL",
@@ -13,7 +13,9 @@
       "width": 11,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "W.........W",
@@ -21,21 +23,65 @@
             "W.........W",
             "WWWWWWWWWWW"
           ]
-        }
-      ]
-    },
-    {
-      "width": 7,
-      "sections": [
+        },
         {
-          "anchors": ["STOREY_1"],
-          "offset": 0,
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 1,
           "grid": [
-            "W.....W",
-            "W.....W",
-            "W.....W",
-            "W.....W",
-            "WWWWWWW"
+            "W.........W",
+            "W..◀▷.....W",
+            "W..◀▷.....W",
+            "WWWWWWWWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 2,
+          "grid": [
+            "W.........W",
+            "W...◀▷....W",
+            "W...◀▷....W",
+            "WWWWWWWWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 3,
+          "grid": [
+            "W.........W",
+            "W....◀▷...W",
+            "W....◀▷...W",
+            "WWWWWWWWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 4,
+          "grid": [
+            "W.........W",
+            "W.....◀▷..W",
+            "W.....◀▷..W",
+            "WWWWWWWWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 5,
+          "grid": [
+            "...........",
+            ".......◀...",
+            ".......◀...",
+            "..........."
           ]
         }
       ]
@@ -44,7 +90,9 @@
       "width": 5,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "W...W",
@@ -54,6 +102,176 @@
             "W...W",
             "W...W",
             "WWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 1,
+          "grid": [
+            "W...W",
+            "W...W",
+            "W...W",
+            "W.▁▔W",
+            "W.W.W",
+            "W...W",
+            "WWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 2,
+          "grid": [
+            "W...W",
+            "W...W",
+            "W...W",
+            "W...W",
+            "W.W▁W",
+            "W..▔W",
+            "WWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 3,
+          "grid": [
+            "W...W",
+            "W...W",
+            "W...W",
+            "W...W",
+            "W.W.W",
+            "W▔▁.W",
+            "WWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 4,
+          "grid": [
+            "W...W",
+            "W...W",
+            "W...W",
+            "W▔..W",
+            "W▁W.W",
+            "W...W",
+            "WWWWW"
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 5,
+          "grid": [
+            ".....",
+            ".....",
+            ".....",
+            "..▁▔.",
+            "..W..",
+            ".....",
+            "....."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 7,
+      "sections": [
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 0,
+          "grid": [
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".WWWWW."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 1,
+          "grid": [
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W▔▁.W.",
+            ".W.W.W.",
+            ".W...W.",
+            ".WWWWW."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 2,
+          "grid": [
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W▁W.W.",
+            ".W▔..W.",
+            ".WWWWW."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 3,
+          "grid": [
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W.W.W.",
+            ".W.▁▔W.",
+            ".WWWWW."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 4,
+          "grid": [
+            ".W...W.",
+            ".W...W.",
+            ".W...W.",
+            ".W..▔W.",
+            ".W.W▁W.",
+            ".W...W.",
+            ".WWWWW."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 5,
+          "grid": [
+            ".......",
+            ".......",
+            ".......",
+            "..▔▁...",
+            "...W...",
+            ".......",
+            "......."
           ]
         }
       ]

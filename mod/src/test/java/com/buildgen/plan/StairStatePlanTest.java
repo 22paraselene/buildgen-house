@@ -46,7 +46,11 @@ class StairStatePlanTest {
     }
 
     private static long treadCount(List<BlockIntent> intents) {
-        return intents.stream().filter(intent -> intent.owner().equals("stair.tread")).count();
+        return intents.stream()
+                .filter(intent -> intent.owner().equals("component.stair_rooms"))
+                .filter(intent -> intent.state().id().equals("minecraft:oak_stairs"))
+                .filter(intent -> intent.state().property("half").orElse("").equals("bottom"))
+                .count();
     }
 
     @Test
@@ -71,7 +75,7 @@ class StairStatePlanTest {
                     LocalPos pos = new LocalPos(x, tread.blockY() - FLOOR_Y, z + HouseBlockPlanner.FORWARD_OFFSET);
                     BlockIntent intent = byPosition.get(pos);
                     assertNotNull(intent, "missing stair tread block at " + pos);
-                    assertEquals("stair.tread", intent.owner());
+                    assertEquals("component.stair_rooms", intent.owner());
                     BlockSpec state = intent.state();
                     assertEquals("minecraft:oak_stairs", state.id());
                     assertEquals(NORTH.toWorldDirection(tread.facing().facing()).getSerializedName(),
@@ -104,7 +108,7 @@ class StairStatePlanTest {
                             x, tread.blockY() - 1 - FLOOR_Y, z + HouseBlockPlanner.FORWARD_OFFSET);
                     BlockIntent fill = byPosition.get(pos);
                     assertNotNull(fill, "missing inverted tread block at " + pos);
-                    assertEquals("stair.tread.fill", fill.owner());
+                    assertEquals("component.stair_rooms", fill.owner());
                     BlockSpec state = fill.state();
                     assertEquals("minecraft:oak_stairs", state.id());
                     assertEquals("top", state.property("half").orElseThrow(), "half at " + pos);
@@ -136,10 +140,15 @@ class StairStatePlanTest {
                 NORTH);
 
         assertEquals(10, flight.treads().size(), "ten half treads");
-        assertTrue(intents.stream().noneMatch(intent -> intent.owner().equals("stair.tread.fill")),
+        assertTrue(intents.stream().noneMatch(intent ->
+                        intent.owner().equals("component.stair_rooms")
+                                && intent.state().id().equals("minecraft:oak_stairs")
+                                && intent.state().property("half").orElse("").equals("top")),
                 "a spiral winds around the newel; mirrored fill blocks land on the wrong cell");
         assertEquals(10, intents.stream()
-                        .filter(intent -> intent.owner().equals("stair.tread")).count(),
+                        .filter(intent -> intent.owner().equals("component.stair_rooms"))
+                        .filter(intent -> intent.state().id().equals("minecraft:oak_slab"))
+                        .count(),
                 "each spiral half tread is one block");
     }
 
@@ -161,7 +170,10 @@ class StairStatePlanTest {
                 MaterialResolver.resolve(STYLE, 0L),
                 NORTH);
         Map<LocalPos, BlockIntent> byPosition = byPosition(intents);
-        assertEquals(flight.treads().size(), treadCount(intents));
+        assertEquals(flight.treads().size(), intents.stream()
+                .filter(intent -> intent.owner().equals("component.stair_rooms"))
+                .filter(intent -> intent.state().id().equals("minecraft:oak_slab"))
+                .count());
         for (StairTread tread : flight.treads()) {
             CellSet.Cell cell = tread.cells().iterator().next();
             LocalPos pos = new LocalPos(cell.x(), tread.blockY() - FLOOR_Y, cell.z() + HouseBlockPlanner.FORWARD_OFFSET);
@@ -180,7 +192,7 @@ class StairStatePlanTest {
                 BlockIntent intent = byPosition.get(new LocalPos(
                         cell.x(), y - FLOOR_Y, cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
                 assertNotNull(intent, "missing spiral column block at " + cell.x() + "," + y + "," + cell.z());
-                assertEquals("stair.column", intent.owner());
+                assertEquals("component.stair_rooms", intent.owner());
                 assertEquals("minecraft:oak_planks", intent.state().id());
                 columnBlocks++;
             }

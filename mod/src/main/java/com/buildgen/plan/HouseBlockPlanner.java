@@ -49,8 +49,6 @@ public final class HouseBlockPlanner {
     static final int CORNER_POST_PRIORITY = 21;
     static final int SUPPORT_POST_PRIORITY = 22;
     static final int SUPPORT_BEAM_PRIORITY = 23;
-    static final int STAIR_COLUMN_PRIORITY = 25;
-    static final int STAIR_TREAD_PRIORITY = 30;
     static final int OPENING_PRIORITY = 40;
     static final int ROOF_PRIORITY = 50;
     /** Base component priority; profile replacement raises it above the incumbent. */
@@ -456,7 +454,6 @@ public final class HouseBlockPlanner {
                 java.util.Map.of());
         addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
                 upperY, roofY, palette.cornerPost(), floorY);
-        addStairs(out, flight, palette, floorY, orientation);
         RectInt stairEnvelope = ground.stairRoom()
                 .flatMap(RoomPlan::bounds).orElse(null);
         RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
@@ -1119,53 +1116,6 @@ public final class HouseBlockPlanner {
         out.add(intent(x, wallY + 2, z,
                 BlockSpec.door(doorBlock.id(), facing, true, rightHinge), owner,
                 OPENING_PRIORITY, floorY));
-    }
-
-    private static void addStairs(
-            List<BlockIntent> out, StairFlight flight, MaterialPalette palette, int floorY,
-            Orientation orientation) {
-        for (StairTread tread : flight.treads()) {
-            // The straight step onto the spiral landing strip is a real stair
-            // block; the half treads of the wind use half slabs.
-            boolean stairBlock = flight.kind() == StairKind.STRAIGHT;
-            Direction facing = orientation.toWorldDirection(tread.facing().facing());
-            BlockSpec state = stairBlock
-                    ? BlockSpec.stair(palette.stairs().id(), facing,
-                            tread.half() == TreadHalf.TOP)
-                    : BlockSpec.slab(palette.slab().id(), tread.half() == TreadHalf.TOP);
-            // Only the straight flight pairs each step with an inverted block:
-            // opposite facing and top half close the ◢◤ edge. A spiral winds
-            // around the newel, where a mirrored block lands on the wrong cell,
-            // so its half treads stay single blocks.
-            BlockSpec fill = stairBlock
-                    ? BlockSpec.stair(palette.stairs().id(), facing.getOpposite(), true)
-                    : null;
-            for (CellSet.Cell cell : tread.cells()) {
-                out.add(intent(cell.x(), tread.blockY(), cell.z(), state,
-                        "stair.tread", STAIR_TREAD_PRIORITY, floorY));
-                if (fill != null && tread.blockY() - 1 >= floorY + 1
-                        && !occupied(flight.treads(), cell.x(), cell.z(), tread.blockY() - 1)) {
-                    out.add(intent(cell.x(), tread.blockY() - 1, cell.z(), fill,
-                            "stair.tread.fill", STAIR_TREAD_PRIORITY, floorY));
-                }
-            }
-        }
-        for (CellSet.Cell cell : flight.centerColumn()) {
-            for (int y = floorY + 1; y <= flight.upperY(); y++) {
-                out.add(intent(cell.x(), y, cell.z(), palette.wall(),
-                        "stair.column", STAIR_COLUMN_PRIORITY, floorY));
-            }
-        }
-    }
-
-    /** True when another tread already owns the same cell at that height. */
-    private static boolean occupied(List<StairTread> treads, int x, int z, int y) {
-        for (StairTread other : treads) {
-            if (other.blockY() == y && other.cells().contains(x, z)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Wall columns that carry a no-door passage; nothing may seal them. */

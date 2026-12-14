@@ -686,7 +686,7 @@ class ConfigLoaderTest {
         ComponentProfile doubleDoor = ConfigLoader.loadBundledComponentProfile("room_door_double");
         assertEquals(4, doubleDoor.widths().get(0).width());
         ComponentProfile stairs = ConfigLoader.loadBundledComponentProfile("stair_rooms");
-        assertEquals(List.of(11, 7, 5), stairs.widths().stream()
+        assertEquals(List.of(11, 5, 7), stairs.widths().stream()
                 .map(ComponentProfile.WidthProfile::width).toList());
     }
 

@@ -8,12 +8,12 @@ import java.util.Optional;
 import net.minecraft.core.Direction;
 
 /**
- * Stair annex walls as a layer-table component. Placement and the stair
- * reservation stay in the planner; the component owns the wall ring around the
- * committed annex. The table is authored with the host side as depth row zero:
- * the host opening is the middle cells of that row, and all three other sides
- * plus the two host corners are WALL by default. A pack may replace any token
- * with another material or AIR; the planner never writes an annex wall itself.
+ * Stair annex and its whole flight as one layer-table component. Placement and
+ * the reservation stay in the planner; the profile writes walls, straight
+ * treads/fills, spiral half slabs and the center column layer by layer. The
+ * table is authored with the host side as depth row zero: the host opening is
+ * the middle cells of that row. A pack may replace any token with another
+ * material or AIR; the planner writes no annex block itself.
  */
 public final class StairRoomComponent extends ProfiledHouseComponent {
     public static final String ID = "stair_rooms";
@@ -62,13 +62,10 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
         Direction host = directionOf(hostSide);
         Direction inward = host.getOpposite();
         Direction tangent = host.getClockWise();
-        int width = tangent.getAxis() == Direction.Axis.X ? outer.width() : outer.height();
-        if (reservation.kind() == StairKind.STRAIGHT && width != 11) {
-            return null;
-        }
-        if (reservation.kind() == StairKind.SPIRAL && width != 5 && width != 7) {
-            return null;
-        }
+        int width = reservation.kind() == StairKind.STRAIGHT
+                ? 11
+                : (reservation.turnDirection().orElse(TurnDirection.CLOCKWISE)
+                        == TurnDirection.CLOCKWISE ? 5 : 7);
         int depth = inward.getAxis() == Direction.Axis.X ? outer.width() : outer.height();
         if (depth != (reservation.kind() == StairKind.STRAIGHT ? 4 : 7)) {
             return null;
@@ -90,7 +87,7 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
                 List.of(new ComponentPlacement.StoreySpan(
                         ComponentProfile.Anchor.STOREY_1,
                         context.floorY(),
-                        context.floorY() + context.ground().program().storeyHeight())),
+                        context.floorY() + context.ground().program().storeyHeight() + 1)),
                 false);
     }
 

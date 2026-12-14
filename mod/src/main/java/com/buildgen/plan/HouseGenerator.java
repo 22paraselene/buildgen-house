@@ -138,7 +138,8 @@ public final class HouseGenerator {
             StairKind stairKind, List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config) {
         long seed = context.resolvedSeed();
-        GroundFloorPlan ground = GroundFloorPlanner.plan(seed, program, SITE, stairKind);
+        GroundFloorPlan ground = GroundFloorPlanner.plan(
+                seed, program, SITE, stairKind, null, config.rules().layout());
         int builtFloors = ground.effectiveFloors();
         BuildingShell groundShell = ShellBuilder.build(ground);
         DoorPlan groundDoors = DoorPlanner.plan(ground);

@@ -281,6 +281,50 @@ class ConfigLoaderTest {
                                 + "{\"id\":\"living\",\"type\":\"KITCHEN\"")));
     }
 
+    @Test
+    void layoutRulesAreTypedAndDefaultToTheShippedPlanner() {
+        BuildingConfig plain = ConfigLoader.loadBundledBuilding("house");
+        assertEquals(LayoutConfig.DEFAULT, plain.rules().layout());
+
+        String valid = "{\"id\":\"layout\",\"category\":\"residential\","
+                + "\"style\":\"plains\",\"content\":\"house_content\","
+                + "\"roof\":{\"kind\":\"default\"},"
+                + "\"floors\":[{\"floors\":1,\"weight\":100}],"
+                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rules\":{\"layout\":{"
+                + "\"roomOrder\":{\"sequence\":[\"living\",\"kitchen\"],\"chance\":40},"
+                + "\"passes\":[{\"name\":\"corridor\",\"chance\":0},"
+                + "{\"name\":\"weldGaps\",\"chance\":100}],"
+                + "\"candidateScan\":{\"mode\":\"CYCLIC\",\"headChoices\":2},"
+                + "\"entranceSkew\":{\"chance\":10,\"relaxFromAttempt\":3},"
+                + "\"cornerAlignment\":{\"extension\":1,\"includeMiddle\":false},"
+                + "\"finalAlign\":{\"maxPasses\":4,\"step\":2},"
+                + "\"weldGaps\":{\"maxPasses\":1,\"step\":1}}},"
+                + "\"components\":{}}";
+        BuildingConfig config = ConfigLoader.parseBuilding(valid);
+        LayoutConfig layout = config.rules().layout();
+        assertEquals(List.of("living", "kitchen"), layout.roomOrder().sequence());
+        assertEquals(40, layout.roomOrder().chance());
+        assertEquals(2, layout.candidateScan().headChoices());
+        assertEquals(10, layout.entranceSkew().chance());
+        assertEquals(3, layout.entranceSkew().relaxFromAttempt());
+        assertEquals(1, layout.cornerAlignment().extension());
+        assertFalse(layout.cornerAlignment().includeMiddle());
+        assertEquals(4, layout.finalAlign().maxPasses());
+        assertEquals(2, layout.finalAlign().step());
+        assertEquals(0, layout.passChance("corridor", 50));
+        assertEquals(100, layout.passChance("weldGaps", 100));
+        assertEquals(100, layout.passChance("carve", 100));
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"mode\":\"CYCLIC\"", "\"mode\":\"RANDOM\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"extension\":1", "\"extension\":0,\"extra\":1")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                valid.replace("\"headChoices\":2", "\"headChoices\":0")));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static JsonObject fixedSlots() {

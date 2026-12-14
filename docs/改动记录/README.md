@@ -36,6 +36,13 @@
 - 状态：已完成（批次 A/B；待实机）
 - 结果：`ConfigLoaderTest`、`RoomProgramPolicyTest`、`BuildingBlueprintTest`、`HouseGeneratorTest`、`HouseBlockPlannerTest`、`UpperFloorPlannerTest`、`WindowComponentTest`、`StylePackTest`、`MaterialResolverTest` 通过；`build -x test` 通过；提交 `t955` 已在本地（未推送、未部署、未跑预览/全量）。后续批次 C/D/E/F 未做。
 
+## 2026-12-14 · t956 布局与角点配置
+
+- 要改什么：新增 `LayoutConfig`（`roomOrder.sequence/chance`、有序 `passes`、`candidateScan.mode/headChoices`、`entranceSkew.chance/relaxFromAttempt`、`cornerAlignment.extension/includeMiddle`、`finalAlign.maxPasses/step`、`weldGaps.maxPasses/step`），作为 `building.rules.layout` 严格解析；`GroundFloorPlanner` 通过 `LayoutConfig` 选择 needed room 顺序、可选 pass 开关、候选头部数量、Skew 概率/放宽 attempt、角点偏移扩展、finalAlign/weldGaps 参数；全部默认值复现 B1 行为，硬校验不变。
+- 影响面：building 配置、地面层布局、房屋集成。
+- 状态：已完成
+- 结果：`ConfigLoaderTest` 新增 layout typed/default 断言通过；`HouseGeneratorTest`、`HouseBlockPlannerTest`、`GroundFloorPlanTest`、`AuditTest` 通过；`build -x test` 通过；未跑全量/预览，未提交（待本批统一提交）。
+
 ## 2026-12-14 · t950 窗户改为统一构件（五种层表 + 天花板向下锚点）
 
 - 要改什么：

@@ -604,7 +604,7 @@ public final class ConfigLoader {
     }
 
     private static BuildingRules parseBuildingRules(JsonObject rules) {
-        strictKeys(rules, Set.of("upperSupport"), "building rules");
+        strictKeys(rules, Set.of("upperSupport", "layout"), "building rules");
         UpperSupportConfig support = UpperSupportConfig.DEFAULT;
         if (rules.has("upperSupport")) {
             JsonObject value = requiredObject(rules, "upperSupport", "building rules");
@@ -616,7 +616,93 @@ public final class ConfigLoader {
                     value.has("reach") ? intValue(value.get("reach"), "reach") : 2,
                     optionalBoolean(value, "braces", true));
         }
-        return new BuildingRules(support);
+        LayoutConfig layout = rules.has("layout")
+                ? parseLayout(requiredObject(rules, "layout", "building rules"))
+                : LayoutConfig.DEFAULT;
+        return new BuildingRules(support, layout);
+    }
+
+    private static LayoutConfig parseLayout(JsonObject layout) {
+        strictKeys(layout, Set.of("roomOrder", "passes", "candidateScan",
+                "entranceSkew", "cornerAlignment", "finalAlign", "weldGaps"),
+                "layout");
+        LayoutConfig.RoomOrder roomOrder = LayoutConfig.DEFAULT.roomOrder();
+        if (layout.has("roomOrder")) {
+            JsonObject value = requiredObject(layout, "roomOrder", "layout");
+            strictKeys(value, Set.of("sequence", "chance"), "layout roomOrder");
+            List<String> sequence = new ArrayList<>();
+            if (value.has("sequence")) {
+                for (JsonElement element : requiredArray(value, "sequence", "layout roomOrder")) {
+                    if (!element.isJsonPrimitive()
+                            || !element.getAsJsonPrimitive().isString()
+                            || element.getAsString().isBlank()) {
+                        throw new ConfigException("roomOrder sequence needs non-blank ids");
+                    }
+                    sequence.add(element.getAsString());
+                }
+            }
+            roomOrder = new LayoutConfig.RoomOrder(sequence,
+                    value.has("chance") ? intValue(value.get("chance"), "roomOrder chance") : 0);
+        }
+        List<LayoutConfig.PassRule> passes = new ArrayList<>();
+        if (layout.has("passes")) {
+            for (JsonElement element : requiredArray(layout, "passes", "layout")) {
+                JsonObject value = object(element, "layout pass");
+                strictKeys(value, Set.of("name", "chance"), "layout pass");
+                passes.add(new LayoutConfig.PassRule(
+                        requiredString(value, "name", "layout pass"),
+                        intValue(value.get("chance"), "layout pass chance")));
+            }
+        }
+        LayoutConfig.CandidateScan candidateScan = LayoutConfig.DEFAULT.candidateScan();
+        if (layout.has("candidateScan")) {
+            JsonObject value = requiredObject(layout, "candidateScan", "layout");
+            strictKeys(value, Set.of("mode", "headChoices"), "layout candidateScan");
+            candidateScan = new LayoutConfig.CandidateScan(
+                    value.has("mode")
+                            ? requiredString(value, "mode", "candidateScan") : "CYCLIC",
+                    value.has("headChoices")
+                            ? intValue(value.get("headChoices"), "headChoices") : 3);
+        }
+        LayoutConfig.EntranceSkew entranceSkew = LayoutConfig.DEFAULT.entranceSkew();
+        if (layout.has("entranceSkew")) {
+            JsonObject value = requiredObject(layout, "entranceSkew", "layout");
+            strictKeys(value, Set.of("chance", "relaxFromAttempt"), "layout entranceSkew");
+            entranceSkew = new LayoutConfig.EntranceSkew(
+                    value.has("chance")
+                            ? intValue(value.get("chance"), "entranceSkew chance") : 25,
+                    value.has("relaxFromAttempt")
+                            ? intValue(value.get("relaxFromAttempt"), "relaxFromAttempt") : 6);
+        }
+        LayoutConfig.CornerAlignment cornerAlignment = LayoutConfig.DEFAULT.cornerAlignment();
+        if (layout.has("cornerAlignment")) {
+            JsonObject value = requiredObject(layout, "cornerAlignment", "layout");
+            strictKeys(value, Set.of("extension", "includeMiddle"), "layout cornerAlignment");
+            cornerAlignment = new LayoutConfig.CornerAlignment(
+                    value.has("extension")
+                            ? intValue(value.get("extension"), "extension") : 0,
+                    optionalBoolean(value, "includeMiddle", true));
+        }
+        LayoutConfig.FinalAlign finalAlign = LayoutConfig.DEFAULT.finalAlign();
+        if (layout.has("finalAlign")) {
+            JsonObject value = requiredObject(layout, "finalAlign", "layout");
+            strictKeys(value, Set.of("maxPasses", "step"), "layout finalAlign");
+            finalAlign = new LayoutConfig.FinalAlign(
+                    value.has("maxPasses")
+                            ? intValue(value.get("maxPasses"), "maxPasses") : 2,
+                    value.has("step") ? intValue(value.get("step"), "step") : 1);
+        }
+        LayoutConfig.WeldGaps weldGaps = LayoutConfig.DEFAULT.weldGaps();
+        if (layout.has("weldGaps")) {
+            JsonObject value = requiredObject(layout, "weldGaps", "layout");
+            strictKeys(value, Set.of("maxPasses", "step"), "layout weldGaps");
+            weldGaps = new LayoutConfig.WeldGaps(
+                    value.has("maxPasses")
+                            ? intValue(value.get("maxPasses"), "maxPasses") : 3,
+                    value.has("step") ? intValue(value.get("step"), "step") : 1);
+        }
+        return new LayoutConfig(roomOrder, passes, candidateScan, entranceSkew,
+                cornerAlignment, finalAlign, weldGaps);
     }
 
     private static RoomStructureRef optionalRoomStructure(JsonObject room) {

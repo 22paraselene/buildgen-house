@@ -297,15 +297,11 @@ public final class ConfigLoader {
         Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : tokensJson.entrySet()) {
             String key = entry.getKey();
-            if (key.length() != 1) {
-                throw new ConfigException("component token must be one character: " + key);
-            }
-            if (!entry.getValue().isJsonPrimitive()
-                    || !entry.getValue().getAsJsonPrimitive().isString()) {
-                throw new ConfigException("component token '" + key + "' needs a value");
-            }
-            tokens.put(key.charAt(0), tokenAction(id, key.charAt(0),
-                    entry.getValue().getAsString(), glyphSlots));
+              if (key.length() != 1) {
+                  throw new ConfigException("component token must be one character: " + key);
+              }
+              tokens.put(key.charAt(0), tokenAction(id, key.charAt(0),
+                      entry.getValue(), glyphSlots));
         }
         List<ComponentProfile.WidthProfile> widths = new ArrayList<>();
         for (JsonElement element : requiredArray(root, "widths", "component '" + id + "'")) {
@@ -363,11 +359,96 @@ public final class ConfigLoader {
     }
 
     /**
-     * Parses one token value: a material slot name, AIR, NONE, or a directional
-     * spec such as {@code STAIR:EAST:TOP:CHIMNEY_STAIRS} / {@code SLAB:BOTTOM}.
+     * Parses one token value: a short string form ({@code AIR}, {@code NONE}, a
+     * material slot, or {@code STAIR:EAST:TOP:CHIMNEY_STAIRS} / {@code SLAB:BOTTOM}),
+     * or an explicit state object with kind/slot/facing/half/shape/waterlogged/properties.
      */
     private static ComponentProfile.TokenAction tokenAction(
-            String componentId, char symbol, String value,
+            String componentId, char symbol, JsonElement element,
+            Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            return stringTokenAction(element.getAsString(), glyphSlots);
+        }
+        if (!element.isJsonObject()) {
+            throw new ConfigException("component token '" + symbol + "' needs a string or object");
+        }
+        JsonObject value = object(element, "component token '" + symbol + "'");
+        strictKeys(value, Set.of("kind", "slot", "facing", "half", "shape",
+                "waterlogged", "properties"), "component token '" + symbol + "'");
+        String kindName = requiredString(value, "kind", "component token '" + symbol + "'");
+        ComponentProfile.TokenKind kind;
+        try {
+            kind = ComponentProfile.TokenKind.valueOf(kindName);
+        } catch (IllegalArgumentException failure) {
+            throw new ConfigException("unknown token kind '" + kindName
+                    + "' in component '" + componentId + "'");
+        }
+        if (kind == ComponentProfile.TokenKind.AIR || kind == ComponentProfile.TokenKind.NONE) {
+            if (value.has("slot") || value.has("facing") || value.has("half")
+                    || value.has("shape") || value.has("waterlogged") || value.has("properties")) {
+                throw new ConfigException("token kind " + kind + " cannot carry block state");
+            }
+            return kind == ComponentProfile.TokenKind.AIR
+                    ? ComponentProfile.TokenAction.air()
+                    : ComponentProfile.TokenAction.none();
+        }
+        if (kind == ComponentProfile.TokenKind.MATERIAL && !value.has("slot")) {
+            throw new ConfigException(
+                    "token kind MATERIAL needs an explicit slot: " + symbol);
+        }
+        com.buildgen.style.MaterialSlot slot = value.has("slot")
+                ? materialSlot(requiredString(value, "slot", "component token '" + symbol + "'"))
+                : glyphSlots.getOrDefault(kind,
+                        kind == ComponentProfile.TokenKind.SLAB
+                                ? com.buildgen.style.MaterialSlot.SLAB
+                                : com.buildgen.style.MaterialSlot.STAIRS);
+        Map<String, String> properties = new LinkedHashMap<>();
+        if (value.has("shape")) {
+            properties.put("shape", requiredString(value, "shape", "component token '" + symbol + "'"));
+        }
+        if (value.has("waterlogged")) {
+            boolean logged = optionalBoolean(value, "waterlogged", false);
+            properties.put("waterlogged", Boolean.toString(logged));
+        }
+        if (value.has("properties")) {
+            for (Map.Entry<String, JsonElement> entry
+                    : requiredObject(value, "properties", "component token '" + symbol + "'")
+                            .entrySet()) {
+                JsonElement property = entry.getValue();
+                if (!property.isJsonPrimitive()
+                        || !property.getAsJsonPrimitive().isString()) {
+                    throw new ConfigException("component token '" + symbol
+                            + "' property '" + entry.getKey() + "' must be a string");
+                }
+                properties.put(entry.getKey(), property.getAsString());
+            }
+        }
+        if (kind == ComponentProfile.TokenKind.MATERIAL) {
+            if (value.has("facing") || value.has("half")) {
+                // MATERIAL has no orientation/half typed fields; put explicit
+                // properties in its properties map instead.
+                throw new ConfigException(
+                        "token kind MATERIAL has no facing/half field; use properties");
+            }
+            return ComponentProfile.TokenAction.material(slot, properties);
+        }
+        Direction facing = value.has("facing")
+                ? direction(requiredString(value, "facing", "component token '" + symbol + "'"))
+                : Direction.NORTH;
+        boolean top = false;
+        if (value.has("half")) {
+            String half = requiredString(value, "half", "component token '" + symbol + "'");
+            if (half.equals("TOP")) {
+                top = true;
+            } else if (!half.equals("BOTTOM")) {
+                throw new ConfigException("token half must be TOP or BOTTOM: " + half);
+            }
+        }
+        return new ComponentProfile.TokenAction(kind, slot, facing, top, properties);
+    }
+
+    private static ComponentProfile.TokenAction stringTokenAction(
+            String value,
             Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots) {
         if (value.equals("AIR")) {
             return ComponentProfile.TokenAction.air();
@@ -384,6 +465,7 @@ public final class ConfigLoader {
                     : ComponentProfile.TokenKind.STAIR;
             Direction facing = Direction.NORTH;
             boolean top = head.equals("INVERTED_STAIR");
+            Map<String, String> properties = new LinkedHashMap<>();
             com.buildgen.style.MaterialSlot slot = glyphSlots.getOrDefault(kind,
                     kind == ComponentProfile.TokenKind.SLAB
                             ? com.buildgen.style.MaterialSlot.SLAB
@@ -396,13 +478,24 @@ public final class ConfigLoader {
                     top = false;
                 } else if (isDirection(part)) {
                     facing = Direction.valueOf(part);
+                } else if (part.equals("WATERLOGGED") || part.equals("WET")) {
+                    properties.put("waterlogged", "true");
+                } else if (part.equals("DRY")) {
+                    properties.put("waterlogged", "false");
                 } else {
                     slot = materialSlot(part);
                 }
             }
-            return new ComponentProfile.TokenAction(kind, slot, facing, top);
+            return new ComponentProfile.TokenAction(kind, slot, facing, top, properties);
         }
         return ComponentProfile.TokenAction.material(materialSlot(head));
+    }
+
+    private static Direction direction(String name) {
+        if (!isDirection(name)) {
+            throw new ConfigException("unknown direction '" + name + "'");
+        }
+        return Direction.valueOf(name);
     }
 
     private static boolean isDirection(String value) {

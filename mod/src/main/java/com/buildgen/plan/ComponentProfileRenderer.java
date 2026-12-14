@@ -4,6 +4,7 @@ import com.buildgen.config.ComponentProfile;
 import com.buildgen.style.MaterialSlot;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -218,16 +219,8 @@ final class ComponentProfileRenderer {
         BlockIntent intent = switch (action.kind()) {
             case NONE -> null;
             case AIR -> new BlockIntent(pos, BlockSpec.AIR, owner, priority);
-            case MATERIAL -> {
-                BlockSpec state = context.materials().require(action.slot());
-                if (action.slot() == MaterialSlot.LADDER) {
-                    state = BlockSpec.with(state.id(), Map.of("facing",
-                            context.orientation().toWorldDirection(placement.inward()).getName()));
-                } else if (action.slot() == MaterialSlot.GLASS_PANE) {
-                    state = paneState(context, placement, state);
-                }
-                yield new BlockIntent(pos, state, owner, priority);
-            }
+            case MATERIAL -> new BlockIntent(pos,
+                    materialState(action, context, placement), owner, priority);
             case STAIR -> {
                 Direction planSide = switch (action.facing()) {
                     case NORTH -> placement.glyphNorth();
@@ -238,12 +231,10 @@ final class ComponentProfileRenderer {
                 };
                 Direction facing = context.orientation()
                         .toWorldDirection(planSide.getOpposite());
-                yield new BlockIntent(pos, BlockSpec.stair(
-                        context.materials().require(action.slot()).id(), facing, action.top()),
+                yield new BlockIntent(pos, stairState(action, facing, context),
                         owner, priority);
             }
-            case SLAB -> new BlockIntent(pos, BlockSpec.slab(
-                    context.materials().require(action.slot()).id(), action.top()),
+            case SLAB -> new BlockIntent(pos, slabState(action, context),
                     owner, priority);
         };
         if (intent == null) {
@@ -255,6 +246,58 @@ final class ComponentProfileRenderer {
                 && action.slot() == MaterialSlot.LADDER) {
             addLadderSupport(context, placement, owner, pos, world, out);
         }
+    }
+
+    private static BlockSpec materialState(
+            ComponentProfile.TokenAction action,
+            ComponentContext context,
+            ComponentPlacement placement) {
+        BlockSpec base = context.materials().require(action.slot());
+        if (action.slot() == MaterialSlot.LADDER) {
+            Map<String, String> properties = new LinkedHashMap<>(base.properties());
+            properties.put("facing",
+                    context.orientation().toWorldDirection(placement.inward()).getName());
+            properties.putAll(action.properties());
+            return BlockSpec.with(base.id(), properties);
+        }
+        if (action.slot() == MaterialSlot.GLASS_PANE) {
+            BlockSpec pane = paneState(context, placement, base);
+            Map<String, String> properties = new LinkedHashMap<>(pane.properties());
+            properties.putAll(action.properties());
+            return BlockSpec.with(base.id(), properties);
+        }
+        if (action.properties().isEmpty()) {
+            return base;
+        }
+        Map<String, String> properties = new LinkedHashMap<>(base.properties());
+        properties.putAll(action.properties());
+        return BlockSpec.with(base.id(), properties);
+    }
+
+    /**
+     * Typed stair token: facing is rotated from the component frame, half comes
+     * from TOP/BOTTOM, shape defaults to straight but may be overridden by an
+     * explicit {@code shape} property; waterlogged and any other explicit state
+     * are merged last.
+     */
+    private static BlockSpec stairState(
+            ComponentProfile.TokenAction action, Direction worldFacing, ComponentContext context) {
+        BlockSpec base = context.materials().require(action.slot());
+        Map<String, String> properties = new LinkedHashMap<>(base.properties());
+        properties.put("facing", worldFacing.getSerializedName());
+        properties.put("half", action.top() ? "top" : "bottom");
+        properties.putIfAbsent("shape", "straight");
+        properties.putAll(action.properties());
+        return BlockSpec.with(base.id(), properties);
+    }
+
+    private static BlockSpec slabState(
+            ComponentProfile.TokenAction action, ComponentContext context) {
+        BlockSpec base = context.materials().require(action.slot());
+        Map<String, String> properties = new LinkedHashMap<>(base.properties());
+        properties.put("type", action.top() ? "top" : "bottom");
+        properties.putAll(action.properties());
+        return BlockSpec.with(base.id(), properties);
     }
 
     private static boolean canWrite(

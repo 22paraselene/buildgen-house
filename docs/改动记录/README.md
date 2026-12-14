@@ -6,8 +6,8 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，605,041B，SHA256 `42608202…`，`GENERATOR_VERSION 48`（2026-12-14 14:24 部署，待实机）；回滚 `.bak-v47-20261214-1424`。
-- 当前源码：t955–t958 文件夹式风格包、内联房间尺寸/房间结构/2F 上房与支撑、可配置布局/角点、特殊房间模板（楼梯间）、四种门结构件；保留统一窗户、`TOP` 层表、`RoofCatalog`、动态山墙窗和非 NONE 替换契约。
+- 当前部署：`mods/buildgen-1.0.0.jar`，607,655B，SHA256 `8e63136b…`，`GENERATOR_VERSION 49`（2026-12-14 14:59 部署，待实机）；回滚 `.bak-v48-20261214-1459`。
+- 当前源码：t955–t959 文件夹式风格包、内联房间尺寸/房间结构/2F 上房与支撑、可配置布局/角点、特殊房间模板（楼梯间）、四种门结构件、构件 token 显式方块状态；保留统一窗户、`TOP` 层表、`RoofCatalog`、动态山墙窗和非 NONE 替换契约。
 - Git：本地提交 t955、t956、t957/t958+F（HEAD）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
   - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
@@ -29,6 +29,13 @@
 - 讨论项：规则1（正上方 1～2 格有反方向檐时下方是否补檐）、1F 檐是否并入全局后置阶段；未获用户新指令前不推进。
 
 ## 当前批次（待实机）
+
+## 2026-12-14 · t959 构件 token 显式方块状态
+
+- 要改什么：构件层表 token 从“材质槽/固定楼梯组合”扩展为可写完整状态：`kind=STAIR` 可写 `facing`（构件坐标）、`half=TOP/BOTTOM`、`shape`、`waterlogged`，`kind=SLAB` 可写 `half=TOP/BOTTOM`、`waterlogged`，`kind=MATERIAL` 可写任意 `properties`；保留字符串 token 与方向符号兼容；renderer 按状态写 `BlockSpec`，不再只依赖默认 `BlockSpec.stair/slab`；补配置解析/渲染/含水/台阶上下测试与配置说明。
+- 影响面：构件层表 schema、`ComponentProfileRenderer`、构件资源、配置文档；受影响构件/窗户/梯子/烟囱/房屋集成测试。
+- 状态：已完成（待实机）
+- 结果：`ConfigLoaderTest` 新增对象 token 解析/校验，`ComponentProfileRendererTest` 新增显式楼梯上下/半砖上下/含水/形状断言；`plan`/`config`/`style` 套件通过；`build -x test` 通过；`GENERATOR_VERSION 49`，已部署 607,655B SHA `8e63136b…`，回滚 `.bak-v48-20261214-1459`。
 
 ## 2026-12-14 · t955 风格包、内联房间与 2F 上房/支撑
 

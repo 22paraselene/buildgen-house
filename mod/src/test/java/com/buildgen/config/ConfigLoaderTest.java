@@ -20,6 +20,7 @@ import com.buildgen.style.VanillaMaterialTags;
 import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 /** The JSON layer is the data source of the structure and material records. */
@@ -496,6 +497,42 @@ class ConfigLoaderTest {
                 json.replace("\"offset\":1", "\"offset\":-1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
                 json.replace("FOOTPRINT_MAX", "UNKNOWN_HEIGHT")));
+    }
+
+    @Test
+    void tokenObjectsCarryExplicitStairSlabAndBlockStates() {
+        String json = "{\"id\":\"state_tokens\",\"tokens\":{"
+                + "\"S\":{\"kind\":\"STAIR\",\"slot\":\"STAIRS\",\"facing\":\"EAST\","
+                + "\"half\":\"TOP\",\"shape\":\"outer_left\",\"waterlogged\":true},"
+                + "\"L\":{\"kind\":\"SLAB\",\"slot\":\"SLAB\",\"half\":\"BOTTOM\","
+                + "\"waterlogged\":false},"
+                + "\"G\":{\"kind\":\"MATERIAL\",\"slot\":\"GLASS_PANE\","
+                + "\"properties\":{\"waterlogged\":\"true\"}}},"
+                + "\"widths\":[{\"width\":3,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                + "\"grid\":[\"S..\",\".L.\",\"..G\"]}]}]}";
+        ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
+        ComponentProfile.TokenAction stair = profile.actionAt('S');
+        assertEquals(ComponentProfile.TokenKind.STAIR, stair.kind());
+        assertEquals(Direction.EAST, stair.facing());
+        assertTrue(stair.top());
+        assertEquals("outer_left", stair.properties().get("shape"));
+        assertEquals("true", stair.properties().get("waterlogged"));
+
+        ComponentProfile.TokenAction slab = profile.actionAt('L');
+        assertEquals(ComponentProfile.TokenKind.SLAB, slab.kind());
+        assertFalse(slab.top());
+        assertEquals("false", slab.properties().get("waterlogged"));
+
+        ComponentProfile.TokenAction pane = profile.actionAt('G');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, pane.kind());
+        assertEquals("true", pane.properties().get("waterlogged"));
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"shape\":\"outer_left\"", "\"shape\":\"outer_left\",\"properties\":{\"facing\":\"north\"}")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"waterlogged\":true", "\"waterlogged\":\"maybe\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"kind\":\"SLAB\"", "\"kind\":\"TRAPDOOR\"")));
     }
 
     @Test

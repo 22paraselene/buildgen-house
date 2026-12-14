@@ -62,19 +62,59 @@ public record ComponentProfile(
         SLAB
     }
 
-    /** {@code facing} is in the component frame; null for non-directional tokens. */
+    /**
+     * {@code facing} is in the component frame; null for non-directional tokens.
+     * {@code properties} are extra explicit block-state values; {@code facing}
+     * and {@code half} stay on the typed fields so the renderer can rotate them.
+     */
     public record TokenAction(
-            TokenKind kind, MaterialSlot slot, Direction facing, boolean top) {
+            TokenKind kind,
+            MaterialSlot slot,
+            Direction facing,
+            boolean top,
+            Map<String, String> properties) {
+        public TokenAction(TokenKind kind, MaterialSlot slot, Direction facing, boolean top) {
+            this(kind, slot, facing, top, Map.of());
+        }
+
+        public TokenAction {
+            properties = Map.copyOf(properties == null ? Map.of() : properties);
+            if (kind == TokenKind.MATERIAL || kind == TokenKind.STAIR
+                    || kind == TokenKind.SLAB) {
+                if (slot == null) {
+                    throw new ConfigException("token kind " + kind + " needs a material slot");
+                }
+            }
+            if ((kind == TokenKind.STAIR || kind == TokenKind.SLAB)
+                    && properties.containsKey("facing")) {
+                throw new ConfigException("facing must use the token facing field, not properties");
+            }
+            if ((kind == TokenKind.STAIR || kind == TokenKind.SLAB)
+                    && properties.containsKey("half")) {
+                throw new ConfigException("half must use the token half field, not properties");
+            }
+            if (properties.containsKey("waterlogged")
+                    && !properties.get("waterlogged").equals("true")
+                    && !properties.get("waterlogged").equals("false")) {
+                throw new ConfigException(
+                        "waterlogged must be true or false: " + properties.get("waterlogged"));
+            }
+        }
+
         public static TokenAction material(MaterialSlot slot) {
-            return new TokenAction(TokenKind.MATERIAL, slot, null, false);
+            return new TokenAction(TokenKind.MATERIAL, slot, null, false, Map.of());
+        }
+
+        public static TokenAction material(MaterialSlot slot, Map<String, String> properties) {
+            return new TokenAction(TokenKind.MATERIAL, slot, null, false, properties);
         }
 
         public static TokenAction air() {
-            return new TokenAction(TokenKind.AIR, null, null, false);
+            return new TokenAction(TokenKind.AIR, null, null, false, Map.of());
         }
 
         public static TokenAction none() {
-            return new TokenAction(TokenKind.NONE, null, null, false);
+            return new TokenAction(TokenKind.NONE, null, null, false, Map.of());
         }
     }
 

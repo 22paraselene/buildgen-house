@@ -232,6 +232,47 @@ class ComponentProfileRendererTest {
     }
 
     @Test
+    void explicitTokenObjectsWriteStairsSlabsAndWaterloggedStates() {
+        Fixture fixture = Fixture.create();
+        ComponentPlacement placement = fixture.placement();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        int row = fixture.floorY + 1;
+        ComponentProfile profile = profile(
+                Map.of(
+                        'S', new ComponentProfile.TokenAction(
+                                ComponentProfile.TokenKind.STAIR, MaterialSlot.STAIRS,
+                                Direction.EAST, true,
+                                Map.of("shape", "outer_left", "waterlogged", "true")),
+                        'L', new ComponentProfile.TokenAction(
+                                ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB,
+                                null, false,
+                                Map.of("waterlogged", "false")),
+                        'G', ComponentProfile.TokenAction.material(
+                                MaterialSlot.GLASS_PANE, Map.of("waterlogged", "true"))),
+                section(ComponentProfile.Anchor.STOREY_1, 1, "SLG"));
+
+        Map<LocalPos, BlockIntent> added = byPosition(
+                render(context, profile, placement, List.of()).added);
+        BlockIntent stairIntent = added.get(pos(placement, context, 0, row));
+        assertTrue(stairIntent != null, "missing stair at row " + row + ": " + added.keySet());
+        BlockSpec stair = stairIntent.state();
+        assertEquals(PALETTE.require(MaterialSlot.STAIRS).id(), stair.id());
+        assertEquals("top", stair.property("half").orElseThrow());
+        assertEquals("outer_left", stair.property("shape").orElseThrow());
+        assertEquals("true", stair.property("waterlogged").orElseThrow());
+        assertTrue(stair.property("facing").isPresent());
+
+        BlockSpec slab = added.get(pos(placement, context, 1, row)).state();
+        assertEquals(PALETTE.require(MaterialSlot.SLAB).id(), slab.id());
+        assertEquals("bottom", slab.property("type").orElseThrow());
+        assertEquals("false", slab.property("waterlogged").orElseThrow());
+
+        BlockSpec pane = added.get(pos(placement, context, 2, row)).state();
+        assertEquals("true", pane.property("waterlogged").orElseThrow(),
+                "an explicit pane waterlogged state wins over the default false");
+    }
+
+    @Test
     void perColumnDoesNotWriteColumnsWithoutARoofSurface() {
         Fixture fixture = Fixture.create();
         ComponentPlacement placement = fixture.placement();

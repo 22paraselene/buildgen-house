@@ -555,7 +555,7 @@ class ConfigLoaderTest {
         assertEquals(1, chimney.get(6).offset());
         assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(7).anchors());
         assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(7).roofHeight());
-        assertEquals(List.of("###", "#~#", "###"), chimney.get(7).grid());
+        assertEquals(List.of(".#.", "#~#", ".#."), chimney.get(7).grid());
         assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(8).anchors());
         assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(8).roofHeight());
         assertEquals(1, chimney.get(8).offset());

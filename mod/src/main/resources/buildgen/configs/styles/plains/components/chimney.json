@@ -84,9 +84,9 @@
           "anchors": ["ROOF"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            "###",
+            ".#.",
             "#~#",
-            "###"
+            ".#."
           ],
           "offset": 0
         },

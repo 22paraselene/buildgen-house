@@ -15,7 +15,7 @@
         {
           "anchors": ["STOREY_1"],
           "from": "TOP",
-          "offset": 1,
+          "offset": 0,
           "grid": [
             "...",
             "...",

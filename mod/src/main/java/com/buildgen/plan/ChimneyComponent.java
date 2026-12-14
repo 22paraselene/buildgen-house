@@ -1,7 +1,6 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
-import com.buildgen.config.ConfigLoader;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.Side;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
@@ -17,7 +16,6 @@ import net.minecraft.core.Direction;
 /** Selects exterior-wall sites; the shared renderer supplies all layer and block semantics. */
 public final class ChimneyComponent extends ProfiledHouseComponent {
     public static final String ID = "chimney";
-    private static final ComponentProfile PROFILE = ConfigLoader.loadBundledComponentProfile(ID);
 
     @Override
     public String id() {
@@ -25,8 +23,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected ComponentProfile profile() {
-        return PROFILE;
+    protected ComponentProfile profile(ComponentContext context) {
+        return context.style().component(ID);
     }
 
     @Override
@@ -76,7 +74,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             if (outside == null) {
                 continue;
             }
-            for (ComponentProfile.WidthProfile variant : PROFILE.widths()) {
+            for (ComponentProfile.WidthProfile variant
+                    : context.style().component(ID).widths()) {
                 ComponentPlacement placement = placement(context, room, wall, outside, variant.width());
                 if (fits(context, placement, variant, world)) {
                     return placement;

@@ -47,7 +47,7 @@ class MaterialResolverTest {
         }
         assertEquals("minecraft:cobblestone", first.foundation().id());
         assertEquals("minecraft:oak_planks", first.wall().id());
-        assertEquals("minecraft:oak_log", first.cornerPost().id());
+        assertEquals("minecraft:spruce_log", first.cornerPost().id());
         assertEquals("minecraft:dark_oak_planks", first.roof().id());
         assertEquals("minecraft:dark_oak_stairs", first.roofStairs().id());
         assertEquals("minecraft:dark_oak_slab", first.roofSlab().id());

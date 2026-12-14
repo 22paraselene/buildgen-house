@@ -428,7 +428,7 @@ class AtticLadderComponentTest {
                     PALETTE, Orientation.of(NORTH), seed, intentFloorY, storey,
                     two ? floorY : -1, ceilingY, Optional.empty(), roof,
                     RoofSurfaceIndex.of(roof),
-                    TEST_CONFIG);
+                    TEST_CONFIG, new PlainsStyleProfile());
             return new Site(context, plan.ladders(), intents, byPosition, rooms,
                     floorY, ceilingY, intentFloorY);
         }

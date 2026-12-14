@@ -1,7 +1,6 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
-import com.buildgen.config.ConfigLoader;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
@@ -12,7 +11,6 @@ import net.minecraft.core.Direction;
 public final class AtticLadderComponent extends ProfiledHouseComponent {
     public static final String ID = "attic_ladder";
     private static final int WIDTH = 3;
-    private static final ComponentProfile PROFILE = ConfigLoader.loadBundledComponentProfile(ID);
 
     @Override
     public String id() {
@@ -25,8 +23,8 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected ComponentProfile profile() {
-        return PROFILE;
+    protected ComponentProfile profile(ComponentContext context) {
+        return context.style().component(ID);
     }
 
     @Override

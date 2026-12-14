@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.RoomDimensionsConfig;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +33,7 @@ public final class RoomProgramPolicy {
         List<RoomRequest> required = new ArrayList<>();
         for (BuildingBlueprint.RequiredRoomRule rule : blueprint.requiredRooms()) {
             required.add(request(rule.type(), size, true, rule.configRoomId(),
-                    rule.copyIndex()));
+                    rule.copyIndex(), rule.dimensions()));
         }
 
         // Optional rules: the first applicable rule is tried first (the storage
@@ -58,14 +59,14 @@ public final class RoomProgramPolicy {
             if (rule.chance() == 100) {
                 for (int copy = 0; copy < rule.maxCount(); copy++) {
                     optional.add(request(rule.type(), size, false,
-                            rule.configRoomId(), copy));
+                            rule.configRoomId(), copy, rule.dimensions()));
                 }
                 continue;
             }
             for (int copy = 0; copy < rule.maxCount(); copy++) {
                 if (optionalRandom.nextInt(100) < rule.chance()) {
                     optional.add(request(rule.type(), size, false,
-                            rule.configRoomId(), copy));
+                            rule.configRoomId(), copy, rule.dimensions()));
                 }
             }
         }
@@ -79,10 +80,18 @@ public final class RoomProgramPolicy {
 
     private static RoomRequest request(
             RoomType type, HouseSize size, boolean required,
-            String configRoomId, int copyIndex) {
-        RoomDimensions target = RoomCatalog.DEFAULT.target(type, size);
+            String configRoomId, int copyIndex, RoomDimensionsConfig dimensions) {
+        RoomDimensions target;
+        RoomSpec spec;
+        if (dimensions == null) {
+            target = RoomCatalog.DEFAULT.target(type, size);
+            spec = RoomCatalog.DEFAULT.spec(type, size);
+        } else {
+            target = dimensions.target(type, size);
+            spec = dimensions.spec(type, size);
+        }
         return new RoomRequest(
-                type, RoomCatalog.DEFAULT.spec(type, size), target.width(), target.height(),
+                type, spec, target.width(), target.height(),
                 required, configRoomId, copyIndex);
     }
 }

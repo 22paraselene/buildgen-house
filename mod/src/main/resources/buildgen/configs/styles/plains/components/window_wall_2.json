@@ -1,5 +1,5 @@
 {
-  "id": "window_wall_3",
+  "id": "window_wall_2",
   "tokens": {
     "G": "GLASS_PANE",
     ".": "NONE"
@@ -10,24 +10,24 @@
   },
   "widths": [
     {
-      "width": 5,
+      "width": 4,
       "sections": [
         {
           "anchors": ["STOREY_2"],
           "offset": 1,
           "grid": [
-            "◁▽▽▽▷",
-            ".....",
-            "....."
+            "◁△△▷",
+            "....",
+            "...."
           ]
         },
         {
           "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 2,
           "grid": [
-            ".....",
-            ".GGG.",
-            "....."
+            "....",
+            ".GG.",
+            "...."
           ]
         },
         {
@@ -35,9 +35,9 @@
           "from": "TOP",
           "offset": 0,
           "grid": [
-            ".....",
-            ".....",
-            "....."
+            "....",
+            "....",
+            "...."
           ]
         }
       ]

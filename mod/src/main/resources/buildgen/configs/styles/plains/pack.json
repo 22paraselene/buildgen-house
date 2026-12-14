@@ -1,0 +1,15 @@
+﻿{
+  "prototype": true,
+  "biomes": [],
+  "components": [
+    "attic_ladder",
+    "chimney",
+    "window_gable_1",
+    "window_gable_2",
+    "window_wall_1",
+    "window_wall_2",
+    "window_wall_3"
+  ],
+  "roomStructures": ["default"],
+  "specialRooms": ["stair_room"]
+}

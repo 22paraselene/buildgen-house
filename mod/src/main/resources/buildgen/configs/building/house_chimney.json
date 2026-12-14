@@ -28,6 +28,7 @@
       {
         "id": "living",
         "type": "LIVING",
+        "dimensions": {"SMALL": {"width": 10, "depth": 10}, "MEDIUM": {"width": 14, "depth": 12}},
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1}
         }
@@ -35,24 +36,46 @@
       {
         "id": "kitchen",
         "type": "KITCHEN",
+        "dimensions": {"SMALL": {"width": 8, "depth": 6}, "MEDIUM": {"width": 8, "depth": 6}},
         "components": {
           "chimney": {"enabled": true, "chance": 50, "count": 1}
         }
       },
-      {"id": "bathroom", "type": "BATHROOM"},
-      {"id": "bedroom", "type": "BEDROOM"}
+      {"id": "bathroom", "type": "BATHROOM",
+       "dimensions": {"SMALL": {"width": 5, "depth": 4}, "MEDIUM": {"width": 5, "depth": 4}}},
+      {"id": "bedroom", "type": "BEDROOM",
+       "dimensions": {"SMALL": {"width": 6, "depth": 6}, "MEDIUM": {"width": 7, "depth": 8}}}
     ],
     "optional": [
-      {"id": "storage", "type": "STORAGE", "chance": 100, "maxCount": 1},
-      {"id": "dining", "type": "DINING", "chance": 100, "maxCount": 1},
-      {"id": "study", "type": "STUDY", "chance": 100, "maxCount": 1},
+      {"id": "storage", "type": "STORAGE", "chance": 100, "maxCount": 1,
+       "dimensions": {"SMALL": {"width": 3, "depth": 3}, "MEDIUM": {"width": 3, "depth": 3}}},
+      {"id": "dining", "type": "DINING", "chance": 100, "maxCount": 1,
+       "dimensions": {"SMALL": {"width": 5, "depth": 6}, "MEDIUM": {"width": 6, "depth": 6}}},
+      {"id": "study", "type": "STUDY", "chance": 100, "maxCount": 1,
+       "dimensions": {"SMALL": {"width": 5, "depth": 5}, "MEDIUM": {"width": 5, "depth": 5}}},
       {
         "id": "bedroom_2",
         "type": "BEDROOM",
         "chance": 100,
         "maxCount": 1,
-        "sizes": ["MEDIUM"]
+        "sizes": ["MEDIUM"],
+        "dimensions": {"MEDIUM": {"width": 7, "depth": 8}}
       }
+    ],
+    "upperRequired": [
+      {"id": "bathroom", "type": "BATHROOM",
+       "dimensions": {"SMALL": {"width": 5, "depth": 4}, "MEDIUM": {"width": 5, "depth": 4}}},
+      {"id": "bedroom", "type": "BEDROOM",
+       "dimensions": {"SMALL": {"width": 6, "depth": 6}, "MEDIUM": {"width": 7, "depth": 8}}}
+    ],
+    "upperOptional": [
+      {"id": "study", "type": "STUDY", "chance": 100, "maxCount": 1,
+       "dimensions": {"SMALL": {"width": 5, "depth": 5}, "MEDIUM": {"width": 5, "depth": 5}}},
+      {"id": "storage", "type": "STORAGE", "chance": 100, "maxCount": 1,
+       "dimensions": {"SMALL": {"width": 3, "depth": 3}, "MEDIUM": {"width": 3, "depth": 3}}},
+      {"id": "bedroom_2", "type": "BEDROOM", "chance": 100, "maxCount": 1,
+       "sizes": ["SMALL", "MEDIUM"],
+       "dimensions": {"SMALL": {"width": 6, "depth": 6}, "MEDIUM": {"width": 7, "depth": 8}}}
     ]
   },
   "components": {

@@ -150,17 +150,17 @@ public final class HouseGenerator {
         StairFlight flight = null;
         if (builtFloors >= 2 && ground.stair().isPresent()) {
             flight = StairFlightPlanner.plan(ground);
-            upper = UpperFloorPlanner.plan(ground);
+            upper = UpperFloorPlanner.plan(ground, config);
             upperShell = ShellBuilder.buildUpper(upper);
             // Validates the cross-floor assembly before any block is planned.
             new MultiFloorPlan(ground, upper, flight);
             intents = HouseBlockPlanner.twoFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
-                    context.orientation(), components, config);
+                    context.orientation(), components, config, context.style());
         } else {
             intents = HouseBlockPlanner.singleFloor(
                     ground, groundShell, groundDoors, palette, context.orientation(),
-                    components, config);
+                    components, config, context.style());
         }
 
         List<String> notes = new ArrayList<>();

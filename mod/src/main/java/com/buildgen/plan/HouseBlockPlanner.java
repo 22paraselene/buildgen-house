@@ -8,6 +8,11 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.PlainsStyleProfile;
+import com.buildgen.style.StylePack;
+import com.buildgen.style.StylePackRegistry;
+import com.buildgen.style.StyleProfile;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -49,6 +54,15 @@ public final class HouseBlockPlanner {
     static final int ROOF_PRIORITY = 50;
     /** Base component priority; profile replacement raises it above the incumbent. */
     static final int COMPONENT_PRIORITY = 60;
+
+    private static StylePack stylePack(StyleProfile profile) {
+        return profile instanceof StylePack pack ? pack : StylePackRegistry.defaultPack();
+    }
+
+    private static com.buildgen.config.RoomStructureProfile structure(
+            com.buildgen.config.BuildingConfig config, StyleProfile style, RoomPlan room) {
+        return config.roomStructureFor(room.configRoomId()).resolve(stylePack(style));
+    }
 
     /**
      * B1 plan z=-3 is the outermost stoop row. Mapping it to forward=1 keeps the
@@ -100,7 +114,8 @@ public final class HouseBlockPlanner {
             Orientation orientation,
             List<ComponentSetting> components) {
         return singleFloor(ground, shell, doors, palette, orientation, components,
-                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
+                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"),
+                new PlainsStyleProfile());
     }
 
     static List<BlockIntent> singleFloor(
@@ -111,6 +126,19 @@ public final class HouseBlockPlanner {
             Orientation orientation,
             List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config) {
+        return singleFloor(ground, shell, doors, palette, orientation, components,
+                config, new PlainsStyleProfile());
+    }
+
+    static List<BlockIntent> singleFloor(
+            GroundFloorPlan ground,
+            BuildingShell shell,
+            DoorPlan doors,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(shell, "shell");
@@ -123,7 +151,7 @@ public final class HouseBlockPlanner {
         int roofY = levels.roofBaseY();
         Set<Long> passageColumns = passageColumns(doors);
         CellSet posts = usableCornerPosts(ground.floor(),
-                doors.doorWallCells().union(doors.doorHeadCells()));
+                doors.doorWallCells().union(doors.doorHeadCells()), config, styleProfile);
         Map<Long, WideDoor> wide = planWideDoors(ground.floor(), shell, doors,
                 ground.rootSeed(), posts);
         List<BlockIntent> out = new ArrayList<>();
@@ -143,19 +171,19 @@ public final class HouseBlockPlanner {
                 config.roof().gableWindows()));
         addRoofPlan(out, topRoof, palette, orientation, "roof", floorY);
         addRoomCeilings(out, ground.floor().rooms(), CellSet.of(), roofY, floorY,
-                palette, orientation);
+                palette, orientation, config, styleProfile);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(topRoof);
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces, config);
+                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         addGroundDoors(out, doors, floorY, palette.door(), orientation, wide);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces, config);
+                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -186,7 +214,8 @@ public final class HouseBlockPlanner {
             List<ComponentSetting> components) {
         return twoFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
                 palette, orientation, components,
-                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
+                com.buildgen.config.ConfigLoader.loadBundledBuilding("house"),
+                new PlainsStyleProfile());
     }
 
     static List<BlockIntent> twoFloors(
@@ -199,7 +228,8 @@ public final class HouseBlockPlanner {
             MaterialPalette palette,
             Orientation orientation,
             List<ComponentSetting> components,
-            com.buildgen.config.BuildingConfig config) {
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
@@ -246,7 +276,7 @@ public final class HouseBlockPlanner {
         // posts; the shell wall ownership already bites into the mother room, and
         // the ceiling frame uses the same rule. Do not drop them just because the
         // mother room's floor covers the same column.
-        CellSet groundPosts = plannedCornerPosts(ground.floor())
+        CellSet groundPosts = plannedCornerPosts(ground.floor(), config, styleProfile)
                 .difference(groundDoorCells);
         // A 2F post may not stand on the stair opening, the newel or a landing
         // cell: those cells are open to the storey below.
@@ -254,7 +284,7 @@ public final class HouseBlockPlanner {
                 .union(flight.centerColumn())
                 .union(flight.entryLanding())
                 .union(flight.exitLanding());
-        CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen);
+        CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen, config, styleProfile);
         // The stair room is a ground room with no upper room above it, so its own
         // outer corners would stop at the ground roof. Its outer corners stand
         // one cell diagonally outside the upper structural ring, so they are not
@@ -284,8 +314,12 @@ public final class HouseBlockPlanner {
         // Corner posts, brackets and corbels for the projection: one planner so
         // the block writer and the tests share the same rules. The region is the
         // solid projection difference, not the wall band.
-        OverhangSupport.Plan support = OverhangSupport.plan(groundShell.structuralCells(),
-                upperSolid);
+        com.buildgen.config.UpperSupportConfig supportConfig =
+                config.rules().upperSupport();
+        OverhangSupport.Plan support = supportConfig.enabled()
+                ? OverhangSupport.plan(groundShell.structuralCells(), upperSolid,
+                        supportConfig.reach(), supportConfig.braces())
+                : OverhangSupport.Plan.empty();
         CellSet supportColumns = support.posts();
         addFoundation(out, groundShell.structuralCells().union(groundPosts)
                 .union(supportColumns), floorY, palette);
@@ -315,7 +349,8 @@ public final class HouseBlockPlanner {
                 .difference(flight.centerColumn());
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
-        addRoomCeilings(out, ground, flight, upperY, floorY, palette, orientation);
+        addRoomCeilings(out, ground, flight, upperY, floorY, palette, orientation,
+                config, styleProfile);
         // The ceiling is written after the posts and owns the same row. Re-assert
         // the corner columns at the ceiling row so a beam/trim cell cannot hide
         // the post top; this row is the visible column end inside the room.
@@ -419,13 +454,13 @@ public final class HouseBlockPlanner {
         // attic slab: same beams/trim/fill, at the row where the roof starts.
         addRoomCeilings(out, upper.rooms().rooms(),
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
-                roofY, floorY, palette, orientation);
+                  roofY, floorY, palette, orientation, config, styleProfile);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config);
+                roofSurfaces, config, stylePack(styleProfile));
         // Chimney before the ground openings; upper doors/terrace doors already
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
@@ -452,7 +487,7 @@ public final class HouseBlockPlanner {
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config);
+                roofSurfaces, config, stylePack(styleProfile));
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -798,6 +833,21 @@ public final class HouseBlockPlanner {
         return builder.build();
     }
 
+    static CellSet plannedCornerPosts(FloorPlan floor,
+            com.buildgen.config.BuildingConfig config, StyleProfile style) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RoomPlan room : floor.rooms()) {
+            if (!structure(config, style, room).cornerPosts()) {
+                continue;
+            }
+            for (CellSet.Cell cell : room.cornerPostCells()) {
+                builder.add(new com.buildgen.geom.RectInt(
+                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+            }
+        }
+        return builder.build();
+    }
+
     /**
      * Corner posts that still make sense after the whole floor is carved.
      *
@@ -808,6 +858,13 @@ public final class HouseBlockPlanner {
      */
     private static CellSet usableCornerPosts(FloorPlan floor, CellSet blockedColumns) {
         return plannedCornerPosts(floor)
+                .difference(floor.floorCells())
+                .difference(blockedColumns);
+    }
+
+    private static CellSet usableCornerPosts(FloorPlan floor, CellSet blockedColumns,
+            com.buildgen.config.BuildingConfig config, StyleProfile style) {
+        return plannedCornerPosts(floor, config, style)
                 .difference(floor.floorCells())
                 .difference(blockedColumns);
     }
@@ -1300,19 +1357,6 @@ public final class HouseBlockPlanner {
      * The cap floor uses a priority above the terrace slab so a real room floor
      * wins over the slab fallback without changing the shell floor path.
      */
-    private static void addRoomCeilings(
-            List<BlockIntent> out,
-            GroundFloorPlan ground,
-            StairFlight flight,
-            int upperY,
-            int floorY,
-            MaterialPalette palette,
-            Orientation orientation) {
-        addRoomCeilings(out, ground.floor().rooms(),
-                flight.openingCells().union(flight.centerColumn()),
-                upperY, floorY, palette, orientation);
-    }
-
     /**
      * The same ceiling cap for any storey's rooms at {@code ceilingY}: the outer
      * ring is horizontal log beams, the ring under it is the hanging trim, the
@@ -1325,12 +1369,19 @@ public final class HouseBlockPlanner {
             int ceilingY,
             int floorY,
             MaterialPalette palette,
-            Orientation orientation) {
+            Orientation orientation,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile style) {
         Set<Long> ceilingSeen = new HashSet<>();
         List<RoomPlan> ceilingRooms = new java.util.ArrayList<>(rooms);
         ceilingRooms.sort((a, b) -> Integer.compare(a.area(), b.area()));
         for (RoomPlan room : ceilingRooms) {
+            com.buildgen.config.RoomStructureProfile profile = structure(config, style, room);
+            if (!profile.ceilingCap()) {
+                continue;
+            }
             RoomCeilingPlan ceiling = room.ceilingPlan();
+            if (profile.beamRing().enabled()) {
             for (RoomCeilingPlan.Beam beam : ceiling.beams()) {
                 if (stairOpen.contains(beam.column().x(), beam.column().z())) {
                     continue;
@@ -1340,10 +1391,12 @@ public final class HouseBlockPlanner {
                 }
                 Direction axis = orientation.toWorldDirection(toMinecraft(beam.axis()));
                 out.add(intent(beam.column().x(), ceilingY, beam.column().z(),
-                        BlockSpec.with(palette.cornerPost().id(),
+                        BlockSpec.with(palette.require(profile.beamRing().slot()).id(),
                                 Map.of("axis", axis.getAxis().getName())),
                         "ceiling.beam", ROOF_PRIORITY + 1, floorY));
             }
+            }
+            if (profile.trim().enabled() && room.area() >= profile.trim().minArea()) {
             for (CellSet.Cell cell : ceiling.trim()) {
                 if (stairOpen.contains(cell.x(), cell.z())) {
                     continue;
@@ -1354,10 +1407,12 @@ public final class HouseBlockPlanner {
                 RoomCeilingPlan.Direction local = ceiling.trimFacing()
                         .get(new RoomCeilingPlan.Column(cell.x(), cell.z()));
                 out.add(intent(cell.x(), ceilingY, cell.z(),
-                        BlockSpec.stair(palette.stairs().id(),
+                        BlockSpec.stair(palette.require(profile.trim().slot()).id(),
                                 orientation.toWorldDirection(toMinecraft(local)).getOpposite(), true),
                         "ceiling.trim", ROOF_PRIORITY + 2, floorY));
             }
+            }
+            if (profile.fill().enabled()) {
             for (CellSet.Cell cell : ceiling.fill()) {
                 if (stairOpen.contains(cell.x(), cell.z())) {
                     continue;
@@ -1366,10 +1421,26 @@ public final class HouseBlockPlanner {
                     continue;
                 }
                 out.add(intent(cell.x(), ceilingY, cell.z(),
-                        BlockSpec.slab(palette.slab().id(), true),
+                        BlockSpec.slab(palette.require(profile.fill().slot()).id(), true),
                         "ceiling.fill", ROOF_PRIORITY + 2, floorY));
             }
+            }
         }
+    }
+
+    private static void addRoomCeilings(
+            List<BlockIntent> out,
+            GroundFloorPlan ground,
+            StairFlight flight,
+            int upperY,
+            int floorY,
+            MaterialPalette palette,
+            Orientation orientation,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile style) {
+        addRoomCeilings(out, ground.floor().rooms(),
+                flight.openingCells().union(flight.centerColumn()),
+                upperY, floorY, palette, orientation, config, style);
     }
 
     private static Direction toMinecraft(RoomCeilingPlan.Direction direction) {

@@ -1,7 +1,11 @@
 package com.buildgen.style;
 
+import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.MaterialConfig;
+import com.buildgen.config.RoomStructureProfile;
+import com.buildgen.config.SpecialRoomTemplate;
+import java.util.Map;
 
 /**
  * The default prototype style, loaded from the bundled material config. Every
@@ -10,11 +14,10 @@ import com.buildgen.config.MaterialConfig;
  * packages select their own blocks through tags and this profile is excluded
  * from that selection.
  */
-public final class PlainsStyleProfile implements StyleProfile {
+public final class PlainsStyleProfile implements StylePack {
     public static final String ID = "plains";
 
-    private static final MaterialConfig CONFIG = ConfigLoader.loadBundledMaterial(ID);
-    private static final MaterialRules MATERIALS = CONFIG.rules();
+    private static final StylePack PACK = ConfigLoader.loadBundledStylePack(ID);
 
     @Override
     public String id() {
@@ -23,11 +26,31 @@ public final class PlainsStyleProfile implements StyleProfile {
 
     @Override
     public boolean prototype() {
-        return CONFIG.prototype();
+        return PACK.prototype();
     }
 
     @Override
     public MaterialRules materials() {
-        return MATERIALS;
+        return PACK.materials();
+    }
+
+    @Override
+    public MaterialConfig material() {
+        return PACK.material();
+    }
+
+    @Override
+    public Map<String, ComponentProfile> components() {
+        return PACK.components();
+    }
+
+    @Override
+    public Map<String, RoomStructureProfile> roomStructures() {
+        return PACK.roomStructures();
+    }
+
+    @Override
+    public Map<String, SpecialRoomTemplate> specialRooms() {
+        return PACK.specialRooms();
     }
 }

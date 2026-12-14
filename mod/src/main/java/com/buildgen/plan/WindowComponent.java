@@ -1,7 +1,6 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
-import com.buildgen.config.ConfigLoader;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,17 +15,6 @@ public final class WindowComponent extends ProfiledHouseComponent {
     public static final String ID = "windows";
     private static final String GABLE_PROFILE = "gable";
 
-    private static final ComponentProfile WALL_1 =
-            ConfigLoader.loadBundledComponentProfile("window_wall_1");
-    private static final ComponentProfile WALL_2 =
-            ConfigLoader.loadBundledComponentProfile("window_wall_2");
-    private static final ComponentProfile WALL_3 =
-            ConfigLoader.loadBundledComponentProfile("window_wall_3");
-    private static final ComponentProfile GABLE_1 =
-            ConfigLoader.loadBundledComponentProfile("window_gable_1");
-    private static final ComponentProfile GABLE_2 =
-            ConfigLoader.loadBundledComponentProfile("window_gable_2");
-
     @Override
     public String id() {
         return ID;
@@ -38,19 +26,21 @@ public final class WindowComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected ComponentProfile profile() {
-        return WALL_1;
+    protected ComponentProfile profile(ComponentContext context) {
+        return context.style().component("window_wall_1");
     }
 
     @Override
-    protected ComponentProfile profileFor(ComponentPlacement placement) {
+    protected ComponentProfile profileFor(
+            ComponentContext context, ComponentPlacement placement) {
         if (GABLE_PROFILE.equals(placement.profileVariant())) {
-            return placement.width() == 3 ? GABLE_1 : GABLE_2;
+            return context.style().component(
+                    placement.width() == 3 ? "window_gable_1" : "window_gable_2");
         }
         return switch (placement.width()) {
-            case 3 -> WALL_1;
-            case 4 -> WALL_2;
-            case 5 -> WALL_3;
+            case 3 -> context.style().component("window_wall_1");
+            case 4 -> context.style().component("window_wall_2");
+            case 5 -> context.style().component("window_wall_3");
             default -> throw new IllegalArgumentException(
                     "unsupported wall window width: " + placement.width());
         };

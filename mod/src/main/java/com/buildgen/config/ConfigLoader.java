@@ -3,9 +3,12 @@ package com.buildgen.config;
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomCatalog;
+import com.buildgen.plan.RoomDimensions;
 import com.buildgen.plan.RoomType;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.SlotRule;
+import com.buildgen.style.LoadedStylePack;
+import com.buildgen.style.StylePack;
 import com.google.gson.JsonArray;
 import net.minecraft.core.Direction;
 import com.google.gson.JsonElement;
@@ -47,14 +50,15 @@ public final class ConfigLoader {
     // ------------------------------------------------------------------ load
 
     public static Bundle loadBundledDefaults() {
+        StylePack pack = loadBundledStylePack("plains");
         return loadBundle(
-                loadBundledMaterial("plains"),
+                pack.material(),
                 loadBundledBuilding("house"),
                 loadBundledContent("house_content"));
     }
 
     public static MaterialConfig loadBundledMaterial(String name) {
-        return parseMaterial(readResource(ROOT + "material/" + name + ".json"));
+        return loadBundledStylePack(name).material();
     }
 
     public static BuildingConfig loadBundledBuilding(String name) {
@@ -66,7 +70,123 @@ public final class ConfigLoader {
     }
 
     public static ComponentProfile loadBundledComponentProfile(String name) {
-        return parseComponentProfile(readResource(ROOT + "component/" + name + ".json"));
+        return loadBundledStylePack("plains").component(name);
+    }
+
+    /** Loads one {@code styles/<name>} package: pack metadata, material, profiles. */
+    public static StylePack loadBundledStylePack(String name) {
+        String base = ROOT + "styles/" + name + "/";
+        JsonObject pack = object(readResource(base + "pack.json"),
+                "style pack '" + name + "'");
+        strictKeys(pack, Set.of(
+                "prototype", "biomes", "components", "roomStructures", "specialRooms"),
+                "style pack '" + name + "'");
+        boolean prototype = optionalBoolean(pack, "prototype", false);
+        Set<String> biomes = stringSet(pack, "biomes");
+        MaterialConfig material = parseStyleMaterial(
+                readResource(base + "material.json"), name, prototype, biomes);
+        Map<String, ComponentProfile> components = new LinkedHashMap<>();
+        if (pack.has("components")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "components", "style pack '" + name + "'"))) {
+                components.put(profile, parseComponentProfile(
+                        readResource(base + "components/" + profile + ".json")));
+            }
+        }
+        Map<String, RoomStructureProfile> roomStructures = new LinkedHashMap<>();
+        if (pack.has("roomStructures")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "roomStructures", "style pack '" + name + "'"))) {
+                roomStructures.put(profile, parseRoomStructureProfile(
+                        readResource(base + "room_structures/" + profile + ".json")));
+            }
+        }
+        Map<String, SpecialRoomTemplate> specialRooms = new LinkedHashMap<>();
+        if (pack.has("specialRooms")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "specialRooms", "style pack '" + name + "'"))) {
+                specialRooms.put(profile, parseSpecialRoomTemplate(
+                        readResource(base + "special_rooms/" + profile + ".json")));
+            }
+        }
+        return new LoadedStylePack(
+                name, prototype, biomes, material, components, roomStructures, specialRooms);
+    }
+
+    private static MaterialConfig parseStyleMaterial(
+            String json, String id, boolean prototype, Set<String> biomes) {
+        JsonObject root = object(json, "style material");
+        strictKeys(root, Set.of("slots"), "style material");
+        Map<MaterialSlot, SlotRule> slots = parseSlots(root, "style material");
+        return new MaterialConfig(id, prototype, slots, biomes);
+    }
+
+    private static RoomStructureProfile parseRoomStructureProfile(String json) {
+        JsonObject root = object(json, "room structure profile");
+        strictKeys(root, Set.of("id", "cornerPosts", "ceilingCap", "ceiling"),
+                "room structure profile");
+        String id = requiredString(root, "id", "room structure profile");
+        boolean cornerPosts = true;
+        if (root.has("cornerPosts")) {
+            JsonObject corner = requiredObject(root, "cornerPosts", "room structure profile");
+            strictKeys(corner, Set.of("enabled"), "room structure cornerPosts");
+            cornerPosts = optionalBoolean(corner, "enabled", true);
+        }
+        boolean ceilingCap = optionalBoolean(root, "ceilingCap", true);
+        JsonObject ceiling = root.has("ceiling")
+                ? requiredObject(root, "ceiling", "room structure profile") : new JsonObject();
+        JsonObject beam = ceiling.has("beamRing")
+                ? requiredObject(ceiling, "beamRing", "room structure ceiling")
+                : new JsonObject();
+        JsonObject trim = ceiling.has("trim")
+                ? requiredObject(ceiling, "trim", "room structure ceiling")
+                : new JsonObject();
+        JsonObject fill = ceiling.has("fill")
+                ? requiredObject(ceiling, "fill", "room structure ceiling")
+                : new JsonObject();
+        RoomStructureProfile.BeamRing beamRing = new RoomStructureProfile.BeamRing(
+                optionalBoolean(beam, "enabled", true),
+                materialSlot(beam.has("slot") ? beam.get("slot").getAsString() : "CORNER_POST"));
+        RoomStructureProfile.TrimRule trimRule = new RoomStructureProfile.TrimRule(
+                optionalBoolean(trim, "enabled", true),
+                materialSlot(trim.has("slot") ? trim.get("slot").getAsString() : "STAIRS"),
+                trim.has("minArea") ? intValue(trim.get("minArea"), "trim minArea") : 4);
+        RoomStructureProfile.FillRule fillRule = new RoomStructureProfile.FillRule(
+                optionalBoolean(fill, "enabled", true),
+                materialSlot(fill.has("slot") ? fill.get("slot").getAsString() : "SLAB"));
+        return new RoomStructureProfile(id, cornerPosts, ceilingCap, beamRing, trimRule, fillRule);
+    }
+
+    private static SpecialRoomTemplate parseSpecialRoomTemplate(String json) {
+        JsonObject root = object(json, "special room template");
+        strictKeys(root, Set.of("kind", "size", "storeys", "optional", "joinable", "join",
+                "mergeIntoHost", "walls", "components"), "special room template");
+        String kind = requiredString(root, "kind", "special room template");
+        JsonObject size = requiredObject(root, "size", "special room template");
+        int width = intValue(size.get("width"), "special room width");
+        int depth = intValue(size.get("depth"), "special room depth");
+        boolean optional = optionalBoolean(root, "optional", false);
+        boolean joinable = optionalBoolean(root, "joinable", false);
+        String joinSide = "";
+        if (root.has("join")) {
+            JsonObject join = requiredObject(root, "join", "special room template");
+            joinSide = requiredString(join, "side", "special room join");
+        }
+        boolean mergeIntoHost = optionalBoolean(root, "mergeIntoHost", false);
+        JsonObject walls = requiredObject(root, "walls", "special room template");
+        String wallSlot = requiredString(walls, "defaultSlot", "special room walls");
+        List<SpecialRoomTemplate.WallSection> sections = new ArrayList<>();
+        if (walls.has("sections")) {
+            for (JsonElement element : requiredArray(walls, "sections", "special room walls")) {
+                JsonObject section = object(element, "special room wall section");
+                strictKeys(section, Set.of("side", "grid"), "special room wall section");
+                sections.add(new SpecialRoomTemplate.WallSection(
+                        requiredString(section, "side", "special room wall section"),
+                        grid(requiredArray(section, "grid", "special room wall section"))));
+            }
+        }
+        return new SpecialRoomTemplate(kind, kind, width, depth, optional, joinable,
+                joinSide, mergeIntoHost, wallSlot, sections);
     }
 
     public static ComponentProfile parseComponentProfile(String json) {
@@ -284,7 +404,12 @@ public final class ConfigLoader {
         String id = requiredString(root, "id", "material config");
         boolean prototype = optionalBoolean(root, "prototype", false);
         Set<String> biomes = stringSet(root, "biomes");
-        JsonObject slotsJson = requiredObject(root, "slots", "material config '" + id + "'");
+        Map<MaterialSlot, SlotRule> slots = parseSlots(root, "material config '" + id + "'");
+        return new MaterialConfig(id, prototype, slots, biomes);
+    }
+
+    private static Map<MaterialSlot, SlotRule> parseSlots(JsonObject root, String what) {
+        JsonObject slotsJson = requiredObject(root, "slots", what);
         Map<MaterialSlot, SlotRule> slots = new EnumMap<>(MaterialSlot.class);
         for (String key : slotsJson.keySet()) {
             MaterialSlot slot;
@@ -301,7 +426,7 @@ public final class ConfigLoader {
                 throw new ConfigException("slot " + slot + ": " + failure.getMessage(), failure);
             }
         }
-        return new MaterialConfig(id, prototype, slots, biomes);
+        return slots;
     }
 
     private static SlotRule parseSlotRule(MaterialSlot slot, JsonElement element) {
@@ -381,12 +506,21 @@ public final class ConfigLoader {
         JsonObject root = object(json, "building config");
         strictKeys(root, Set.of(
                 "id", "category", "style", "content", "roof",
-                "floors", "sizes", "rooms", "components"), "building config");
+                "floors", "sizes", "rooms", "components", "roomStructure",
+                "storeyHeight", "rules"), "building config");
         String id = requiredString(root, "id", "building config");
         String category = requiredString(root, "category", "building config '" + id + "'");
         String style = requiredString(root, "style", "building config '" + id + "'");
         String content = requiredString(root, "content", "building config '" + id + "'");
         RoofConfig roof = parseRoof(requiredObject(root, "roof", "building config '" + id + "'"));
+        RoomStructureRef roomStructure = root.has("roomStructure")
+                ? parseRoomStructureRef(requiredObject(root, "roomStructure", "building config"))
+                : RoomStructureRef.DEFAULT;
+        Integer storeyHeight = root.has("storeyHeight")
+                ? intValue(root.get("storeyHeight"), "storeyHeight") : null;
+        BuildingRules rules = root.has("rules")
+                ? parseBuildingRules(requiredObject(root, "rules", "building config"))
+                : BuildingRules.DEFAULT;
 
         List<BuildingConfig.FloorChoice> floors = new ArrayList<>();
         for (JsonElement element : requiredArray(root, "floors", "building config '" + id + "'")) {
@@ -406,43 +540,124 @@ public final class ConfigLoader {
         }
 
         JsonObject rooms = requiredObject(root, "rooms", "building config '" + id + "'");
-        strictKeys(rooms, Set.of("required", "optional"), "rooms of '" + id + "'");
+        strictKeys(rooms, Set.of("required", "optional", "upperRequired", "upperOptional"),
+                "rooms of '" + id + "'");
         List<BuildingConfig.RoomCount> required = new ArrayList<>();
         for (JsonElement element : requiredArray(rooms, "required", "rooms of '" + id + "'")) {
-            JsonObject room = object(element, "required room");
-            strictKeys(room, Set.of("id", "type", "count", "components"), "required room");
-            RoomType type = roomType(requiredString(room, "type", "required room"));
-            String roomId = room.has("id")
-                    ? requiredString(room, "id", "required room")
-                    : type.name().toLowerCase(java.util.Locale.ROOT);
-            int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
-            required.add(new BuildingConfig.RoomCount(
-                    roomId, type, count, componentRules(room)));
+            required.add(parseRequiredRoom(object(element, "required room")));
         }
         List<BuildingConfig.OptionalRoom> optional = new ArrayList<>();
         if (rooms.has("optional")) {
             for (JsonElement element : requiredArray(rooms, "optional", "rooms of '" + id + "'")) {
-                JsonObject room = object(element, "optional room");
-                strictKeys(room, Set.of(
-                        "id", "type", "chance", "maxCount", "sizes", "components"),
-                        "optional room");
-                RoomType type = roomType(requiredString(room, "type", "optional room"));
-                String roomId = room.has("id")
-                        ? requiredString(room, "id", "optional room")
-                        : type.name().toLowerCase(java.util.Locale.ROOT);
-                optional.add(new BuildingConfig.OptionalRoom(
-                        roomId, type,
-                        room.has("chance")
-                                ? intValue(room.get("chance"), "optional room chance") : 100,
-                        room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
-                        sizeFilter(room), componentRules(room)));
+                optional.add(parseOptionalRoom(object(element, "optional room")));
+            }
+        }
+        List<BuildingConfig.RoomCount> upperRequired = new ArrayList<>();
+        if (rooms.has("upperRequired")) {
+            for (JsonElement element : requiredArray(rooms, "upperRequired", "rooms of '" + id + "'")) {
+                upperRequired.add(parseRequiredRoom(object(element, "upper required room")));
+            }
+        }
+        List<BuildingConfig.OptionalRoom> upperOptional = new ArrayList<>();
+        if (rooms.has("upperOptional")) {
+            for (JsonElement element : requiredArray(rooms, "upperOptional", "rooms of '" + id + "'")) {
+                upperOptional.add(parseOptionalRoom(object(element, "upper optional room")));
             }
         }
 
         Map<String, ComponentRule> components = componentRules(root);
 
         return new BuildingConfig(id, category, style, content, roof, floors, sizes,
-                required, optional, components);
+                required, optional, components, roomStructure, storeyHeight, rules,
+                upperRequired, upperOptional);
+    }
+
+    private static BuildingConfig.RoomCount parseRequiredRoom(JsonObject room) {
+        strictKeys(room, Set.of("id", "type", "count", "components",
+                "dimensions", "roomStructure"), "required room");
+        RoomType type = roomType(requiredString(room, "type", "required room"));
+        String roomId = room.has("id")
+                ? requiredString(room, "id", "required room")
+                : type.name().toLowerCase(java.util.Locale.ROOT);
+        int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
+        return new BuildingConfig.RoomCount(
+                roomId, type, count, componentRules(room),
+                optionalRoomStructure(room), optionalDimensions(room));
+    }
+
+    private static BuildingConfig.OptionalRoom parseOptionalRoom(JsonObject room) {
+        strictKeys(room, Set.of(
+                "id", "type", "chance", "maxCount", "sizes", "components",
+                "dimensions", "roomStructure"),
+                "optional room");
+        RoomType type = roomType(requiredString(room, "type", "optional room"));
+        String roomId = room.has("id")
+                ? requiredString(room, "id", "optional room")
+                : type.name().toLowerCase(java.util.Locale.ROOT);
+        return new BuildingConfig.OptionalRoom(
+                roomId, type,
+                room.has("chance")
+                        ? intValue(room.get("chance"), "optional room chance") : 100,
+                room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
+                sizeFilter(room), componentRules(room),
+                optionalRoomStructure(room), optionalDimensions(room));
+    }
+
+    private static BuildingRules parseBuildingRules(JsonObject rules) {
+        strictKeys(rules, Set.of("upperSupport"), "building rules");
+        UpperSupportConfig support = UpperSupportConfig.DEFAULT;
+        if (rules.has("upperSupport")) {
+            JsonObject value = requiredObject(rules, "upperSupport", "building rules");
+            strictKeys(value, Set.of("enabled", "kind", "reach", "braces"),
+                    "upperSupport");
+            support = new UpperSupportConfig(
+                    optionalBoolean(value, "enabled", true),
+                    value.has("kind") ? requiredString(value, "kind", "upperSupport") : "poles",
+                    value.has("reach") ? intValue(value.get("reach"), "reach") : 2,
+                    optionalBoolean(value, "braces", true));
+        }
+        return new BuildingRules(support);
+    }
+
+    private static RoomStructureRef optionalRoomStructure(JsonObject room) {
+        return room.has("roomStructure")
+                ? parseRoomStructureRef(requiredObject(room, "roomStructure", "room rule"))
+                : null;
+    }
+
+    private static RoomDimensionsConfig optionalDimensions(JsonObject room) {
+        return room.has("dimensions")
+                ? parseRoomDimensions(requiredObject(room, "dimensions", "room rule"))
+                : null;
+    }
+
+    private static RoomStructureRef parseRoomStructureRef(JsonObject ref) {
+        strictKeys(ref, Set.of("kind", "profile"), "roomStructure");
+        return new RoomStructureRef(
+                requiredString(ref, "kind", "roomStructure"),
+                requiredString(ref, "profile", "roomStructure"));
+    }
+
+    private static RoomDimensionsConfig parseRoomDimensions(JsonObject dimensions) {
+        strictKeys(dimensions, Set.of("SMALL", "MEDIUM", "minWidth", "minDepth"),
+                "room dimensions");
+        Map<HouseSize, RoomDimensions> values = new java.util.EnumMap<>(HouseSize.class);
+        for (Map.Entry<String, JsonElement> entry : dimensions.entrySet()) {
+            if (entry.getKey().equals("minWidth") || entry.getKey().equals("minDepth")) {
+                continue;
+            }
+            HouseSize size = houseSize(entry.getKey());
+            JsonObject value = object(entry.getValue(), "room dimensions " + size);
+            strictKeys(value, Set.of("width", "depth"), "room dimensions " + size);
+            values.put(size, new RoomDimensions(
+                    intValue(value.get("width"), "room width"),
+                    intValue(value.get("depth"), "room depth")));
+        }
+        Integer minWidth = dimensions.has("minWidth")
+                ? intValue(dimensions.get("minWidth"), "minWidth") : null;
+        Integer minDepth = dimensions.has("minDepth")
+                ? intValue(dimensions.get("minDepth"), "minDepth") : null;
+        return new RoomDimensionsConfig(values, minWidth, minDepth);
     }
 
     private static RoofConfig parseRoof(JsonObject roof) {

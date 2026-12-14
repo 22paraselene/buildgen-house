@@ -489,7 +489,8 @@ class ComponentProfileRendererTest {
                     ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                     PALETTE, Orientation.of(NORTH), 0L, floorY, roofY - floorY, -1,
                     contextRoofY, Optional.empty(), topRoof, new RoofSurfaceIndex(surfaces),
-                    com.buildgen.config.ConfigLoader.loadBundledBuilding("house"));
+                    com.buildgen.config.ConfigLoader.loadBundledBuilding("house"),
+                    new PlainsStyleProfile());
         }
     }
 }

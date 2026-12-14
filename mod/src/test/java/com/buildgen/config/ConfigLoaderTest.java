@@ -67,6 +67,17 @@ class ConfigLoaderTest {
         assertEquals(RoomType.STORAGE, blueprint.optionalRooms().get(0).type());
         assertEquals(RoomType.BEDROOM,
                 blueprint.optionalRooms().get(blueprint.optionalRooms().size() - 1).type());
+        assertEquals(new com.buildgen.plan.RoomDimensions(10, 10),
+                building.requiredRooms().get(0).dimensions().target(RoomType.LIVING,
+                        HouseSize.SMALL));
+        assertEquals(new com.buildgen.plan.RoomDimensions(14, 12),
+                building.requiredRooms().get(0).dimensions().target(RoomType.LIVING,
+                        HouseSize.MEDIUM));
+        assertEquals(RoomStructureRef.DEFAULT, building.roomStructureFor("living"));
+        assertEquals(2, building.upperRequiredRooms().size());
+        assertEquals(3, building.upperOptionalRooms().size());
+        assertEquals(2, building.rules().upperSupport().reach());
+        assertTrue(building.rules().upperSupport().braces());
     }
 
     @Test
@@ -523,7 +534,7 @@ class ConfigLoaderTest {
             assertEquals(2, sections.size());
             for (int index = 0; index < 2; index++) {
                 assertEquals(ComponentProfile.OffsetFrom.TOP, sections.get(index).from());
-                assertEquals(index + 1, sections.get(index).offset());
+                assertEquals(index == 0 ? 0 : 2, sections.get(index).offset());
                 if (index == 0) {
                     assertFalse(sections.get(index).grid().get(1).contains("G"),
                             id + " keeps the row under the glass as wall");

@@ -27,6 +27,15 @@
 
 ## 当前批次（待实机）
 
+## 2026-12-14 · t955 风格包、内联房间与 2F 上房/支撑
+
+- 要改什么：
+  - 批次 A：`styles/<id>/` 文件夹包（`pack.json` + `material.json` + `components/` + `room_structures/` + `special_rooms/`）；`StylePack`/`LoadedStylePack`/`StylePackRegistry`，`PlainsStyleProfile` 委托包，`StyleRegistry`/`BuildTarget` 改返回 `StylePack`；`ComponentContext` 通过 `StylePack` 取构件层表。
+  - 批次 B：`RoomDimensionsConfig` 按 `SMALL`/`MEDIUM` 提供 width/depth 与可选 `minWidth`/`minDepth`；`RoomCount`/`OptionalRoom` 内联 `dimensions`/`roomStructure`；`RoomProgramPolicy` 只从 building 生成 `RoomSpec`；2F 自由房来自 `rooms.upperRequired`/`upperOptional`，不再查 `RoomCatalog`；`OverhangSupport.reach/braces` 改读 `rules.upperSupport`；`RoomStructureProfile` 的角柱/天花板/横梁/挂边/填板开关与材料槽接入 `HouseBlockPlanner`。
+- 影响面：配置加载、风格注册、房间程序、2F 上房、外挑支撑、角柱/天花板、构件材质来源、房屋集成/预览。
+- 状态：已完成（批次 A/B；待实机）
+- 结果：`ConfigLoaderTest`、`RoomProgramPolicyTest`、`BuildingBlueprintTest`、`HouseGeneratorTest`、`HouseBlockPlannerTest`、`UpperFloorPlannerTest`、`WindowComponentTest`、`StylePackTest`、`MaterialResolverTest` 通过；`build -x test` 通过；提交 `t955` 已在本地（未推送、未部署、未跑预览/全量）。后续批次 C/D/E/F 未做。
+
 ## 2026-12-14 · t950 窗户改为统一构件（五种层表 + 天花板向下锚点）
 
 - 要改什么：

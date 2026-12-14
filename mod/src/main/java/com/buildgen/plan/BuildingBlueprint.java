@@ -1,6 +1,8 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentRule;
+import com.buildgen.config.RoomDimensionsConfig;
+import com.buildgen.config.RoomStructureRef;
 import com.buildgen.config.RoofConfig;
 import java.util.HashSet;
 import java.util.List;
@@ -22,7 +24,8 @@ public record BuildingBlueprint(
         List<RequiredRoomRule> requiredRooms,
         List<OptionalRoomRule> optionalRooms,
         Map<String, ComponentRule> components,
-        RoofConfig roof) {
+        RoofConfig roof,
+        RoomStructureRef roomStructure) {
 
     public record FloorWeight(int floors, int weight) {
         public FloorWeight {
@@ -48,13 +51,21 @@ public record BuildingBlueprint(
             String configRoomId,
             int copyIndex,
             RoomType type,
-            Map<String, ComponentRule> components) {
+            Map<String, ComponentRule> components,
+            RoomStructureRef roomStructure,
+            RoomDimensionsConfig dimensions) {
         public RequiredRoomRule {
             if (configRoomId == null || configRoomId.isBlank()) {
                 throw new IllegalArgumentException("required room id must not be blank");
             }
             Objects.requireNonNull(type, "type");
             components = Map.copyOf(Objects.requireNonNull(components, "components"));
+            roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
+        }
+
+        public RequiredRoomRule(String configRoomId, int copyIndex, RoomType type,
+                Map<String, ComponentRule> components) {
+            this(configRoomId, copyIndex, type, components, null, null);
         }
     }
 
@@ -69,7 +80,9 @@ public record BuildingBlueprint(
             int chance,
             int maxCount,
             Set<HouseSize> sizes,
-            Map<String, ComponentRule> components) {
+            Map<String, ComponentRule> components,
+            RoomStructureRef roomStructure,
+            RoomDimensionsConfig dimensions) {
         public OptionalRoomRule {
             if (configRoomId == null || configRoomId.isBlank()) {
                 throw new IllegalArgumentException("optional room id must not be blank");
@@ -84,10 +97,16 @@ public record BuildingBlueprint(
             }
             sizes = Set.copyOf(sizes);
             components = Map.copyOf(Objects.requireNonNull(components, "components"));
+            roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
         }
 
         public OptionalRoomRule(String configRoomId, RoomType type, int chance, int maxCount) {
-            this(configRoomId, type, chance, maxCount, Set.of(), Map.of());
+            this(configRoomId, type, chance, maxCount, Set.of(), Map.of(), null, null);
+        }
+
+        public OptionalRoomRule(String configRoomId, RoomType type, int chance,
+                int maxCount, Set<HouseSize> sizes, Map<String, ComponentRule> components) {
+            this(configRoomId, type, chance, maxCount, sizes, components, null, null);
         }
 
         public boolean appliesTo(HouseSize size) {
@@ -103,6 +122,7 @@ public record BuildingBlueprint(
         Objects.requireNonNull(optionalRooms, "optionalRooms");
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(roof, "roof");
+        roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
         if (id.isBlank()) {
             throw new IllegalArgumentException("blueprint id must not be blank");
         }
@@ -150,6 +170,14 @@ public record BuildingBlueprint(
                 throw new IllegalArgumentException("room copy index must be >= 0");
             }
         }
+    }
+
+    public BuildingBlueprint(String id, int storeyHeight, List<FloorWeight> floorWeights,
+            List<SizeWeight> sizeWeights, List<RequiredRoomRule> requiredRooms,
+            List<OptionalRoomRule> optionalRooms, Map<String, ComponentRule> components,
+            RoofConfig roof) {
+        this(id, storeyHeight, floorWeights, sizeWeights, requiredRooms, optionalRooms,
+                components, roof, RoomStructureRef.DEFAULT);
     }
 
     /** Picks the target floor count for a percent roll in {@code [0, 100)}. */

@@ -1,5 +1,8 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ConfigLoader;
+import com.buildgen.config.RoomDimensionsConfig;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -30,11 +33,6 @@ public final class UpperFloorPlanner {
     private static final String SUB_SEED = "floor.2";
     private static final String LIVING_ID = "upper_living";
     private static final String CORRIDOR_ID = "upper_corridor";
-    private static final String BEDROOM_ID = "upper_bedroom";
-    private static final String BATHROOM_ID = "upper_bathroom";
-    private static final String STUDY_ID = "upper_study";
-    private static final String STORAGE_ID = "upper_storage";
-    private static final String SECOND_BEDROOM_ID = "upper_bedroom_2";
     private static final RoomSpec CORRIDOR_SPEC = new RoomSpec(RoomType.CORRIDOR, 1, 1);
     /** Variants of bathroom plus bedroom that are grown with extras. */
     private static final int FITTED_VARIANTS = 4;
@@ -44,7 +42,12 @@ public final class UpperFloorPlanner {
 
     /** Plans the upper storey for a committed two-floor ground plan. */
     public static UpperFloorPlan plan(GroundFloorPlan ground) {
+        return plan(ground, ConfigLoader.loadBundledBuilding("house"));
+    }
+
+    public static UpperFloorPlan plan(GroundFloorPlan ground, BuildingConfig config) {
         Objects.requireNonNull(ground, "ground");
+        Objects.requireNonNull(config, "config");
         if (ground.effectiveFloors() != 2) {
             throw new PlanValidationException(STAGE,
                     "C2 builds exactly two effective floors, got " + ground.effectiveFloors());
@@ -54,7 +57,7 @@ public final class UpperFloorPlanner {
                         "two-floor plan requires a stair room"));
         BuildingShell groundShell = ShellBuilder.build(ground);
         StairFlight flight = StairFlightPlanner.plan(ground);
-        return plan(ground, groundShell, reservation, flight);
+        return plan(ground, groundShell, reservation, flight, config);
     }
 
     public static UpperFloorPlan plan(
@@ -62,10 +65,21 @@ public final class UpperFloorPlanner {
             BuildingShell groundShell,
             StairReservation reservation,
             StairFlight flight) {
+        return plan(ground, groundShell, reservation, flight,
+                ConfigLoader.loadBundledBuilding("house"));
+    }
+
+    public static UpperFloorPlan plan(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            StairReservation reservation,
+            StairFlight flight,
+            BuildingConfig config) {
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
         Objects.requireNonNull(reservation, "reservation");
         Objects.requireNonNull(flight, "flight");
+        Objects.requireNonNull(config, "config");
 
         CellSet site = ground.floor().allowedFootprint();
         CellSet core = reservation.cells();
@@ -91,7 +105,7 @@ public final class UpperFloorPlanner {
 
         Set<String> livingOpen = corridorCells.isEmpty() ? Set.of() : Set.of(CORRIDOR_ID);
         RoomPlan living = new RoomPlan(
-                LIVING_ID, GroundFloorSizing.spec(RoomType.LIVING, ground.program().size()),
+                LIVING_ID, groundLiving.spec(),
                 true, livingCells, CellSet.of(), Set.of(),
                 RoomPlan.cornerCellsOf(livingCells), livingOpen,
                 RoomCeilingPlan.of(livingCells),
@@ -115,21 +129,26 @@ public final class UpperFloorPlanner {
         FloorPlan base = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, baseRooms,
                 cellsForbidden);
 
-        RoomDimensions bedroomTarget =
-                GroundFloorSizing.target(RoomType.BEDROOM, ground.program().size());
-        RoomDimensions bathroomTarget =
-                GroundFloorSizing.target(RoomType.BATHROOM, ground.program().size());
+        BuildingConfig.RoomCount bathroomRule = requiredUpperRule(config, RoomType.BATHROOM);
+        BuildingConfig.RoomCount bedroomRule = requiredUpperRule(config, RoomType.BEDROOM);
+        RoomDimensions bathroomTarget = upperDimensions(bathroomRule)
+                .target(RoomType.BATHROOM, ground.program().size());
+        RoomDimensions bedroomTarget = upperDimensions(bedroomRule)
+                .target(RoomType.BEDROOM, ground.program().size());
+        RoomSpec bathroomSpec = upperDimensions(bathroomRule)
+                .spec(RoomType.BATHROOM, ground.program().size());
+        RoomSpec bedroomSpec = upperDimensions(bedroomRule)
+                .spec(RoomType.BEDROOM, ground.program().size());
         long roomSeed = new StableRandom(SeedResolver.derive(ground.rootSeed(), SUB_SEED))
                 .nextLong();
 
         List<FloorPlan> fitted = new ArrayList<>();
-        List<FloorPlan> bathrooms = privatePlans(base, BATHROOM_ID, RoomType.BATHROOM,
-                bathroomTarget, GroundFloorSizing.spec(RoomType.BATHROOM, ground.program().size()),
+        List<FloorPlan> bathrooms = privatePlans(base, "upper_" + bathroomRule.id(),
+                RoomType.BATHROOM, bathroomTarget, bathroomSpec,
                 roomSeed ^ 0x9E3779B97F4A7C15L, FITTED_VARIANTS, rules);
         for (FloorPlan withBathroom : bathrooms) {
-            fitted.addAll(privatePlans(withBathroom, BEDROOM_ID, RoomType.BEDROOM,
-                    bedroomTarget, GroundFloorSizing.spec(RoomType.BEDROOM,
-                            ground.program().size()),
+            fitted.addAll(privatePlans(withBathroom, "upper_" + bedroomRule.id(),
+                    RoomType.BEDROOM, bedroomTarget, bedroomSpec,
                     roomSeed, FITTED_VARIANTS - fitted.size(), rules));
             if (fitted.size() >= FITTED_VARIANTS) {
                 break;
@@ -148,7 +167,8 @@ public final class UpperFloorPlanner {
                 bestCells = cells;
             }
         }
-        FloorPlan best = addExtraRooms(chosen, ground.program().size(), roomSeed, rules);
+        FloorPlan best = addExtraRooms(chosen, ground.program().size(), roomSeed, rules,
+                config);
         CellSet structural = best.structuralCells().union(ShellBuilder.dilate(core));
         return new UpperFloorPlan(
                 UpperFloorPlan.LEVEL,
@@ -171,27 +191,58 @@ public final class UpperFloorPlanner {
             Set<String> anchors) {
     }
 
-    private record ExtraRoom(String id, RoomType type) {
-    }
-
     private static FloorPlan addExtraRooms(
-            FloorPlan floor, HouseSize size, long seed, PlanningRules rules) {
-        List<ExtraRoom> extras = List.of(
-                new ExtraRoom(STUDY_ID, RoomType.STUDY),
-                new ExtraRoom(STORAGE_ID, RoomType.STORAGE),
-                new ExtraRoom(SECOND_BEDROOM_ID, RoomType.BEDROOM));
+            FloorPlan floor, HouseSize size, long seed, PlanningRules rules,
+            BuildingConfig config) {
         FloorPlan plan = floor;
         long extraSeed = seed;
-        for (ExtraRoom extra : extras) {
-            List<FloorPlan> plans = privatePlans(plan, extra.id(), extra.type(),
-                    GroundFloorSizing.target(extra.type(), size),
-                    GroundFloorSizing.spec(extra.type(), size), extraSeed, 1, rules);
-            if (!plans.isEmpty()) {
-                plan = plans.get(0);
+        for (BuildingConfig.OptionalRoom extra : config.upperOptionalRooms()) {
+            if (!extra.sizes().isEmpty() && !extra.sizes().contains(size)) {
+                continue;
             }
-            extraSeed = Long.rotateLeft(extraSeed, 21) ^ 0x9E3779B97F4A7C15L;
+            if (extra.chance() < 100) {
+                long chanceSeed = SeedResolver.derive(seed, "upper.optional." + extra.id());
+                if (Math.floorMod(chanceSeed, 100L) >= extra.chance()) {
+                    continue;
+                }
+            }
+            RoomDimensionsConfig dimensions = upperDimensions(extra);
+            for (int copy = 0; copy < extra.maxCount(); copy++) {
+                List<FloorPlan> plans = privatePlans(plan, "upper_" + extra.id(),
+                        extra.type(), dimensions.target(extra.type(), size),
+                        dimensions.spec(extra.type(), size), extraSeed, 1, rules);
+                if (!plans.isEmpty()) {
+                    plan = plans.get(0);
+                }
+                extraSeed = Long.rotateLeft(extraSeed, 21) ^ 0x9E3779B97F4A7C15L;
+            }
         }
         return plan;
+    }
+
+    private static BuildingConfig.RoomCount requiredUpperRule(
+            BuildingConfig config, RoomType type) {
+        for (BuildingConfig.RoomCount room : config.upperRequiredRooms()) {
+            if (room.type() == type) {
+                return room;
+            }
+        }
+        throw fail("building '" + config.id()
+                + "' has no upper required " + type + " room");
+    }
+
+    private static RoomDimensionsConfig upperDimensions(BuildingConfig.RoomCount room) {
+        if (room.dimensions() == null) {
+            throw fail("upper room '" + room.id() + "' has no dimensions");
+        }
+        return room.dimensions();
+    }
+
+    private static RoomDimensionsConfig upperDimensions(BuildingConfig.OptionalRoom room) {
+        if (room.dimensions() == null) {
+            throw fail("upper optional room '" + room.id() + "' has no dimensions");
+        }
+        return room.dimensions();
     }
 
     private static List<FloorPlan> privatePlans(

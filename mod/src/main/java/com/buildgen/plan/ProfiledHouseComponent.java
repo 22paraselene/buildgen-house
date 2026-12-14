@@ -5,11 +5,12 @@ import java.util.List;
 
 /** A component whose code selects sites and whose shared renderer writes its profile. */
 public abstract class ProfiledHouseComponent implements HouseComponent {
-    protected abstract ComponentProfile profile();
+    protected abstract ComponentProfile profile(ComponentContext context);
 
     /** The profile used for one placement; a component may own several tables. */
-    protected ComponentProfile profileFor(ComponentPlacement placement) {
-        return profile();
+    protected ComponentProfile profileFor(
+            ComponentContext context, ComponentPlacement placement) {
+        return profile(context);
     }
 
     /** Owner prefix for the blocks this placement writes. */
@@ -25,7 +26,8 @@ public abstract class ProfiledHouseComponent implements HouseComponent {
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
         for (ComponentPlacement placement : planPlacements(context, setting, world)) {
             ComponentProfileRenderer.render(
-                    context, profileFor(placement), placement, ownerFor(placement), world, out);
+                    context, profileFor(context, placement), placement, ownerFor(placement),
+                    world, out);
         }
     }
 }

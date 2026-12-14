@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.style.MaterialPalette;
+import com.buildgen.style.StylePack;
 import java.util.Optional;
 
 /**
@@ -28,7 +29,8 @@ public record ComponentContext(
         Optional<RoofPlan> lowerRoof,
         RoofPlan topRoof,
         RoofSurfaceIndex roofSurfaces,
-        BuildingConfig config) {
+        BuildingConfig config,
+        StylePack style) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -43,6 +45,7 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(topRoof, "topRoof");
         java.util.Objects.requireNonNull(roofSurfaces, "roofSurfaces");
         java.util.Objects.requireNonNull(config, "config");
+        java.util.Objects.requireNonNull(style, "style");
     }
 
     public boolean twoStorey() {

@@ -34,8 +34,12 @@ final class OverhangSupport {
     }
 
     static Plan plan(CellSet groundStructural, CellSet upperSolid) {
+        return plan(groundStructural, upperSolid, SUPPORT_REACH, true);
+    }
+
+    static Plan plan(CellSet groundStructural, CellSet upperSolid, int reach, boolean withBraces) {
         CellSet supported = groundStructural;
-        for (int i = 0; i < SUPPORT_REACH; i++) {
+        for (int i = 0; i < reach; i++) {
             supported = supported.union(ShellBuilder.dilate(supported));
         }
         CellSet overhang = upperSolid.difference(groundStructural);
@@ -53,8 +57,10 @@ final class OverhangSupport {
                 continue;
             }
             posts.add(unit(cell));
-            for (Direction edge : outside) {
-                addBracket(braces, overhang, cell, outside, edge);
+            if (withBraces) {
+                for (Direction edge : outside) {
+                    addBracket(braces, overhang, cell, outside, edge);
+                }
             }
         }
         return new Plan(posts.build(), Map.copyOf(braces));

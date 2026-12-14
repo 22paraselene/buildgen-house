@@ -2,7 +2,7 @@ package com.buildgen.command;
 
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.plan.BuildingBlueprintRegistry;
-import com.buildgen.style.StyleProfile;
+import com.buildgen.style.StylePack;
 import com.buildgen.style.StyleRegistry;
 import java.util.Objects;
 
@@ -13,7 +13,7 @@ import java.util.Objects;
  * overrides the building's default material package (an explicit choice, so a
  * prototype package may be named on purpose).
  */
-public record BuildTarget(BuildingConfig config, StyleProfile style) {
+public record BuildTarget(BuildingConfig config, StylePack style) {
 
     public BuildTarget {
         Objects.requireNonNull(config, "config");
@@ -39,7 +39,7 @@ public record BuildTarget(BuildingConfig config, StyleProfile style) {
         String styleId = requestedStyleId == null || requestedStyleId.isBlank()
                 ? config.styleId()
                 : requestedStyleId;
-        StyleProfile style = StyleRegistry.find(styleId).orElseThrow(
+        StylePack style = StyleRegistry.find(styleId).orElseThrow(
                 () -> new IllegalArgumentException("未知风格 '" + styleId
                         + "'。可用风格: " + String.join(", ", StyleRegistry.ids())));
         return new BuildTarget(config, style);

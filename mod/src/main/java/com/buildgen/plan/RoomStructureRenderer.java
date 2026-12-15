@@ -334,15 +334,16 @@ final class RoomStructureRenderer {
         if (sourceSize <= 1) {
             return 0;
         }
-        if (targetSize >= sourceSize) {
-            int half = sourceSize / 2;
-            if (target < half) {
-                return target;
-            }
-            if (target >= targetSize - half) {
-                return sourceSize - (targetSize - target);
-            }
-            return half;
+        if (targetSize == sourceSize) {
+            return target;
+        }
+        if (targetSize > sourceSize) {
+            // A symmetric 9-slice tile's last cell mirrors its first cell, so the
+            // repeating unit is sourceSize - 1. Tile the left half, mirror it
+            // around the centre, and only duplicate the centre cell once when
+            // the target dimension is even.
+            int mirrored = Math.min(target, targetSize - 1 - target);
+            return mirrored % (sourceSize - 1);
         }
         int half = sourceSize / 2;
         int outer = (targetSize - 1) / 2;

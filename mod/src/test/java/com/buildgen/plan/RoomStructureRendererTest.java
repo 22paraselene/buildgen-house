@@ -93,6 +93,72 @@ class RoomStructureRendererTest {
                 paletteSlot(palette, at(upperOut, 1, 5, 1).state().id()));
     }
 
+    @Test
+    void stretchedEdgesAndCenterTileThePatternInsteadOfStretchingTheCenter() {
+        String edgeJson = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "A":"CORNER_POST","B":"GLASS_PANE","C":"SLAB",
+                  "E":"STAIRS","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["C"],"edge":["...","ABA","..."],"center":["E"]}]}""";
+        StylePack edgeStyle = styleWith(ConfigLoader.parseRoomStructureProfile(edgeJson));
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(edgeStyle, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        // Odd stretch: ABA over 9 cells must alternate A B A B A B A B A.
+        List<BlockIntent> odd = RoomStructureRenderer.renderFloor(
+                config, edgeStyle, palette, north,
+                List.of(room("odd", new RectInt(1, 10, 1, 2))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        String expectedOdd = "ABABABABA";
+        for (int i = 0; i < expectedOdd.length(); i++) {
+            BlockIntent intent = at(odd, 1 + i, 0, 0);
+            assertTrue(intent != null, "missing odd edge cell " + i);
+            assertEquals(expectedOdd.charAt(i) == 'A' ? MaterialSlot.CORNER_POST
+                            : MaterialSlot.GLASS_PANE,
+                    paletteSlot(palette, intent.state().id()), "odd edge " + i);
+        }
+
+        // Even stretch duplicates the centre point once: ABAB + mirror => ABABBABA.
+        List<BlockIntent> even = RoomStructureRenderer.renderFloor(
+                config, edgeStyle, palette, north,
+                List.of(room("even_edge", new RectInt(1, 9, 1, 2))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        String expectedEven = "ABABBABA";
+        for (int i = 0; i < expectedEven.length(); i++) {
+            BlockIntent intent = at(even, 1 + i, 0, 0);
+            assertTrue(intent != null, "missing even edge cell " + i);
+            assertEquals(expectedEven.charAt(i) == 'A' ? MaterialSlot.CORNER_POST
+                            : MaterialSlot.GLASS_PANE,
+                    paletteSlot(palette, intent.state().id()), "even edge " + i);
+        }
+
+        // Checkerboard centre AB A / BA B / AB A continues alternating when stretched.
+        String centerJson = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "A":"CORNER_POST","B":"GLASS_PANE","C":"SLAB","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["C"],"edge":["W"],
+                   "center":["ABA","BAB","ABA"]}]}""";
+        StylePack centerStyle = styleWith(ConfigLoader.parseRoomStructureProfile(centerJson));
+        var centerPalette = MaterialResolver.resolve(centerStyle, 0L);
+        List<BlockIntent> center = RoomStructureRenderer.renderFloor(
+                config, centerStyle, centerPalette, north,
+                List.of(room("center", new RectInt(1, 6, 1, 6))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int z = 0; z < 5; z++) {
+            for (int x = 0; x < 5; x++) {
+                BlockIntent intent = at(center, 1 + x, 0, 1 + z);
+                assertTrue(intent != null, "missing center cell " + x + "," + z);
+                MaterialSlot slot = (x + z) % 2 == 0
+                        ? MaterialSlot.CORNER_POST : MaterialSlot.GLASS_PANE;
+                assertEquals(slot, paletteSlot(centerPalette, intent.state().id()),
+                        "center " + x + "," + z);
+            }
+        }
+    }
+
     private static MaterialSlot paletteSlot(
             com.buildgen.style.MaterialPalette palette, String blockId) {
         for (MaterialSlot slot : MaterialSlot.values()) {

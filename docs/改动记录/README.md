@@ -6,9 +6,9 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，645,702B，SHA256 `397833c5…`，`GENERATOR_VERSION 54`（2026-12-15 19:36 部署，房间定义 Y 轴 9-slice 与临近对齐，待实机）；回滚 `.bak-v53-20261215-1936`。
-- 当前源码：t955–t964（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表、老虎窗构件、构件墙线与替换模式、房间类型属性与公共空间墙体规则、Y 轴切片 9-slice 房间定义与临近对齐）。
-- Git：本地提交 t955–t964（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
+- 当前部署：`mods/buildgen-1.0.0.jar`，645,711B，SHA256 `33c5e022…`，`GENERATOR_VERSION 55`（2026-12-15 21:00 部署，9-slice 平铺规则修正，待实机）；回滚 `.bak-v54-20261215-2100`。
+- 当前源码：t955–t965（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表、老虎窗构件、构件墙线与替换模式、房间类型属性与公共空间墙体规则、Y 轴切片 9-slice 房间定义与临近对齐、9-slice 平铺规则）。
+- Git：本地提交 t955–t965（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
   - 房间结构：`RoomStructureProfile`（Y 轴切片 + 9-slice corner/edge/center）→ `RoomStructureRenderer` 接管地板/墙体/角柱/天花板；`rules.slabMode` 选择 1F 天花板/2F 地板共享行。
   - 1F 下层屋顶/平台：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
@@ -30,6 +30,13 @@
 - 讨论项：规则1（正上方 1～2 格有反方向檐时下方是否补檐）、1F 檐是否并入全局后置阶段；未获用户新指令前不推进。
 
 ## 当前批次
+
+## 2026-12-15 · t965 9-slice 平铺规则修正
+
+- 要改什么：边/中心拉长不再无限重复中心点，改为去掉与首格重复的末格后的周期平铺，并以中心为轴镜像；只有目标尺寸为偶数时在中心复制一次。更新 `RoomStructureRenderer.scaleIndex`、9-slice 测试与配置指南；`GENERATOR_VERSION 55`。
+- 影响面：`RoomStructureRenderer`、`RoomStructureRendererTest`、配置文档。
+- 状态：已完成（待实机）
+- 结果：`plan`/`config`/`style` 351/351 通过；`scripts/preview.ps1` 4 种子 36 张通过；`build -x test` 通过；未跑全量测试；已部署 `mods/buildgen-1.0.0.jar`（645,711B，SHA256 `33c5e022…`），回滚 `.bak-v54-20261215-2100`。
 
 ## 2026-12-15 · t964 房间定义 Y 轴 9-slice 与角点临近对齐
 

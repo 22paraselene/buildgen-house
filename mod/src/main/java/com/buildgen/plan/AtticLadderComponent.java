@@ -30,20 +30,21 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
     @Override
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        return placements(context, world);
+        return placements(context, profile(context), world);
     }
 
     /** Package-private entry so tests can drive the same placement path with a custom profile. */
     static void attachWithProfile(
             ComponentContext context, ComponentProfile profile, List<BlockIntent> out) {
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
-        for (ComponentPlacement placement : placements(context, world)) {
+        for (ComponentPlacement placement : placements(context, profile, world)) {
             ComponentProfileRenderer.render(
                     context, profile, placement, "component." + ID, world, out);
         }
     }
 
-    private static List<ComponentPlacement> placements(ComponentContext context, ComponentWorld world) {
+    private static List<ComponentPlacement> placements(
+            ComponentContext context, ComponentProfile profile, ComponentWorld world) {
         int storeyNumber = context.twoStorey() ? 2 : 1;
         ComponentRuleResolver.ResolvedRule rule = context.rule(ID, storeyNumber);
         if (!rule.enabled() || rule.chance() <= 0) {
@@ -86,8 +87,10 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
                 continue;
             }
             Direction inward = ladder.wall().getOpposite();
-            out.add(new ComponentPlacement(room, ladder.x(), ladder.z(), inward, inward, WIDTH,
-                    List.of(new StoreySpan(level, storeyFloor, ceiling)), true));
+            int wallX = ladder.x() + ladder.wall().getStepX();
+            int wallZ = ladder.z() + ladder.wall().getStepZ();
+            out.add(ComponentPlacement.atWall(room, wallX, wallZ, inward, WIDTH,
+                    List.of(new StoreySpan(level, storeyFloor, ceiling)), true, profile));
         }
         return List.copyOf(out);
     }

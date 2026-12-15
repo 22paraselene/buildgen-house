@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.ComponentProfile;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.core.Direction;
@@ -87,13 +88,13 @@ public record DoorSite(
     }
 
     /** The placement writes the door and its wall frame across the wall depth. */
-    public ComponentPlacement placement() {
-        return new ComponentPlacement(
+    public ComponentPlacement placement(ComponentProfile profile) {
+        return ComponentPlacement.atWall(
                 room, originX(), originZ(), inward(), tangent(), facing,
                 componentWidth(),
                 List.of(new ComponentPlacement.StoreySpan(
                         com.buildgen.config.ComponentProfile.Anchor.STOREY_1,
                         floorY, floorY + 5)),
-                false, profileId(), owner);
+                false, profileId(), owner, profile);
     }
 }

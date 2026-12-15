@@ -202,7 +202,8 @@ public final class ConfigLoader {
 
     public static ComponentProfile parseComponentProfile(String json) {
         JsonObject root = object(json, "component profile");
-        strictKeys(root, Set.of("id", "tokens", "glyphSlots", "widths"), "component profile");
+        strictKeys(root, Set.of("id", "tokens", "glyphSlots", "widths",
+                "wallLine", "replaceModes"), "component profile");
         String id = requiredString(root, "id", "component profile");
         Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots =
                 new java.util.EnumMap<>(ComponentProfile.TokenKind.class);
@@ -280,7 +281,23 @@ public final class ConfigLoader {
             }
             widths.add(new ComponentProfile.WidthProfile(width, sections));
         }
-        return new ComponentProfile(id, tokens, glyphSlots, widths);
+        Integer wallLine = root.has("wallLine")
+                ? intValue(root.get("wallLine"), "component wallLine") : null;
+        Map<Character, Integer> replaceModes = new LinkedHashMap<>();
+        if (root.has("replaceModes")) {
+            JsonObject modes = requiredObject(root, "replaceModes",
+                    "component '" + id + "'");
+            for (Map.Entry<String, JsonElement> entry : modes.entrySet()) {
+                String key = entry.getKey();
+                if (key.length() != 1) {
+                    throw new ConfigException(
+                            "replaceModes key must be one character: " + key);
+                }
+                replaceModes.put(key.charAt(0),
+                        intValue(entry.getValue(), "replaceModes value for " + key));
+            }
+        }
+        return new ComponentProfile(id, tokens, glyphSlots, widths, wallLine, replaceModes);
     }
 
     /**

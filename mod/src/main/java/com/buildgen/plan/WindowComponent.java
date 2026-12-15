@@ -34,16 +34,24 @@ public final class WindowComponent extends ProfiledHouseComponent {
     protected ComponentProfile profileFor(
             ComponentContext context, ComponentPlacement placement) {
         if (GABLE_PROFILE.equals(placement.profileVariant())) {
-            return context.style().component(
-                    placement.width() == 3 ? "window_gable_1" : "window_gable_2");
+            return gableProfile(context, placement.width());
         }
-        return switch (placement.width()) {
+        return wallProfile(context, placement.width());
+    }
+
+    private static ComponentProfile wallProfile(ComponentContext context, int width) {
+        return switch (width) {
             case 3 -> context.style().component("window_wall_1");
             case 4 -> context.style().component("window_wall_2");
             case 5 -> context.style().component("window_wall_3");
             default -> throw new IllegalArgumentException(
-                    "unsupported wall window width: " + placement.width());
+                    "unsupported wall window width: " + width);
         };
+    }
+
+    private static ComponentProfile gableProfile(ComponentContext context, int width) {
+        return context.style().component(
+                width == 3 ? "window_gable_1" : "window_gable_2");
     }
 
     @Override
@@ -59,14 +67,15 @@ public final class WindowComponent extends ProfiledHouseComponent {
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         List<ComponentPlacement> placements = new ArrayList<>();
         for (WindowSite site : WindowPlanner.plan(context, world)) {
-            placements.add(new ComponentPlacement(
+            ComponentProfile profile = wallProfile(context, site.componentWidth());
+            placements.add(ComponentPlacement.atWall(
                     site.room(), site.x(), site.z(), site.inward(), site.tangent(),
                     site.glyphNorth(), site.componentWidth(),
                     List.of(new StoreySpan(site.anchor(), site.floorY(), site.ceilingY())),
-                    false));
+                    false, ComponentPlacement.DEFAULT_PROFILE, "", profile));
         }
         for (RoofPlan.GableWindow window : context.topRoof().windows()) {
-            ComponentPlacement placement = gablePlacement(context.topRoof(), window);
+            ComponentPlacement placement = gablePlacement(context, window);
             if (placement != null) {
                 placements.add(placement);
             }
@@ -79,7 +88,8 @@ public final class WindowComponent extends ProfiledHouseComponent {
      * The span is the two window rows; TOP sections address them from the top.
      */
     private static ComponentPlacement gablePlacement(
-            RoofPlan roof, RoofPlan.GableWindow window) {
+            ComponentContext context, RoofPlan.GableWindow window) {
+        RoofPlan roof = context.topRoof();
         List<RoofPlan.Column> cells = window.cells();
         int glassWidth = cells.size();
         int componentWidth = glassWidth + 2;
@@ -89,11 +99,12 @@ public final class WindowComponent extends ProfiledHouseComponent {
         if (tangent == null || inward == null) {
             return null;
         }
-        return new ComponentPlacement(
+        ComponentProfile profile = gableProfile(context, componentWidth);
+        return ComponentPlacement.atWall(
                 null, first.x(), first.z(), inward, tangent, tangent, componentWidth,
                 List.of(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
                         window.fromY(), window.fromY() + window.height())),
-                false, GABLE_PROFILE);
+                false, GABLE_PROFILE, "", profile);
     }
 
     private static Direction gableTangent(RoofPlan.GableWindow window, RoofPlan.Column first) {

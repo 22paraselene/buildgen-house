@@ -45,7 +45,7 @@ public final class DoorComponent extends ProfiledHouseComponent {
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         List<ComponentPlacement> placements = new ArrayList<>();
         for (DoorSite site : context.doorSites()) {
-            placements.add(site.placement());
+            placements.add(site.placement(context.style().component(site.profileId())));
         }
         return List.copyOf(placements);
     }

@@ -1,5 +1,6 @@
 {
   "id": "room_door_double",
+  "wallLine": 2,
   "tokens": {
     "d": {
       "kind": "DOOR",

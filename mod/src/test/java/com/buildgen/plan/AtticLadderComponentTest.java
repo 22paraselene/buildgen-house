@@ -165,7 +165,7 @@ class AtticLadderComponentTest {
                         '.', ComponentProfile.TokenAction.none()),
                 Map.of(), List.of(new ComponentProfile.WidthProfile(3, List.of(
                         new ComponentProfile.SectionSpec(ComponentProfile.Anchor.STOREY_1, 1,
-                                List.of(".~.", ".~.", "...")))))));
+                                List.of(".~.", ".~.", "..."))))), 1, Map.of()));
         Map<LocalPos, BlockIntent> byPosition = byPosition(added);
         assertTrue(added.stream().noneMatch(intent -> intent.state().id().equals(PALETTE.ladder().id())));
         for (AtticLadderPlanner.Ladder ladder : site.ladders) {
@@ -283,7 +283,7 @@ class AtticLadderComponentTest {
             List<ComponentProfile.SectionSpec> sections) {
         return new ComponentProfile("attic_ladder_test", tokens,
                 Map.of(ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB),
-                List.of(new ComponentProfile.WidthProfile(3, sections)));
+                List.of(new ComponentProfile.WidthProfile(3, sections)), 1, Map.of());
     }
 
     private static Map<Character, ComponentProfile.TokenAction> tokens(char dot, char decor) {

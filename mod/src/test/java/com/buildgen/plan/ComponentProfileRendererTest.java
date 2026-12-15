@@ -375,6 +375,51 @@ class ComponentProfileRendererTest {
     }
 
     @Test
+    void replaceModeTwoFillsOnlyPlanEmptyCellsAndCarriesCondition() {
+        Fixture fixture = Fixture.create();
+        ComponentPlacement placement = fixture.placement();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        int y = placement.storeys().get(0).ceilingY() - 1;
+        LocalPos wallPos = pos(placement, context, 0, y);
+        LocalPos airPos = pos(placement, context, 1, y);
+        LocalPos gapPos = pos(placement, context, 2, y);
+        List<BlockIntent> initial = new ArrayList<>();
+        initial.add(new BlockIntent(wallPos, PALETTE.wall(), "wall",
+                HouseBlockPlanner.WALL_PRIORITY));
+        initial.add(new BlockIntent(airPos, BlockSpec.AIR, "component.other",
+                HouseBlockPlanner.COMPONENT_PRIORITY + 3));
+        ComponentProfile profile = new ComponentProfile(
+                "replace_mode_test",
+                Map.of('#', material(MaterialSlot.ATTIC_TRIM)),
+                Map.of(ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB),
+                List.of(new ComponentProfile.WidthProfile(3, List.of(
+                        sectionTop(ComponentProfile.Anchor.STOREY_1, 0, "###")))),
+                null, Map.of('#', 2));
+
+        Rendered rendered = render(context, profile, placement, initial);
+        assertEquals(1, rendered.added.size());
+        BlockIntent added = rendered.added.get(0);
+        assertEquals(gapPos, added.pos());
+        assertTrue(added.onlyIfReplaceable());
+        assertEquals(PALETTE.require(MaterialSlot.ATTIC_TRIM), added.state());
+        assertEquals(PALETTE.wall(), rendered.world.get(wallPos).state(),
+                "mode 2 must not replace a planned wall");
+        assertEquals(BlockSpec.AIR, rendered.world.get(airPos).state(),
+                "mode 2 must not replace an explicit planned AIR gap");
+
+        ComponentProfile allReplace = new ComponentProfile(
+                "replace_mode_one_test",
+                Map.of('#', material(MaterialSlot.ATTIC_TRIM)),
+                Map.of(ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB),
+                List.of(new ComponentProfile.WidthProfile(3, List.of(
+                        sectionTop(ComponentProfile.Anchor.STOREY_1, 0, "###")))),
+                null, Map.of());
+        Rendered normal = render(context, allReplace, placement, initial);
+        assertEquals(3, normal.added.size(), "default mode 1 keeps replacing every cell");
+        assertTrue(normal.added.stream().noneMatch(BlockIntent::onlyIfReplaceable));
+    }
+
+    @Test
     void productionPriorityDoesNotBecomeLastWriterWins() {
         LocalPos pos = new LocalPos(0, 0, HouseBlockPlanner.FORWARD_OFFSET);
         BlockIntent higher = new BlockIntent(pos, PALETTE.wall(), "wall",

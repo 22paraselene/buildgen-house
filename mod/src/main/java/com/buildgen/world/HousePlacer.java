@@ -6,6 +6,7 @@ import com.buildgen.plan.WorldIntent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,8 +41,8 @@ public final class HousePlacer {
         List<Resolved> resolved = new ArrayList<>(intents.size());
         try {
             for (WorldIntent intent : intents) {
-                resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
-                        intent.owner(), intent.onlyIfAir()));
+                    resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
+                        intent.owner(), intent.onlyIfReplaceable()));
             }
         } catch (RuntimeException e) {
             return PlacementResult.failed(0, 0, 0, "方块解析失败，未写入世界: " + e.getMessage());
@@ -54,16 +55,19 @@ public final class HousePlacer {
         }
 
         int placed = 0;
+        Set<BlockPos> placedPositions = new HashSet<>();
         try {
             for (Resolved block : resolved) {
-                if (block.onlyIfAir() && !level.getBlockState(block.pos()).isAir()) {
+                if (block.onlyIfReplaceable()
+                        && !level.getBlockState(block.pos()).canBeReplaced()) {
                     continue;
                 }
                 level.setBlock(block.pos(), block.state(), 3);
+                placedPositions.add(block.pos());
                 placed++;
             }
-            refreshRoofStairShapes(level, resolved);
-            refreshRoofPaneShapes(level, resolved);
+            refreshRoofStairShapes(level, resolved, placedPositions);
+            refreshRoofPaneShapes(level, resolved, placedPositions);
         } catch (RuntimeException e) {
             int rolledBack = 0;
             int rollbackFailures = 0;
@@ -102,9 +106,13 @@ public final class HousePlacer {
      * deterministic pass recomputes shape in place after every cell exists.
      * Only shape is copied; block id, facing and half are untouched.
      */
-    private static void refreshRoofStairShapes(ServerLevel level, List<Resolved> resolved) {
+    private static void refreshRoofStairShapes(
+            ServerLevel level, List<Resolved> resolved, Set<BlockPos> placed) {
         List<BlockPos> roofStairs = new ArrayList<>();
         for (Resolved block : resolved) {
+            if (!placed.contains(block.pos())) {
+                continue;
+            }
             if (block.owner().startsWith("roof")
                     && level.getBlockState(block.pos()).getBlock() instanceof StairBlock) {
                 roofStairs.add(block.pos());
@@ -132,9 +140,13 @@ public final class HousePlacer {
      * two wall-side connections, but a pane can still be written before its
      * frame. Recompute in a deterministic order and copy only the connections.
      */
-    private static void refreshRoofPaneShapes(ServerLevel level, List<Resolved> resolved) {
+    private static void refreshRoofPaneShapes(
+            ServerLevel level, List<Resolved> resolved, Set<BlockPos> placed) {
         List<BlockPos> roofPanes = new ArrayList<>();
         for (Resolved block : resolved) {
+            if (!placed.contains(block.pos())) {
+                continue;
+            }
             if (block.owner().startsWith("roof")
                     && level.getBlockState(block.pos()).getBlock() instanceof CrossCollisionBlock) {
                 roofPanes.add(block.pos());
@@ -205,6 +217,7 @@ public final class HousePlacer {
         return (Property<T>) block.getStateDefinition().getProperty(name);
     }
 
-    private record Resolved(BlockPos pos, BlockState state, String owner, boolean onlyIfAir) {
+    private record Resolved(
+            BlockPos pos, BlockState state, String owner, boolean onlyIfReplaceable) {
     }
 }

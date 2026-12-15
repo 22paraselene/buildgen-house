@@ -1,5 +1,6 @@
 {
   "id": "chimney",
+  "wallLine": 2,
   "tokens": {
     "#": "CHIMNEY_BRICK",
     "S": "CHIMNEY_FLOOR",

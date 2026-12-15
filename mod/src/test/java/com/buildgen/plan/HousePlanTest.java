@@ -183,6 +183,43 @@ class HousePlanTest {
         assertEquals("high", compiled.get(0).owner());
     }
 
+    @Test
+    void replaceableIntentsNeverDisplacePlannedBlocksAndFirstConditionalWins() {
+        HousePlan plan = new HousePlan(
+                "residential",
+                "plains",
+                1L,
+                1,
+                Direction.NORTH,
+                1,
+                List.of(),
+                List.of(
+                        new BlockIntent(new LocalPos(0, 0, 0),
+                                BlockSpec.of("minecraft:stone"), "wall", 0),
+                        new BlockIntent(new LocalPos(0, 0, 0),
+                                BlockSpec.of("minecraft:dirt"), "conditional", 99, true),
+                        new BlockIntent(new LocalPos(1, 0, 0),
+                                BlockSpec.of("minecraft:stone"), "first", 5, true),
+                        new BlockIntent(new LocalPos(1, 0, 0),
+                                BlockSpec.of("minecraft:dirt"), "second", 99, true)));
+
+        List<WorldIntent> compiled = BlockIntentCompiler.compile(plan, context(1L));
+
+        assertEquals(2, compiled.size());
+        WorldIntent planned = compiled.stream()
+                .filter(intent -> intent.pos().x() == ORIGIN.x()
+                        && intent.pos().z() == ORIGIN.z())
+                .findFirst().orElseThrow();
+        assertEquals("wall", planned.owner());
+        assertTrue(!planned.onlyIfReplaceable());
+        WorldIntent conditional = compiled.stream()
+                .filter(intent -> intent.pos().x() == ORIGIN.x() + 1
+                        && intent.pos().z() == ORIGIN.z())
+                .findFirst().orElseThrow();
+        assertEquals("first", conditional.owner());
+        assertTrue(conditional.onlyIfReplaceable());
+    }
+
     private record TestStyle(String id, MaterialRules materials) implements StyleProfile {
     }
 }

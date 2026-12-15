@@ -75,6 +75,50 @@ public record ComponentPlacement(
                 confinedToRoom, profileVariant, "");
     }
 
+    /**
+     * Places a wall-anchored profile from its actual wall cell. The profile's
+     * wallLine names the depth row that sits on the wall: 0 means the grid
+     * starts one cell inside the wall, 1 means row 0 is the wall, 2 means row 1
+     * is the wall, and so on. The placement anchor is always grid row 1.
+     */
+    public static ComponentPlacement atWall(
+            RoomPlan room,
+            int wallX,
+            int wallZ,
+            Direction inward,
+            Direction tangent,
+            Direction glyphNorth,
+            int width,
+            List<StoreySpan> storeys,
+            boolean confinedToRoom,
+            String profileVariant,
+            String owner,
+            ComponentProfile profile) {
+        Objects.requireNonNull(inward, "inward");
+        Objects.requireNonNull(profile, "profile");
+        int shift = 2 - profile.requireWallLine();
+        return new ComponentPlacement(room,
+                wallX + inward.getStepX() * shift,
+                wallZ + inward.getStepZ() * shift,
+                inward, tangent, glyphNorth, width, storeys,
+                confinedToRoom, profileVariant, owner);
+    }
+
+    /** Wall-anchored overload using the component's standard corner frame. */
+    public static ComponentPlacement atWall(
+            RoomPlan room,
+            int wallX,
+            int wallZ,
+            Direction inward,
+            int width,
+            List<StoreySpan> storeys,
+            boolean confinedToRoom,
+            ComponentProfile profile) {
+        return atWall(room, wallX, wallZ, inward,
+                inward.getCounterClockWise(), inward, width, storeys,
+                confinedToRoom, DEFAULT_PROFILE, "", profile);
+    }
+
     /** Row zero is the back row, row one the anchor, row two the inward row. */
     public int[] cell(int depth, int tangentIndex) {
         int depthOffset = depth - 1;

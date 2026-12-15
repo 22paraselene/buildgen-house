@@ -28,7 +28,17 @@ public record ComponentProfile(
         String id,
         Map<Character, TokenAction> tokens,
         Map<TokenKind, MaterialSlot> glyphSlots,
-        List<WidthProfile> widths) {
+        List<WidthProfile> widths,
+        Integer wallLine,
+        Map<Character, Integer> replaceModes) {
+
+    public ComponentProfile(
+            String id,
+            Map<Character, TokenAction> tokens,
+            Map<TokenKind, MaterialSlot> glyphSlots,
+            List<WidthProfile> widths) {
+        this(id, tokens, glyphSlots, widths, null, Map.of());
+    }
 
     public enum Anchor {
         /** Rows in the first storey, addressed by the section offset. */
@@ -190,6 +200,8 @@ public record ComponentProfile(
         resolvedGlyphSlots.putAll(glyphSlots);
         glyphSlots = Map.copyOf(resolvedGlyphSlots);
         widths = List.copyOf(widths);
+        replaceModes = Map.copyOf(new LinkedHashMap<>(
+                replaceModes == null ? Map.of() : replaceModes));
         if (widths.isEmpty()) {
             throw new ConfigException("component " + id + " needs at least one width variant");
         }
@@ -212,6 +224,55 @@ public record ComponentProfile(
                 }
             }
         }
+        if (wallLine != null && wallLine < 0) {
+            throw new ConfigException("component wallLine must be >= 0: " + wallLine);
+        }
+        if (wallLine != null && wallLine > 0) {
+            for (WidthProfile variant : widths) {
+                int maxRows = 0;
+                for (SectionSpec section : variant.sections()) {
+                    maxRows = Math.max(maxRows, section.grid().size());
+                }
+                if (maxRows < wallLine) {
+                    throw new ConfigException("component " + id + " wallLine " + wallLine
+                            + " exceeds grid depth " + maxRows + " for width " + variant.width());
+                }
+            }
+        }
+        for (Map.Entry<Character, Integer> entry : replaceModes.entrySet()) {
+            Character token = entry.getKey();
+            Integer mode = entry.getValue();
+            if (token == null) {
+                throw new ConfigException("replaceModes key must not be null");
+            }
+            if (mode == null || (mode != 1 && mode != 2)) {
+                throw new ConfigException(
+                        "replaceModes value must be 1 or 2: " + token + "=" + mode);
+            }
+            TokenAction action = resolveAction(id, token, tokens, glyphSlots);
+            if (action.kind() == TokenKind.NONE || action.kind() == TokenKind.AIR) {
+                throw new ConfigException(
+                        "replaceModes cannot target NONE/AIR token '" + token + "'");
+            }
+        }
+    }
+
+    /** True when this profile declares which depth row is the wall plane. */
+    public boolean hasWallLine() {
+        return wallLine != null;
+    }
+
+    /** The declared wall line index, or an exception when this component is not wall-anchored. */
+    public int requireWallLine() {
+        if (wallLine == null) {
+            throw new ConfigException("component " + id + " has no wallLine");
+        }
+        return wallLine;
+    }
+
+    /** Per-token replacement mode; omitted tokens use mode 1. */
+    public int replaceMode(char token) {
+        return replaceModes.getOrDefault(token, 1);
     }
 
     /** The character at a grid position; '.' when the grid is too short there. */
@@ -231,21 +292,31 @@ public record ComponentProfile(
      * direction glyphs, then '.' as "leave untouched"; anything else is an error.
      */
     public TokenAction actionAt(char token) {
+        return resolveAction(id, token, tokens, glyphSlots);
+    }
+
+    private static TokenAction resolveAction(
+            String componentId,
+            char token,
+            Map<Character, TokenAction> tokens,
+            Map<TokenKind, MaterialSlot> glyphSlots) {
         TokenAction action = tokens.get(token);
         if (action != null) {
             return action;
         }
-        TokenAction glyph = glyph(token);
+        TokenAction glyph = glyph(token, glyphSlots);
         if (glyph != null) {
             return glyph;
         }
         if (token == '.') {
             return TokenAction.none();
         }
-        throw new ConfigException("component " + id + " has no mapping for token '" + token + "'");
+        throw new ConfigException("component " + componentId
+                + " has no mapping for token '" + token + "'");
     }
 
-    private TokenAction glyph(char token) {
+    private static TokenAction glyph(
+            char token, Map<TokenKind, MaterialSlot> glyphSlots) {
         MaterialSlot stair = glyphSlots.getOrDefault(TokenKind.STAIR, MaterialSlot.STAIRS);
         MaterialSlot slab = glyphSlots.getOrDefault(TokenKind.SLAB, MaterialSlot.SLAB);
         return switch (token) {

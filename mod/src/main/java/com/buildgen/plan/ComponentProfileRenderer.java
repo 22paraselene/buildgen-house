@@ -206,6 +206,7 @@ final class ComponentProfileRenderer {
             return;
         }
         ComponentProfile.TokenAction action = profile.actionAt(token);
+        int replaceMode = profile.replaceMode(token);
         BlockIntent current = world.get(pos);
         if (!canWrite(placement, current, cell, roof)) {
             return;
@@ -214,8 +215,12 @@ final class ComponentProfileRenderer {
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
             return;
         }
+        if (replaceMode == 2 && current != null) {
+            return;
+        }
         int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
                 : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
+        boolean onlyIfReplaceable = replaceMode == 2;
         BlockIntent intent = switch (action.kind()) {
             case NONE -> null;
             case AIR -> new BlockIntent(pos, BlockSpec.AIR, owner, priority);
@@ -242,11 +247,16 @@ final class ComponentProfileRenderer {
         if (intent == null) {
             return;
         }
+        if (onlyIfReplaceable) {
+            intent = new BlockIntent(intent.pos(), intent.state(), intent.owner(),
+                    intent.priority(), true);
+        }
         out.add(intent);
         world.put(intent);
         if (action.kind() == ComponentProfile.TokenKind.MATERIAL
                 && action.slot() == MaterialSlot.LADDER) {
-            addLadderSupport(context, placement, owner, pos, world, out);
+            addLadderSupport(context, placement, owner, pos, world, out,
+                    onlyIfReplaceable);
         }
     }
 
@@ -385,7 +395,8 @@ final class ComponentProfileRenderer {
             String owner,
             LocalPos pos,
             ComponentWorld world,
-            List<BlockIntent> out) {
+            List<BlockIntent> out,
+            boolean onlyIfReplaceable) {
         Direction back = placement.inward().getOpposite();
         LocalPos support = new LocalPos(pos.right() + back.getStepX(), pos.y(),
                 pos.forward() + back.getStepZ());
@@ -393,7 +404,8 @@ final class ComponentProfileRenderer {
             return;
         }
         BlockIntent intent = new BlockIntent(support, context.materials().wall(),
-                owner + ".support", HouseBlockPlanner.COMPONENT_PRIORITY);
+                owner + ".support", HouseBlockPlanner.COMPONENT_PRIORITY,
+                onlyIfReplaceable);
         out.add(intent);
         world.put(intent);
     }

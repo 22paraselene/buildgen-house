@@ -1,5 +1,6 @@
 {
   "id": "entry_door_single",
+  "wallLine": 2,
   "tokens": {
     "D": {
       "kind": "DOOR",

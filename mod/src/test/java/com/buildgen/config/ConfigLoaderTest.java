@@ -616,6 +616,43 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void componentWallLineAndReplaceModesAreParsedAndValidated() {
+        String json = "{\"id\":\"wall_mode_test\",\"wallLine\":2,"
+                + "\"tokens\":{\"#\":\"WALL\",\"~\":\"AIR\",\".\":\"NONE\"},"
+                + "\"replaceModes\":{\"#\":2,\"▲\":1},"
+                + "\"widths\":[{\"width\":3,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                + "\"offset\":0,\"grid\":[\"#~.\",\"...\"]}]}]}";
+        ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
+        assertEquals(2, profile.wallLine());
+        assertEquals(2, profile.replaceMode('#'));
+        assertEquals(1, profile.replaceMode('▲'));
+        assertEquals(1, profile.replaceMode('~'));
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"wallLine\":2", "\"wallLine\":-1")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"wallLine\":2", "\"wallLine\":3")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"#\":2", "\"#\":3")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"#\":2", "\"~\":2")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                json.replace("\"#\":2", "\"Z\":2")));
+
+        assertEquals(1, ConfigLoader.loadBundledComponentProfile("attic_ladder").wallLine());
+        assertEquals(2, ConfigLoader.loadBundledComponentProfile("chimney").wallLine());
+        for (String id : List.of("entry_door_single", "entry_door_double",
+                "room_door_single", "room_door_double",
+                "window_wall_1", "window_wall_2", "window_wall_3",
+                "window_gable_1", "window_gable_2")) {
+            assertEquals(2, ConfigLoader.loadBundledComponentProfile(id).wallLine(),
+                    "wallLine of " + id);
+        }
+        assertFalse(ConfigLoader.loadBundledComponentProfile("stair_rooms").hasWallLine());
+        assertFalse(ConfigLoader.loadBundledComponentProfile("dormer").hasWallLine());
+    }
+
+    @Test
     void specialRoomsAreTypedAndValidatedAgainstTheStylePack() {
         BuildingConfig house = ConfigLoader.loadBundledBuilding("house");
         assertEquals(2, house.specialRooms().size());

@@ -1,5 +1,6 @@
 {
   "id": "attic_ladder",
+  "wallLine": 1,
   "tokens": {
     "L": "LADDER",
     "$": "FENCE",

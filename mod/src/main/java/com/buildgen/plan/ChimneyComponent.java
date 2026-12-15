@@ -60,6 +60,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     private static ComponentPlacement findPlacement(
             ComponentContext context, RoomPlan room, ComponentWorld world, Set<Long> usedWalls) {
         BuildingShell shell = context.groundShell();
+        ComponentProfile profile = context.style().component(ID);
+        int wallRow = profile.requireWallLine() - 1;
         List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
         walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         for (GridPos wall : walls) {
@@ -76,8 +78,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             }
             for (ComponentProfile.WidthProfile variant
                     : context.style().component(ID).widths()) {
-                ComponentPlacement placement = placement(context, room, wall, outside, variant.width());
-                if (fits(context, placement, variant, world)) {
+                ComponentPlacement placement = placement(
+                        context, profile, room, wall, outside, variant.width());
+                if (fits(context, placement, variant, world, wallRow)) {
                     return placement;
                 }
             }
@@ -86,7 +89,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     private static ComponentPlacement placement(
-            ComponentContext context, RoomPlan room, GridPos wall, Side outside, int width) {
+            ComponentContext context, ComponentProfile profile, RoomPlan room,
+            GridPos wall, Side outside, int width) {
         List<StoreySpan> storeys = new ArrayList<>();
         storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
                 context.floorY(), context.twoStorey() ? context.upperY() : context.roofY()));
@@ -95,9 +99,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                     context.upperY(), context.roofY()));
         }
         Direction inward = directionOf(outside.opposite());
-        return new ComponentPlacement(room, wall.x(), wall.z(), inward,
+        return ComponentPlacement.atWall(room, wall.x(), wall.z(), inward,
                 directionOf(tangentOf(outside)), directionOf(outside), width,
-                storeys, false);
+                storeys, false, ComponentPlacement.DEFAULT_PROFILE, "", profile);
     }
 
     /** A candidate is accepted only when its actual expanded storey rows fit. */
@@ -105,7 +109,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             ComponentContext context,
             ComponentPlacement placement,
             ComponentProfile.WidthProfile variant,
-            ComponentWorld world) {
+            ComponentWorld world,
+            int wallRow) {
         if (!keepsClearOfOpenings(context, placement, variant, world)) {
             return false;
         }
@@ -118,7 +123,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                         String line = grid.get(depth);
                         for (int column = 0; column < line.length(); column++) {
                             int[] cell = placement.cell(depth, column - (line.length() - 1) / 2);
-                            if (!cellAllowed(context, placement, depth, cell)) {
+                            if (!cellAllowed(context, placement, depth, cell, wallRow)) {
                                 return false;
                             }
                         }
@@ -130,9 +135,10 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     private static boolean cellAllowed(
-            ComponentContext context, ComponentPlacement placement, int depth, int[] cell) {
+            ComponentContext context, ComponentPlacement placement, int depth, int[] cell,
+            int wallRow) {
         BuildingShell shell = context.groundShell();
-        if (depth == 1) {
+        if (depth == wallRow) {
             if (!shell.wallCells().contains(cell[0], cell[1])) {
                 return false;
             }
@@ -145,7 +151,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             }
             return outsideSide(shell, cell[0], cell[1]) == sideOf(placement.inward().getOpposite());
         }
-        if (depth == 0) {
+        if (depth < wallRow) {
             return !shell.structuralCells().contains(cell[0], cell[1]);
         }
         return placement.room().cells().contains(cell[0], cell[1]);

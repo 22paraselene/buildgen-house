@@ -166,7 +166,15 @@ public final class RoomCommitter {
 
         CellSet band = ring(candidate.cells());
         CellSet cornerBand = cornerRing(candidate.cells(), band);
-        Set<String> openIds = candidate.openRoomIds();
+        Set<String> openIds = new java.util.LinkedHashSet<>(candidate.openRoomIds());
+        if (candidate.spec().type().publicSpace()) {
+            for (RoomPlan existing : floor.rooms()) {
+                if (existing.spec().type().publicSpace()
+                        && FloorPlan.sharesEdge(candidate.cells(), existing.cells())) {
+                    openIds.add(existing.id());
+                }
+            }
+        }
         Map<String, RoomPlan> trimmed = new LinkedHashMap<>();
         long totalFloorBefore = floor.floorCells().size();
         for (RoomPlan room : floor.rooms()) {

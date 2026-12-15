@@ -136,6 +136,31 @@ class FloorPlanTest {
         assertTrue(edgePlan.structuralCells().contains(-1, 0));
     }
 
+    @Test
+    void publicSpaceRoomsShareAnEdgeWithoutWallAutomatically() {
+        RoomPlan living = room("living", RoomType.LIVING, 2, 2, new RectInt(1, 3, 1, 3));
+        RoomPlan corridor = room("corridor", RoomType.CORRIDOR, 2, 2, new RectInt(3, 5, 1, 3));
+        FloorPlan plan = new FloorPlan(0, 64, FOOTPRINT, List.of(living, corridor), EMPTY);
+
+        assertTrue(plan.roomById("living").orElseThrow()
+                .openRoomIds().contains("corridor"));
+        assertTrue(plan.roomById("corridor").orElseThrow()
+                .openRoomIds().contains("living"));
+    }
+
+    @Test
+    void privateRoomCannotShareAWallFreeEdgeWithPublicSpace() {
+        RoomPlan living = room("living", RoomType.LIVING, 2, 2, new RectInt(1, 3, 1, 3));
+        RoomPlan bedroom = room("bedroom", RoomType.BEDROOM, 2, 2, new RectInt(3, 5, 1, 3));
+        assertThrows(IllegalArgumentException.class,
+                () -> new FloorPlan(0, 64, FOOTPRINT, List.of(living, bedroom), EMPTY));
+
+        RoomPlan separated = room("bedroom", RoomType.BEDROOM, 2, 2, new RectInt(4, 6, 1, 3));
+        FloorPlan plan = new FloorPlan(0, 64, FOOTPRINT, List.of(living, separated), EMPTY);
+        assertTrue(plan.wallCells().contains(3, 1),
+                "a private room touching public space keeps a normal internal wall");
+    }
+
     private static RoomPlan room(
             String id, RoomType type, int minWidth, int minHeight, RectInt cells) {
         return new RoomPlan(id, new RoomSpec(type, minWidth, minHeight), true,

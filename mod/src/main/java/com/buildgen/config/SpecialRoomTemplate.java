@@ -1,5 +1,6 @@
 package com.buildgen.config;
 
+import com.buildgen.plan.RoomType;
 import java.util.List;
 import java.util.Objects;
 
@@ -23,7 +24,22 @@ public record SpecialRoomTemplate(
         boolean optional,
         boolean joinable,
         PlaneSide joinSide,
-        boolean mergeIntoHost) {
+        boolean mergeIntoHost,
+        RoomType roomType) {
+
+    public SpecialRoomTemplate(
+            String id,
+            String kind,
+            int width,
+            int depth,
+            List<Integer> storeys,
+            boolean optional,
+            boolean joinable,
+            PlaneSide joinSide,
+            boolean mergeIntoHost) {
+        this(id, kind, width, depth, storeys, optional, joinable, joinSide,
+                mergeIntoHost, null);
+    }
 
     /** Plane-local side names: TOP is the first row, BOTTOM the last row. */
     public enum PlaneSide {

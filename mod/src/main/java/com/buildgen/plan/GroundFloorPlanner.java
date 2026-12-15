@@ -1858,6 +1858,8 @@ public final class GroundFloorPlanner {
             case STORAGE -> "storage";
             case BEDROOM -> nextBedroomId(floor);
             case CORRIDOR -> "corridor";
+            case STAIR_ROOM -> "stair_room";
+            case SPIRAL_STAIR_ROOM -> "spiral_stair_room";
             case PORCH, BALCONY -> type.name().toLowerCase(java.util.Locale.ROOT);
         };
     }

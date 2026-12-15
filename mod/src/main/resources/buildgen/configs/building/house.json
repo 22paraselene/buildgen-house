@@ -118,7 +118,7 @@
       "enabled": true,
       "chance": 100,
       "count": 1,
-      "widthPriority": [3]
+      "widthPriority": [5]
     }
   }
 }

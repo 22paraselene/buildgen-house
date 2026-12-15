@@ -163,7 +163,7 @@ public final class ConfigLoader {
     public static SpecialRoomTemplate parseSpecialRoomTemplate(String id, String json) {
         JsonObject root = object(json, "special room template '" + id + "'");
         strictKeys(root, Set.of("kind", "size", "storeys", "optional", "joinable", "join",
-                "mergeIntoHost"), "special room template '" + id + "'");
+                "mergeIntoHost", "roomType"), "special room template '" + id + "'");
         String kind = requiredString(root, "kind", "special room template '" + id + "'");
         JsonObject size = requiredObject(root, "size", "special room template '" + id + "'");
         int width = intValue(size.get("width"), "special room width");
@@ -182,8 +182,11 @@ public final class ConfigLoader {
             joinSide = planeSide(requiredString(join, "side", "special room join"));
         }
         boolean mergeIntoHost = optionalBoolean(root, "mergeIntoHost", false);
+        com.buildgen.plan.RoomType roomType = root.has("roomType")
+                ? roomType(requiredString(root, "roomType", "special room template '" + id + "'"))
+                : null;
         SpecialRoomTemplate template = new SpecialRoomTemplate(id, kind, width, depth, storeys,
-                optional, joinable, joinSide, mergeIntoHost);
+                optional, joinable, joinSide, mergeIntoHost, roomType);
         // Kind registration and fixed stair-variant size checks live with the
         // handler: the config layer must not grow a second stair-size table.
         com.buildgen.plan.SpecialRoomHandler.validateTemplate(template);

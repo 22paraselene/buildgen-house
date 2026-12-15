@@ -576,24 +576,25 @@ class ConfigLoaderTest {
 
         List<ComponentProfile.SectionSpec> ladder = ConfigLoader
                 .loadBundledComponentProfile("attic_ladder").widths().get(0).sections();
-        assertEquals(5, ladder.size());
+        assertEquals(4, ladder.size());
         List<ComponentProfile.Anchor> storeys = List.of(
                 ComponentProfile.Anchor.STOREY_1, ComponentProfile.Anchor.STOREY_2);
         assertEquals(storeys, ladder.get(0).anchors());
         assertEquals(storeys, ladder.get(1).anchors());
         assertEquals(List.of(".#.", "...", "..."), ladder.get(0).grid());
         assertEquals(List.of("%#%", "$L$", "..."), ladder.get(1).grid());
-        for (int index = 2; index <= 4; index++) {
+        for (int index = 2; index <= 3; index++) {
             assertEquals(List.of(ComponentProfile.Anchor.ROOF), ladder.get(index).anchors());
             assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, ladder.get(index).roofHeight());
             assertEquals(index - 2, ladder.get(index).offset());
         }
-        assertEquals(List.of("%#%", "%L%", "%%%"), ladder.get(2).grid());
-        assertEquals(List.of(".#.", ".L.", "..."), ladder.get(3).grid());
-        assertEquals(List.of("...", "...", "..."), ladder.get(4).grid());
+        assertEquals(List.of("%#%", "%L%", "▽▽▽"), ladder.get(2).grid());
+        assertEquals(List.of("...", "...", "..."), ladder.get(3).grid());
+        assertEquals(2, ConfigLoader.loadBundledComponentProfile("attic_ladder")
+                .replaceMode('$'));
 
         ComponentProfile dormer = ConfigLoader.loadBundledComponentProfile("dormer");
-        assertEquals(3, dormer.widths().get(0).width());
+        assertEquals(5, dormer.widths().get(0).width());
         assertEquals(6, dormer.widths().get(0).sections().size());
         assertEquals(List.of(ComponentProfile.Anchor.ROOF_PLUS),
                 dormer.widths().get(0).sections().get(0).anchors());

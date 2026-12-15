@@ -27,8 +27,12 @@ class UpperFloorPlannerTest {
                 "the upper stair well is the ground stair room, cell for cell");
         assertTrue(upperLiving.cells().difference(groundLiving.cells()).isEmpty(),
                 "the upper living room copies the ground living room");
-        assertTrue(upper.rooms().roomById("stair_room").isEmpty(),
-                "the stair well is not a room upstairs");
+        RoomPlan upperStair = upper.rooms().roomById("upper_stair_room").orElseThrow();
+        assertEquals(RoomType.STAIR_ROOM, upperStair.spec().type());
+        assertEquals(flight.exitLanding(), upperStair.cells(),
+                "the copied upper stair room keeps the exit-landing clear cells");
+        assertTrue(upperStair.openRoomIds().contains("upper_living"),
+                "public-space stair room is open to the copied public living room");
         assertTrue(flight.exitLanding().difference(upper.floorCells()).isEmpty(),
                 "the stair exit landing is an upper floor slab");
         assertTrue(upper.floorCells().intersection(flight.treadCells()).isEmpty(),
@@ -42,6 +46,9 @@ class UpperFloorPlannerTest {
         UpperFloorPlan upper = TestPlans.upper(ground);
         assertEquals(ground.stair().orElseThrow().cells(), upper.stairCoreCells());
         assertTrue(upper.rooms().roomById("upper_living").isPresent());
+        RoomPlan upperStair = upper.rooms().roomById("upper_stair_room").orElseThrow();
+        assertEquals(RoomType.SPIRAL_STAIR_ROOM, upperStair.spec().type());
+        assertEquals(flight.exitLanding(), upperStair.cells());
         assertTrue(upper.rooms().roomById("upper_bedroom").isPresent());
         assertTrue(upper.rooms().roomById("upper_bathroom").isPresent());
         assertTrue(flight.exitLanding().difference(upper.floorCells()).isEmpty());
@@ -121,8 +128,7 @@ class UpperFloorPlannerTest {
                         room.id() + " must not be a one-cell-wide room");
                 assertTrue(room.cells().difference(upper.floorCells()).isEmpty(),
                         room.id() + " clear cells are upper floor cells");
-                if (room.id().equals("upper_living")
-                        || room.id().equals("upper_corridor")) {
+                if (room.spec().type().publicSpace()) {
                     continue;
                 }
                 boolean sharedWall = shell.walls().values().stream()

@@ -171,9 +171,34 @@ class SpecialRoomPlanTest {
             UpperFloorPlan upper = UpperFloorPlanner.plan(ground);
             assertEquals(ground.stair().orElseThrow().cells(), upper.stairCoreCells(),
                     "the upper shaft reads the real reservation cells");
-            assertTrue(upper.rooms().roomById(SpecialRoomPlan.STAIR_ROOM_ID).isEmpty(),
-                    "the annex template stays on the ground floor only");
+            RoomPlan upperStair = upper.rooms().roomById("upper_stair_room").orElseThrow();
+            assertEquals(flight.kind() == StairKind.SPIRAL
+                            ? RoomType.SPIRAL_STAIR_ROOM : RoomType.STAIR_ROOM,
+                    upperStair.spec().type());
+            assertEquals(flight.exitLanding(), upperStair.cells(),
+                    "the copied upper stair room owns the exit landing");
+            assertTrue(upperStair.openRoomIds().contains("upper_living"));
             assertTrue(flight.exitLanding().difference(upper.floorCells()).isEmpty());
         }
+    }
+
+    @Test
+    void roomTypeAttributesUnifyUpperCopyAndPublicSpace() {
+        for (RoomType type : List.of(RoomType.LIVING, RoomType.CORRIDOR,
+                RoomType.STAIR_ROOM, RoomType.SPIRAL_STAIR_ROOM)) {
+            assertTrue(type.publicSpace(), type + " is public space");
+            assertTrue(type.copyToUpper(), type + " copies to 2F");
+        }
+        for (RoomType type : List.of(RoomType.KITCHEN, RoomType.BEDROOM,
+                RoomType.BATHROOM, RoomType.STUDY)) {
+            assertFalse(type.publicSpace(), type + " is not public space");
+            assertFalse(type.copyToUpper(), type + " is not copied to 2F");
+        }
+        assertEquals(RoomType.STAIR_ROOM,
+                ConfigLoader.loadBundledStylePack("plains").specialRooms()
+                        .get("stair_room").roomType());
+        assertEquals(RoomType.SPIRAL_STAIR_ROOM,
+                ConfigLoader.loadBundledStylePack("plains").specialRooms()
+                        .get("stair_room_spiral").roomType());
     }
 }

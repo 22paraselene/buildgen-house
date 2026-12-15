@@ -520,7 +520,7 @@ class HouseBlockPlannerTest {
         CellSet site = CellSet.of(new RectInt(-2, 13, -2, 13));
         RoomPlan left = new RoomPlan("left", new RoomSpec(RoomType.LIVING, 1, 1), true,
                 CellSet.of(new RectInt(0, 5, 0, 3)), CellSet.of(), Set.of());
-        RoomPlan north = new RoomPlan("north", new RoomSpec(RoomType.BEDROOM, 1, 1), true,
+        RoomPlan north = new RoomPlan("north", new RoomSpec(RoomType.CORRIDOR, 1, 1), true,
                 CellSet.of(new RectInt(0, 3, 3, 7)), CellSet.of(), Set.of());
         FloorPlan floor = new FloorPlan(0, FLOOR_Y, site, List.of(left, north), CellSet.of());
 

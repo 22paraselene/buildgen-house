@@ -71,6 +71,40 @@ public final class FloorPlan {
                 }
             }
         }
+        // Two public-space rooms that share a clear-cell edge are open to each
+        // other automatically: no wall band is generated between them. The
+        // explicit openRoomIds are still recorded so door/route stages see the
+        // same wall-free edge.
+        List<RoomPlan> joined = new ArrayList<>(roomList);
+        for (int i = 0; i < joined.size(); i++) {
+            RoomPlan a = joined.get(i);
+            if (!a.spec().type().publicSpace()) {
+                continue;
+            }
+            for (int j = i + 1; j < joined.size(); j++) {
+                RoomPlan b = joined.get(j);
+                if (!b.spec().type().publicSpace()
+                        || !sharesEdge(a.cells(), b.cells())) {
+                    continue;
+                }
+                joined.set(i, joined.get(i).withOpenRoom(b.id()));
+                joined.set(j, joined.get(j).withOpenRoom(a.id()));
+                a = joined.get(i);
+            }
+        }
+        roomList = List.copyOf(joined);
+        for (int i = 0; i < roomList.size(); i++) {
+            for (int j = i + 1; j < roomList.size(); j++) {
+                RoomPlan a = roomList.get(i);
+                RoomPlan b = roomList.get(j);
+                if (sharesEdge(a.cells(), b.cells())
+                        && !(a.openRoomIds().contains(b.id())
+                                && b.openRoomIds().contains(a.id()))) {
+                    throw new IllegalArgumentException("rooms " + a.id() + " and " + b.id()
+                            + " share a clear-cell edge without a wall band");
+                }
+            }
+        }
         Map<String, RoomPlan> byId = new HashMap<>();
         for (RoomPlan room : roomList) {
             byId.put(room.id(), room);
@@ -85,6 +119,12 @@ public final class FloorPlan {
                 if (!openRoom.openRoomIds().contains(room.id())) {
                     throw new IllegalArgumentException("open edge must be declared on both rooms: "
                             + room.id() + " -> " + openId);
+                }
+                if (!room.spec().type().publicSpace()
+                        || !openRoom.spec().type().publicSpace()) {
+                    throw new IllegalArgumentException(
+                            "open rooms " + room.id() + " and " + openRoom.id()
+                                    + " must both be public-space room types");
                 }
                 CellSet band = ringOf(room.cells());
                 if (band.intersection(openRoom.cells()).isEmpty()) {
@@ -136,6 +176,18 @@ public final class FloorPlan {
             }
         }
         return builder.build();
+    }
+
+    /** True when two clear-cell sets touch along at least one shared edge. */
+    static boolean sharesEdge(CellSet a, CellSet b) {
+        for (CellSet.Cell cell : a) {
+            for (com.buildgen.geom.Side side : com.buildgen.geom.Side.values()) {
+                if (b.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static CellSet unionEnvelopes(List<RoomPlan> rooms) {

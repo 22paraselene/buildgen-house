@@ -66,6 +66,18 @@ public record SpecialRoomPlan(
         return KIND_STAIR.equals(template.kind());
     }
 
+    /** Room type whose attributes drive wall/public-space/upper-copy behavior. */
+    public RoomType roomType() {
+        if (template.roomType() != null) {
+            return template.roomType();
+        }
+        if (isStair()) {
+            return stairKind == StairKind.SPIRAL
+                    ? RoomType.SPIRAL_STAIR_ROOM : RoomType.STAIR_ROOM;
+        }
+        return RoomType.CORRIDOR;
+    }
+
     /** True when this plan can be joined to a host at all. */
     public boolean canJoin() {
         return template.joinable() && template.mergeIntoHost() && template.joinSide() != null;

@@ -200,10 +200,10 @@ class AtticLadderComponentTest {
             assertTrue(trim, "seed " + seed + " needs the stripped-log trim");
             assertTrue(fence, "seed " + seed + " needs the fence sides");
             for (AtticLadderPlanner.Ladder ladder : site.ladders) {
-                LocalPos above = local(ladder.x(), site.ceilingY + 1, ladder.z(), site);
-                BlockIntent aboveLadder = byPosition.get(above);
-                assertNotNull(aboveLadder, "seed " + seed + " needs the extra attic ladder");
-                assertEquals(PALETTE.ladder().id(), aboveLadder.state().id());
+                LocalPos ceiling = local(ladder.x(), site.ceilingY, ladder.z(), site);
+                BlockIntent ceilingLadder = byPosition.get(ceiling);
+                assertNotNull(ceilingLadder, "seed " + seed + " needs the roof-row ladder");
+                assertEquals(PALETTE.ladder().id(), ceilingLadder.state().id());
             }
         }
     }

@@ -1,5 +1,6 @@
 {
   "kind": "stair",
+  "roomType": "STAIR_ROOM",
   "size": {"width": 9, "depth": 2},
   "storeys": [1],
   "optional": true,

@@ -93,7 +93,7 @@ public final class ComponentRuleResolver {
     private static List<Integer> defaultWidths(String componentId) {
         return switch (componentId) {
             case "windows" -> List.of(3, 2, 1);
-            case "dormer" -> List.of(3);
+            case "dormer" -> List.of(5);
             default -> List.of();
         };
     }

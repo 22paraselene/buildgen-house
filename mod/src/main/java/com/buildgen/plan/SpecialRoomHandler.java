@@ -33,9 +33,6 @@ public final class SpecialRoomHandler {
 
     /** The only host merge target: the LIVING annex semantics of batch D. */
     private static final String HOST_ROOM_ID = "living";
-    /** The stair annex is circulation space, not a sized program room. */
-    private static final RoomSpec STAIR_ROOM_SPEC = new RoomSpec(RoomType.CORRIDOR, 1, 1);
-
     private SpecialRoomHandler() {
     }
 
@@ -55,6 +52,12 @@ public final class SpecialRoomHandler {
                     + "' size " + template.width() + "x" + template.depth()
                     + " fits neither the straight " + straightSize()
                     + " nor the spiral " + spiralSize() + " stair room");
+        }
+        RoomType expected = kind == StairKind.SPIRAL
+                ? RoomType.SPIRAL_STAIR_ROOM : RoomType.STAIR_ROOM;
+        if (template.roomType() != null && template.roomType() != expected) {
+            throw new ConfigException("special room template '" + template.id()
+                    + "' roomType " + template.roomType() + " does not match " + expected);
         }
     }
 
@@ -344,7 +347,8 @@ public final class SpecialRoomHandler {
             FloorPlan floor, SpecialRoomPlan plan, CellSet cells,
             StairReservation reservation, RoomPlan host, Side placementSide) {
         RoomPlan stairRoom = new RoomPlan(
-                plan.roomId(), STAIR_ROOM_SPEC, false, cells, CellSet.of(), Set.of(),
+                plan.roomId(), new RoomSpec(plan.roomType(), 1, 1), false,
+                cells, CellSet.of(), Set.of(),
                 CellSet.of(), Set.of(host.id()));
         CommitResult result = RoomCommitter.tryCommit(
                 floor, stairRoom, null,

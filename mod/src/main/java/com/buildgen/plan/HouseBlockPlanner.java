@@ -969,7 +969,8 @@ public final class HouseBlockPlanner {
         // no corridor extension.
         publicIds.add("upper_living");
         for (RoomPlan room : upper.rooms().rooms()) {
-            if (room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
+            if (room.spec().type().publicSpace()
+                    || room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
                 publicIds.add(room.id());
             }
         }

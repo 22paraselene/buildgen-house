@@ -1,5 +1,6 @@
 {
   "kind": "stair",
+  "roomType": "SPIRAL_STAIR_ROOM",
   "size": {"width": 3, "depth": 5},
   "storeys": [1],
   "optional": true,

@@ -158,6 +158,8 @@ public record BuildingBlueprint(
         for (RequiredRoomRule rule : requiredRooms) {
             Objects.requireNonNull(rule, "required room");
             if (rule.type() == RoomType.CORRIDOR || rule.type() == RoomType.ENTRY_HALL
+                    || rule.type() == RoomType.STAIR_ROOM
+                    || rule.type() == RoomType.SPIRAL_STAIR_ROOM
                     || rule.type() == RoomType.PORCH || rule.type() == RoomType.BALCONY) {
                 throw new IllegalArgumentException(
                         "blueprint " + id + " cannot require circulation type " + rule.type());

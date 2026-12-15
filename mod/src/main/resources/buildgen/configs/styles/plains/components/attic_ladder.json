@@ -9,6 +9,9 @@
     "~": "AIR",
     ".": "NONE"
   },
+    "replaceModes": {
+    "$": 2
+  },
   "glyphSlots": {
     "STAIR": "STAIRS",
     "SLAB": "SLAB"
@@ -42,22 +45,12 @@
           "grid": [
             "%#%",
             "%L%",
-            "%%%"
+            "▽▽▽"
           ]
         },
         {
           "anchors": ["ROOF"],
           "offset": 1,
-          "height": "PER_COLUMN",
-          "grid": [
-            ".#.",
-            ".L.",
-            "..."
-          ]
-        },
-        {
-          "anchors": ["ROOF"],
-          "offset": 2,
           "height": "PER_COLUMN",
           "grid": [
             "...",

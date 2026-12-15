@@ -112,15 +112,14 @@ public final class UpperFloorPlanner {
                 groundLiving.configRoomId(), groundLiving.copyIndex());
         List<RoomPlan> baseRooms = new ArrayList<>();
         baseRooms.add(living);
-        Set<String> publicIds = Set.of(CORRIDOR_ID, LIVING_ID);
-        if (!corridorCells.isEmpty()) {
+        Set<String> publicIds = new java.util.LinkedHashSet<>(List.of(CORRIDOR_ID, LIVING_ID));
+        if (!corridorCells.isEmpty() && RoomType.CORRIDOR.copyToUpper()) {
             baseRooms.add(new RoomPlan(CORRIDOR_ID, CORRIDOR_SPEC, true, corridorCells,
                     CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(corridorCells),
                     Set.of(LIVING_ID)));
         } else {
-            publicIds = Set.of(LIVING_ID);
+            publicIds.remove(CORRIDOR_ID);
         }
-
         CellSet reservedFloor = exitLanding.union(exitApproach);
         CellSet cellsForbidden = shaft.union(ring).union(reservedFloor);
         RectInt skewRoot = livingCells.bounds().orElseThrow();
@@ -169,6 +168,32 @@ public final class UpperFloorPlanner {
         }
         FloorPlan best = addExtraRooms(chosen, ground.program().size(), roomSeed, rules,
                 config);
+        // A room type with copyToUpper joins the finished floor after private
+        // room planning, so it does not change the layout of existing seeds.
+        for (RoomPlan groundRoom : ground.floor().rooms()) {
+            if (groundRoom.id().equals(groundLiving.id())
+                    || !groundRoom.spec().type().copyToUpper()) {
+                continue;
+            }
+            CellSet copied = groundRoom.cells()
+                    .difference(corridorCells).difference(shaft).difference(ring);
+            if (copied.isEmpty() || !copied.isConnected()) {
+                continue;
+            }
+            String copiedId = "upper_" + groundRoom.id();
+            if (best.roomById(copiedId).isPresent()) {
+                continue;
+            }
+            List<RoomPlan> nextRooms = new ArrayList<>(best.rooms());
+            nextRooms.add(new RoomPlan(
+                    copiedId, groundRoom.spec(), groundRoom.required(),
+                    copied, CellSet.of(), Set.of(),
+                    RoomPlan.cornerCellsOf(copied), Set.of(),
+                    RoomCeilingPlan.of(copied),
+                    groundRoom.configRoomId(), groundRoom.copyIndex()));
+            best = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, nextRooms,
+                    best.protectedCells().difference(copied));
+        }
         CellSet structural = best.structuralCells().union(ShellBuilder.dilate(core));
         return new UpperFloorPlan(
                 UpperFloorPlan.LEVEL,

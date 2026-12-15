@@ -119,18 +119,15 @@ class SpecialRoomRulesTest {
                                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET)),
                 "default room rules cap the stair room ceiling");
 
-        RoomStructureProfile off = new RoomStructureProfile(
-                "default", false, false,
-                new RoomStructureProfile.BeamRing(false, MaterialSlot.CORNER_POST),
-                new RoomStructureProfile.TrimRule(false, MaterialSlot.STAIRS, 0),
-                new RoomStructureProfile.FillRule(false, MaterialSlot.SLAB));
-        StylePack custom = styleWith(off);
+        RoomStructureProfile plain = new RoomStructureProfile("default");
+        StylePack custom = styleWith(plain);
         List<BlockIntent> out = plan(custom);
         assertTrue(out.stream().noneMatch(intent ->
-                        intent.owner().startsWith("ceiling.")
+                        (intent.owner().equals("ceiling.trim")
+                                || intent.owner().equals("ceiling.beam"))
                                 && stair.cells().contains(intent.pos().right(),
                                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET)),
-                "ceilingCap=false must remove the stair room ceiling too");
+                "a plain base cube replaces the default ceiling trim/beam too");
         assertTrue(HouseBlockPlanner.plannedCornerPosts(
                         ground.floor(), config, custom).intersection(stairCorners).isEmpty(),
                 "cornerPosts=false must remove the stair room corner posts too");

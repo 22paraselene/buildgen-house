@@ -123,47 +123,81 @@ public final class ConfigLoader {
         return new MaterialConfig(id, prototype, slots, biomes);
     }
 
-    private static RoomStructureProfile parseRoomStructureProfile(String json) {
+    public static RoomStructureProfile parseRoomStructureProfile(String json) {
         JsonObject root = object(json, "room structure profile");
-        strictKeys(root, Set.of("id", "cornerPosts", "ceilingCap", "ceiling"),
+        strictKeys(root, Set.of("id", "base", "tokens", "glyphSlots", "sections"),
                 "room structure profile");
         String id = requiredString(root, "id", "room structure profile");
-        boolean cornerPosts = true;
-        if (root.has("cornerPosts")) {
-            JsonObject corner = requiredObject(root, "cornerPosts", "room structure profile");
-            strictKeys(corner, Set.of("enabled"), "room structure cornerPosts");
-            cornerPosts = optionalBoolean(corner, "enabled", true);
+        com.buildgen.style.MaterialSlot base = root.has("base")
+                ? materialSlot(requiredString(root, "base", "room structure base"))
+                : com.buildgen.style.MaterialSlot.WALL;
+        Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots =
+                new java.util.EnumMap<>(ComponentProfile.TokenKind.class);
+        if (root.has("glyphSlots")) {
+            for (Map.Entry<String, JsonElement> entry
+                    : requiredObject(root, "glyphSlots", "room structure '" + id + "'").entrySet()) {
+                ComponentProfile.TokenKind kind;
+                try {
+                    kind = ComponentProfile.TokenKind.valueOf(entry.getKey());
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("unknown glyph slot kind '" + entry.getKey() + "'");
+                }
+                glyphSlots.put(kind, materialSlot(entry.getValue().getAsString()));
+            }
         }
-        boolean ceilingCap = optionalBoolean(root, "ceilingCap", true);
-        JsonObject ceiling = root.has("ceiling")
-                ? requiredObject(root, "ceiling", "room structure profile") : new JsonObject();
-        JsonObject beam = ceiling.has("beamRing")
-                ? requiredObject(ceiling, "beamRing", "room structure ceiling")
-                : new JsonObject();
-        JsonObject trim = ceiling.has("trim")
-                ? requiredObject(ceiling, "trim", "room structure ceiling")
-                : new JsonObject();
-        JsonObject fill = ceiling.has("fill")
-                ? requiredObject(ceiling, "fill", "room structure ceiling")
-                : new JsonObject();
-        RoomStructureProfile.BeamRing beamRing = new RoomStructureProfile.BeamRing(
-                optionalBoolean(beam, "enabled", true),
-                materialSlot(beam.has("slot") ? beam.get("slot").getAsString() : "CORNER_POST"));
-        RoomStructureProfile.TrimRule trimRule = new RoomStructureProfile.TrimRule(
-                optionalBoolean(trim, "enabled", true),
-                materialSlot(trim.has("slot") ? trim.get("slot").getAsString() : "STAIRS"),
-                trim.has("minArea") ? intValue(trim.get("minArea"), "trim minArea") : 4);
-        RoomStructureProfile.FillRule fillRule = new RoomStructureProfile.FillRule(
-                optionalBoolean(fill, "enabled", true),
-                materialSlot(fill.has("slot") ? fill.get("slot").getAsString() : "SLAB"));
-        return new RoomStructureProfile(id, cornerPosts, ceilingCap, beamRing, trimRule, fillRule);
+        Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
+        if (root.has("tokens")) {
+            JsonObject tokensJson = requiredObject(root, "tokens", "room structure '" + id + "'");
+            for (Map.Entry<String, JsonElement> entry : tokensJson.entrySet()) {
+                String key = entry.getKey();
+                if (key.length() != 1) {
+                    throw new ConfigException(
+                            "room structure token must be one character: " + key);
+                }
+                tokens.put(key.charAt(0),
+                        tokenAction(id, key.charAt(0), entry.getValue(), glyphSlots));
+            }
+        }
+        List<RoomStructureProfile.Slice> slices = new ArrayList<>();
+        if (root.has("sections")) {
+            for (JsonElement element : requiredArray(root, "sections",
+                    "room structure '" + id + "'")) {
+                JsonObject section = object(element, "room structure section");
+                strictKeys(section, Set.of("anchors", "offset", "from",
+                        "corner", "edge", "center"), "room structure section");
+                List<ComponentProfile.Anchor> anchors = new ArrayList<>();
+                for (String name : stringList(requiredArray(section, "anchors",
+                        "room structure section"))) {
+                    try {
+                        anchors.add(ComponentProfile.Anchor.valueOf(name));
+                    } catch (IllegalArgumentException failure) {
+                        throw new ConfigException(
+                                "unknown room structure anchor '" + name + "'");
+                    }
+                }
+                int offset = section.has("offset")
+                        ? intValue(section.get("offset"), "room structure offset") : 0;
+                ComponentProfile.OffsetFrom from = section.has("from")
+                        ? offsetFrom(requiredString(section, "from", "room structure section"))
+                        : ComponentProfile.OffsetFrom.FLOOR;
+                RoomStructureProfile.Tile corner = new RoomStructureProfile.Tile(
+                        grid(requiredArray(section, "corner", "room structure section")));
+                RoomStructureProfile.Tile edge = new RoomStructureProfile.Tile(
+                        grid(requiredArray(section, "edge", "room structure section")));
+                RoomStructureProfile.Tile center = new RoomStructureProfile.Tile(
+                        grid(requiredArray(section, "center", "room structure section")));
+                slices.add(new RoomStructureProfile.Slice(
+                        anchors, offset, from, corner, edge, center));
+            }
+        }
+        return new RoomStructureProfile(id, base, tokens, glyphSlots, slices);
     }
 
     /** Parses one special-room template body; {@code id} is the pack profile key. */
     public static SpecialRoomTemplate parseSpecialRoomTemplate(String id, String json) {
         JsonObject root = object(json, "special room template '" + id + "'");
         strictKeys(root, Set.of("kind", "size", "storeys", "optional", "joinable", "join",
-                "mergeIntoHost", "roomType"), "special room template '" + id + "'");
+                "mergeIntoHost", "roomType", "roomStructure"), "special room template '" + id + "'");
         String kind = requiredString(root, "kind", "special room template '" + id + "'");
         JsonObject size = requiredObject(root, "size", "special room template '" + id + "'");
         int width = intValue(size.get("width"), "special room width");
@@ -185,8 +219,12 @@ public final class ConfigLoader {
         com.buildgen.plan.RoomType roomType = root.has("roomType")
                 ? roomType(requiredString(root, "roomType", "special room template '" + id + "'"))
                 : null;
+        RoomStructureRef roomStructure = root.has("roomStructure")
+                ? parseRoomStructureRef(requiredObject(root, "roomStructure",
+                        "special room template '" + id + "'"))
+                : null;
         SpecialRoomTemplate template = new SpecialRoomTemplate(id, kind, width, depth, storeys,
-                optional, joinable, joinSide, mergeIntoHost, roomType);
+                optional, joinable, joinSide, mergeIntoHost, roomType, roomStructure);
         // Kind registration and fixed stair-variant size checks live with the
         // handler: the config layer must not grow a second stair-size table.
         com.buildgen.plan.SpecialRoomHandler.validateTemplate(template);
@@ -200,6 +238,14 @@ public final class ConfigLoader {
             throw new ConfigException(
                     "unknown special room plane side '" + name
                             + "'; supported: TOP, BOTTOM, LEFT, RIGHT");
+        }
+    }
+
+    private static ComponentProfile.OffsetFrom offsetFrom(String origin) {
+        try {
+            return ComponentProfile.OffsetFrom.valueOf(origin);
+        } catch (IllegalArgumentException failure) {
+            throw new ConfigException("unknown section offset origin '" + origin);
         }
     }
 
@@ -881,7 +927,7 @@ public final class ConfigLoader {
     }
 
     private static BuildingRules parseBuildingRules(JsonObject rules) {
-        strictKeys(rules, Set.of("upperSupport", "layout"), "building rules");
+        strictKeys(rules, Set.of("upperSupport", "layout", "slabMode"), "building rules");
         UpperSupportConfig support = UpperSupportConfig.DEFAULT;
         if (rules.has("upperSupport")) {
             JsonObject value = requiredObject(rules, "upperSupport", "building rules");
@@ -896,7 +942,17 @@ public final class ConfigLoader {
         LayoutConfig layout = rules.has("layout")
                 ? parseLayout(requiredObject(rules, "layout", "building rules"))
                 : LayoutConfig.DEFAULT;
-        return new BuildingRules(support, layout);
+        BuildingConfig.SlabMode slabMode = BuildingConfig.SlabMode.CEILING;
+        if (rules.has("slabMode")) {
+            String name = requiredString(rules, "slabMode", "building rules");
+            try {
+                slabMode = BuildingConfig.SlabMode.valueOf(name);
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException("unknown slabMode '" + name
+                        + "'; supported: CEILING, FLOOR, DOUBLE");
+            }
+        }
+        return new BuildingRules(support, layout, slabMode);
     }
 
     private static LayoutConfig parseLayout(JsonObject layout) {
@@ -954,11 +1010,10 @@ public final class ConfigLoader {
         LayoutConfig.CornerAlignment cornerAlignment = LayoutConfig.DEFAULT.cornerAlignment();
         if (layout.has("cornerAlignment")) {
             JsonObject value = requiredObject(layout, "cornerAlignment", "layout");
-            strictKeys(value, Set.of("extension", "includeMiddle"), "layout cornerAlignment");
+            strictKeys(value, Set.of("range"), "layout cornerAlignment");
             cornerAlignment = new LayoutConfig.CornerAlignment(
-                    value.has("extension")
-                            ? intValue(value.get("extension"), "extension") : 0,
-                    optionalBoolean(value, "includeMiddle", true));
+                    value.has("range")
+                            ? intValue(value.get("range"), "range") : 2);
         }
         LayoutConfig.FinalAlign finalAlign = LayoutConfig.DEFAULT.finalAlign();
         if (layout.has("finalAlign")) {

@@ -78,6 +78,10 @@ public record SpecialRoomPlan(
         return RoomType.CORRIDOR;
     }
 
+    public com.buildgen.config.RoomStructureRef roomStructure() {
+        return template.roomStructure();
+    }
+
     /** True when this plan can be joined to a host at all. */
     public boolean canJoin() {
         return template.joinable() && template.mergeIntoHost() && template.joinSide() != null;

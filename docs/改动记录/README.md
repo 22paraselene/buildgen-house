@@ -6,11 +6,11 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，627,018B，SHA256 `fb8c5ac8…`，`GENERATOR_VERSION 53`（2026-12-15 15:40 部署，房间类型公共空间/2F 复制与特殊房间规则，待实机）；回滚 `.bak-v52-20261215-1540`。
-- 当前源码：t955–t963（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表、老虎窗构件、构件墙线与替换模式、房间类型属性与公共空间墙体规则）。
-- Git：本地提交 t955–t960（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
+- 当前部署：`mods/buildgen-1.0.0.jar`，645,702B，SHA256 `397833c5…`，`GENERATOR_VERSION 54`（2026-12-15 19:36 部署，房间定义 Y 轴 9-slice 与临近对齐，待实机）；回滚 `.bak-v53-20261215-1936`。
+- 当前源码：t955–t964（文件夹式风格包、内联房间尺寸/结构/2F 上房与支撑、可配置布局/角点、特殊房间模板、构件 token 显式状态、门/楼梯间统一构件层表、老虎窗构件、构件墙线与替换模式、房间类型属性与公共空间墙体规则、Y 轴切片 9-slice 房间定义与临近对齐）。
+- Git：本地提交 t955–t964（HEAD 见 git log）；origin 仍停留在旧提交，推送待网络恢复。
 - 唯一生产路径：
-  - 房间顶：`RoomPlan.ceilingPlan`（随 `withCells` 重算）→ `HouseBlockPlanner.addRoomCeilings`；无阁楼板。
+  - 房间结构：`RoomStructureProfile`（Y 轴切片 + 9-slice corner/edge/center）→ `RoomStructureRenderer` 接管地板/墙体/角柱/天花板；`rules.slabMode` 选择 1F 天花板/2F 地板共享行。
   - 1F 下层屋顶/平台：`LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`。
   - 主屋顶：`RoofCatalog.generate(RoofConfig, RoofRequest)`（`default` → `RoofGenerator.generateRectangular`）→ `RoofPlan` → `HouseBlockPlanner.addRoofPlan`。
   - 2F 外挑支撑：`OverhangSupport.plan`（2F 当前体块外凸角 − 1F 当前结构膨胀；`rules.upperSupport`）。
@@ -19,9 +19,9 @@
   - 窗户：`WindowComponent`（`AFTER_OPENINGS`）→ `WindowPlanner`（按实际房间/楼层规则选位）+ `RoofPlan.GableWindow`；五张层表。
   - 阁楼梯子：房子规则顶层 chance/count/`secondChance`，房间规则过滤候选；`AtticLadderComponent` → `AtticLadderPlanner.plan` → 统一 renderer。
   - 门：`DoorVariantPlanner` 只选单/双叶 → `DoorSite`；`DoorComponent`（`doors`）用四张 3×3/4×3 层表写门方块；双门不合法回退单门。
-  - 楼梯间：`BuildingConfig.specialRooms` + `StylePack.specialRooms` → `SpecialRoomPlan` → `SpecialRoomHandler` 选位/保留 → `StairRoomComponent`（`stair_rooms`）用 11×4/5×7/7×7 表逐层写墙圈与梯级。
+  - 楼梯间：`BuildingConfig.specialRooms` + `StylePack.specialRooms` → `SpecialRoomPlan` → `SpecialRoomHandler` 选位/保留 → `StairRoomComponent`（`stair_rooms`）在正常房间结构上编辑梯级/局部覆盖；`.` 保留、`~` 才挖空、`DOOR` 可替换墙。
   - 配置/风格：`styles/<id>/` 文件夹包由 `StylePackRegistry` 注册，building 内联尺寸/结构/布局/支撑/特殊房间/门权重。
-- 最近验证：`plan`/`config`/`style` 333 用例通过，`csg`/`world`/`command`/`seed`/`geom`、`PlanPreviewTest` 均通过；规定脚本 4 种子 36 张并目视 iso/cutaway/屋顶；`build -x test` 通过。未跑全量测试。
+- 最近验证：`plan`/`config`/`style` 351/351 用例通过；`scripts/preview.ps1` 4 种子 36 张通过；`build -x test` 通过；未跑全量测试。
 
 ## 未结事项
 
@@ -30,6 +30,20 @@
 - 讨论项：规则1（正上方 1～2 格有反方向檐时下方是否补檐）、1F 檐是否并入全局后置阶段；未获用户新指令前不推进。
 
 ## 当前批次
+
+## 2026-12-15 · t964 房间定义 Y 轴 9-slice 与角点临近对齐
+
+- 要改什么：
+  - 用 `RoomStructureProfile` 的 Y 轴切片 + 9-slice（corner/edge/center）接管整个房间立方体的地板、墙体、角柱、天花板；`base` 为单材料空心基本立方体，详细切片覆盖；2F 无定义复制 1F，有定义分别生成。
+  - 9-slice：左上角任意方形镜像四角、单条边镜像四边、中心填充；角/边/中心裁剪规则角保留外侧、边/中心保留中心，偶数尺寸中心复制 2 份（中心 2×2）；优先级角 > 边 > 中心；跨房间重叠按自有定义优先、角 > 边、再按当前面积/顺序先占。
+  - building `rules.slabMode`：`CEILING`（默认）/`FLOOR`/`DOUBLE`；特殊房间模板支持 `roomStructure` 引用自己的房间定义。
+  - `rules.layout.cornerAlignment` 删除 `extension/includeMiddle`，改为 `range`（默认 2，0 不调整），沿贴合边轴向吸附附近已放置房间角点，不改变既有硬校验。
+  - 默认 `room_structures/default.json` 迁移为 9-slice 定义并保持现有角柱/横梁/挂边/填板外观；`GENERATOR_VERSION 54`。
+- 影响面：`RoomStructureProfile`/`ConfigLoader`、`RoomStructureRenderer`、`HouseBlockPlanner`、`FloorPlan`/`RoomCommitter`、`GroundFloorPlanner` 角点候选、默认配置与测试。
+- 状态：已完成（待实机）
+- 结果：
+  - `plan`/`config`/`style` 套件 351/351 通过；`scripts/preview.ps1` 4 种子 36 张通过；`build -x test` 通过；未跑全量测试。
+  - 保留并继续包含既有 `attic_ladder.json`/`dormer.json` 本地配置修改；已部署 `mods/buildgen-1.0.0.jar`（645,702B，SHA256 `397833c5…`），回滚 `.bak-v53-20261215-1936`。
 
 ## 2026-12-15 · 房间类型属性与特殊房间墙体/规则统一
 

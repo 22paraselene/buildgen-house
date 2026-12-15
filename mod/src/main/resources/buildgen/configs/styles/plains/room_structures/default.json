@@ -1,10 +1,66 @@
-﻿{
+{
   "id": "default",
-  "cornerPosts": {"enabled": true},
-  "ceilingCap": true,
-  "ceiling": {
-    "beamRing": {"enabled": true, "slot": "CORNER_POST"},
-    "trim": {"enabled": true, "slot": "STAIRS", "minArea": 4},
-    "fill": {"enabled": true, "slot": "SLAB"}
-  }
+  "base": "WALL",
+  "tokens": {
+    "#": "WALL",
+    "F": "FLOOR",
+    "P": {"kind": "MATERIAL", "slot": "CORNER_POST"},
+    "A": "AIR",
+    "L": {"kind": "SLAB", "slot": "SLAB", "half": "TOP"},
+    "n": {"kind": "STAIR", "slot": "STAIRS", "facing": "NORTH", "half": "TOP"},
+    "s": {"kind": "STAIR", "slot": "STAIRS", "facing": "SOUTH", "half": "TOP"},
+    "e": {"kind": "STAIR", "slot": "STAIRS", "facing": "EAST", "half": "TOP"},
+    "w": {"kind": "STAIR", "slot": "STAIRS", "facing": "WEST", "half": "TOP"},
+    ".": "NONE"
+  },
+  "sections": [
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["P"],
+      "edge": ["#"],
+      "center": ["F"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": ["P"],
+      "edge": ["#"],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["P"],
+      "edge": ["P"],
+      "center": ["wne", "wLe", "wse"]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["#"],
+      "edge": ["#"],
+      "center": ["F"]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": ["P"],
+      "edge": ["#"],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["."],
+      "edge": ["P"],
+      "center": ["wne", "wLe", "wse"]
+    }
+  ]
 }

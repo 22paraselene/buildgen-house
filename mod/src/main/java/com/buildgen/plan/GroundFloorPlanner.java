@@ -571,6 +571,24 @@ public final class GroundFloorPlanner {
                 .thenComparingInt(candidate -> candidate.rect().height())
                 .thenComparing(Candidate::hostId));
 
+        Optional<FloorPlan> placed = attemptCandidates(floor, request, limits,
+                candidates, random, layout, null, requirePublicWall);
+        if (placed.isPresent() || layout.cornerAlignment().range() <= 0) {
+            return placed;
+        }
+        List<Candidate> snapped = snappedCandidates(candidates, floor,
+                layout.cornerAlignment().range());
+        return snapped.isEmpty() ? placed : attemptCandidates(floor, request, limits,
+                snapped, random, layout, null, requirePublicWall);
+    }
+
+    private static Optional<FloorPlan> attemptCandidates(
+            FloorPlan floor, RoomRequest request, RoomCommitter.Limits limits,
+            List<Candidate> candidates, StableRandom random, LayoutConfig layout,
+            Object ignored, boolean requirePublicWall) {
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
         int attempts = 0;
         int heads = Math.max(1, layout.candidateScan().headChoices());
         int head = candidates.size() < 2 ? 0 : random.nextInt(Math.min(heads, candidates.size()));
@@ -580,14 +598,9 @@ public final class GroundFloorPlanner {
             }
             Candidate candidate = candidates.get((head + index) % candidates.size());
             RoomPlan room = new RoomPlan(
-                    roomId(floor, request.type()),
-                    request.spec(),
-                    request.required(),
-                    candidate.cells(),
-                    empty(),
-                    Set.of(),
-                    request.configRoomId(),
-                    request.copyIndex());
+                    roomId(floor, request.type()), request.spec(), request.required(),
+                    candidate.cells(), empty(), Set.of(),
+                    request.configRoomId(), request.copyIndex());
             CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits);
             if (!result.accepted()) {
                 continue;
@@ -615,6 +628,45 @@ public final class GroundFloorPlanner {
         return Optional.empty();
     }
 
+    private static List<Candidate> snappedCandidates(
+            List<Candidate> candidates, FloorPlan floor, int range) {
+        LinkedHashSet<Integer> xCorners = new LinkedHashSet<>();
+        LinkedHashSet<Integer> zCorners = new LinkedHashSet<>();
+        for (RoomPlan room : floor.rooms()) {
+            RectInt bounds = room.cells().bounds().orElseThrow();
+            xCorners.add(bounds.x0());
+            xCorners.add(bounds.x1() - 1);
+            zCorners.add(bounds.z0());
+            zCorners.add(bounds.z1() - 1);
+        }
+        LinkedHashSet<RectInt> rects = new LinkedHashSet<>();
+        for (Candidate candidate : candidates) {
+            RectInt rect = candidate.rect();
+            if (candidate.cells().size() != rect.width() * rect.height()) {
+                continue;
+            }
+            RectInt sx = snapAlongX(rect, xCorners, range);
+            RectInt sz = snapAlongZ(rect, zCorners, range);
+            if (!sx.equals(rect)) {
+                rects.add(sx);
+            }
+            if (!sz.equals(rect)) {
+                rects.add(sz);
+            }
+        }
+        List<Candidate> out = new ArrayList<>();
+        for (RectInt rect : rects) {
+            out.add(new Candidate(CellSet.of(rect), rect, "", 0));
+        }
+        out.sort(Comparator.comparingInt(Candidate::score).reversed()
+                .thenComparingInt(candidate -> candidate.rect().x0())
+                .thenComparingInt(candidate -> candidate.rect().z0())
+                .thenComparingInt(candidate -> candidate.rect().width())
+                .thenComparingInt(candidate -> candidate.rect().height())
+                .thenComparing(Candidate::hostId));
+        return out;
+    }
+
     /**
      * Attachment candidates: for every boundary edge of a host room, a room of
      * the requested size sits one wall cell outside it, aligned to either end of
@@ -638,7 +690,7 @@ public final class GroundFloorPlanner {
             if (hostIds != null && !hostIds.contains(host.id())) {
                 continue;
             }
-            for (RectInt rect : cornerRects(host, width, height, cornerAlignment)) {
+            for (RectInt rect : cornerRects(floor, host, width, height, cornerAlignment)) {
                 CellSet cells = CellSet.of(rect);
                 if (!cells.difference(floor.allowedFootprint()).isEmpty()) {
                     continue;
@@ -806,15 +858,24 @@ public final class GroundFloorPlanner {
         return result;
     }
 
-    private static List<RectInt> cornerRects(RoomPlan host, int width, int height,
-            LayoutConfig.CornerAlignment cornerAlignment) {
+    private static List<RectInt> cornerRects(FloorPlan floor, RoomPlan host,
+            int width, int height, LayoutConfig.CornerAlignment cornerAlignment) {
         LinkedHashSet<RectInt> result = new LinkedHashSet<>();
+        LinkedHashSet<Integer> xCorners = new LinkedHashSet<>();
+        LinkedHashSet<Integer> zCorners = new LinkedHashSet<>();
+        for (RoomPlan room : floor.rooms()) {
+            RectInt bounds = room.cells().bounds().orElseThrow();
+            xCorners.add(bounds.x0());
+            xCorners.add(bounds.x1() - 1);
+            zCorners.add(bounds.z0());
+            zCorners.add(bounds.z1() - 1);
+        }
         for (BoundaryEdge edge : host.cells().boundaryEdges()) {
             switch (edge.side()) {
                 case NORTH -> {
                     int z1 = edge.z() - 1;
                     int z0 = z1 - height;
-                    for (int offset : offsets(width, cornerAlignment)) {
+                    for (int offset : offsets(width)) {
                         int x0 = edge.x() - offset;
                         result.add(new RectInt(x0, x0 + width, z0, z1));
                     }
@@ -822,7 +883,7 @@ public final class GroundFloorPlanner {
                 case SOUTH -> {
                     int z0 = edge.z() + 2;
                     int z1 = z0 + height;
-                    for (int offset : offsets(width, cornerAlignment)) {
+                    for (int offset : offsets(width)) {
                         int x0 = edge.x() - offset;
                         result.add(new RectInt(x0, x0 + width, z0, z1));
                     }
@@ -830,7 +891,7 @@ public final class GroundFloorPlanner {
                 case WEST -> {
                     int x1 = edge.x() - 1;
                     int x0 = x1 - width;
-                    for (int offset : offsets(height, cornerAlignment)) {
+                    for (int offset : offsets(height)) {
                         int z0 = edge.z() - offset;
                         result.add(new RectInt(x0, x1, z0, z0 + height));
                     }
@@ -838,7 +899,7 @@ public final class GroundFloorPlanner {
                 case EAST -> {
                     int x0 = edge.x() + 2;
                     int x1 = x0 + width;
-                    for (int offset : offsets(height, cornerAlignment)) {
+                    for (int offset : offsets(height)) {
                         int z0 = edge.z() - offset;
                         result.add(new RectInt(x0, x1, z0, z0 + height));
                     }
@@ -849,28 +910,55 @@ public final class GroundFloorPlanner {
         return List.copyOf(result);
     }
 
-    private static int[] offsets(int span, LayoutConfig.CornerAlignment alignment) {
+    private static int[] offsets(int span) {
         if (span <= 1) {
             return new int[] {0};
         }
         LinkedHashSet<Integer> values = new LinkedHashSet<>();
         values.add(0);
-        for (int distance = 1; distance <= alignment.extension(); distance++) {
-            if (distance < span) {
-                values.add(distance);
-                values.add(span - 1 - distance);
+        values.add((span - 1) / 2);
+        values.add(span - 1);
+        return values.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static RectInt snapAlongX(RectInt rect, Set<Integer> corners, int range) {
+        if (range <= 0) {
+            return rect;
+        }
+        int bestShift = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int target : corners) {
+            for (int side : new int[] {rect.x0(), rect.x1() - 1}) {
+                int shift = target - side;
+                int distance = Math.abs(shift);
+                if (distance <= range && distance < bestDistance) {
+                    bestDistance = distance;
+                    bestShift = shift;
+                }
             }
         }
-        if (alignment.includeMiddle()) {
-            values.add((span - 1) / 2);
+        return new RectInt(rect.x0() + bestShift, rect.x1() + bestShift,
+                rect.z0(), rect.z1());
+    }
+
+    private static RectInt snapAlongZ(RectInt rect, Set<Integer> corners, int range) {
+        if (range <= 0) {
+            return rect;
         }
-        values.add(span - 1);
-        int[] result = new int[values.size()];
-        int index = 0;
-        for (int value : values) {
-            result[index++] = value;
+        int bestShift = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int target : corners) {
+            for (int side : new int[] {rect.z0(), rect.z1() - 1}) {
+                int shift = target - side;
+                int distance = Math.abs(shift);
+                if (distance <= range && distance < bestDistance) {
+                    bestDistance = distance;
+                    bestShift = shift;
+                }
+            }
         }
-        return result;
+        return new RectInt(rect.x0(), rect.x1(),
+                rect.z0() + bestShift, rect.z1() + bestShift);
     }
 
     private static RectInt expand(RectInt rect, Side side, int amount) {

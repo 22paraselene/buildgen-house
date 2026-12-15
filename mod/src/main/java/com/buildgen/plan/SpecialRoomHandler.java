@@ -349,7 +349,8 @@ public final class SpecialRoomHandler {
         RoomPlan stairRoom = new RoomPlan(
                 plan.roomId(), new RoomSpec(plan.roomType(), 1, 1), false,
                 cells, CellSet.of(), Set.of(),
-                CellSet.of(), Set.of(host.id()));
+                CellSet.of(), Set.of(host.id()), RoomCeilingPlan.of(cells),
+                plan.roomId(), 0, plan.roomStructure());
         CommitResult result = RoomCommitter.tryCommit(
                 floor, stairRoom, null,
                 new RoomCommitter.Limits(1, Integer.MAX_VALUE, 1, 100, 0));

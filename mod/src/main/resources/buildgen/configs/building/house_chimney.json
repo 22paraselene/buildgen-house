@@ -24,13 +24,14 @@
   ],
   "roomStructure": {"kind": "rectangle", "profile": "default"},
   "rules": {
+    "slabMode": "CEILING",
     "upperSupport": {"enabled": true, "kind": "poles", "reach": 2, "braces": true},
     "layout": {
       "roomOrder": {"sequence": [], "chance": 0},
       "passes": [],
       "candidateScan": {"mode": "CYCLIC", "headChoices": 3},
       "entranceSkew": {"chance": 25, "relaxFromAttempt": 6},
-      "cornerAlignment": {"extension": 0, "includeMiddle": true},
+      "cornerAlignment": {"range": 2},
       "finalAlign": {"maxPasses": 2, "step": 1},
       "weldGaps": {"maxPasses": 3, "step": 1}
     }

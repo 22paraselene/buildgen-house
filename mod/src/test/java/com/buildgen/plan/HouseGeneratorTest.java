@@ -139,9 +139,9 @@ class HouseGeneratorTest {
         assertEquals(2, plan.floors());
 
         RoomProgram program = RoomProgramPolicy.choose(seed);
-        GroundFloorPlan ground =
-                GroundFloorPlanner.plan(seed, program, HouseGenerator.SITE, StairKind.STRAIGHT);
-        StairFlight flight = StairFlightPlanner.plan(ground);
+        HouseGenerator.HouseAssembly planAssembly = HouseGenerator.assemble(context(seed));
+        GroundFloorPlan ground = planAssembly.ground();
+        StairFlight flight = planAssembly.flight().orElseThrow();
         int upperY = flight.upperY() - 64;
         int storey = program.storeyHeight();
 

@@ -38,6 +38,13 @@ public record BuildingConfig(
         List<OptionalRoom> upperOptionalRooms,
         DoorRules doors) {
 
+    /** How the shared 1F-ceiling / 2F-floor row is resolved. */
+    public enum SlabMode {
+        CEILING,
+        FLOOR,
+        DOUBLE
+    }
+
     public record FloorChoice(int floors, int weight) {
         public FloorChoice {
             if (floors < 1 || floors > 3) {
@@ -348,6 +355,31 @@ public record BuildingConfig(
             }
         }
         return roomStructure;
+    }
+
+    /** True when the named room entry carries its own structure profile. */
+    public boolean hasExplicitRoomStructure(String configRoomId) {
+        for (RoomCount room : requiredRooms) {
+            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
+                return true;
+            }
+        }
+        for (OptionalRoom room : optionalRooms) {
+            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
+                return true;
+            }
+        }
+        for (RoomCount room : upperRequiredRooms) {
+            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
+                return true;
+            }
+        }
+        for (OptionalRoom room : upperOptionalRooms) {
+            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Projects the structure config onto the runtime blueprint record. */

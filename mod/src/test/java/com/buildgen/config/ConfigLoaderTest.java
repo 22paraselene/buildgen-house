@@ -287,6 +287,29 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void slabModeAndNearAlignmentRangeAreStrictlyParsed() {
+        BuildingConfig house = ConfigLoader.loadBundledBuilding("house");
+        assertEquals(BuildingConfig.SlabMode.CEILING, house.rules().slabMode());
+        assertEquals(2, house.rules().layout().cornerAlignment().range());
+
+        String base = "{\"id\":\"slab_test\",\"category\":\"residential\","
+                + "\"style\":\"plains\",\"content\":\"house_content\","
+                + "\"roof\":{\"kind\":\"default\"},"
+                + "\"floors\":[{\"floors\":2,\"weight\":100}],"
+                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rules\":{\"slabMode\":\"FLOOR\","
+                + "\"layout\":{\"cornerAlignment\":{\"range\":4}}},\"components\":{}}";
+        BuildingConfig parsed = ConfigLoader.parseBuilding(base);
+        assertEquals(BuildingConfig.SlabMode.FLOOR, parsed.rules().slabMode());
+        assertEquals(4, parsed.rules().layout().cornerAlignment().range());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                base.replace("FLOOR", "UNKNOWN")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                base.replace("\"range\":4", "\"range\":17")));
+    }
+
+    @Test
     void layoutRulesAreTypedAndDefaultToTheShippedPlanner() {
         BuildingConfig plain = ConfigLoader.loadBundledBuilding("house");
         assertEquals(LayoutConfig.DEFAULT, plain.rules().layout());
@@ -303,7 +326,7 @@ class ConfigLoaderTest {
                 + "{\"name\":\"weldGaps\",\"chance\":100}],"
                 + "\"candidateScan\":{\"mode\":\"CYCLIC\",\"headChoices\":2},"
                 + "\"entranceSkew\":{\"chance\":10,\"relaxFromAttempt\":3},"
-                + "\"cornerAlignment\":{\"extension\":1,\"includeMiddle\":false},"
+                + "\"cornerAlignment\":{\"range\":3},"
                 + "\"finalAlign\":{\"maxPasses\":4,\"step\":2},"
                 + "\"weldGaps\":{\"maxPasses\":1,\"step\":1}}},"
                 + "\"components\":{}}";
@@ -314,8 +337,7 @@ class ConfigLoaderTest {
         assertEquals(2, layout.candidateScan().headChoices());
         assertEquals(10, layout.entranceSkew().chance());
         assertEquals(3, layout.entranceSkew().relaxFromAttempt());
-        assertEquals(1, layout.cornerAlignment().extension());
-        assertFalse(layout.cornerAlignment().includeMiddle());
+        assertEquals(3, layout.cornerAlignment().range());
         assertEquals(4, layout.finalAlign().maxPasses());
         assertEquals(2, layout.finalAlign().step());
         assertEquals(0, layout.passChance("corridor", 50));
@@ -325,7 +347,7 @@ class ConfigLoaderTest {
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 valid.replace("\"mode\":\"CYCLIC\"", "\"mode\":\"RANDOM\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
-                valid.replace("\"extension\":1", "\"extension\":0,\"extra\":1")));
+                valid.replace("\"range\":3", "\"range\":2,\"extra\":1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 valid.replace("\"headChoices\":2", "\"headChoices\":0")));
     }

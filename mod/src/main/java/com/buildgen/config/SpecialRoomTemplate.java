@@ -25,7 +25,16 @@ public record SpecialRoomTemplate(
         boolean joinable,
         PlaneSide joinSide,
         boolean mergeIntoHost,
-        RoomType roomType) {
+        RoomType roomType,
+        RoomStructureRef roomStructure) {
+
+    public SpecialRoomTemplate(
+            String id, String kind, int width, int depth, List<Integer> storeys,
+            boolean optional, boolean joinable, PlaneSide joinSide,
+            boolean mergeIntoHost, RoomType roomType) {
+        this(id, kind, width, depth, storeys, optional, joinable, joinSide,
+                mergeIntoHost, roomType, null);
+    }
 
     public SpecialRoomTemplate(
             String id,
@@ -38,7 +47,7 @@ public record SpecialRoomTemplate(
             PlaneSide joinSide,
             boolean mergeIntoHost) {
         this(id, kind, width, depth, storeys, optional, joinable, joinSide,
-                mergeIntoHost, null);
+                mergeIntoHost, null, null);
     }
 
     /** Plane-local side names: TOP is the first row, BOTTOM the last row. */

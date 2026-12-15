@@ -190,7 +190,8 @@ public final class UpperFloorPlanner {
                     copied, CellSet.of(), Set.of(),
                     RoomPlan.cornerCellsOf(copied), Set.of(),
                     RoomCeilingPlan.of(copied),
-                    groundRoom.configRoomId(), groundRoom.copyIndex()));
+                    groundRoom.configRoomId(), groundRoom.copyIndex(),
+                    groundRoom.roomStructure()));
             best = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, nextRooms,
                     best.protectedCells().difference(copied));
         }

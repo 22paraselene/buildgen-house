@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
+import com.buildgen.config.RoomStructureRef;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -37,7 +38,17 @@ public record RoomPlan(
         Set<String> openRoomIds,
         RoomCeilingPlan ceilingPlan,
         String configRoomId,
-        int copyIndex) {
+        int copyIndex,
+        RoomStructureRef roomStructure) {
+
+    public RoomPlan(
+            String id, RoomSpec spec, boolean required, CellSet cells,
+            CellSet reservedCells, Set<String> doorIds, CellSet cornerPostCells,
+            Set<String> openRoomIds, RoomCeilingPlan ceilingPlan,
+            String configRoomId, int copyIndex) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                openRoomIds, ceilingPlan, configRoomId, copyIndex, null);
+    }
 
     public RoomPlan {
         if (id == null || id.isBlank()) {
@@ -199,7 +210,7 @@ public record RoomPlan(
     public RoomPlan withCells(CellSet newCells) {
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
                 cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells),
-                configRoomId, copyIndex);
+                configRoomId, copyIndex, roomStructure);
     }
 
     /**
@@ -215,7 +226,7 @@ public record RoomPlan(
         Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                cornerPostCells, next, ceilingPlan, configRoomId, copyIndex);
+                cornerPostCells, next, ceilingPlan, configRoomId, copyIndex, roomStructure);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -225,6 +236,6 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners, openRoomIds, ceilingPlan, configRoomId, copyIndex);
+                corners, openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure);
     }
 }

@@ -23,7 +23,7 @@ public record LayoutConfig(
             List.of(),
             new CandidateScan("CYCLIC", 3),
             new EntranceSkew(25, 6),
-            new CornerAlignment(0, true),
+            new CornerAlignment(2),
             new FinalAlign(2, 1),
             new WeldGaps(3, 1));
 
@@ -77,10 +77,10 @@ public record LayoutConfig(
         }
     }
 
-    public record CornerAlignment(int extension, boolean includeMiddle) {
+    public record CornerAlignment(int range) {
         public CornerAlignment {
-            if (extension < 0 || extension > 8) {
-                throw new ConfigException("cornerAlignment extension must be 0..8");
+            if (range < 0 || range > 16) {
+                throw new ConfigException("cornerAlignment range must be 0..16");
             }
         }
     }

@@ -1058,9 +1058,10 @@ public final class RoofGenerator {
                         column.z(), column.z() + 1));
             }
         }
-        List<RoofPlan.GableFill> gableFills = gableFills(cells, wallTopY, pieces);
+        GableFillSet gableFillSet = gableFills(cells, wallTopY, pieces);
+        List<RoofPlan.GableFill> gableFills = gableFillSet.merged();
         List<RoofPlan.GableWindow> windows = gableWindows(
-                gableFills, pieces, cells, baseY, rootSeed, gableWindows);
+                gableFillSet.faces(), cells, baseY, rootSeed, gableWindows);
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
@@ -1851,7 +1852,7 @@ public final class RoofGenerator {
      * keep more wall above the glass.
      */
     private static List<RoofPlan.GableWindow> gableWindows(
-            List<RoofPlan.GableFill> fills, List<RoofPlan.Piece> pieces,
+            List<GableFace> faces,
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
             int baseY, long rootSeed, GableWindowRule rule) {
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() == 0) {
@@ -1859,59 +1860,72 @@ public final class RoofGenerator {
         }
         List<RoofPlan.GableWindow> windows = new ArrayList<>();
         Set<RoofPlan.Column> used = new HashSet<>();
-        Map<String, List<RoofPlan.GableFill>> groups = new TreeMap<>();
-        for (RoofPlan.GableFill fill : fills) {
-            RoofPlan.Piece piece = containingPiece(pieces, fill.column());
-            if (piece == null) {
-                continue;
-            }
-            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
-            int fixed = alongX ? fill.column().x() : fill.column().z();
-            String key = piece.ridgeAxis() + ":" + fixed;
-            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(fill);
-        }
         int total = 0;
-        for (Map.Entry<String, List<RoofPlan.GableFill>> entry : groups.entrySet()) {
-            if (rule.maxTotal() > 0 && total >= rule.maxTotal()) {
-                break;
-            }
-            List<RoofPlan.GableFill> face = entry.getValue();
-            if (face.size() < 3) {
-                continue;
-            }
-            String key = entry.getKey();
-            RoofPlan.RidgeAxis axis = key.startsWith(RoofPlan.RidgeAxis.X.name())
-                    ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
+        for (GableFace faceGroup : faces) {
+            RoofPlan.Piece piece = faceGroup.piece();
+            RoofPlan.RidgeAxis axis = piece.ridgeAxis();
             boolean alongX = axis == RoofPlan.RidgeAxis.X;
-            face.sort(Comparator.comparingInt(
-                    fill -> alongX ? fill.column().z() : fill.column().x()));
-            int fixed = Integer.parseInt(key.substring(key.indexOf(':') + 1));
-            int perp0 = alongX ? face.get(0).column().z() : face.get(0).column().x();
-            int perp1 = alongX
-                    ? face.get(face.size() - 1).column().z()
-                    : face.get(face.size() - 1).column().x();
-            long decision = SeedResolver.derive(rootSeed,
-                    "roof.gable.window." + axis + "." + fixed + "." + perp0 + "." + perp1);
-            if (Long.remainderUnsigned(decision, 100L) >= rule.chance()) {
-                continue;
+            Map<Integer, List<RoofPlan.GableFill>> byFixed = new TreeMap<>();
+            for (RoofPlan.GableFill fill : faceGroup.fills()) {
+                int fixed = alongX ? fill.column().x() : fill.column().z();
+                byFixed.computeIfAbsent(fixed, ignored -> new ArrayList<>()).add(fill);
             }
-            StableRandom random = new StableRandom(decision);
-            int wanted = ComponentRuleResolver.chooseCount(rule.count(), random);
-            if (rule.maxTotal() > 0) {
-                wanted = Math.min(wanted, rule.maxTotal() - total);
-            }
-            for (int n = 0; n < wanted; n++) {
-                RoofPlan.GableWindow window = placeFaceWindow(
-                        face, axis, fixed, perp0, perp1, pieces, cells, baseY,
-                        rule, used);
-                if (window == null) {
-                    break;
-                }
-                windows.add(window);
-                used.addAll(window.cells());
-                total++;
+            for (Map.Entry<Integer, List<RoofPlan.GableFill>> fixedEntry : byFixed.entrySet()) {
                 if (rule.maxTotal() > 0 && total >= rule.maxTotal()) {
                     break;
+                }
+                List<RoofPlan.GableFill> filled = new ArrayList<>(fixedEntry.getValue());
+                filled.sort(Comparator.comparingInt(
+                        fill -> alongX ? fill.column().z() : fill.column().x()));
+                int fixed = fixedEntry.getKey();
+                int startIndex = 0;
+                while (startIndex < filled.size()) {
+                    int endIndex = startIndex + 1;
+                    while (endIndex < filled.size()) {
+                        int previous = alongX ? filled.get(endIndex - 1).column().z()
+                                : filled.get(endIndex - 1).column().x();
+                        int current = alongX ? filled.get(endIndex).column().z()
+                                : filled.get(endIndex).column().x();
+                        if (current != previous + 1) {
+                            break;
+                        }
+                        endIndex++;
+                    }
+                    List<RoofPlan.GableFill> face = new ArrayList<>(
+                            filled.subList(startIndex, endIndex));
+                    startIndex = endIndex;
+                    if (face.size() < 3) {
+                        continue;
+                    }
+                    int perp0 = alongX ? face.get(0).column().z() : face.get(0).column().x();
+                    int perp1 = alongX
+                            ? face.get(face.size() - 1).column().z()
+                            : face.get(face.size() - 1).column().x();
+                    long decision = SeedResolver.derive(rootSeed,
+                            "roof.gable.window." + axis + "." + fixed
+                                    + "." + perp0 + "." + perp1);
+                    if (Long.remainderUnsigned(decision, 100L) >= rule.chance()) {
+                        continue;
+                    }
+                    StableRandom random = new StableRandom(decision);
+                    int wanted = ComponentRuleResolver.chooseCount(rule.count(), random);
+                    if (rule.maxTotal() > 0) {
+                        wanted = Math.min(wanted, rule.maxTotal() - total);
+                    }
+                    for (int n = 0; n < wanted; n++) {
+                        RoofPlan.GableWindow window = placeFaceWindow(
+                                face, piece, axis, fixed, perp0, perp1, cells, baseY,
+                                rule, used);
+                        if (window == null) {
+                            break;
+                        }
+                        windows.add(window);
+                        used.addAll(window.cells());
+                        total++;
+                        if (rule.maxTotal() > 0 && total >= rule.maxTotal()) {
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -1920,18 +1934,17 @@ public final class RoofGenerator {
 
     private static RoofPlan.GableWindow placeFaceWindow(
             List<RoofPlan.GableFill> face,
+            RoofPlan.Piece piece,
             RoofPlan.RidgeAxis axis,
             int fixed,
             int perp0,
             int perp1,
-            List<RoofPlan.Piece> pieces,
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
             int baseY,
             GableWindowRule rule,
             Set<RoofPlan.Column> used) {
         int anchor = gableWindowFromY(baseY, face.size());
-        int outside = outsideCoordinate(pieces, face.get(0).column(), fixed,
-                axis == RoofPlan.RidgeAxis.X);
+        int outside = outsideCoordinate(piece, fixed, axis == RoofPlan.RidgeAxis.X);
         for (int glassWidth : rule.widthPriority()) {
             int componentWidth = glassWidth + 2;
             if (glassWidth < 1 || componentWidth > face.size()) {
@@ -1981,27 +1994,8 @@ public final class RoofGenerator {
         return null;
     }
 
-    private static RoofPlan.Piece containingPiece(
-            List<RoofPlan.Piece> pieces, RoofPlan.Column column) {
-        RoofPlan.Piece best = null;
-        for (RoofPlan.Piece piece : pieces) {
-            if (!piece.rect().contains(column.x(), column.z())) {
-                continue;
-            }
-            if (best == null || piece.rect().area() < best.rect().area()) {
-                best = piece;
-            }
-        }
-        return best;
-    }
-
     /** The column just outside a gable wall plane, away from the piece interior. */
-    private static int outsideCoordinate(
-            List<RoofPlan.Piece> pieces, RoofPlan.Column column, int fixed, boolean alongX) {
-        RoofPlan.Piece piece = containingPiece(pieces, column);
-        if (piece == null) {
-            return fixed - 1;
-        }
+    private static int outsideCoordinate(RoofPlan.Piece piece, int fixed, boolean alongX) {
         double middle = alongX
                 ? (piece.rect().x0() + piece.rect().x1() - 1) / 2.0
                 : (piece.rect().z0() + piece.rect().z1() - 1) / 2.0;
@@ -2023,11 +2017,18 @@ public final class RoofGenerator {
      * contact end of a wing is internal: the main gable wall already closes
      * that seam, so it is skipped. THREE_WAY pieces have no gable ends.
      */
-    private static List<RoofPlan.GableFill> gableFills(
+    private record GableFace(RoofPlan.Piece piece, List<RoofPlan.GableFill> fills) {
+    }
+
+    private record GableFillSet(
+            List<RoofPlan.GableFill> merged, List<GableFace> faces) {
+    }
+
+    private static GableFillSet gableFills(
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells, int wallTopY,
             List<RoofPlan.Piece> pieces) {
         TreeMap<RoofPlan.Column, Integer> tops = new TreeMap<>();
-        Set<RoofPlan.Column> posts = new HashSet<>();
+        List<GableFace> faces = new ArrayList<>();
         for (RoofPlan.Piece piece : pieces) {
             if (piece.leanShape() != RoofPlan.LeanShape.GABLE) {
                 continue;
@@ -2048,47 +2049,58 @@ public final class RoofGenerator {
             // and the eave ring is hung outside them afterwards.
             int lowPlane = low;
             int highPlane = high - 1;
+            TreeMap<RoofPlan.Column, Integer> ownTops = new TreeMap<>();
             if (inner0 <= inner1) {
                 int sweep1 = inner1 + 1;
                 if (lowPlane == highPlane) {
                     // A one-cell ridge span has one wall row for both ends.
                     if (!(lowContact && highContact)) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                        addGablePlane(ownTops, cells, wallTopY, piece, alongX,
                                 lowPlane, inner0, sweep1);
                     }
                 } else {
                     if (!lowContact) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                        addGablePlane(ownTops, cells, wallTopY, piece, alongX,
                                 lowPlane, inner0, sweep1);
                     }
                     if (!highContact) {
-                        addGablePlane(tops, posts, cells, wallTopY, piece, alongX,
+                        addGablePlane(ownTops, cells, wallTopY, piece, alongX,
                                 highPlane, inner0, sweep1);
                     }
                 }
+            }
+            if (!ownTops.isEmpty()) {
+                List<RoofPlan.GableFill> pieceFills = new ArrayList<>();
+                for (Map.Entry<RoofPlan.Column, Integer> entry : ownTops.entrySet()) {
+                    pieceFills.add(new RoofPlan.GableFill(
+                            entry.getKey(), gableBaseY(wallTopY), entry.getValue(),
+                            false));
+                    tops.merge(entry.getKey(), entry.getValue(), Math::max);
+                }
+                faces.add(new GableFace(piece, pieceFills));
             }
         }
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : tops.entrySet()) {
             fills.add(new RoofPlan.GableFill(
-                    entry.getKey(), wallTopY, entry.getValue(),
-                    posts.contains(entry.getKey())));
+                    entry.getKey(), gableBaseY(wallTopY), entry.getValue(),
+                    false));
         }
-        return fills;
+        return new GableFillSet(fills, faces);
     }
 
     private static void addGablePlane(
             TreeMap<RoofPlan.Column, Integer> tops,
-            Set<RoofPlan.Column> posts,
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells, int wallTopY,
             RoofPlan.Piece piece,
             boolean alongX, int fixed, int from, int to) {
+        int fillBaseY = gableBaseY(wallTopY);
         for (int v = from; v < to; v++) {
             RoofPlan.Column column = alongX
                     ? new RoofPlan.Column(fixed, v)
                     : new RoofPlan.Column(v, fixed);
             OptionalInt ownHeight = surfaceHeight(piece, column.x(), column.z());
-            if (ownHeight.isEmpty() || ownHeight.getAsInt() <= wallTopY) {
+            if (ownHeight.isEmpty() || ownHeight.getAsInt() <= fillBaseY) {
                 continue;
             }
             RoofPlan.RoofCell primary = cells.get(column);
@@ -2112,14 +2124,16 @@ public final class RoofGenerator {
                     top = Math.min(top, primary.y() - 1);
                 }
             }
-            if (top < wallTopY) {
+            if (top < fillBaseY) {
                 continue;
             }
             tops.merge(column, top, Math::max);
-            if (v == from || v == to - 1) {
-                posts.add(column);
-            }
         }
+    }
+
+    /** The roof cube's lowest surface row; gable fills must not touch the room ceiling below it. */
+    private static int gableBaseY(int wallTopY) {
+        return wallTopY + 2;
     }
 
     private static int sharedLength(RectInt a, RectInt b) {

@@ -2,6 +2,14 @@
   "id": "room_door_double",
   "wallLine": 2,
   "tokens": {
+    "~": "AIR",
+    "A": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
     "d": {
       "kind": "DOOR",
       "slot": "DOOR",
@@ -34,34 +42,42 @@
       "width": 4,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "....",
-            "....",
+            ".AA.",
             "...."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 1,
           "grid": [
-            "....",
+            ".~~.",
             ".dD.",
-            "...."
+            ".~~."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 2,
           "grid": [
-            "....",
+            ".~~.",
             ".uU.",
-            "...."
+            ".~~."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 3,
           "grid": [
             "....",

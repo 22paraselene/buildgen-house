@@ -57,6 +57,17 @@ class RoofGeneratorTest {
     }
 
     @Test
+    void gableFillsStartAtTheRoofCubeBaseAndLeaveTheCeilingBelowAlone() {
+        RoofPlan plan = plan(rect(0, 8, 0, 10));
+        assertFalse(plan.gableFills().isEmpty());
+        for (RoofPlan.GableFill fill : plan.gableFills()) {
+            assertTrue(fill.fromY() >= plan.wallTopY() + 2,
+                    "gable fill must not reach the two room-structure rows below the cube base: "
+                            + fill);
+        }
+    }
+
+    @Test
     void sideLeaningGableDoesNotStandOneCellOutsideTheWallPlane() {
         long seed = 4665667935005930965L;
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
@@ -446,18 +457,9 @@ class RoofGeneratorTest {
                                     || (alongX ? fill.column().x()
                                             : fill.column().z()) == ridge1),
                     "no gable wall sits outside the cube end: " + plan.gableFills());
-            assertTrue(plan.gableFills().stream().anyMatch(fill ->
-                            fill.column().equals(new RoofPlan.Column(
-                                    alongX ? rect.x0() : perp0,
-                                    alongX ? perp0 : rect.z0()))
-                                    && fill.cornerPost()),
-                    "the low wall-plane edge is a corner post: " + plan.gableFills());
-            assertTrue(plan.gableFills().stream().anyMatch(fill ->
-                            fill.column().equals(new RoofPlan.Column(
-                                    alongX ? rect.x1() - 1 : perp1 - 1,
-                                    alongX ? perp1 - 1 : rect.z1() - 1))
-                                    && fill.cornerPost()),
-                    "the high wall-plane edge is a corner post: " + plan.gableFills());
+            assertTrue(plan.gableFills().stream().noneMatch(RoofPlan.GableFill::cornerPost),
+                    "gable fills must not carry the old corner-post patch: "
+                            + plan.gableFills());
         }
     }
 
@@ -635,6 +637,45 @@ class RoofGeneratorTest {
         }
     }
 
+    @Test
+    void mainRoofOuterGableFacesCanReceiveWindows() {
+        GableWindowRule rule = new GableWindowRule(
+                true, 100, CountSpec.ONE, List.of(2, 1), 0);
+        int mainWindows = 0;
+        for (long seed = 0; seed < 24; seed++) {
+            RoofPlan roof = houseTopRoof(seed, rule);
+            for (RoofPlan.GableWindow window : roof.windows()) {
+                for (RoofPlan.Piece piece : roof.pieces()) {
+                    if (piece.role() != RoofPlan.PieceRole.MAIN
+                            || piece.ridgeAxis() != window.wallAxis()) {
+                        continue;
+                    }
+                    boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+                    int low = alongX ? piece.rect().x0() : piece.rect().z0();
+                    int high = (alongX ? piece.rect().x1() : piece.rect().z1()) - 1;
+                    int perp0 = alongX ? piece.rect().z0() : piece.rect().x0();
+                    int perp1 = (alongX ? piece.rect().z1() : piece.rect().x1()) - 1;
+                    boolean onEnd = true;
+                    for (RoofPlan.Column cell : window.cells()) {
+                        int fixed = alongX ? cell.x() : cell.z();
+                        int perp = alongX ? cell.z() : cell.x();
+                        if ((fixed != low && fixed != high)
+                                || perp < perp0 || perp > perp1) {
+                            onEnd = false;
+                            break;
+                        }
+                    }
+                    if (onEnd) {
+                        mainWindows++;
+                        break;
+                    }
+                }
+            }
+        }
+        assertTrue(mainWindows > 0,
+                "outer main-roof gables must receive gable windows like inner gables");
+    }
+
     private static RoofPlan houseTopRoof(long seed, GableWindowRule rule) {
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
                 new GenerationContext("residential", "plains", seed,
@@ -792,7 +833,7 @@ class RoofGeneratorTest {
         assertEquals(RoofPlan.Role.SOLID, wallValley.role());
         assertEquals(70, wallValley.y());
         assertFinalBlock(data, world, new RoofPlan.Column(10, 6), 71,
-                PALETTE.cornerPost().id());
+                PALETTE.wall().id());
         assertNull(data.roof().underRoofs().get(new RoofPlan.Column(9, 6)),
                 "an interior eave must not manufacture a lower valley");
         assertFinalBlock(data, world, new RoofPlan.Column(9, 6), 74,
@@ -843,7 +884,7 @@ class RoofGeneratorTest {
         RoofPlan.RoofCell valley = data.roof().underRoofs().get(covered);
         assertNotNull(valley);
         assertEquals(RoofPlan.Role.SOLID, valley.role());
-        assertFinalBlock(data, world, covered, 71, PALETTE.cornerPost().id());
+        assertFinalBlock(data, world, covered, 71, PALETTE.wall().id());
         assertNoFinalBlock(data, world, covered, 71, "minecraft:tripwire");
         for (RoofPlan.GableFill fill : data.roof().gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {

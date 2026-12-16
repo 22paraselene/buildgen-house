@@ -2,7 +2,7 @@ package com.buildgen.style;
 
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.seed.SeedResolver;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -35,8 +35,8 @@ public final class MaterialResolver {
     public static MaterialPalette resolve(MaterialRules rules, MaterialTags tags, long seed) {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(tags, "tags");
-        Map<MaterialSlot, BlockSpec> resolved = new EnumMap<>(MaterialSlot.class);
-        Map<MaterialSlot, String> sources = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, BlockSpec> resolved = new LinkedHashMap<>();
+        Map<MaterialSlot, String> sources = new LinkedHashMap<>();
         // Required slots first, so an omitted region slot can copy an already
         // resolved body slot of the same shape.
         for (MaterialSlot slot : MaterialSlot.values()) {
@@ -61,6 +61,12 @@ public final class MaterialResolver {
             }
             resolved.put(slot, inherited);
             sources.put(slot, "inherit:" + parent.name());
+        }
+        for (Map.Entry<MaterialSlot, SlotRule> entry : rules.rules().entrySet()) {
+            if (entry.getKey().isStandard()) {
+                continue;
+            }
+            resolveSlot(entry.getKey(), entry.getValue(), tags, seed, resolved, sources);
         }
         return new MaterialPalette(resolved, sources);
     }

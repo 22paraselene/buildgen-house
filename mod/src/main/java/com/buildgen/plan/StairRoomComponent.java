@@ -61,7 +61,10 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
         Side hostSide = reservation.entryDoorEdge().side();
         Direction host = directionOf(hostSide);
         Direction inward = host.getOpposite();
-        Direction tangent = host.getClockWise();
+        Direction tangent = reservation.kind() == StairKind.STRAIGHT
+                ? reservation.ascentFacing().map(Orientation::facing)
+                        .orElseGet(host::getClockWise)
+                : host.getClockWise();
         int width = reservation.kind() == StairKind.STRAIGHT
                 ? 11
                 : (reservation.turnDirection().orElse(TurnDirection.CLOCKWISE)
@@ -82,13 +85,22 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
         };
         int x = hostX + inward.getStepX();
         int z = hostZ + inward.getStepZ();
+        List<ComponentPlacement.StoreySpan> spans = new java.util.ArrayList<>();
+        if (context.twoStorey()) {
+            spans.add(new ComponentPlacement.StoreySpan(
+                    ComponentProfile.Anchor.STOREY_1,
+                    context.floorY(), context.upperY()));
+            spans.add(new ComponentPlacement.StoreySpan(
+                    ComponentProfile.Anchor.STOREY_2,
+                    context.upperY(), context.roofY()));
+        } else {
+            spans.add(new ComponentPlacement.StoreySpan(
+                    ComponentProfile.Anchor.STOREY_1,
+                    context.floorY(),
+                    context.floorY() + context.ground().program().storeyHeight() + 1));
+        }
         return new ComponentPlacement(
-                annex, x, z, inward, tangent, tangent, width,
-                List.of(new ComponentPlacement.StoreySpan(
-                        ComponentProfile.Anchor.STOREY_1,
-                        context.floorY(),
-                        context.floorY() + context.ground().program().storeyHeight() + 1)),
-                false);
+                annex, x, z, inward, tangent, inward.getOpposite(), width, spans, false);
     }
 
     private static int center(int low, int highExclusive) {

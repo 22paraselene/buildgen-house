@@ -129,28 +129,37 @@ final class WindowPlanner {
             if (segments.isEmpty()) {
                 continue;
             }
-            StableRandom random = new StableRandom(SeedResolver.derive(context.seed(),
-                    "components.windows." + floorLabel + "." + room.configRoomId()
-                            + "." + room.copyIndex()));
-            if (!ComponentRuleResolver.roll(rule.chance(), random)) {
-                continue;
-            }
-            int wanted = ComponentRuleResolver.chooseCount(rule.count(), random);
-            if (storeyLimit > 0) {
-                wanted = Math.min(wanted, storeyLimit - total);
-            }
-            for (int i = 0; i < wanted; i++) {
-                WindowPlacement placement = chooseInRoom(
-                        segments, blocked, doorCells, postKeys, shell, lineWindows,
-                        random, rule.widthPriority());
-                if (placement == null) {
-                    break;
+            // Chance and count apply to each contiguous exterior wall segment,
+            // not once per room/storey.
+            for (WindowSegment segment : segments) {
+                StableRandom random = new StableRandom(SeedResolver.derive(context.seed(),
+                        "components.windows." + floorLabel + "." + room.configRoomId()
+                                + "." + room.copyIndex() + "." + segment.lineKey()
+                                + "." + segment.start()));
+                if (!ComponentRuleResolver.roll(rule.chance(), random)) {
+                    continue;
                 }
-                addSite(sites, context, shell, room, placement, anchor,
-                        storeyFloor, storeyCeiling);
-                lineWindows.computeIfAbsent(placement.lineKey(), ignored -> new ArrayList<>())
-                        .add(placement.componentInterval());
-                total++;
+                int wanted = ComponentRuleResolver.chooseCount(rule.count(), random);
+                if (storeyLimit > 0) {
+                    wanted = Math.min(wanted, storeyLimit - total);
+                }
+                for (int i = 0; i < wanted; i++) {
+                    WindowPlacement placement = chooseWindow(
+                            segment, blocked, doorCells, postKeys, shell, lineWindows,
+                            random, rule.widthPriority());
+                    if (placement == null) {
+                        break;
+                    }
+                    addSite(sites, context, shell, room, placement, anchor,
+                            storeyFloor, storeyCeiling);
+                    lineWindows.computeIfAbsent(placement.lineKey(),
+                                    ignored -> new ArrayList<>())
+                            .add(placement.componentInterval());
+                    total++;
+                    if (storeyLimit > 0 && total >= storeyLimit) {
+                        break;
+                    }
+                }
                 if (storeyLimit > 0 && total >= storeyLimit) {
                     break;
                 }

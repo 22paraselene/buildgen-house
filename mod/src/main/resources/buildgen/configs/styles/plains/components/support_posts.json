@@ -1,0 +1,65 @@
+{
+  "id": "support_posts",
+  "tokens": {
+    "$": "FENCE",
+    "C": "CORNER_POST",
+    "F": "FOUNDATION"
+  },
+  "glyphSlots": {
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "grid": [
+            "...",
+            ".F.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 1,
+          "grid": [
+            "...",
+            ".C.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_1"],
+          "offset": 0,
+          "from": "TOP",
+          "grid": [
+            ".$.",
+            "$C▷",
+            ".▽."
+          ]
+        },
+        {
+          "anchors": ["STOREY_2"],
+          "offset": 0,
+          "grid": [
+            ".$.",
+            "$C.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_2"],
+          "offset": 1,
+          "grid": [
+            ".▲.",
+            "◀C.",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

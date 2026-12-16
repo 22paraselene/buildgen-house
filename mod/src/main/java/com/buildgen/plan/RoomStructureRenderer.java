@@ -8,7 +8,6 @@ import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,10 +37,10 @@ final class RoomStructureRenderer {
             if (interiorPriority != other.interiorPriority) {
                 return interiorPriority > other.interiorPriority;
             }
-            if (rolePriority != other.rolePriority) {
-                return rolePriority > other.rolePriority;
+            if (orderPriority != other.orderPriority) {
+                return orderPriority > other.orderPriority;
             }
-            return orderPriority < other.orderPriority;
+            return rolePriority > other.rolePriority;
         }
     }
 
@@ -60,8 +59,26 @@ final class RoomStructureRenderer {
             int houseFloorY,
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling) {
+        return renderFloor(config, style, palette, orientation, rooms, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of());
+    }
+
+    static List<BlockIntent> renderFloor(
+            BuildingConfig config,
+            StylePack style,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<RoomPlan> rooms,
+            int storeyNumber,
+            int floorY,
+            int ceilingY,
+            int houseFloorY,
+            BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling,
+            Map<String, RectInt> cubeOverrides) {
+        // Preserve placement order: a later room that bites into an earlier room
+        // must own the overlapping ceiling/wall-band cells.
         List<RoomPlan> ordered = new ArrayList<>(rooms);
-        ordered.sort(Comparator.comparingInt(RoomPlan::area));
         Map<Key, Candidate> winners = new LinkedHashMap<>();
         Map<Long, String> clearOwners = new HashMap<>();
         for (RoomPlan room : ordered) {
@@ -83,7 +100,8 @@ final class RoomStructureRenderer {
             int ownPriority = own ? 1 : 0;
             renderRoom(profile, palette, orientation, room, storeyNumber,
                     floorY, effectiveCeiling, houseFloorY, slabMode,
-                    ownPriority, order, winners, clearOwners, sharedCeiling);
+                    ownPriority, order, winners, clearOwners, sharedCeiling,
+                    cubeOverrides.getOrDefault(room.id(), room.projectionCube()));
         }
         List<BlockIntent> out = new ArrayList<>(winners.size());
         for (Map.Entry<Key, Candidate> entry : winners.entrySet()) {
@@ -118,8 +136,8 @@ final class RoomStructureRenderer {
             int order,
             Map<Key, Candidate> winners,
             Map<Long, String> clearOwners,
-            boolean sharedCeiling) {
-        RectInt cube = room.projectionCube();
+            boolean sharedCeiling,
+            RectInt cube) {
         int width = cube.width();
         int height = cube.height();
         BlockSpec baseState = palette.require(profile.base());
@@ -236,10 +254,10 @@ final class RoomStructureRenderer {
             List<Key> rowClaimed,
             Map<Long, String> clearOwners,
             boolean sharedCeiling) {
-        int cornerSize = Math.max(1, Math.min(slice.corner().size(),
-                Math.min((width - 1) / 2, (height - 1) / 2)));
-        int mw = width - 2 * cornerSize;
-        int mh = height - 2 * cornerSize;
+        int cornerW = Math.max(1, Math.min(slice.corner().width(), width / 2));
+        int cornerH = Math.max(1, Math.min(slice.corner().height(), height / 2));
+        int mw = width - 2 * cornerW;
+        int mh = height - 2 * cornerH;
         for (int z = cube.z0(); z < cube.z1(); z++) {
             for (int x = cube.x0(); x < cube.x1(); x++) {
                 Key key = new Key(x, y, z);
@@ -255,10 +273,10 @@ final class RoomStructureRenderer {
                 int dxE = cube.x1() - 1 - x;
                 int dzN = z - cube.z0();
                 int dzS = cube.z1() - 1 - z;
-                boolean west = dxW < cornerSize;
-                boolean east = dxE < cornerSize;
-                boolean north = dzN < cornerSize;
-                boolean south = dzS < cornerSize;
+                boolean west = dxW < cornerW;
+                boolean east = dxE < cornerW;
+                boolean north = dzN < cornerH;
+                boolean south = dzS < cornerH;
                 Role role;
                 char token;
                 int sx;
@@ -275,9 +293,9 @@ final class RoomStructureRenderer {
                 } else if (north || south) {
                     role = Role.EDGE;
                     int depth = north ? dzN : dzS;
-                    int len = dxW - cornerSize;
-                    int row = scaleIndex(depth, cornerSize, slice.edge().size());
-                    int col = scaleIndex(len, mw, slice.edge().size());
+                    int len = dxW - cornerW;
+                    int row = scaleIndex(depth, cornerH, slice.edge().height());
+                    int col = scaleIndex(len, mw, slice.edge().width());
                     token = tileChar(slice.edge(), row, col);
                     transform = north
                             ? (dx, dz) -> new int[] {dx, dz}
@@ -285,14 +303,14 @@ final class RoomStructureRenderer {
                 } else if (west || east) {
                     role = Role.EDGE;
                     int depth = west ? dxW : dxE;
-                    int len = dzN - cornerSize;
+                    int len = dzN - cornerH;
                     // Reuse the top-edge token for left/right with an axis swap.
-                    int col = scaleIndex(len, mh, slice.edge().size());
-                    int row = scaleIndex(depth, cornerSize, slice.edge().size());
+                    int col = scaleIndex(len, mh, slice.edge().width());
+                    int row = scaleIndex(depth, cornerW, slice.edge().height());
                     token = tileChar(slice.edge(), row, col);
                     transform = west
                             ? (dx, dz) -> new int[] {dz, dx}
-                            : (dx, dz) -> new int[] {dz, -dx};
+                            : (dx, dz) -> new int[] {-dz, dx};
                     renderCell(profile, palette, orientation, room, y, floorY,
                             ceilingY, storeyNumber, slabMode, ownPriority, order,
                             key, role, token, transform, winners, rowClaimed,
@@ -300,10 +318,18 @@ final class RoomStructureRenderer {
                     continue;
                 } else {
                     role = Role.CENTER;
-                    int tx = dxW - cornerSize;
-                    int tz = dzN - cornerSize;
-                    int row = scaleIndex(tz, mh, slice.center().size());
-                    int col = scaleIndex(tx, mw, slice.center().size());
+                    int tx = dxW - cornerW;
+                    int tz = dzN - cornerH;
+                    int row;
+                    int col;
+                    if (profile.centerWorldTiled() && storeyNumber == 1
+                            && y == floorY) {
+                        row = Math.floorMod(z, slice.center().height());
+                        col = Math.floorMod(x, slice.center().width());
+                    } else {
+                        row = scaleIndex(tz, mh, slice.center().height());
+                        col = scaleIndex(tx, mw, slice.center().width());
+                    }
                     token = tileChar(slice.center(), row, col);
                     transform = (dx, dz) -> new int[] {dx, dz};
                     renderCell(profile, palette, orientation, room, y, floorY,
@@ -325,8 +351,8 @@ final class RoomStructureRenderer {
     }
 
     private static char tileChar(RoomStructureProfile.Tile tile, int row, int col) {
-        int r = Math.max(0, Math.min(tile.size() - 1, row));
-        int c = Math.max(0, Math.min(tile.size() - 1, col));
+        int r = Math.max(0, Math.min(tile.height() - 1, row));
+        int c = Math.max(0, Math.min(tile.width() - 1, col));
         return tile.grid().get(r).charAt(c);
     }
 
@@ -342,8 +368,9 @@ final class RoomStructureRenderer {
             // repeating unit is sourceSize - 1. Tile the left half, mirror it
             // around the centre, and only duplicate the centre cell once when
             // the target dimension is even.
+            int period = sourceSize % 2 == 0 ? sourceSize : sourceSize - 1;
             int mirrored = Math.min(target, targetSize - 1 - target);
-            return mirrored % (sourceSize - 1);
+            return mirrored % period;
         }
         int half = sourceSize / 2;
         int outer = (targetSize - 1) / 2;
@@ -376,12 +403,6 @@ final class RoomStructureRenderer {
             List<Key> rowClaimed,
             boolean sharedCeiling) {
         ComponentProfile.TokenAction action = profile.actionAt(token);
-        if (y == ceilingY && role == Role.CORNER && !sharedCeiling
-                && action.kind() == ComponentProfile.TokenKind.MATERIAL
-                && action.slot() == MaterialSlot.CORNER_POST) {
-            rowClaimed.add(key);
-            return;
-        }
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
             rowClaimed.add(key);
             return;
@@ -412,13 +433,13 @@ final class RoomStructureRenderer {
         return switch (action.kind()) {
             case NONE -> null;
             case AIR -> BlockSpec.AIR;
-            case MATERIAL -> palette.require(action.slot());
+            case MATERIAL -> materialState(action, palette, orientation, transform);
             case STAIR -> {
                 Direction facing = action.facing() == null
                         ? Direction.NORTH : action.facing();
                 int[] t = transform.apply(facing.getStepX(), facing.getStepZ());
                 Direction local = direction(t[0], t[1]);
-                Direction world = orientation.toWorldDirection(local);
+                Direction world = orientation.toWorldDirection(local.getOpposite());
                 var props = new LinkedHashMap<String, String>();
                 props.put("facing", world.getSerializedName());
                 props.put("half", action.top() ? "top" : "bottom");
@@ -453,6 +474,53 @@ final class RoomStructureRenderer {
             return Direction.WEST;
         }
         return dz > 0 ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    /**
+     * Applies authored MATERIAL properties in the tile frame, then rotates/mirrors
+     * them through the edge/corner transform and the house orientation. A log's
+     * axis or a block's facing therefore follows the side it sits on.
+     */
+    private static BlockSpec materialState(
+            ComponentProfile.TokenAction action, MaterialPalette palette,
+            Orientation orientation, Transform transform) {
+        BlockSpec base = palette.require(action.slot());
+        if (action.properties().isEmpty()) {
+            return base;
+        }
+        Map<String, String> properties = new LinkedHashMap<>(base.properties());
+        for (Map.Entry<String, String> entry : action.properties().entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key.equals("axis") && (value.equalsIgnoreCase("x")
+                    || value.equalsIgnoreCase("z"))) {
+                Direction local = value.equalsIgnoreCase("x")
+                        ? Direction.EAST : Direction.NORTH;
+                int[] turned = transform.apply(local.getStepX(), local.getStepZ());
+                Direction world = orientation.toWorldDirection(
+                        direction(turned[0], turned[1]));
+                properties.put("axis", world.getAxis().getName());
+            } else if (key.equals("facing") && isHorizontalName(value)) {
+                Direction local = Direction.valueOf(
+                        value.toUpperCase(java.util.Locale.ROOT));
+                int[] turned = transform.apply(local.getStepX(), local.getStepZ());
+                Direction world = orientation.toWorldDirection(
+                        direction(turned[0], turned[1]));
+                properties.put("facing", world.getSerializedName());
+            } else {
+                properties.put(key, value);
+            }
+        }
+        if (properties.equals(base.properties())) {
+            return base;
+        }
+        return BlockSpec.with(base.id(), properties);
+    }
+
+    private static boolean isHorizontalName(String value) {
+        String upper = value.toUpperCase(java.util.Locale.ROOT);
+        return upper.equals("NORTH") || upper.equals("SOUTH")
+                || upper.equals("EAST") || upper.equals("WEST");
     }
 
     private static long columnKey(int x, int z) {
@@ -502,10 +570,6 @@ final class RoomStructureRenderer {
             int y, int floorY, int ceilingY, int storeyNumber,
             BuildingConfig.SlabMode slabMode) {
         if (y == ceilingY) {
-            if (role == Role.CORNER && action.kind() == ComponentProfile.TokenKind.MATERIAL
-                    && action.slot() == MaterialSlot.CORNER_POST) {
-                return 60;
-            }
             return HouseBlockPlanner.ROOF_PRIORITY - 1;
         }
         if (y == floorY) {
@@ -518,7 +582,9 @@ final class RoomStructureRenderer {
                 normal = HouseBlockPlanner.WALL_PRIORITY;
             }
             if (slabMode == BuildingConfig.SlabMode.FLOOR && storeyNumber == 2) {
-                return Math.max(normal, HouseBlockPlanner.ROOF_PRIORITY + 5);
+                // Keep the shared row below the 1F ceiling priority; the
+                // ceiling must win even when FLOOR mode is requested.
+                return Math.max(normal, HouseBlockPlanner.ROOF_PRIORITY - 2);
             }
             return normal;
         }

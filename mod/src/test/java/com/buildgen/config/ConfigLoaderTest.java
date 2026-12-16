@@ -48,12 +48,13 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(5, building.components().size());
+        assertEquals(6, building.components().size());
         assertTrue(building.components().containsKey("stair_rooms"));
         assertTrue(building.components().containsKey("doors"));
         assertTrue(building.components().containsKey("windows"));
         assertTrue(building.components().containsKey("attic_ladder"));
         assertTrue(building.components().containsKey("dormer"));
+        assertTrue(building.components().containsKey("support_posts"));
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(40, building.floors().get(1).weight());
         assertEquals(10, building.floors().get(2).weight());
@@ -91,7 +92,7 @@ class ConfigLoaderTest {
         MaterialPalette palette = MaterialResolver.resolve(
                 material.rules(), VanillaMaterialTags.DEFAULT, 123L);
         assertEquals("minecraft:cobblestone", palette.foundation().id());
-        assertEquals("minecraft:oak_planks", palette.wall().id());
+        assertEquals("minecraft:snow_block", palette.wall().id());
         assertEquals("minecraft:dark_oak_planks", palette.roof().id());
         assertEquals("minecraft:dark_oak_stairs", palette.roofStairs().id());
         assertEquals("minecraft:dark_oak_slab", palette.roofSlab().id());
@@ -161,10 +162,19 @@ class ConfigLoaderTest {
 
     @Test
     void malformedMaterialConfigsAreRejected() {
-        JsonObject unknownSlot = fixedSlots();
-        unknownSlot.add("NOT_A_SLOT", rule(Map.of("mode", "fixed", "id", "minecraft:stone")));
+        JsonObject customSlot = fixedSlots();
+        customSlot.add("CUSTOM_STONE", rule(Map.of("mode", "fixed", "id", "minecraft:stone")));
+        MaterialConfig withCustom = ConfigLoader.parseMaterial(materialJson(customSlot));
+        assertTrue(withCustom.slots().containsKey(MaterialSlot.of("CUSTOM_STONE")));
+        MaterialPalette customPalette = MaterialResolver.resolve(
+                withCustom.rules(), VanillaMaterialTags.DEFAULT, 1L);
+        assertEquals("minecraft:stone",
+                customPalette.require(MaterialSlot.of("CUSTOM_STONE")).id());
+
+        JsonObject invalidSlot = fixedSlots();
+        invalidSlot.add("bad-slot", rule(Map.of("mode", "fixed", "id", "minecraft:stone")));
         assertThrows(ConfigException.class,
-                () -> ConfigLoader.parseMaterial(materialJson(unknownSlot)));
+                () -> ConfigLoader.parseMaterial(materialJson(invalidSlot)));
 
         JsonObject missingSlot = fixedSlots();
         missingSlot.remove("DOOR");
@@ -414,13 +424,14 @@ class ConfigLoaderTest {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house_chimney");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(5, demo.components().size());
+        assertEquals(6, demo.components().size());
         assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
         assertTrue(demo.components().containsKey("doors"));
         assertTrue(demo.components().containsKey("windows"));
         assertTrue(demo.components().containsKey("attic_ladder"));
         assertTrue(demo.components().containsKey("dormer"));
+        assertTrue(demo.components().containsKey("support_posts"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","

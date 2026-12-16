@@ -4,7 +4,7 @@ import com.buildgen.style.MaterialRules;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.SlotRule;
 import java.util.Collections;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +32,7 @@ public record MaterialConfig(
         if (id.isBlank()) {
             throw new ConfigException("material config id must not be blank");
         }
-        Map<MaterialSlot, SlotRule> copy = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, SlotRule> copy = new LinkedHashMap<>();
         for (Map.Entry<MaterialSlot, SlotRule> entry : slots.entrySet()) {
             copy.put(Objects.requireNonNull(entry.getKey(), "slot"),
                     Objects.requireNonNull(entry.getValue(), "slot rule"));

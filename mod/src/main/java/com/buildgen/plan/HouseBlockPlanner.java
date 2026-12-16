@@ -47,8 +47,6 @@ public final class HouseBlockPlanner {
     static final int FLOOR_PRIORITY = 10;
     static final int WALL_PRIORITY = 20;
     static final int CORNER_POST_PRIORITY = 21;
-    static final int SUPPORT_POST_PRIORITY = 22;
-    static final int SUPPORT_BEAM_PRIORITY = 23;
     static final int OPENING_PRIORITY = 40;
     static final int ROOF_PRIORITY = 50;
     /** Base component priority; profile replacement raises it above the incumbent. */
@@ -99,7 +97,8 @@ public final class HouseBlockPlanner {
     private static final List<ComponentSetting> DEFAULT_COMPONENTS =
             List.of(new ComponentSetting(StairRoomComponent.ID),
                     new ComponentSetting(DoorComponent.ID),
-                    new ComponentSetting(WindowComponent.ID));
+                    new ComponentSetting(WindowComponent.ID),
+                    new ComponentSetting(SupportPostComponent.ID));
 
     private HouseBlockPlanner() {
     }
@@ -320,18 +319,8 @@ public final class HouseBlockPlanner {
                     "overhang support enters a ground room clear cell at "
                             + describeFirst(overhang.intersection(groundShell.floorCells())));
         }
-        // Corner posts, brackets and corbels for the projection: one planner so
-        // the block writer and the tests share the same rules. The region is the
-        // solid projection difference, not the wall band.
-        com.buildgen.config.UpperSupportConfig supportConfig =
-                config.rules().upperSupport();
-        OverhangSupport.Plan support = supportConfig.enabled()
-                ? OverhangSupport.plan(groundShell.structuralCells(), upperSolid,
-                        supportConfig.reach(), supportConfig.braces())
-                : OverhangSupport.Plan.empty();
-        CellSet supportColumns = support.posts();
-        addFoundation(out, groundShell.structuralCells().union(groundPosts)
-                .union(supportColumns), floorY, palette);
+        addFoundation(out, groundShell.structuralCells().union(groundPosts),
+                floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 ground.floor().rooms(), 1, floorY, upperY, floorY,
@@ -340,14 +329,8 @@ public final class HouseBlockPlanner {
                         ? false : true));
         groundStructure = replaceDoorCornerPosts(groundStructure, groundDoorCells, palette);
         out.addAll(groundStructure);
-        // A post runs from the foundation to the row under the 2F floor. The
-        // bracket band sits on that same row: no beam covers the whole overhang
-        // any more, so the inverted stairs lean directly under the slab.
-        addSupportColumns(out, supportColumns, floorY, upperY, floorY, palette);
         addPostColumns(out, groundPosts, floorY, upperY + 1,
                 palette.cornerPost(), "corner.post", floorY);
-        addOverhangDecor(out, support, supportColumns, overhang, upperY, floorY,
-                palette, orientation);
         // The stair room is one open shaft in plan terms, but only the tread
         // footprint actually has to stay open. Everything else in the shaft is
         // floored so the upper storey has a slab around the stair mouth; treads,
@@ -414,9 +397,9 @@ public final class HouseBlockPlanner {
             // that face stays a door.
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
                 out.add(intent(fill.column().x(), y, fill.column().z(),
-                        fill.cornerPost() ? palette.cornerPost() : palette.wall(),
+                        palette.wall(),
                         "roof.lower",
-                        y <= upperY ? ROOF_PRIORITY + 3 : WALL_PRIORITY,
+                        WALL_PRIORITY - 1,
                         floorY));
             }
         }
@@ -437,17 +420,29 @@ public final class HouseBlockPlanner {
                     palette.door(), "door.terrace", false);
         }
 
+        Map<String, RectInt> upperCubeOverrides = new HashMap<>();
+        ground.stairRoom().ifPresent(stair -> upperCubeOverrides.put(
+                "upper_" + stair.id(), stair.projectionCube()));
         List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 upper.rooms().rooms(), 2, upperY, roofY, floorY,
-                config.rules().slabMode(), false));
+                config.rules().slabMode(), false, upperCubeOverrides));
         CellSet upperStairOpen = flight.openingCells().union(flight.centerColumn());
         upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperStairOpen.contains(intent.pos().right(),
                         intent.pos().forward() - FORWARD_OFFSET));
-        upperStructure.removeIf(intent -> intent.pos().y() + floorY == roofY
-                && upperStairOpen.contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET));
+        CellSet upperFloorColumns = CellSet.of();
+        for (RoomPlan room : upper.rooms().rooms()) {
+            upperFloorColumns = upperFloorColumns.union(CellSet.of(room.projectionCube()));
+        }
+        CellSet upperOverlapColumns = upperFloorColumns.difference(
+                ground.floor().floorCells());
+        out.removeIf(intent -> intent.pos().y() + floorY == upperY
+                && upperOverlapColumns.contains(intent.pos().right(),
+                        intent.pos().forward() - FORWARD_OFFSET)
+                && (intent.owner().equals("wall")
+                        || intent.owner().startsWith("ceiling.")
+                        || intent.owner().startsWith("corner.post")));
         out.addAll(upperStructure);
         addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
                 upperY, roofY, palette.cornerPost(), floorY);
@@ -479,7 +474,9 @@ public final class HouseBlockPlanner {
             upperDoorSites = addUpperDoors(upper, upperShell, flight,
                     ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
         } catch (PlanValidationException noUpperDoor) {
-            out.removeIf(intent -> intent.owner().startsWith("component."));
+            // Only the chimney (the other BEFORE_OPENINGS component) may yield
+            // to upper doors; the stair room component must survive the retry.
+            out.removeIf(intent -> intent.owner().startsWith("component.chimney"));
             componentRing = new HashSet<>();
             upperDoorSites = addUpperDoors(upper, upperShell, flight,
                     ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
@@ -556,10 +553,22 @@ public final class HouseBlockPlanner {
     private static void addPostColumns(
             List<BlockIntent> out, CellSet posts, int baseY, int topExclusive,
             BlockSpec material, String owner, int floorY) {
+        java.util.Set<LocalPos> occupiedCorner = new java.util.HashSet<>();
+        for (BlockIntent existing : out) {
+            if (existing.owner().startsWith("corner.post")) {
+                occupiedCorner.add(existing.pos());
+            }
+        }
         for (CellSet.Cell cell : posts) {
             for (int y = baseY; y < topExclusive; y++) {
+                LocalPos pos = new LocalPos(cell.x(), y - floorY,
+                        cell.z() + FORWARD_OFFSET);
+                if (occupiedCorner.contains(pos)) {
+                    continue;
+                }
                 out.add(intent(cell.x(), y, cell.z(), material, owner,
                         CORNER_POST_PRIORITY, floorY));
+                occupiedCorner.add(pos);
             }
         }
     }
@@ -573,12 +582,24 @@ public final class HouseBlockPlanner {
     private static void addUpperPostColumns(
             List<BlockIntent> out, CellSet posts, CellSet upperFloor, CellSet upperWalls,
             int upperY, int roofY, BlockSpec material, int floorY) {
+        java.util.Set<LocalPos> occupiedCorner = new java.util.HashSet<>();
+        for (BlockIntent existing : out) {
+            if (existing.owner().startsWith("corner.post")) {
+                occupiedCorner.add(existing.pos());
+            }
+        }
         for (CellSet.Cell cell : posts) {
             boolean onSlab = upperFloor.contains(cell.x(), cell.z())
                     || upperWalls.contains(cell.x(), cell.z());
             for (int y = onSlab ? upperY + 1 : upperY; y < roofY; y++) {
+                LocalPos pos = new LocalPos(cell.x(), y - floorY,
+                        cell.z() + FORWARD_OFFSET);
+                if (occupiedCorner.contains(pos)) {
+                    continue;
+                }
                 out.add(intent(cell.x(), y, cell.z(), material, "corner.post.upper",
                         CORNER_POST_PRIORITY, floorY));
+                occupiedCorner.add(pos);
             }
         }
     }
@@ -587,55 +608,6 @@ public final class HouseBlockPlanner {
     static CellSet supportedOverhang(BuildingShell groundShell, BuildingShell upperShell) {
         return upperShell.structuralCells()
                 .difference(groundShell.structuralCells());
-    }
-
-    /**
-     * Brackets (inverted stairs) and corner corbels (short horizontal logs) for
-     * the overhang: written on the row under the 2F floor.
-     */
-    private static void addOverhangDecor(
-            List<BlockIntent> out, OverhangSupport.Plan support, CellSet posts,
-            CellSet overhang, int floorRow, int floorY, MaterialPalette palette,
-            Orientation orientation) {
-        // The bracket band sits directly under the floor-and-beam row, one cell
-        // below the upper slab.
-        int row = floorRow - 1;
-        for (Map.Entry<CellSet.Cell, Direction> brace : support.braces().entrySet()) {
-            CellSet.Cell cell = brace.getKey();
-            out.add(intent(cell.x(), row, cell.z(),
-                    BlockSpec.stair(palette.stairs().id(),
-                            orientation.toWorldDirection(brace.getValue()), true),
-                    "support.brace", SUPPORT_BEAM_PRIORITY, floorY));
-        }
-        // The floor row carries one horizontal log ring around the projection,
-        // the same rule the room ceiling uses: a beam runs along the edge it
-        // closes, and the wall-adjacent cells stay free.
-        for (CellSet.Cell cell : overhang) {
-            boolean xSide = !overhang.contains(cell.x() - 1, cell.z())
-                    || !overhang.contains(cell.x() + 1, cell.z());
-            boolean zSide = !overhang.contains(cell.x(), cell.z() - 1)
-                    || !overhang.contains(cell.x(), cell.z() + 1);
-            if (!xSide && !zSide) {
-                continue;
-            }
-            Direction localAxis = xSide ? Direction.SOUTH : Direction.EAST;
-            Direction worldAxis = orientation.toWorldDirection(localAxis);
-            out.add(intent(cell.x(), floorRow, cell.z(),
-                    BlockSpec.with(palette.cornerPost().id(),
-                            Map.of("axis", worldAxis.getAxis().getName())),
-                    "support.beam", SUPPORT_BEAM_PRIORITY, floorY));
-        }
-    }
-
-    private static void addSupportColumns(
-            List<BlockIntent> out, CellSet columns, int baseY, int topExclusive, int floorY,
-            MaterialPalette palette) {
-        for (CellSet.Cell cell : columns) {
-            for (int y = baseY; y < topExclusive; y++) {
-                out.add(intent(cell.x(), y, cell.z(), palette.cornerPost(), "support.post",
-                        SUPPORT_POST_PRIORITY, floorY));
-            }
-        }
     }
 
     private static String describeFirst(CellSet cells) {
@@ -728,10 +700,16 @@ public final class HouseBlockPlanner {
         }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
-                BlockSpec state = fill.cornerPost() ? palette.cornerPost() : palette.wall();
+                BlockSpec state = palette.wall();
+                boolean topRoof = owner.equals("roof") || owner.startsWith("roof.upper");
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
-                        state, owner, ROOF_PRIORITY, floorY);
-                cells.put(gable.pos(), gable);
+                        state, owner,
+                        topRoof ? ROOF_PRIORITY + 1 : WALL_PRIORITY - 1, floorY);
+                if (topRoof) {
+                    cells.put(gable.pos(), gable);
+                } else {
+                    cells.putIfAbsent(gable.pos(), gable);
+                }
             }
         }
         for (CellSet.Cell cell : plan.tripwires()) {

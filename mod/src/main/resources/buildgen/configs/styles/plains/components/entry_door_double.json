@@ -1,7 +1,29 @@
 {
   "id": "entry_door_double",
-  "wallLine": 2,
+  "wallLine": 3,
   "tokens": {
+    "$": "FENCE",
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "LANTERN",
+      "properties": {
+        "hanging": "true"
+      }
+    },
+    "W": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
+    "A": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
     "d": {
       "kind": "DOOR",
       "slot": "DOOR",
@@ -26,47 +48,70 @@
       "half": "UPPER",
       "hinge": "LEFT"
     },
+    "~": "AIR",
     ".": "NONE"
   },
-  "glyphSlots": {},
+  "glyphSlots": {
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB"
+  },
   "widths": [
     {
       "width": 4,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "....",
             "....",
-            "...."
+            ".AA."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 1,
           "grid": [
-            "....",
-            ".dD.",
-            "...."
+            "$~~$",
+            "$~~$",
+            ".dD."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 2,
           "grid": [
-            "....",
-            ".uU.",
+            "$~~$",
+            ".~~.",
+            ".uU."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 3,
+          "grid": [
+            "$~~$",
+            ".~~L",
             "...."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
-          "offset": 3,
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 4,
           "grid": [
-            "....",
-            "....",
-            "...."
+            "■▷◁■",
+            "■▷◁■",
+            "....."
           ]
         }
       ]

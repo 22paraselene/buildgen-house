@@ -101,7 +101,8 @@ public final class WindowComponent extends ProfiledHouseComponent {
         }
         ComponentProfile profile = gableProfile(context, componentWidth);
         return ComponentPlacement.atWall(
-                null, first.x(), first.z(), inward, tangent, tangent, componentWidth,
+                null, first.x(), first.z(), inward, tangent,
+                inward.getOpposite(), componentWidth,
                 List.of(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
                         window.fromY(), window.fromY() + window.height())),
                 false, GABLE_PROFILE, "", profile);

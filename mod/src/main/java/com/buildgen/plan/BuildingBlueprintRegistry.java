@@ -22,13 +22,12 @@ import java.util.Set;
  * study on every size, the second bedroom only on medium.</p>
  */
 public final class BuildingBlueprintRegistry {
-    public static final String HOUSE_ID = "house";
-    private static final List<BuildingConfig> CONFIGS = List.of(
-            ConfigLoader.loadBundledBuilding(HOUSE_ID),
-            ConfigLoader.loadBundledBuilding("house_chimney"));
+    private static final List<BuildingConfig> CONFIGS =
+            ConfigLoader.loadBundledBuildings();
     private static final Map<String, BuildingConfig> CONFIG_BY_ID = configsById();
     private static final Map<String, BuildingBlueprint> BY_ID = blueprintsById();
-    private static final BuildingBlueprint HOUSE = BY_ID.get(HOUSE_ID);
+    private static final BuildingBlueprint DEFAULT = CONFIGS.isEmpty()
+            ? null : BY_ID.get(CONFIGS.get(0).id());
     private static final Map<String, String> CATEGORY_TO_BLUEPRINT = categories();
 
     static {
@@ -46,7 +45,10 @@ public final class BuildingBlueprintRegistry {
     }
 
     public static BuildingBlueprint defaultBlueprint() {
-        return HOUSE;
+        if (DEFAULT == null) {
+            throw new ConfigException("no bundled building config found");
+        }
+        return DEFAULT;
     }
 
     public static BuildingBlueprint byId(String id) {

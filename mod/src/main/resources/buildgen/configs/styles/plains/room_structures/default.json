@@ -1,66 +1,98 @@
 {
   "id": "default",
-  "base": "WALL",
+  "center": true,
+  "base": "WALLA",
   "tokens": {
-    "#": "WALL",
-    "F": "FLOOR",
-    "P": {"kind": "MATERIAL", "slot": "CORNER_POST"},
-    "A": "AIR",
-    "L": {"kind": "SLAB", "slot": "SLAB", "half": "TOP"},
-    "n": {"kind": "STAIR", "slot": "STAIRS", "facing": "NORTH", "half": "TOP"},
-    "s": {"kind": "STAIR", "slot": "STAIRS", "facing": "SOUTH", "half": "TOP"},
-    "e": {"kind": "STAIR", "slot": "STAIRS", "facing": "EAST", "half": "TOP"},
-    "w": {"kind": "STAIR", "slot": "STAIRS", "facing": "WEST", "half": "TOP"},
-    ".": "NONE"
+    "#": "FOUNDATION",
+    "$": "WALLA",
+    "%": "WALLB",
+    "A": {"kind": "MATERIAL", "slot": "STRIPPEDA","properties": {"axis": "x"}},
+    "B": {"kind": "MATERIAL", "slot": "STRIPPEDB","properties": {"axis": "z"}},
+    "●": "CORNER_POST",
+    "━": {"kind": "MATERIAL", "slot": "CORNER_POST","properties": {"axis": "x"}},
+    "┃": {"kind": "MATERIAL", "slot": "CORNER_POST","properties": {"axis": "z"}},
+    ".": "NONE",
+    "~": "AIR"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB"
   },
   "sections": [
     {
       "anchors": ["STOREY_1"],
       "from": "FLOOR",
       "offset": 0,
-      "corner": ["P"],
+      "corner": ["●"],
       "edge": ["#"],
-      "center": ["F"]
+      "center": [
+        "AB",
+        "BA"
+      ]
     },
     {
       "anchors": ["STOREY_1"],
       "from": "FLOOR",
       "offset": 1,
-      "corner": ["P"],
-      "edge": ["#"],
+      "corner": ["●"],
+      "edge": ["%"],
       "center": ["."]
     },
     {
       "anchors": ["STOREY_1"],
       "from": "TOP",
       "offset": 0,
-      "corner": ["P"],
-      "edge": ["P"],
-      "center": ["wne", "wLe", "wse"]
+      "corner": [
+        "●━",
+        "┃▽"
+      ],
+      "edge": [
+        "━",
+        "▽"
+      ],
+      "center": [
+        "□"
+      ]
     },
     {
       "anchors": ["STOREY_2"],
       "from": "FLOOR",
       "offset": 0,
-      "corner": ["#"],
-      "edge": ["#"],
-      "center": ["F"]
+      "corner": [
+        "●━",
+        "┃▽"
+      ],
+      "edge": [
+        "━",
+        "▽"
+      ],
+      "center": [
+        "□"
+      ]
     },
     {
       "anchors": ["STOREY_2"],
       "from": "FLOOR",
       "offset": 1,
-      "corner": ["P"],
-      "edge": ["#"],
+      "corner": ["●"],
+      "edge": ["$"],
       "center": ["."]
     },
     {
       "anchors": ["STOREY_2"],
       "from": "TOP",
       "offset": 0,
-      "corner": ["."],
-      "edge": ["P"],
-      "center": ["wne", "wLe", "wse"]
+      "corner": [
+        "●━",
+        "┃▽"
+      ],
+      "edge": [
+        "━",
+        "▽"
+      ],
+      "center": [
+        "□"
+      ]
     }
   ]
 }

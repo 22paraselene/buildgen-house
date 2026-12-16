@@ -113,6 +113,57 @@ class LowerPlatformPlannerTest {
     }
 
     @Test
+    void oneCellSlitDoesNotConnectTerraceSpace() {
+        LowerPlatformPlanner.PlatformPlan plan = plan(837248133911956169L);
+        assertFalse(plan.deck().isEmpty(), "seed needs a deck");
+        assertFalse(plan.doors().isEmpty(), "seed needs a terrace door");
+        for (CellSet.Cell cell : plan.deck()) {
+            int x = cell.x();
+            int z = cell.z();
+            boolean blockedX = !plan.outdoor().contains(x - 1, z)
+                    && !plan.outdoor().contains(x + 1, z);
+            boolean blockedZ = !plan.outdoor().contains(x, z - 1)
+                    && !plan.outdoor().contains(x, z + 1);
+            assertFalse(blockedX || blockedZ,
+                    "deck must not include a one-cell gap at " + cell);
+        }
+    }
+
+    @Test
+    void innerCornerGetsRailing() {
+        CellSet deck = CellSet.of();
+        deck = deck.union(CellSet.of(new RectInt(10, 17, -5, -2)));
+        deck = deck.union(CellSet.of(new RectInt(17, 18, -3, -2)));
+        deck = deck.union(CellSet.of(new RectInt(18, 21, -3, 0)));
+        CellSet walls = CellSet.of(new RectInt(10, 17, -2, -1));
+        BuildingShell shell = new BuildingShell(
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(), walls,
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                CellSet.of(), Map.of(), BuildingShell.NO_ENTRY_WALL);
+        CellSet railing = LowerPlatformPlanner.railingCells(deck, CellSet.of(), shell);
+        assertTrue(railing.contains(16, -3),
+                "inner corner next to the wall must close the railing run");
+        assertFalse(railing.contains(15, -4),
+                "interior deck cell must not become a railing");
+    }
+
+    @Test
+    void diagonalMissingCornerGetsRailingWithoutWall() {
+        CellSet deck = CellSet.of();
+        deck = deck.union(CellSet.of(new RectInt(0, 5, 0, 3)));
+        deck = deck.union(CellSet.of(new RectInt(0, 3, 0, 5)));
+        BuildingShell shell = new BuildingShell(
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                CellSet.of(), Map.of(), BuildingShell.NO_ENTRY_WALL);
+        CellSet railing = LowerPlatformPlanner.railingCells(deck, CellSet.of(), shell);
+        assertTrue(railing.contains(2, 2),
+                "the cell diagonal to a missing corner must join the railing runs");
+        assertFalse(railing.contains(1, 1),
+                "an interior cell with all eight neighbours on deck stays open");
+    }
+
+    @Test
     void eaveRingRunsOutsideTheDeckAndFacesInward() {
         for (long seed : SEEDS) {
             LowerPlatformPlanner.PlatformPlan plan = plan(seed);

@@ -19,8 +19,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CrossCollisionBlock;
-import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
@@ -66,8 +64,7 @@ public final class HousePlacer {
                 placedPositions.add(block.pos());
                 placed++;
             }
-            refreshRoofStairShapes(level, resolved, placedPositions);
-            refreshRoofPaneShapes(level, resolved, placedPositions);
+            refreshPlacedShapes(level, resolved, placedPositions);
         } catch (RuntimeException e) {
             int rolledBack = 0;
             int rollbackFailures = 0;
@@ -101,70 +98,42 @@ public final class HousePlacer {
     }
 
     /**
-     * Stairs derive {@code shape} from their neighbours. A roof can place an
-     * inner corner before the blocks that make it an inner corner, so a second
-     * deterministic pass recomputes shape in place after every cell exists.
-     * Only shape is copied; block id, facing and half are untouched.
+     * Every placed block gets a deterministic neighbor shape pass after all
+     * intents exist. Stairs, walls, fences, panes/bars, lanterns, tripwire
+     * and similar blocks derive connection/support properties from neighbors;
+     * only changed states are written back.
      */
-    private static void refreshRoofStairShapes(
+    private static void refreshPlacedShapes(
             ServerLevel level, List<Resolved> resolved, Set<BlockPos> placed) {
-        List<BlockPos> roofStairs = new ArrayList<>();
+        List<BlockPos> positions = new ArrayList<>();
         for (Resolved block : resolved) {
-            if (!placed.contains(block.pos())) {
-                continue;
-            }
-            if (block.owner().startsWith("roof")
-                    && level.getBlockState(block.pos()).getBlock() instanceof StairBlock) {
-                roofStairs.add(block.pos());
+            if (placed.contains(block.pos())) {
+                positions.add(block.pos());
             }
         }
-        roofStairs.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
+        positions.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
                 .thenComparingInt(pos -> pos.getX())
                 .thenComparingInt(pos -> pos.getZ()));
-        for (BlockPos pos : roofStairs) {
-            BlockState current = level.getBlockState(pos);
-            BlockState refreshed = current;
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos neighbour = pos.relative(direction);
-                refreshed = refreshed.updateShape(direction,
-                        level.getBlockState(neighbour), level, pos, neighbour);
+        for (int pass = 0; pass < 2; pass++) {
+            boolean changed = false;
+            for (BlockPos pos : positions) {
+                BlockState current = level.getBlockState(pos);
+                if (current.isAir()) {
+                    continue;
+                }
+                BlockState refreshed = current;
+                for (Direction direction : Direction.values()) {
+                    BlockPos neighbour = pos.relative(direction);
+                    refreshed = refreshed.updateShape(direction,
+                            level.getBlockState(neighbour), level, pos, neighbour);
+                }
+                if (!refreshed.equals(current)) {
+                    level.setBlock(pos, refreshed, 3);
+                    changed = true;
+                }
             }
-            if (!refreshed.equals(current)) {
-                level.setBlock(pos, refreshed, 3);
-            }
-        }
-    }
-
-    /**
-     * Glass panes derive their connections from neighbours. The plan pins the
-     * two wall-side connections, but a pane can still be written before its
-     * frame. Recompute in a deterministic order and copy only the connections.
-     */
-    private static void refreshRoofPaneShapes(
-            ServerLevel level, List<Resolved> resolved, Set<BlockPos> placed) {
-        List<BlockPos> roofPanes = new ArrayList<>();
-        for (Resolved block : resolved) {
-            if (!placed.contains(block.pos())) {
-                continue;
-            }
-            if (block.owner().startsWith("roof")
-                    && level.getBlockState(block.pos()).getBlock() instanceof CrossCollisionBlock) {
-                roofPanes.add(block.pos());
-            }
-        }
-        roofPanes.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY())
-                .thenComparingInt(pos -> pos.getX())
-                .thenComparingInt(pos -> pos.getZ()));
-        for (BlockPos pos : roofPanes) {
-            BlockState current = level.getBlockState(pos);
-            BlockState refreshed = current;
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos neighbour = pos.relative(direction);
-                refreshed = refreshed.updateShape(direction,
-                        level.getBlockState(neighbour), level, pos, neighbour);
-            }
-            if (!refreshed.equals(current)) {
-                level.setBlock(pos, refreshed, 3);
+            if (!changed) {
+                break;
             }
         }
     }

@@ -2,7 +2,7 @@ package com.buildgen.style;
 
 import com.buildgen.plan.BlockSpec;
 import java.util.Collections;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -20,8 +20,8 @@ public final class MaterialPalette {
             Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources) {
         Objects.requireNonNull(bySlot, "bySlot");
         Objects.requireNonNull(sources, "sources");
-        Map<MaterialSlot, BlockSpec> blocks = new EnumMap<>(MaterialSlot.class);
-        Map<MaterialSlot, String> provenance = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>();
+        Map<MaterialSlot, String> provenance = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
             BlockSpec block = bySlot.get(slot);
             if (block == null) {
@@ -30,13 +30,26 @@ public final class MaterialPalette {
             blocks.put(slot, block);
             provenance.put(slot, sources.getOrDefault(slot, "unknown"));
         }
+        for (Map.Entry<MaterialSlot, BlockSpec> entry : bySlot.entrySet()) {
+            MaterialSlot slot = entry.getKey();
+            if (slot.isStandard()) {
+                continue;
+            }
+            blocks.put(slot, Objects.requireNonNull(entry.getValue(),
+                    "no material resolved for slot " + slot));
+            provenance.put(slot, sources.getOrDefault(slot, "unknown"));
+        }
         this.bySlot = Collections.unmodifiableMap(blocks);
         this.sources = Collections.unmodifiableMap(provenance);
     }
 
     public BlockSpec require(MaterialSlot slot) {
         Objects.requireNonNull(slot, "slot");
-        return bySlot.get(slot);
+        BlockSpec block = bySlot.get(slot);
+        if (block == null) {
+            throw new IllegalArgumentException("no material resolved for slot " + slot);
+        }
+        return block;
     }
 
     /** How this slot was chosen; useful in diagnostics and snapshot records. */

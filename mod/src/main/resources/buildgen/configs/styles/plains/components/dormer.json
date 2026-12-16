@@ -1,7 +1,7 @@
 {
   "id": "dormer",
   "tokens": {
-    "W": "WALL",
+    "W": "WALLA",
     "G": "GLASS_PANE",
     "~": "AIR",
     ".": "NONE"

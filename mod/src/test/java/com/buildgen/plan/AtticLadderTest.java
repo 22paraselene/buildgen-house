@@ -248,7 +248,9 @@ class AtticLadderTest {
             CellSet.Builder doors = CellSet.builder();
             for (BlockIntent intent : byPosition.values()) {
                 int planY = intent.pos().y() + intentFloorY;
-                if (intent.owner().startsWith("door.") && planY >= floorY) {
+                if (intent.owner().startsWith("door.")
+                        && intent.state().property("hinge").isPresent()
+                        && planY >= floorY) {
                     int x = intent.pos().right();
                     int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
                     doors.add(new RectInt(x, x + 1, z, z + 1));

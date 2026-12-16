@@ -1,7 +1,7 @@
 package com.buildgen.style;
 
 import java.util.Collections;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -14,7 +14,7 @@ public final class MaterialRules {
     private final Map<MaterialSlot, SlotRule> bySlot;
 
     private MaterialRules(Map<MaterialSlot, SlotRule> bySlot) {
-        this.bySlot = Collections.unmodifiableMap(new EnumMap<>(bySlot));
+        this.bySlot = Collections.unmodifiableMap(new LinkedHashMap<>(bySlot));
     }
 
     public static MaterialRules of(Map<MaterialSlot, SlotRule> rules) {
@@ -27,7 +27,7 @@ public final class MaterialRules {
 
     /** Rules in slot declaration order; a style can add slots over time. */
     public Map<MaterialSlot, SlotRule> rules() {
-        Map<MaterialSlot, SlotRule> ordered = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, SlotRule> ordered = new LinkedHashMap<>();
         ordered.putAll(bySlot);
         return Collections.unmodifiableMap(ordered);
     }

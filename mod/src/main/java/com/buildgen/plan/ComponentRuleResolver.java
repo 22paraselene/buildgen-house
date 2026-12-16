@@ -27,7 +27,8 @@ public final class ComponentRuleResolver {
             List<Integer> widthPriority,
             int storeyLimit,
             boolean fallbackOne,
-            int secondChance) {
+            int secondChance,
+            boolean allowOutsideProjection) {
     }
 
     public static ResolvedRule resolve(
@@ -80,14 +81,18 @@ public final class ComponentRuleResolver {
         boolean fallback = top.fallbackOne() != null && top.fallbackOne();
         int second = top.secondChance() != null ? top.secondChance() : 0;
         if (!enabled) {
-            return new ResolvedRule(false, 0, CountSpec.of(0), widths, limit, false, 0);
+            return new ResolvedRule(false, 0, CountSpec.of(0), widths, limit, false, 0,
+                    false);
         }
-        return new ResolvedRule(true, chance, count, widths, limit, fallback, second);
+        boolean outside = top.allowOutsideProjection() != null
+                && top.allowOutsideProjection();
+        return new ResolvedRule(true, chance, count, widths, limit, fallback, second,
+                outside);
     }
 
     private static ResolvedRule disabled(String componentId) {
         return new ResolvedRule(false, 0, CountSpec.of(0), defaultWidths(componentId),
-                0, false, 0);
+                0, false, 0, false);
     }
 
     private static List<Integer> defaultWidths(String componentId) {

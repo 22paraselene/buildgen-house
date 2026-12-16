@@ -18,6 +18,11 @@ import net.minecraft.core.Direction;
  * or material allowlist and receives a strictly higher priority.
  */
 final class ComponentProfileRenderer {
+    @FunctionalInterface
+    interface Gate {
+        boolean allow(int[] cell, int y, char token);
+    }
+
     private ComponentProfileRenderer() {
     }
 
@@ -28,6 +33,17 @@ final class ComponentProfileRenderer {
             String owner,
             ComponentWorld world,
             List<BlockIntent> out) {
+        render(context, profile, placement, owner, world, out, null);
+    }
+
+    static void render(
+            ComponentContext context,
+            ComponentProfile profile,
+            ComponentPlacement placement,
+            String owner,
+            ComponentWorld world,
+            List<BlockIntent> out,
+            Gate gate) {
         ComponentProfile.WidthProfile variant = widthVariant(profile, placement.width());
         if (variant == null) {
             return;
@@ -38,12 +54,12 @@ final class ComponentProfileRenderer {
                     : storeyRows(variant, span).entrySet()) {
                 for (ComponentProfile.SectionSpec section : row.getValue()) {
                     renderRow(context, profile, placement, owner, world, out, claimed,
-                            section, row.getKey(), false);
+                            section, row.getKey(), false, gate);
                 }
             }
         }
-        renderRoof(context, profile, placement, variant, owner, world, claimed, out);
-        renderRoofPlus(context, profile, placement, variant, owner, world, claimed, out);
+        renderRoof(context, profile, placement, variant, owner, world, claimed, out, gate);
+        renderRoofPlus(context, profile, placement, variant, owner, world, claimed, out, gate);
     }
 
     /** Absolute plan-Y rows; missing rows copy only inside this actual storey. */
@@ -85,7 +101,8 @@ final class ComponentProfileRenderer {
             String owner,
             ComponentWorld world,
             Set<LocalPos> claimed,
-            List<BlockIntent> out) {
+            List<BlockIntent> out,
+            Gate gate) {
         TreeMap<Integer, List<ComponentProfile.SectionSpec>> explicit = new TreeMap<>();
         int maxSurface = Integer.MIN_VALUE;
         for (ComponentProfile.SectionSpec section : variant.sections()) {
@@ -93,7 +110,8 @@ final class ComponentProfileRenderer {
                 continue;
             }
             explicit.computeIfAbsent(section.offset(), ignored -> new ArrayList<>()).add(section);
-            maxSurface = Math.max(maxSurface, footprintMax(section, placement, context));
+            maxSurface = Math.max(maxSurface,
+                    footprintMax(profile, section, placement, context));
         }
         if (explicit.isEmpty() || maxSurface == Integer.MIN_VALUE) {
             return;
@@ -112,7 +130,7 @@ final class ComponentProfileRenderer {
             }
             for (ComponentProfile.SectionSpec section : at) {
                 renderRow(context, profile, placement, owner, world, out, claimed,
-                        section, context.roofY() + offset, true);
+                        section, context.roofY() + offset, true, gate);
             }
         }
     }
@@ -125,13 +143,14 @@ final class ComponentProfileRenderer {
             String owner,
             ComponentWorld world,
             Set<LocalPos> claimed,
-            List<BlockIntent> out) {
+            List<BlockIntent> out,
+            Gate gate) {
         for (ComponentProfile.SectionSpec section : variant.sections()) {
             if (!section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS)) {
                 continue;
             }
             Integer shared = section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
-                    ? footprintMax(section, placement, context) : null;
+                    ? footprintMax(profile, section, placement, context) : null;
             if (shared != null && shared == Integer.MIN_VALUE) {
                 continue;
             }
@@ -139,7 +158,7 @@ final class ComponentProfileRenderer {
             for (int depth = 0; depth < grid.size(); depth++) {
                 String row = grid.get(depth);
                 for (int column = 0; column < row.length(); column++) {
-                    int[] cell = placement.cell(depth, column - (row.length() - 1) / 2);
+                    int[] cell = cell(profile, placement, depth, column, row.length());
                     OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
                     if (localSurface.isEmpty()) {
                         continue;
@@ -148,7 +167,7 @@ final class ComponentProfileRenderer {
                             ? OptionalInt.of(shared) : localSurface;
                     int y = surface.getAsInt() + section.offset();
                     renderCell(context, profile, placement, owner, world, out, claimed,
-                            row.charAt(column), cell, y, true);
+                            row.charAt(column), cell, y, true, gate);
                 }
             }
         }
@@ -164,14 +183,15 @@ final class ComponentProfileRenderer {
             Set<LocalPos> claimed,
             ComponentProfile.SectionSpec section,
             int y,
-            boolean roof) {
+            boolean roof,
+            Gate gate) {
         Integer shared = roof && section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
-                ? footprintMax(section, placement, context) : null;
+                ? footprintMax(profile, section, placement, context) : null;
         List<String> grid = section.grid();
         for (int depth = 0; depth < grid.size(); depth++) {
             String row = grid.get(depth);
             for (int column = 0; column < row.length(); column++) {
-                int[] cell = placement.cell(depth, column - (row.length() - 1) / 2);
+                int[] cell = cell(profile, placement, depth, column, row.length());
                 if (roof) {
                     OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
                     // ROOF is the interior below the surface; PLUS handles the surface itself.
@@ -184,7 +204,7 @@ final class ComponentProfileRenderer {
                     }
                 }
                 renderCell(context, profile, placement, owner, world, out, claimed,
-                        row.charAt(column), cell, y, roof);
+                        row.charAt(column), cell, y, roof, gate);
             }
         }
     }
@@ -200,7 +220,11 @@ final class ComponentProfileRenderer {
             char token,
             int[] cell,
             int y,
-            boolean roof) {
+            boolean roof,
+            Gate gate) {
+        if (gate != null && !gate.allow(cell, y, token)) {
+            return;
+        }
         LocalPos pos = local(cell[0], y, cell[1], context);
         if (claimed.contains(pos)) {
             return;
@@ -434,6 +458,7 @@ final class ComponentProfileRenderer {
     }
 
     private static int footprintMax(
+            ComponentProfile profile,
             ComponentProfile.SectionSpec section,
             ComponentPlacement placement,
             ComponentContext context) {
@@ -442,7 +467,7 @@ final class ComponentProfileRenderer {
         for (int depth = 0; depth < grid.size(); depth++) {
             String row = grid.get(depth);
             for (int column = 0; column < row.length(); column++) {
-                int[] cell = placement.cell(depth, column - (row.length() - 1) / 2);
+                int[] cell = cell(profile, placement, depth, column, row.length());
                 OptionalInt surface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
                 if (surface.isPresent()) {
                     max = Math.max(max, surface.getAsInt());
@@ -460,6 +485,24 @@ final class ComponentProfileRenderer {
             }
         }
         return null;
+    }
+
+    private static int[] cell(
+            ComponentProfile profile,
+            ComponentPlacement placement,
+            int depth,
+            int column,
+            int rowLength) {
+        if (profile.originRow() != null) {
+            int depthOffset = depth - profile.originRow();
+            int columnOffset = column - profile.originColumn();
+            return new int[] {
+                placement.x() + placement.inward().getStepX() * depthOffset
+                        + placement.tangent().getStepX() * columnOffset,
+                placement.z() + placement.inward().getStepZ() * depthOffset
+                        + placement.tangent().getStepZ() * columnOffset};
+        }
+        return placement.cell(depth, column - (rowLength - 1) / 2);
     }
 
     private static LocalPos local(int x, int y, int z, ComponentContext context) {

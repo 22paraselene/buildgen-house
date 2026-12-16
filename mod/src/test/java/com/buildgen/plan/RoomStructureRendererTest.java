@@ -23,19 +23,27 @@ import org.junit.jupiter.api.Test;
 /** 9-slice room structure scaling, mirroring and 1F/2F fallback. */
 class RoomStructureRendererTest {
     private static StylePack styleWith(RoomStructureProfile profile) {
+        return styleWith(Map.of(profile.id(), profile));
+    }
+
+    private static StylePack styleWith(Map<String, RoomStructureProfile> extra) {
         StylePack plains = ConfigLoader.loadBundledStylePack("plains");
         Map<String, RoomStructureProfile> structures = new HashMap<>(plains.roomStructures());
-        structures.put("nine_test", profile);
+        structures.putAll(extra);
         return new LoadedStylePack(plains.id(), plains.prototype(), Set.of(),
                 plains.material(), plains.components(), structures, plains.specialRooms());
     }
 
     private static RoomPlan room(String id, RectInt clear) {
+        return room(id, clear, "nine_test");
+    }
+
+    private static RoomPlan room(String id, RectInt clear, String structureId) {
         CellSet cells = CellSet.of(clear);
         return new RoomPlan(id, new RoomSpec(RoomType.LIVING, 1, 1), true, cells,
                 CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(cells), Set.of(),
                 RoomCeilingPlan.of(cells), id, 0,
-                new RoomStructureRef("rectangle", "nine_test"));
+                new RoomStructureRef("rectangle", structureId));
     }
 
     private static BlockIntent at(List<BlockIntent> intents, int x, int y, int z) {
@@ -54,7 +62,7 @@ class RoomStructureRendererTest {
                 {"id":"nine_test","base":"WALL","tokens":{
                   "P":"CORNER_POST","W":"WALL","G":"GLASS_PANE"},
                  "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
-                   "corner":["PW","WW"],"edge":["W"],
+                   "corner":["P"],"edge":["W"],
                    "center":["WWW","WGW","WWW"]}]}""";
         RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
         StylePack style = styleWith(profile);
@@ -91,6 +99,136 @@ class RoomStructureRendererTest {
                 BuildingConfig.SlabMode.CEILING, false);
         assertEquals(MaterialSlot.GLASS_PANE,
                 paletteSlot(palette, at(upperOut, 1, 5, 1).state().id()));
+    }
+    @Test
+    void ceilingKeepsHigherPriorityThanUpperFloorEvenInFloorMode() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "A":"FOUNDATION","B":"FLOOR","W":"WALL"},
+                 "sections":[
+                   {"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                    "corner":["W"],"edge":["W"],"center":["A"]},
+                   {"anchors":["STOREY_2"],"from":"FLOOR","offset":0,
+                    "corner":["W"],"edge":["W"],"center":["B"]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        List<BlockIntent> ceiling = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("ground", new RectInt(1, 4, 1, 4))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.FLOOR, true);
+        List<BlockIntent> upperFloor = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("upper", new RectInt(1, 4, 1, 4))),
+                2, 69, 74, 64, BuildingConfig.SlabMode.FLOOR, false);
+        BlockIntent ceilingIntent = at(ceiling, 2, 5, 2);
+        BlockIntent floorIntent = at(upperFloor, 2, 5, 2);
+        assertTrue(ceilingIntent != null && floorIntent != null);
+        assertTrue(ceilingIntent.priority() > floorIntent.priority(),
+                "1F ceiling must beat 2F floor: "
+                        + ceilingIntent.priority() + " vs " + floorIntent.priority());
+    }
+
+    @Test
+    void edgeStairTrimMirrorsHorizontallyOnEastWestWithoutFlippingFrontBack() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{"W":"WALL"},
+                 "glyphSlots":{"STAIR":"STAIRS"},
+                 "sections":[{"anchors":["STOREY_2"],"from":"FLOOR","offset":0,
+                   "corner":["W"],"edge":["W","▽"],"center":["."]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("edge", new RectInt(1, 8, 1, 8))),
+                2, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        // The triangle tip points down-slope; Minecraft facing is the high face.
+        assertEquals("south", facing(out, 4, 0, 0), "north edge");
+        assertEquals("north", facing(out, 4, 0, 8), "south edge");
+        assertEquals("west", facing(out, 0, 0, 4), "west edge");
+        assertEquals("east", facing(out, 8, 0, 4), "east edge");
+    }
+
+    private static String facing(List<BlockIntent> intents, int x, int y, int z) {
+        BlockIntent intent = at(intents, x, y, z);
+        assertTrue(intent != null, "missing cell " + x + "," + z);
+        return intent.state().property("facing").orElse("");
+    }
+
+    @Test
+    void centerWorldOptionTilesOnlyTheFirstFloorAcrossRoomsByAbsolutePosition() {
+        String json = """
+                {"id":"nine_test","center":true,"base":"WALL","tokens":{
+                  "A":"FOUNDATION","B":"FLOOR","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["W"],"edge":["W"],"center":["AB","BA"]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        assertTrue(profile.centerWorldTiled());
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("first", new RectInt(1, 4, 1, 4)),
+                        room("second", new RectInt(4, 7, 1, 4))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int x = 1; x <= 6; x++) {
+            for (int z = 1; z <= 3; z++) {
+                BlockIntent intent = at(out, x, 0, z);
+                assertTrue(intent != null, "missing floor cell " + x + "," + z);
+                MaterialSlot expected = ((x + z) % 2 == 0)
+                        ? MaterialSlot.FOUNDATION : MaterialSlot.FLOOR;
+                assertEquals(expected, paletteSlot(palette, intent.state().id()),
+                        "floor cell " + x + "," + z);
+            }
+        }
+    }
+
+    @Test
+    void thinCubeUsesTheFullCornerTileInsteadOfForcingACenterRow() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "A":"CORNER_POST","B":"GLASS_PANE","C":"FLOOR","D":"FOUNDATION","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["AB","CD"],"edge":["W"],"center":["."]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        // Straight stair room clear 9x2 -> cube 11x4; full 2x2 corner tile
+        // must keep its second row/column instead of cropping to 1x1.
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("stair", new RectInt(1, 10, 1, 3))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        MaterialSlot[] expected = {
+            MaterialSlot.CORNER_POST, MaterialSlot.GLASS_PANE,
+            MaterialSlot.FLOOR, MaterialSlot.FOUNDATION
+        };
+        int[] xs = {0, 1, 0, 1};
+        int[] zs = {0, 0, 1, 1};
+        for (int i = 0; i < xs.length; i++) {
+            BlockIntent intent = at(out, xs[i], 0, zs[i]);
+            assertTrue(intent != null, "missing corner cell " + xs[i] + "," + zs[i]);
+            assertEquals(expected[i],
+                    paletteSlot(palette, intent.state().id()),
+                    "corner cell " + xs[i] + "," + zs[i]);
+        }
+        BlockIntent southOuter = at(out, 0, 0, 3);
+        assertTrue(southOuter != null);
+        assertEquals(MaterialSlot.CORNER_POST,
+                paletteSlot(palette, southOuter.state().id()));
     }
 
     @Test
@@ -157,6 +295,99 @@ class RoomStructureRendererTest {
                         "center " + x + "," + z);
             }
         }
+    }
+
+    @Test
+    void rectangularEdgeAndCenterTilesLoadAndScaleWithoutBeingSquare() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "A":"CORNER_POST","B":"GLASS_PANE","C":"SLAB","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["C"],"edge":["...","ABA"],"center":["AB","BA"]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        assertEquals(2, profile.slices().get(0).edge().height());
+        assertEquals(3, profile.slices().get(0).edge().width());
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+
+        // clear 5x5 -> cube 7x7; rectangular edge 2x3 must load and the top edge
+        // uses its 2-row middle crop ABA stretched over the 5-column middle.
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("rect", new RectInt(1, 6, 1, 6))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        String expected = "ABABA";
+        for (int i = 0; i < expected.length(); i++) {
+            BlockIntent intent = at(out, 1 + i, 0, 0);
+            assertTrue(intent != null, "missing rectangular edge cell " + i);
+            assertEquals(expected.charAt(i) == 'A' ? MaterialSlot.CORNER_POST
+                            : MaterialSlot.GLASS_PANE,
+                    paletteSlot(palette, intent.state().id()), "rect edge " + i);
+        }
+        for (int z = 0; z < 5; z++) {
+            for (int x = 0; x < 5; x++) {
+                BlockIntent intent = at(out, 1 + x, 0, 1 + z);
+                assertTrue(intent != null, "missing rectangular center cell " + x + "," + z);
+                MaterialSlot slot = (x + z) % 2 == 0
+                        ? MaterialSlot.CORNER_POST : MaterialSlot.GLASS_PANE;
+                assertEquals(slot, paletteSlot(palette, intent.state().id()),
+                        "rect center " + x + "," + z);
+            }
+        }
+    }
+
+    @Test
+    void laterPlacedRoomOwnsOverlappingCeilingCells() {
+        RoomStructureProfile low = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"low","base":"WALL","tokens":{"A":"FOUNDATION","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                   "corner":["A"],"edge":["A"],"center":["A"]}]}""");
+        RoomStructureProfile high = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"high","base":"WALL","tokens":{"B":"FLOOR","W":"WALL"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                   "corner":["B"],"edge":["B"],"center":["B"]}]}""");
+        StylePack style = styleWith(Map.of("low", low, "high", high));
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+        // Small earlier room, larger later room; their projection cubes overlap
+        // at the ceiling band cell (2,3) which belongs to neither clear set.
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(room("first", new RectInt(0, 3, 0, 3), "low"),
+                        room("second", new RectInt(3, 7, 3, 7), "high")),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        BlockIntent overlap = at(out, 2, 5, 3);
+        assertTrue(overlap != null, "missing overlapping ceiling cell");
+        assertEquals(MaterialSlot.FLOOR, paletteSlot(palette, overlap.state().id()),
+                "later biting room must replace the earlier ceiling");
+    }
+
+    @Test
+    void ceilingCornerPostStaysBelowRoofPriority() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "P":"CORNER_POST","W":"WALL"},
+                 "sections":[
+                   {"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                    "corner":["P"],"edge":["W"],"center":["W"]},
+                   {"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                    "corner":["P"],"edge":["W"],"center":["W"]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, Orientation.of(Direction.NORTH),
+                List.of(room("corner", new RectInt(1, 2, 1, 2))),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, true);
+        BlockIntent corner = at(out, 0, 5, 0);
+        assertTrue(corner != null);
+        assertEquals("corner.post", corner.owner());
+        assertTrue(corner.priority() < HouseBlockPlanner.ROOF_PRIORITY,
+                "a roof must be able to replace the 9-slice ceiling corner");
     }
 
     private static MaterialSlot paletteSlot(

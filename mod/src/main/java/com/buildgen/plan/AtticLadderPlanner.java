@@ -65,8 +65,12 @@ public final class AtticLadderPlanner {
     static final int SECOND_LADDER_PERCENT = 50;
     /** Minimum distance from the roof piece edge: the two-cell headroom rule. */
     static final int MIN_PIECE_EDGE_DISTANCE = 2;
-    /** A ladder must not stand on or next to a door. */
+    /** A ladder must stay at least two cells from a door column. */
     private static final int MIN_DOOR_DISTANCE = 2;
+    /** Two ladders must stay at least four cells apart. */
+    private static final int MIN_LADDER_DISTANCE = 4;
+    /** Preferred clearance from corner post columns (avoid their 1-cell neighborhood). */
+    private static final int MIN_CORNER_DISTANCE = 2;
 
     private AtticLadderPlanner() {
     }
@@ -115,9 +119,10 @@ public final class AtticLadderPlanner {
         Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(owners, "owners");
         Objects.requireNonNull(doorColumns, "doorColumns");
+        CellSet cornerColumns = cornerColumns(rooms);
         Ladder first = mainPiece(roof).map(piece -> firstLadder(
                         rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
-                        eligibleRoomIds))
+                        eligibleRoomIds, cornerColumns))
                 .orElse(null);
         if (first == null) {
             // The main piece failed: try the remaining pieces in roof order.
@@ -127,7 +132,7 @@ public final class AtticLadderPlanner {
                 }
                 Ladder candidate = firstLadder(
                         rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
-                        eligibleRoomIds);
+                        eligibleRoomIds, cornerColumns);
                 if (candidate != null) {
                     first = candidate;
                     break;
@@ -139,7 +144,7 @@ public final class AtticLadderPlanner {
         }
         Optional<Ladder> second = requestedCount >= 2
                 ? secondLadder(rooms, roof, first, owners, doorColumns, floorY, ceilingY,
-                        seed, eligibleRoomIds, secondChance)
+                        seed, eligibleRoomIds, secondChance, cornerColumns)
                 : Optional.empty();
         return new LadderPlan(Optional.of(first), second);
     }
@@ -163,12 +168,22 @@ public final class AtticLadderPlanner {
             List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
             Map<GridPos, String> owners, CellSet doorColumns,
             int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds) {
+        return firstLadder(rooms, roof, piece, owners, doorColumns, floorY, ceilingY,
+                seed, eligibleRoomIds, cornerColumns(rooms));
+    }
+
+    private static Ladder firstLadder(
+            List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
+            Map<GridPos, String> owners, CellSet doorColumns,
+            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
+            CellSet cornerColumns) {
         List<Ladder> candidates = candidates(
                 rooms, roof, piece, owners, doorColumns, floorY, ceilingY, null,
-                eligibleRoomIds);
+                eligibleRoomIds, null);
         if (candidates.isEmpty()) {
             return null;
         }
+        candidates = preferAwayFromCorners(candidates, cornerColumns);
         long pick = SeedResolver.derive(seed, "attic.ladder.first");
         return candidates.get((int) Math.floorMod(pick, candidates.size()));
     }
@@ -177,7 +192,7 @@ public final class AtticLadderPlanner {
             List<RoomPlan> rooms, RoofPlan roof, Ladder first,
             Map<GridPos, String> owners, CellSet doorColumns,
             int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
-            int secondChance) {
+            int secondChance, CellSet cornerColumns) {
         long roll = Math.floorMod(SeedResolver.derive(seed, "attic.ladder.second"), 100);
         if (secondChance <= 0 || roll >= secondChance) {
             return Optional.empty();
@@ -188,10 +203,11 @@ public final class AtticLadderPlanner {
         }
         List<Ladder> candidates = candidates(
                 rooms, roof, main.orElseThrow(), owners, doorColumns,
-                floorY, ceilingY, first.roomId(), eligibleRoomIds);
+                floorY, ceilingY, first.roomId(), eligibleRoomIds, first);
         if (candidates.isEmpty()) {
             return Optional.empty();
         }
+        candidates = preferAwayFromCorners(candidates, cornerColumns);
         long pick = SeedResolver.derive(seed, "attic.ladder.second.pick");
         return Optional.of(candidates.get((int) Math.floorMod(pick, candidates.size())));
     }
@@ -205,7 +221,7 @@ public final class AtticLadderPlanner {
             List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
             Map<GridPos, String> owners, CellSet doorColumns,
             int floorY, int ceilingY, String excludedRoomId,
-            Set<String> eligibleRoomIds) {
+            Set<String> eligibleRoomIds, Ladder avoid) {
         List<Ladder> out = new ArrayList<>();
         RectInt rect = piece.rect();
         for (RoomPlan room : rooms) {
@@ -231,6 +247,10 @@ public final class AtticLadderPlanner {
                 if (nearDoor(doorColumns, x, z)) {
                     continue;
                 }
+                if (avoid != null && Math.max(Math.abs(x - avoid.x()),
+                        Math.abs(z - avoid.z())) < MIN_LADDER_DISTANCE) {
+                    continue;
+                }
                 Direction wall = supportingWall(owners, x, z, floorY, ceilingY);
                 if (wall != null) {
                     out.add(new Ladder(x, z, wall, room.id()));
@@ -246,6 +266,41 @@ public final class AtticLadderPlanner {
         int north = z - rect.z0();
         int south = rect.z1() - 1 - z;
         return Math.min(Math.min(west, east), Math.min(north, south));
+    }
+
+    private static CellSet cornerColumns(List<RoomPlan> rooms) {
+        CellSet.Builder builder = CellSet.builder();
+        for (RoomPlan room : rooms) {
+            for (CellSet.Cell cell : room.cornerPostCells()) {
+                builder.add(new RectInt(cell.x(), cell.x() + 1,
+                        cell.z(), cell.z() + 1));
+            }
+        }
+        return builder.build();
+    }
+
+    private static List<Ladder> preferAwayFromCorners(
+            List<Ladder> candidates, CellSet cornerColumns) {
+        if (cornerColumns.isEmpty()) {
+            return candidates;
+        }
+        List<Ladder> preferred = new ArrayList<>();
+        for (Ladder ladder : candidates) {
+            if (!nearCorner(cornerColumns, ladder.x(), ladder.z())) {
+                preferred.add(ladder);
+            }
+        }
+        return preferred.isEmpty() ? candidates : preferred;
+    }
+
+    private static boolean nearCorner(CellSet cornerColumns, int x, int z) {
+        for (CellSet.Cell corner : cornerColumns) {
+            if (Math.max(Math.abs(x - corner.x()), Math.abs(z - corner.z()))
+                    < MIN_CORNER_DISTANCE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean nearDoor(CellSet doorColumns, int x, int z) {

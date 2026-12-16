@@ -122,7 +122,8 @@ public final class DormerComponent extends ProfiledHouseComponent {
                         continue;
                     }
                     ComponentPlacement placement = new ComponentPlacement(
-                            null, column.x(), column.z(), inward, tangent, tangent, width,
+                            null, column.x(), column.z(), inward, tangent,
+                            inward.getOpposite(), width,
                             List.of(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
                                     context.floorY(), context.roofY())),
                             false);

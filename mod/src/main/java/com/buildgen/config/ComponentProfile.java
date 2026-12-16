@@ -30,14 +30,26 @@ public record ComponentProfile(
         Map<TokenKind, MaterialSlot> glyphSlots,
         List<WidthProfile> widths,
         Integer wallLine,
-        Map<Character, Integer> replaceModes) {
+        Map<Character, Integer> replaceModes,
+        Integer originRow,
+        Integer originColumn) {
 
     public ComponentProfile(
             String id,
             Map<Character, TokenAction> tokens,
             Map<TokenKind, MaterialSlot> glyphSlots,
             List<WidthProfile> widths) {
-        this(id, tokens, glyphSlots, widths, null, Map.of());
+        this(id, tokens, glyphSlots, widths, null, Map.of(), null, null);
+    }
+
+    public ComponentProfile(
+            String id,
+            Map<Character, TokenAction> tokens,
+            Map<TokenKind, MaterialSlot> glyphSlots,
+            List<WidthProfile> widths,
+            Integer wallLine,
+            Map<Character, Integer> replaceModes) {
+        this(id, tokens, glyphSlots, widths, wallLine, replaceModes, null, null);
     }
 
     public enum Anchor {
@@ -236,6 +248,31 @@ public record ComponentProfile(
                 if (maxRows < wallLine) {
                     throw new ConfigException("component " + id + " wallLine " + wallLine
                             + " exceeds grid depth " + maxRows + " for width " + variant.width());
+                }
+            }
+        }
+        if ((originRow == null) != (originColumn == null)) {
+            throw new ConfigException("component " + id
+                    + " origin needs both row and col");
+        }
+        if (originRow != null) {
+            if (originRow < 0 || originColumn < 0) {
+                throw new ConfigException("component " + id
+                        + " origin row/col must be >= 0");
+            }
+            for (WidthProfile variant : widths) {
+                int maxRows = 0;
+                int maxColumns = 0;
+                for (SectionSpec section : variant.sections()) {
+                    maxRows = Math.max(maxRows, section.grid().size());
+                    for (String row : section.grid()) {
+                        maxColumns = Math.max(maxColumns, row.length());
+                    }
+                }
+                if (originRow >= maxRows || originColumn >= maxColumns) {
+                    throw new ConfigException("component " + id + " origin ["
+                            + originRow + "," + originColumn + "] exceeds grid "
+                            + maxRows + "x" + maxColumns);
                 }
             }
         }

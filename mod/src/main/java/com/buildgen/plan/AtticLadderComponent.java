@@ -1,6 +1,8 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
+import com.buildgen.geom.RectInt;
+import com.buildgen.geom.CellSet;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
@@ -76,7 +78,8 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
         }
         AtticLadderPlanner.LadderPlan plan = AtticLadderPlanner.plan(
                 rooms, context.topRoof(), world.owners(),
-                world.doorColumns(storeyFloor, ceiling), storeyFloor, ceiling, context.seed(),
+                doorColumns(context, world, storeyFloor, ceiling),
+                storeyFloor, ceiling, context.seed(),
                 eligible, wanted, rule.secondChance());
         ComponentProfile.Anchor level = context.twoStorey()
                 ? ComponentProfile.Anchor.STOREY_2 : ComponentProfile.Anchor.STOREY_1;
@@ -102,5 +105,22 @@ public final class AtticLadderComponent extends ProfiledHouseComponent {
             }
         }
         return null;
+    }
+
+    private static CellSet doorColumns(
+            ComponentContext context, ComponentWorld world, int storeyFloor, int ceiling) {
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : world.doorColumns(storeyFloor, ceiling)) {
+            builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+        }
+        for (DoorSite site : context.doorSites()) {
+            for (DoorVariantPlanner.Leaf leaf : site.layout().leaves()) {
+                if (leaf.cell().y() >= storeyFloor && leaf.cell().y() < ceiling) {
+                    builder.add(new RectInt(leaf.cell().x(), leaf.cell().x() + 1,
+                            leaf.cell().z(), leaf.cell().z() + 1));
+                }
+            }
+        }
+        return builder.build();
     }
 }

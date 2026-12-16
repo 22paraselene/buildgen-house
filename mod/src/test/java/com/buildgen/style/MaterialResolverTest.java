@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.plan.BlockSpec;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -16,7 +16,7 @@ class MaterialResolverTest {
     private static final BlockSpec FALLBACK = BlockSpec.of("minecraft:cobblestone");
 
     private static Map<MaterialSlot, SlotRule> pinnedDefaults() {
-        Map<MaterialSlot, SlotRule> rules = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, SlotRule> rules = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
             rules.put(slot, SlotRule.pinned(BlockSpec.of("minecraft:stone")));
         }
@@ -46,7 +46,7 @@ class MaterialResolverTest {
                     "prototype slot " + slot + " must not depend on the seed");
         }
         assertEquals("minecraft:cobblestone", first.foundation().id());
-        assertEquals("minecraft:oak_planks", first.wall().id());
+        assertEquals("minecraft:snow_block", first.wall().id());
         assertEquals("minecraft:spruce_log", first.cornerPost().id());
         assertEquals("minecraft:dark_oak_planks", first.roof().id());
         assertEquals("minecraft:dark_oak_stairs", first.roofStairs().id());

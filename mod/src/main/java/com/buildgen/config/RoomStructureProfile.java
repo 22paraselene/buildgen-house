@@ -14,10 +14,20 @@ public record RoomStructureProfile(
         MaterialSlot base,
         Map<Character, ComponentProfile.TokenAction> tokens,
         Map<ComponentProfile.TokenKind, MaterialSlot> glyphSlots,
-        List<Slice> slices) {
+        List<Slice> slices,
+        boolean centerWorldTiled) {
 
     public RoomStructureProfile(String id) {
-        this(id, MaterialSlot.WALL, Map.of(), Map.of(), List.of());
+        this(id, MaterialSlot.WALL, Map.of(), Map.of(), List.of(), false);
+    }
+
+    public RoomStructureProfile(
+            String id,
+            MaterialSlot base,
+            Map<Character, ComponentProfile.TokenAction> tokens,
+            Map<ComponentProfile.TokenKind, MaterialSlot> glyphSlots,
+            List<Slice> slices) {
+        this(id, base, tokens, glyphSlots, slices, false);
     }
 
     public RoomStructureProfile {
@@ -32,14 +42,6 @@ public record RoomStructureProfile(
             Objects.requireNonNull(slice, "room structure slice");
             if (slice.corner().size() < 1) {
                 throw new ConfigException("room structure corner tile must be at least 1x1");
-            }
-            int edge = slice.edge().size();
-            int center = slice.center().size();
-            if (edge < 1 || edge > 7 || edge % 2 == 0) {
-                throw new ConfigException("room structure edge tile must be an odd square 1,3,5,7");
-            }
-            if (center < 1 || center > 7 || center % 2 == 0) {
-                throw new ConfigException("room structure center tile must be an odd square 1,3,5,7");
             }
         }
     }
@@ -77,24 +79,35 @@ public record RoomStructureProfile(
         }
     }
 
-    /** One square token grid; corner can be any square, edge/center odd. */
+    /** One rectangular token grid; every row must have the same width. */
     public record Tile(List<String> grid) {
         public Tile {
             grid = List.copyOf(grid);
             if (grid.isEmpty()) {
                 throw new ConfigException("room structure tile needs at least one row");
             }
-            int size = grid.size();
+            int width = grid.get(0).length();
+            if (width < 1) {
+                throw new ConfigException("room structure tile needs at least one column");
+            }
             for (String row : grid) {
-                if (row == null || row.length() != size) {
-                    throw new ConfigException(
-                            "room structure tile must be a square of token rows");
+                if (row == null || row.length() != width) {
+                    throw new ConfigException("room structure tile rows must have equal width");
                 }
             }
         }
 
+        /** Number of rows (depth/height axis). */
         public int size() {
             return grid.size();
+        }
+
+        public int height() {
+            return grid.size();
+        }
+
+        public int width() {
+            return grid.get(0).length();
         }
     }
 

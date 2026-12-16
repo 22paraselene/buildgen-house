@@ -146,7 +146,7 @@ public final class LowerPlatformPlanner {
     private static CellSet chooseDeck(
             CellSet outdoor, BuildingShell shell, CellSet stairProjection,
             CellSet stairCells, String stairRoomId) {
-        List<CellSet> components = components(outdoor);
+        List<CellSet> components = terraceComponents(outdoor);
         components.sort(Comparator.comparingInt(LowerPlatformPlanner::count).reversed());
         for (CellSet component : components) {
             RectInt bounds = component.bounds().orElseThrow();
@@ -187,6 +187,28 @@ public final class LowerPlatformPlanner {
             out.add(component);
         }
         return out;
+    }
+
+    /**
+     * Terrace space recognition ignores one-cell-wide gaps: such a cell is
+     * blocked on both sides of one axis and would receive railing on its open
+     * side, so it cannot be a walkable connection between two deck areas.
+     */
+    private static List<CellSet> terraceComponents(CellSet cells) {
+        CellSet walkable = CellSet.of();
+        for (CellSet.Cell cell : cells) {
+            if (!isOneCellGap(cells, cell.x(), cell.z())) {
+                walkable = walkable.union(CellSet.of(new RectInt(
+                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1)));
+            }
+        }
+        return components(walkable);
+    }
+
+    private static boolean isOneCellGap(CellSet cells, int x, int z) {
+        boolean blockedX = !cells.contains(x - 1, z) && !cells.contains(x + 1, z);
+        boolean blockedZ = !cells.contains(x, z - 1) && !cells.contains(x, z + 1);
+        return blockedX || blockedZ;
     }
 
     private static long key(int x, int z) {
@@ -286,21 +308,26 @@ public final class LowerPlatformPlanner {
         return out;
     }
 
-    private static CellSet railingCells(
+    static CellSet railingCells(
             CellSet deck, CellSet w2, BuildingShell shell) {
         CellSet out = CellSet.of();
         for (CellSet.Cell cell : deck) {
             int x = cell.x();
             int z = cell.z();
             boolean openSide = false;
-            for (Direction outDir : Direction.Plane.HORIZONTAL) {
-                int nx = x + outDir.getStepX();
-                int nz = z + outDir.getStepZ();
-                if (!deck.contains(nx, nz)
-                        && !w2.contains(nx, nz)
-                        && !shell.wallCells().contains(nx, nz)) {
-                    openSide = true;
-                    break;
+            for (int dx = -1; dx <= 1 && !openSide; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    int nx = x + dx;
+                    int nz = z + dz;
+                    if (!deck.contains(nx, nz)
+                            && !w2.contains(nx, nz)
+                            && !shell.wallCells().contains(nx, nz)) {
+                        openSide = true;
+                        break;
+                    }
                 }
             }
             if (openSide) {

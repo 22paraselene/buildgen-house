@@ -6,8 +6,8 @@
     ".": "NONE"
   },
   "glyphSlots": {
-    "STAIR": "STAIRS",
-    "SLAB": "SLAB"
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB"
   },
   "widths": [
     {
@@ -17,7 +17,7 @@
           "anchors": ["STOREY_2"],
           "offset": 1,
           "grid": [
-            "◁△△▷",
+            "....",
             "....",
             "...."
           ]

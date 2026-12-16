@@ -21,14 +21,23 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.net.JarURLConnection;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
 
 /**
  * Reads the JSON configuration files and projects them onto the runtime data
@@ -64,7 +73,100 @@ public final class ConfigLoader {
     }
 
     public static BuildingConfig loadBundledBuilding(String name) {
-        return parseBuilding(readResource(ROOT + "building/" + name + ".json"));
+        String path = ROOT + "building/" + name + ".json";
+        if (ConfigLoader.class.getResource(path) != null) {
+            return parseBuilding(readResource(path));
+        }
+        for (BuildingConfig config : loadBundledBuildings()) {
+            if (config.id().equals(name)) {
+                return config;
+            }
+        }
+        return parseBuilding(readResource(path));
+    }
+
+    /** All building config files under {@code /buildgen/configs/building/}. */
+    public static List<BuildingConfig> loadBundledBuildings() {
+        List<BuildingConfig> configs = new ArrayList<>();
+        for (String name : listBundledResourceNames("building")) {
+            configs.add(parseBuilding(readResource(ROOT + "building/" + name)));
+        }
+        if (configs.isEmpty()) {
+            // Last-resort compatibility when a loader hides directory listings.
+            for (String name : List.of("house", "house_chimney")) {
+                String path = ROOT + "building/" + name + ".json";
+                if (ConfigLoader.class.getResource(path) != null) {
+                    configs.add(parseBuilding(readResource(path)));
+                }
+            }
+        }
+        return List.copyOf(configs);
+    }
+
+    private static List<String> listBundledResourceNames(String directory) {
+        String resourcePath = ROOT + directory;
+        URL url = ConfigLoader.class.getResource(resourcePath);
+        String prefix = resourcePath.substring(1) + "/";
+        List<String> names = new ArrayList<>();
+        try {
+            if (url != null && "file".equals(url.getProtocol())) {
+                collectDirectoryNames(Path.of(url.toURI()), names);
+            } else if (url != null && "jar".equals(url.getProtocol())) {
+                JarURLConnection connection = (JarURLConnection) url.openConnection();
+                collectJarNames(connection.getJarFile(), prefix, names);
+            }
+            if (names.isEmpty()) {
+                // Mod loaders may expose resources through a custom URL protocol;
+                // fall back to the mod jar that owns this class.
+                var codeSource = ConfigLoader.class.getProtectionDomain().getCodeSource();
+                URL location = codeSource == null ? null : codeSource.getLocation();
+                if (location != null) {
+                    Path source = Path.of(location.toURI());
+                    if (Files.isRegularFile(source)) {
+                        try (JarFile jar = new JarFile(source.toFile())) {
+                            collectJarNames(jar, prefix, names);
+                        }
+                    } else if (Files.isDirectory(source)) {
+                        Path path = source.resolve(resourcePath.substring(1));
+                        collectDirectoryNames(path, names);
+                    }
+                }
+            }
+        } catch (IOException | URISyntaxException failure) {
+            throw new ConfigException("cannot list bundled config directory " + resourcePath,
+                    failure);
+        }
+        names.sort(Comparator.naturalOrder());
+        return names;
+    }
+
+    private static void collectDirectoryNames(Path directory, List<String> names)
+            throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (Stream<Path> files = Files.list(directory)) {
+            files.filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString())
+                    .filter(name -> name.endsWith(".json"))
+                    .forEach(names::add);
+        }
+    }
+
+    private static void collectJarNames(JarFile jar, String prefix, List<String> names) {
+        var entries = jar.entries();
+        while (entries.hasMoreElements()) {
+            JarEntry entry = entries.nextElement();
+            String name = entry.getName();
+            if (entry.isDirectory() || !name.startsWith(prefix)
+                    || !name.endsWith(".json")) {
+                continue;
+            }
+            String remainder = name.substring(prefix.length());
+            if (!remainder.isEmpty() && !remainder.contains("/")) {
+                names.add(remainder);
+            }
+        }
     }
 
     public static ContentConfig loadBundledContent(String name) {
@@ -125,7 +227,8 @@ public final class ConfigLoader {
 
     public static RoomStructureProfile parseRoomStructureProfile(String json) {
         JsonObject root = object(json, "room structure profile");
-        strictKeys(root, Set.of("id", "base", "tokens", "glyphSlots", "sections"),
+        strictKeys(root, Set.of("id", "base", "tokens", "glyphSlots", "sections",
+                        "center"),
                 "room structure profile");
         String id = requiredString(root, "id", "room structure profile");
         com.buildgen.style.MaterialSlot base = root.has("base")
@@ -190,7 +293,10 @@ public final class ConfigLoader {
                         anchors, offset, from, corner, edge, center));
             }
         }
-        return new RoomStructureProfile(id, base, tokens, glyphSlots, slices);
+        boolean centerWorldTiled = root.has("center")
+                && optionalBoolean(root, "center", false);
+        return new RoomStructureProfile(id, base, tokens, glyphSlots, slices,
+                centerWorldTiled);
     }
 
     /** Parses one special-room template body; {@code id} is the pack profile key. */
@@ -252,7 +358,7 @@ public final class ConfigLoader {
     public static ComponentProfile parseComponentProfile(String json) {
         JsonObject root = object(json, "component profile");
         strictKeys(root, Set.of("id", "tokens", "glyphSlots", "widths",
-                "wallLine", "replaceModes"), "component profile");
+                "wallLine", "replaceModes", "origin"), "component profile");
         String id = requiredString(root, "id", "component profile");
         Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots =
                 new java.util.EnumMap<>(ComponentProfile.TokenKind.class);
@@ -332,6 +438,27 @@ public final class ConfigLoader {
         }
         Integer wallLine = root.has("wallLine")
                 ? intValue(root.get("wallLine"), "component wallLine") : null;
+        Integer originRow = null;
+        Integer originColumn = null;
+        if (root.has("origin")) {
+            JsonElement origin = root.get("origin");
+            if (origin.isJsonArray()) {
+                JsonArray pair = origin.getAsJsonArray();
+                if (pair.size() != 2) {
+                    throw new ConfigException(
+                            "component origin array must contain [row, col]");
+                }
+                originRow = intValue(pair.get(0), "component origin row");
+                originColumn = intValue(pair.get(1), "component origin col");
+            } else if (origin.isJsonObject()) {
+                JsonObject point = origin.getAsJsonObject();
+                strictKeys(point, Set.of("row", "col"), "component origin");
+                originRow = intValue(point.get("row"), "component origin row");
+                originColumn = intValue(point.get("col"), "component origin col");
+            } else {
+                throw new ConfigException("component origin must be [row, col] or {row,col}");
+            }
+        }
         Map<Character, Integer> replaceModes = new LinkedHashMap<>();
         if (root.has("replaceModes")) {
             JsonObject modes = requiredObject(root, "replaceModes",
@@ -346,7 +473,8 @@ public final class ConfigLoader {
                         intValue(entry.getValue(), "replaceModes value for " + key));
             }
         }
-        return new ComponentProfile(id, tokens, glyphSlots, widths, wallLine, replaceModes);
+        return new ComponentProfile(id, tokens, glyphSlots, widths, wallLine, replaceModes,
+                originRow, originColumn);
     }
 
     /**
@@ -539,9 +667,9 @@ public final class ConfigLoader {
 
     private static com.buildgen.style.MaterialSlot materialSlot(String name) {
         try {
-            return com.buildgen.style.MaterialSlot.valueOf(name);
+            return com.buildgen.style.MaterialSlot.of(name);
         } catch (IllegalArgumentException failure) {
-            throw new ConfigException("unknown material slot '" + name + "'");
+            throw new ConfigException("invalid material slot '" + name + "'");
         }
     }
 
@@ -623,14 +751,9 @@ public final class ConfigLoader {
 
     private static Map<MaterialSlot, SlotRule> parseSlots(JsonObject root, String what) {
         JsonObject slotsJson = requiredObject(root, "slots", what);
-        Map<MaterialSlot, SlotRule> slots = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, SlotRule> slots = new LinkedHashMap<>();
         for (String key : slotsJson.keySet()) {
-            MaterialSlot slot;
-            try {
-                slot = MaterialSlot.valueOf(key);
-            } catch (IllegalArgumentException failure) {
-                throw new ConfigException("unknown material slot '" + key + "'");
-            }
+            MaterialSlot slot = materialSlot(key);
             try {
                 slots.put(slot, parseSlotRule(slot, slotsJson.get(key)));
             } catch (ConfigException failure) {
@@ -1167,6 +1290,7 @@ public final class ConfigLoader {
         Integer storeyLimit = null;
         Boolean fallbackOne = null;
         Integer secondChance = null;
+        Boolean allowOutsideProjection = null;
         if (!storeyRule) {
             if (rule.has("widthPriority")) {
                 widthPriority = new ArrayList<>();
@@ -1184,15 +1308,21 @@ public final class ConfigLoader {
             if (rule.has("secondChance")) {
                 secondChance = intValue(rule.get("secondChance"), "secondChance");
             }
+            if (rule.has("allowOutsideProjection")) {
+                allowOutsideProjection = optionalBoolean(
+                        rule, "allowOutsideProjection", false);
+            }
         }
         return new ComponentRule(enabled, chance, count, storeys,
-                widthPriority, storeyLimit, fallbackOne, secondChance);
+                widthPriority, storeyLimit, fallbackOne, secondChance,
+                allowOutsideProjection);
     }
 
     private static Set<String> componentSpecificKeys(String id) {
         return switch (id) {
             case "windows" -> Set.of("widthPriority", "storeyLimit", "fallbackOne");
             case "dormer" -> Set.of("widthPriority");
+            case "support_posts" -> Set.of("widthPriority", "allowOutsideProjection");
             case "attic_ladder" -> Set.of("secondChance");
             default -> Set.of();
         };

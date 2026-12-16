@@ -413,7 +413,8 @@ class AtticLadderComponentTest {
                         intent.pos().y() + intentFloorY,
                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET),
                         intent.owner());
-                if (intent.owner().startsWith("door.")) {
+                if (intent.owner().startsWith("door.")
+                        && intent.state().property("hinge").isPresent()) {
                     int x = intent.pos().right();
                     int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
                     doors.add(new RectInt(x, x + 1, z, z + 1));

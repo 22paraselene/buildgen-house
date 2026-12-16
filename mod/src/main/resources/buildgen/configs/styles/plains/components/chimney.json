@@ -2,11 +2,10 @@
   "id": "chimney",
   "wallLine": 2,
   "tokens": {
-    "#": "CHIMNEY_BRICK",
-    "S": "CHIMNEY_FLOOR",
+    "$": "CHIMNEY_BRICK",
+    "#": "FOUNDATION",
     "H": "HAY",
     "C": "CAMPFIRE",
-    "L": "CHIMNEY_SLAB",
     "~": "AIR",
     ".": "NONE"
   },
@@ -21,17 +20,17 @@
         {
           "anchors": ["STOREY_1"],
           "grid": [
-            "SSS",
-            "SHS",
-            "SSS"
+            "###",
+            "#H#",
+            "###"
           ],
           "offset": 0
         },
         {
           "anchors": ["STOREY_1"],
           "grid": [
-            "###",
-            "#C#",
+            "$$$",
+            "$C$",
             "~~~"
           ],
           "offset": 1
@@ -39,8 +38,8 @@
         {
           "anchors": ["STOREY_1"],
           "grid": [
-            "###",
-            "#~#",
+            "$$$",
+            "$~$",
             "~~~"
           ],
           "offset": 2
@@ -48,8 +47,8 @@
         {
           "anchors": ["STOREY_1"],
           "grid": [
-            "###",
-            "#~#",
+            "$$$",
+            "$~$",
             "▽~▽"
           ],
           "offset": 3
@@ -57,27 +56,27 @@
         {
           "anchors": ["STOREY_1"],
           "grid": [
-            "###",
-            "#~#",
-            "#▽#"
+            "$$$",
+            "$~$",
+            "$▽$"
           ],
           "offset": 4
         },
         {
           "anchors": ["STOREY_2"],
           "grid": [
-            "###",
-            "#~#",
-            "###"
+            "$$$",
+            "$~$",
+            "$$$"
           ],
           "offset": 0
         },
         {
           "anchors": ["STOREY_2"],
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 1
         },
@@ -85,9 +84,9 @@
           "anchors": ["ROOF"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 0
         },
@@ -95,9 +94,9 @@
           "anchors": ["ROOF"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 1
         },
@@ -105,9 +104,9 @@
           "anchors": ["ROOF_PLUS"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 0
         },
@@ -115,9 +114,9 @@
           "anchors": ["ROOF_PLUS"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 1
         },
@@ -125,9 +124,9 @@
           "anchors": ["ROOF_PLUS"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            ".#.",
-            "#~#",
-            ".#."
+            ".$.",
+            "$~$",
+            ".$."
           ],
           "offset": 2
         },
@@ -135,9 +134,9 @@
           "anchors": ["ROOF_PLUS"],
           "height": "FOOTPRINT_MAX",
           "grid": [
-            "LLL",
-            "L.L",
-            "LLL"
+            "■■■",
+            "■.■",
+            "■■■"
           ],
           "offset": 3
         }

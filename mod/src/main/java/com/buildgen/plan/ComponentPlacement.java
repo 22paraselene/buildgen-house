@@ -115,7 +115,7 @@ public record ComponentPlacement(
             boolean confinedToRoom,
             ComponentProfile profile) {
         return atWall(room, wallX, wallZ, inward,
-                inward.getCounterClockWise(), inward, width, storeys,
+                inward.getCounterClockWise(), inward.getOpposite(), width, storeys,
                 confinedToRoom, DEFAULT_PROFILE, "", profile);
     }
 

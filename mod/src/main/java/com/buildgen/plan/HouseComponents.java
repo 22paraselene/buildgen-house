@@ -1,6 +1,8 @@
 package com.buildgen.plan;
 
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,6 +27,7 @@ public final class HouseComponents {
         register(components, new ChimneyComponent());
         register(components, new AtticLadderComponent());
         register(components, new DormerComponent());
+        register(components, new SupportPostComponent());
         return Map.copyOf(components);
     }
 
@@ -46,7 +49,24 @@ public final class HouseComponents {
     public static void applyAll(
             ComponentContext context, List<ComponentSetting> settings, List<BlockIntent> out,
             HouseComponent.Phase phase) {
-        for (ComponentSetting setting : settings) {
+        List<ComponentSetting> ordered = new ArrayList<>(settings);
+        if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
+            // Doors must be present before windows and attic ladders plan their
+            // placements, regardless of the order listed in the building file.
+            ordered.sort(Comparator.comparingInt(setting -> {
+                HouseComponent component = find(setting.id()).orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "unknown house component: " + setting.id()));
+                return switch (component.id()) {
+                    case DoorComponent.ID -> 0;
+                    case WindowComponent.ID -> 1;
+                    case AtticLadderComponent.ID -> 2;
+                    case DormerComponent.ID -> 3;
+                    default -> 1;
+                };
+            }));
+        }
+        for (ComponentSetting setting : ordered) {
             HouseComponent component = find(setting.id()).orElseThrow(
                     () -> new IllegalArgumentException("unknown house component: " + setting.id()));
             if (component.phase() == phase) {

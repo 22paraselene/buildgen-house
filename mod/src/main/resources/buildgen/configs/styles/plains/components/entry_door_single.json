@@ -1,7 +1,29 @@
 {
   "id": "entry_door_single",
-  "wallLine": 2,
+  "wallLine": 3,
   "tokens": {
+    "~": "AIR",
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "LANTERN",
+      "properties": {
+        "hanging": "true"
+      }
+    },
+    "W": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
+    "A": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
     "D": {
       "kind": "DOOR",
       "slot": "DOOR",
@@ -16,44 +38,66 @@
     },
     ".": "NONE"
   },
-  "glyphSlots": {},
+  "glyphSlots": {
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB"
+  },
   "widths": [
     {
       "width": 3,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "...",
             "...",
-            "..."
+            ".A."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 1,
           "grid": [
-            "...",
-            ".D.",
-            "..."
+            ".~.",
+            ".~.",
+            ".D."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 2,
           "grid": [
-            "...",
-            ".U.",
+            ".~.",
+            ".~.",
+            ".U."
+          ]
+        },
+        {
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 3,
+          "grid": [
+            ".~.",
+            ".~L",
             "..."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
-          "offset": 3,
+          "anchors": [
+            "STOREY_1"
+          ],
+          "offset": 4,
           "grid": [
             "...",
-            "...",
+            "■□■",
             "..."
           ]
         }

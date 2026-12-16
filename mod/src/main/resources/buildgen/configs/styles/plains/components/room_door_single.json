@@ -2,6 +2,14 @@
   "id": "room_door_single",
   "wallLine": 2,
   "tokens": {
+    "~": "AIR",
+    "A": {
+      "kind": "MATERIAL",
+      "slot": "STRIPPEDA",
+      "properties": {
+        "axis": "x"
+      }
+    },
     "D": {
       "kind": "DOOR",
       "slot": "DOOR",
@@ -22,34 +30,42 @@
       "width": 3,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 0,
           "grid": [
             "...",
-            "...",
+            ".A.",
             "..."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 1,
           "grid": [
-            "...",
+            ".~.",
             ".D.",
-            "..."
+            ".~."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 2,
           "grid": [
-            "...",
+            ".~.",
             ".U.",
-            "..."
+            ".~."
           ]
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "offset": 3,
           "grid": [
             "...",

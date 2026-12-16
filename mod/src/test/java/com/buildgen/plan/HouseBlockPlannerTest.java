@@ -871,7 +871,7 @@ class HouseBlockPlannerTest {
                 BlockIntent post = findIntent(two.intents(), cell.x(), y, cell.z());
                 assertNotNull(post, "post column breaks at (" + cell.x() + ", "
                         + (y + floorY) + ", " + cell.z() + ")");
-                assertEquals("support.post", post.owner());
+                assertEquals("component.support_posts", post.owner());
             }
             assertTrue(upperSolid.contains(cell.x(), cell.z()),
                     "a post must stand under the 2F projection, got " + cell);
@@ -892,19 +892,13 @@ class HouseBlockPlannerTest {
             assertTrue(adjacent, "a bracket must lean against a post, got " + cell);
             BlockIntent intent = findIntent(two.intents(), cell.x(), bracketRow, cell.z());
             assertNotNull(intent, "bracket missing at " + cell);
-            assertEquals("support.brace", intent.owner());
+            assertEquals("component.support_posts", intent.owner());
             assertEquals(PALETTE.stairs().id(), intent.state().id());
             assertEquals("top", intent.state().property("half").orElse(""));
         }
 
         List<BlockIntent> ring = owner(two.intents(), "support.beam");
-        assertFalse(ring.isEmpty(), "the projection floor keeps one log ring");
-        for (BlockIntent beam : ring) {
-            assertEquals(floorRow, beam.pos().y(),
-                    "the log ring sits on the projection floor row");
-            assertTrue(beam.state().property("axis").isPresent(),
-                    "the ring log is horizontal");
-        }
+        assertTrue(ring.isEmpty(), "support posts own the overhang edge, not a separate ring");
     }
 
     @Test
@@ -1223,15 +1217,24 @@ class HouseBlockPlannerTest {
         assertTrue(checked > 20,
                 "expected the upper rooms to get a real ceiling, got " + checked);
         for (CellSet.Cell hole : shaft) {
-            for (BlockIntent intent : two.intents()) {
-                assertFalse(intent.owner().startsWith("ceiling.")
-                                && intent.pos().right() == hole.x()
-                                && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET
-                                        == hole.z()
-                                && intent.pos().y() + floorY == roofY,
-                        "the stair void at " + hole.x() + "," + hole.z()
-                                + " must stay open through the upper ceiling");
+            boolean insideRoomCube = two.upper().rooms().rooms().stream()
+                    .anyMatch(room -> room.projectionCube().contains(hole.x(), hole.z()));
+            if (!insideRoomCube) {
+                continue;
             }
+            List<BlockIntent> atCell = new ArrayList<>();
+            for (BlockIntent intent : two.intents()) {
+                if (intent.pos().right() == hole.x()
+                        && intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET
+                                == hole.z()
+                        && intent.pos().y() + floorY == roofY) {
+                    atCell.add(intent);
+                }
+            }
+            assertTrue(atCell.stream().anyMatch(
+                            intent -> intent.owner().startsWith("ceiling.")),
+                    "the upper ceiling over stair void " + hole.x() + "," + hole.z()
+                            + " must stay closed");
         }
     }
 
@@ -1428,7 +1431,14 @@ class HouseBlockPlannerTest {
                     Direction.NORTH, new PlainsStyleProfile()));
             List<BlockIntent> intents = assembly.plan().localIntents();
             Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
-            Set<Long> posts = planColumnsOf(intents, "support.post");
+            Set<Long> posts = new HashSet<>();
+            for (BlockIntent intent : intents) {
+                if (intent.owner().equals("component.support_posts")
+                        && intent.state().id().equals(PALETTE.cornerPost().id())) {
+                    posts.add(key(intent.pos().right(),
+                            intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET));
+                }
+            }
             int floorY = assembly.ground().floor().floorY();
             int relUpper = assembly.flight().orElseThrow().upperY() - floorY;
             assertFalse(posts.isEmpty(), "seed " + seed + " builds no support posts");
@@ -1436,7 +1446,7 @@ class HouseBlockPlannerTest {
                 Map<Integer, Set<String>> rows = owners.getOrDefault(column, Map.of());
                 for (int y = 0; y < relUpper - 1; y++) {
                     Set<String> row = rows.getOrDefault(y, Set.of());
-                    assertTrue(row.contains("support.post"),
+                    assertTrue(row.contains("component.support_posts"),
                             "seed " + seed + " support post at " + describeColumn(column)
                                     + " stops on air at y=" + (y + floorY) + ": " + row);
                     assertTrue(row.stream().noneMatch(owner -> owner.startsWith("floor.")),

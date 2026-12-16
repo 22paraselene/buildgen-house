@@ -2,7 +2,9 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.Direction;
 
@@ -24,9 +26,22 @@ final class OverhangSupport {
      */
     static final int SUPPORT_REACH = 2;
 
-    record Plan(CellSet posts, Map<CellSet.Cell, Direction> braces) {
+    /**
+     * One support placement frame. The corner cell is grid anchor (row 1,
+     * centered column); {@code inward} and {@code tangent} point from the
+     * outside corner into the 2F overhang.
+     */
+    record Anchor(CellSet.Cell cell, Direction inward, Direction tangent) {
+    }
+
+    record Plan(
+            CellSet posts,
+            Map<CellSet.Cell, Direction> braces,
+            List<Anchor> anchors,
+            CellSet overhang) {
         static Plan empty() {
-            return new Plan(CellSet.builder().build(), Map.of());
+            return new Plan(CellSet.builder().build(), Map.of(), List.of(),
+                    CellSet.builder().build());
         }
     }
 
@@ -48,6 +63,7 @@ final class OverhangSupport {
         }
         CellSet.Builder posts = CellSet.builder();
         Map<CellSet.Cell, Direction> braces = new LinkedHashMap<>();
+        List<Anchor> anchors = new ArrayList<>();
         for (CellSet.Cell cell : overhang) {
             if (supported.contains(cell.x(), cell.z())) {
                 continue;
@@ -57,13 +73,16 @@ final class OverhangSupport {
                 continue;
             }
             posts.add(unit(cell));
+            anchors.add(new Anchor(cell, outside[0].getOpposite(),
+                    outside[1].getOpposite()));
             if (withBraces) {
                 for (Direction edge : outside) {
                     addBracket(braces, overhang, cell, outside, edge);
                 }
             }
         }
-        return new Plan(posts.build(), Map.copyOf(braces));
+        return new Plan(posts.build(), Map.copyOf(braces), List.copyOf(anchors),
+                overhang);
     }
 
     /**

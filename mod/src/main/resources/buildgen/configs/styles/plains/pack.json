@@ -14,8 +14,13 @@
     "window_gable_2",
     "window_wall_1",
     "window_wall_2",
-    "window_wall_3"
+    "support_posts"
   ],
-  "roomStructures": ["default"],
-  "specialRooms": ["stair_room", "stair_room_spiral"]
+  "roomStructures": [
+    "default"
+  ],
+  "specialRooms": [
+    "stair_room",
+    "stair_room_spiral"
+  ]
 }

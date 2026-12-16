@@ -4,8 +4,9 @@
   "tokens": {
     "L": "LADDER",
     "$": "FENCE",
-    "#": "ATTIC_TRIM",
-    "%": "WALL",
+    "●": "STRIPPEDA",
+    "━": {"kind": "MATERIAL", "slot": "CORNER_POST","properties": {"axis": "x"}},
+    "T": {"kind": "MATERIAL", "slot": "TRAPDOOR","properties": {"facing": "north","half": "bottom"}},
     "~": "AIR",
     ".": "NONE"
   },
@@ -24,7 +25,7 @@
           "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 0,
           "grid": [
-            ".#.",
+            "...",
             "...",
             "..."
           ]
@@ -33,7 +34,7 @@
           "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 1,
           "grid": [
-            "%#%",
+            ".●.",
             "$L$",
             "..."
           ]
@@ -43,8 +44,8 @@
           "offset": 0,
           "height": "PER_COLUMN",
           "grid": [
-            "%#%",
-            "%L%",
+            "━●━",
+            "◁L▷",
             "▽▽▽"
           ]
         },
@@ -53,8 +54,8 @@
           "offset": 1,
           "height": "PER_COLUMN",
           "grid": [
-            "...",
-            "...",
+            ".■.",
+            ".T.",
             "..."
           ]
         }

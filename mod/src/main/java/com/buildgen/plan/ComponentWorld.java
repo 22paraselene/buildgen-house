@@ -57,7 +57,9 @@ final class ComponentWorld {
         CellSet.Builder doors = CellSet.builder();
         for (BlockIntent intent : byPosition.values()) {
             int planY = intent.pos().y() + floorY;
-            if (!intent.owner().startsWith("door.") || planY < storeyFloorY || planY >= ceilingY) {
+            if (!intent.owner().startsWith("door.")
+                    || intent.state().property("hinge").isEmpty()
+                    || planY < storeyFloorY || planY >= ceilingY) {
                 continue;
             }
             int x = intent.pos().right();

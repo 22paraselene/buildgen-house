@@ -11,7 +11,7 @@ import com.buildgen.style.MaterialRules;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.VanillaMaterialTags;
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -85,7 +85,7 @@ class RoofMaterialZonesTest {
     }
 
     private static MaterialPalette regionPalette() {
-        Map<MaterialSlot, SlotRule> rules = new EnumMap<>(MaterialSlot.class);
+        Map<MaterialSlot, SlotRule> rules = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
             rules.put(slot, SlotRule.pinned(BlockSpec.of("minecraft:stone")));
         }

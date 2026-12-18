@@ -12,7 +12,9 @@ public interface HouseComponent {
     /** Components may reserve openings or read the final placed openings. */
     enum Phase {
         BEFORE_OPENINGS,
-        AFTER_OPENINGS
+        AFTER_OPENINGS,
+        /** Runs after cabinets and all room furniture templates have been placed. */
+        AFTER_FURNITURE
     }
 
     String id();

@@ -2,7 +2,9 @@ package com.buildgen.command;
 
 import com.buildgen.plan.BlockIntentCompiler;
 import com.buildgen.plan.BuildingBlueprintRegistry;
+import com.buildgen.config.ConfigLoader;
 import com.buildgen.plan.GenerationContext;
+import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.plan.GridPos;
 import com.buildgen.plan.HouseGenerator;
 import com.buildgen.plan.HousePlan;
@@ -11,6 +13,8 @@ import com.buildgen.plan.WorldIntent;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.StyleRegistry;
 import com.buildgen.world.HousePlacer;
+import com.buildgen.world.MinecraftBlockCatalog;
+import com.buildgen.world.MinecraftLightEmission;
 import com.buildgen.world.PlacementResult;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.LongArgumentType;
@@ -112,7 +116,11 @@ public final class BuildGenCommand {
 
         HousePlan plan;
         try {
-            plan = HouseGenerator.generate(generation);
+            GenerationRuntime runtime = new GenerationRuntime(
+                    MinecraftBlockCatalog.INSTANCE, ConfigLoader.loadBundledStateMappings(),
+                    ConfigLoader.loadBundledColors());
+            plan = HouseGenerator.generate(
+                    generation, MinecraftLightEmission.RESOLVER, runtime);
         } catch (RuntimeException e) {
             LOGGER.error("BuildGen planning failed", e);
             source.sendFailure(Component.literal("规划阶段失败: " + e.getMessage()));

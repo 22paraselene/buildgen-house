@@ -675,7 +675,6 @@ public final class DoorPlanner {
         if (distance != 0) {
             return distance < 0;
         }
-        Side unused = Side.NORTH;
         if (!candidate.wall().equals(best.wall())) {
             return before(candidate.wall(), best.wall());
         }

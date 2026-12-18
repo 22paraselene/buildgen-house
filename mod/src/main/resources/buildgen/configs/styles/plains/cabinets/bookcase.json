@@ -1,0 +1,436 @@
+{
+  "id": "bookcase",
+  "extends": "_common",
+  "placement": {
+    "type": "cabinet"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "B": {
+      "kind": "MATERIAL",
+      "slot": "PLAIN_BOOKSHELF",
+      "facing": "INTO_ROOM"
+    },
+    "G": {
+      "kind": "MATERIAL",
+      "slot": "CARTOGRAPHY_TABLE"
+    }
+  },
+  "widths": [
+    {
+      "use": "music_corner",
+      "id": "music_corner",
+      "weight": 2
+    },
+    {
+      "id": "tall",
+      "width": 1,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "study",
+      "width": 1,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "T",
+            "K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "S"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "S"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cabinet",
+      "width": 1,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "C"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drawer",
+      "width": 1,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "D"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "map",
+      "width": 1,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "G",
+            "K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "P"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tall+study",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "BT",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "BS"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "cabinet+study",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CT",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "BS"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "drawer+tall",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "DB"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BB"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "BB"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "tall+map",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "BG",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "tall+music",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "BJ",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "B."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "tall+study+tall",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "BTB",
+            ".K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BSB"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "BSB"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LLL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "cabinet+tall+cabinet",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CBC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "BBB"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "BBB"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LLL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "fallback_tall",
+      "width": 1,
+      "weight": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "B"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ],
+      "fallback": true
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+﻿{
+    "id": "living_atrium",
+    "tokens": {
+        "~": {
+            "kind": "AIR"
+        },
+        "F": {
+            "kind": "MATERIAL",
+            "slot": "FENCE",
+            "required": true
+        },
+        "C": {
+            "kind": "MATERIAL",
+            "slot": "CHAIN",
+            "required": true,
+            "properties": {
+                "axis": "y",
+                "waterlogged": "false"
+            }
+        },
+        "H": {
+            "kind": "MATERIAL",
+            "slot": "LANTERN",
+            "required": true,
+            "properties": {
+                "hanging": "true",
+                "waterlogged": "false"
+            }
+        },
+        "U": {
+            "kind": "MATERIAL",
+            "slot": "LANTERN",
+            "required": true,
+            "properties": {
+                "hanging": "false",
+                "waterlogged": "false"
+            }
+        },
+        "R": {
+            "kind": "MATERIAL",
+            "slot": "ROOF_SURFACE",
+            "required": true
+        }
+    },
+    "glyphSlots": {
+        "STAIR": "ROOF_STAIRS",
+        "SLAB": "ROOF_SLAB",
+        "LOG": "CORNER_POST"
+    },
+    "replaceModes": {
+        "⇒": 3,
+        "⇐": 3,
+        "⇑": 3,
+        "⇓": 3,
+        "~": 3,
+        "F": 3
+    },
+    "widths": [
+        {
+            "width": 9,
+            "sections": [
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 0,
+                    "grid": [
+                        "⇐⇑⇑⇑⇑⇑⇑⇑⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐~~~~~~~⇒",
+                        "⇐⇓⇓⇓⇓⇓⇓⇓⇒"
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 1,
+                    "grid": [
+                        "FFFFFFFFF",
+                        "F.......F",
+                        "F.......F",
+                        "F.......F",
+                        "F...H...F",
+                        "F.......F",
+                        "F.......F",
+                        "F.......F",
+                        "FFFFFFFFF"
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 2,
+                    "grid": [
+                        ".........",
+                        ".........",
+                        ".........",
+                        "....H....",
+                        "...HCH...",
+                        "....H....",
+                        ".........",
+                        ".........",
+                        "........."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 3,
+                    "grid": [
+                        ".........",
+                        ".........",
+                        ".........",
+                        "....F....",
+                        "...FFF...",
+                        "....F....",
+                        ".........",
+                        ".........",
+                        "........."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 4,
+                    "grid": [
+                        ".........",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "....C....",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "........."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "ROOF"
+                    ],
+                    "offset": 0,
+                    "height": "PER_COLUMN",
+                    "grid": [
+                        ".........",
+                        ".........",
+                        ".........",
+                        "...⇑⇑⇑...",
+                        "...⇐R⇒...",
+                        "...⇓⇓⇓...",
+                        ".........",
+                        ".........",
+                        "........."
+                    ]
+                }
+            ]
+        },
+        {
+            "width": 7,
+            "sections": [
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 0,
+                    "grid": [
+                        "⇐⇑⇑⇑⇑⇑⇒",
+                        "⇐~~~~~⇒",
+                        "⇐~~~~~⇒",
+                        "⇐~~~~~⇒",
+                        "⇐~~~~~⇒",
+                        "⇐~~~~~⇒",
+                        "⇐⇓⇓⇓⇓⇓⇒"
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 1,
+                    "grid": [
+                        "FFFFFFF",
+                        "F.....F",
+                        "F.....F",
+                        "F..H..F",
+                        "F.....F",
+                        "F.....F",
+                        "FFFFFFF"
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 2,
+                    "grid": [
+                        ".......",
+                        ".......",
+                        "...H...",
+                        "..HCH..",
+                        "...H...",
+                        ".......",
+                        "......."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 3,
+                    "grid": [
+                        ".......",
+                        ".......",
+                        "...F...",
+                        "..FFF..",
+                        "...F...",
+                        ".......",
+                        "......."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "STOREY_2"
+                    ],
+                    "offset": 4,
+                    "grid": [
+                        ".......",
+                        ".......",
+                        ".......",
+                        "...C...",
+                        ".......",
+                        ".......",
+                        "......."
+                    ]
+                },
+                {
+                    "anchors": [
+                        "ROOF"
+                    ],
+                    "offset": 0,
+                    "height": "PER_COLUMN",
+                    "grid": [
+                        ".......",
+                        ".......",
+                        "..⇑⇑⇑..",
+                        "..⇐R⇒..",
+                        "..⇓⇓⇓..",
+                        ".......",
+                        "......."
+                    ]
+                }
+            ]
+        }
+    ]
+}

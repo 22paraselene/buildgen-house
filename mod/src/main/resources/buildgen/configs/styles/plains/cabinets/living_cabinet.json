@@ -1,0 +1,462 @@
+{
+  "id": "living_cabinet",
+  "extends": "_common",
+  "placement": {
+    "type": "cabinet"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "H": {
+      "kind": "MATERIAL",
+      "slot": "CHISELED_BOOKSHELF",
+      "facing": "INTO_ROOM"
+    }
+  },
+  "widths": [
+    {
+      "use": "closed_tower",
+      "id": "closed_tower",
+      "weight": 5
+    },
+    {
+      "use": "music_corner",
+      "id": "music_corner",
+      "weight": 3
+    },
+    {
+      "id": "shelved",
+      "width": 1,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "C"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "S"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "S"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "low",
+      "width": 1,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "T"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "P"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drawer",
+      "width": 1,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "D"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "P"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+low",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CT"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "CP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "C."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "shelved+low",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CT"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "S."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "closed_tower+music_corner+low",
+      "width": 3,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CJT",
+            ".K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "C.P"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "C.."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L.."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "low+music_corner+low",
+      "width": 3,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "TJT",
+            ".K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "P.P"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "closed_tower+closed_tower",
+      "width": 2,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shelved+shelved",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "SS"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shelved+drawer",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CD"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "S."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "closed_tower+shelved+closed_tower",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CCC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "CSC"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CSC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LLL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "closed_tower+low+music_corner+closed_tower",
+      "width": 4,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CTJC",
+            "..K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "CP.C"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "C..C"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L..L"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "drawer+music_corner",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "DJ",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "P."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "closed_tower+shelved",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "CS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CS"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "LL"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "fallback_hutch",
+      "width": 1,
+      "weight": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "R"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "H"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "H"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ],
+      "fallback": true
+    }
+  ]
+}

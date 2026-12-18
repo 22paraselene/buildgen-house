@@ -282,7 +282,7 @@ class AtticLadderComponentTest {
             Map<Character, ComponentProfile.TokenAction> tokens,
             List<ComponentProfile.SectionSpec> sections) {
         return new ComponentProfile("attic_ladder_test", tokens,
-                Map.of(ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB),
+                Map.of(ComponentProfile.GlyphFamily.SLAB, MaterialSlot.SLAB),
                 List.of(new ComponentProfile.WidthProfile(3, sections)), 1, Map.of());
     }
 

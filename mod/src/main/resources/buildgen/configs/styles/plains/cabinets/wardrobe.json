@@ -1,0 +1,403 @@
+{
+  "id": "wardrobe",
+  "extends": "_common",
+  "placement": {
+    "type": "cabinet"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "O": {
+      "kind": "DOOR",
+      "slot": "WARDROBE_DOOR",
+      "required": true
+    },
+    "F": {
+      "kind": "MATERIAL",
+      "slot": "WARDROBE_PANEL",
+      "properties": {
+        "facing": "INTO_ROOM",
+        "half": "bottom",
+        "open": "true",
+        "powered": "false",
+        "waterlogged": "false"
+      },
+      "required": true
+    }
+  },
+  "widths": [
+    {
+      "use": "closed_tower",
+      "id": "closed_tower",
+      "weight": 5
+    },
+    {
+      "id": "wall",
+      "width": 1,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 3,
+          "grid": [
+            "C"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dresser",
+      "width": 1,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "D"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "D"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "P"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vanity",
+      "width": 2,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "TT",
+            ".K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PP"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "single",
+      "width": 3,
+      "weight": 5,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "FOF"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "F.F"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CCC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            ".L."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "double",
+      "width": 4,
+      "weight": 5,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "FOOF"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "F..F"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CCCC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            ".LL."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "closed+wall",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "C."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "C."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "dresser+vanity",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "DTT",
+            "..K"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "DSS"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PPP"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "vanity+closed",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "TTC",
+            ".K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SSC"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PPC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "..L"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "dresser+closed+dresser",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "DCD"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "DCD"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PCP"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            ".L."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "single+closed",
+      "width": 4,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "FOFC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "F.FC"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "CCCC"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            ".L.L"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "vanity+dresser",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "TTD",
+            ".K."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "SSD"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PPP"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "dresser+dresser",
+      "width": 2,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "DD"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "DD"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "PP"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fallback_heritage",
+      "width": 1,
+      "weight": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "R"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "R"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "R"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ],
+      "fallback": true
+    }
+  ]
+}

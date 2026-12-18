@@ -44,8 +44,16 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             List<BlockIntent> out,
             Gate gate) {
-        ComponentProfile.WidthProfile variant = widthVariant(profile, placement.width());
+        ComponentProfile.WidthProfile variant = profile.widthVariant(placement.width());
         if (variant == null) {
+            return;
+        }
+        TokenStateResolver resolver = new TokenStateResolver(context, profile);
+        ColorPlan colorPlan = context.colorPlan();
+        ColorPlan.Snapshot colorStart = colorPlan.snapshot();
+        colorPlan.beginGroup();
+        if (hasAbortingToken(profile, variant, resolver)) {
+            colorPlan.restore(colorStart);
             return;
         }
         Set<LocalPos> claimed = new HashSet<>();
@@ -54,20 +62,37 @@ final class ComponentProfileRenderer {
                     : storeyRows(variant, span).entrySet()) {
                 for (ComponentProfile.SectionSpec section : row.getValue()) {
                     renderRow(context, profile, placement, owner, world, out, claimed,
-                            section, row.getKey(), false, gate);
+                            resolver, section, row.getKey(), false, gate);
                 }
             }
         }
-        renderRoof(context, profile, placement, variant, owner, world, claimed, out, gate);
-        renderRoofPlus(context, profile, placement, variant, owner, world, claimed, out, gate);
+        renderRoof(context, profile, placement, variant,
+                owner, world, claimed, resolver, out, gate);
+        renderRoofPlus(context, profile, placement, variant,
+                owner, world, claimed, resolver, out, gate);
     }
 
+    /** True when a required token has no available block, so nothing may be written. */
+    static boolean hasAbortingToken(
+            ComponentProfile profile, ComponentProfile.WidthProfile variant,
+            TokenStateResolver resolver) {
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            for (String row : section.grid()) {
+                for (int column = 0; column < row.length(); column++) {
+                    if (resolver.aborts(row.charAt(column))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
     /** Absolute plan-Y rows; missing rows copy only inside this actual storey. */
     static Map<Integer, List<ComponentProfile.SectionSpec>> storeyRows(
             ComponentProfile.WidthProfile variant, ComponentPlacement.StoreySpan span) {
         TreeMap<Integer, List<ComponentProfile.SectionSpec>> explicit = new TreeMap<>();
         for (ComponentProfile.SectionSpec section : variant.sections()) {
-            if (section.anchors().contains(span.anchor())
+            if (section.appliesTo(span.anchor())
                     && section.offset() < span.height()) {
                 int y = section.from() == ComponentProfile.OffsetFrom.TOP
                         ? span.ceilingY() - 1 - section.offset()
@@ -101,12 +126,13 @@ final class ComponentProfileRenderer {
             String owner,
             ComponentWorld world,
             Set<LocalPos> claimed,
+            TokenStateResolver resolver,
             List<BlockIntent> out,
             Gate gate) {
         TreeMap<Integer, List<ComponentProfile.SectionSpec>> explicit = new TreeMap<>();
         int maxSurface = Integer.MIN_VALUE;
         for (ComponentProfile.SectionSpec section : variant.sections()) {
-            if (!section.anchors().contains(ComponentProfile.Anchor.ROOF)) {
+        if (!section.appliesTo(ComponentProfile.Anchor.ROOF)) {
                 continue;
             }
             explicit.computeIfAbsent(section.offset(), ignored -> new ArrayList<>()).add(section);
@@ -130,7 +156,7 @@ final class ComponentProfileRenderer {
             }
             for (ComponentProfile.SectionSpec section : at) {
                 renderRow(context, profile, placement, owner, world, out, claimed,
-                        section, context.roofY() + offset, true, gate);
+                        resolver, section, context.roofY() + offset, true, gate);
             }
         }
     }
@@ -143,10 +169,11 @@ final class ComponentProfileRenderer {
             String owner,
             ComponentWorld world,
             Set<LocalPos> claimed,
+            TokenStateResolver resolver,
             List<BlockIntent> out,
             Gate gate) {
         for (ComponentProfile.SectionSpec section : variant.sections()) {
-            if (!section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS)) {
+        if (!section.appliesTo(ComponentProfile.Anchor.ROOF_PLUS)) {
                 continue;
             }
             Integer shared = section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
@@ -167,7 +194,7 @@ final class ComponentProfileRenderer {
                             ? OptionalInt.of(shared) : localSurface;
                     int y = surface.getAsInt() + section.offset();
                     renderCell(context, profile, placement, owner, world, out, claimed,
-                            row.charAt(column), cell, y, true, gate);
+                            resolver, row.charAt(column), cell, y, true, gate);
                 }
             }
         }
@@ -181,6 +208,7 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             List<BlockIntent> out,
             Set<LocalPos> claimed,
+            TokenStateResolver resolver,
             ComponentProfile.SectionSpec section,
             int y,
             boolean roof,
@@ -190,22 +218,119 @@ final class ComponentProfileRenderer {
         List<String> grid = section.grid();
         for (int depth = 0; depth < grid.size(); depth++) {
             String row = grid.get(depth);
-            for (int column = 0; column < row.length(); column++) {
+            int column = 0;
+            while (column < row.length()) {
+                char token = row.charAt(column);
+                ComponentProfile.TokenAction action = profile.actionAt(token);
+                if (!roof && action.kind() == ComponentProfile.TokenKind.DOOR
+                        && action.half() == null) {
+                    // Auto door: a door token without an explicit half is one
+                    // leaf; the lower block sits here and the upper one is
+                    // emitted at y+1. Adjacent auto leaves form a double door
+                    // and get their hinges from their column order.
+                    int end = column + 1;
+                    while (end < row.length()) {
+                        ComponentProfile.TokenAction next = profile.actionAt(row.charAt(end));
+                        if (next.kind() != ComponentProfile.TokenKind.DOOR
+                                || next.half() != null) {
+                            break;
+                        }
+                        end++;
+                    }
+                    int run = end - column;
+                    for (int c = column; c < end; c++) {
+                        char ch = row.charAt(c);
+                        ComponentProfile.TokenAction doorAction = profile.actionAt(ch);
+                        String hinge = doorAction.properties().get("hinge");
+                        if (hinge == null) {
+                            if (run == 1) {
+                                hinge = "left";
+                            } else if (run == 2) {
+                                hinge = c == column ? "right" : "left";
+                            } else {
+                                hinge = c == end - 1 ? "left" : "right";
+                            }
+                        }
+                        int[] cell = cell(profile, placement, depth, c, row.length());
+                        renderAutoDoor(context, profile, placement, owner, world, out,
+                                claimed, resolver, ch, cell, y, gate, hinge);
+                    }
+                    column = end;
+                    continue;
+                }
                 int[] cell = cell(profile, placement, depth, column, row.length());
                 if (roof) {
                     OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
                     // ROOF is the interior below the surface; PLUS handles the surface itself.
                     if (localSurface.isEmpty()) {
+                        column++;
                         continue;
                     }
                     OptionalInt surface = shared != null ? OptionalInt.of(shared) : localSurface;
                     if (y >= surface.getAsInt()) {
+                        column++;
                         continue;
                     }
                 }
                 renderCell(context, profile, placement, owner, world, out, claimed,
-                        row.charAt(column), cell, y, roof, gate);
+                        resolver, token, cell, y, roof, gate);
+                column++;
             }
+        }
+    }
+
+    /**
+     * Writes one auto door leaf: lower half at the token row and upper half at
+     * y+1, both with the placement-derived facing and the auto hinge.
+     */
+    private static void renderAutoDoor(
+            ComponentContext context,
+            ComponentProfile profile,
+            ComponentPlacement placement,
+            String owner,
+            ComponentWorld world,
+            List<BlockIntent> out,
+            Set<LocalPos> claimed,
+            TokenStateResolver resolver,
+            char token,
+            int[] cell,
+            int y,
+            Gate gate,
+            String hinge) {
+        if (gate != null && (!gate.allow(cell, y, token) || !gate.allow(cell, y + 1, token))) {
+            return;
+        }
+        ComponentProfile.TokenAction base = profile.actionAt(token);
+        Map<String, String> props = new java.util.LinkedHashMap<>(base.properties());
+        props.put("hinge", hinge);
+        int replaceMode = profile.replaceMode(token);
+        for (int dy = 0; dy < 2; dy++) {
+            int yy = y + dy;
+            LocalPos pos = local(cell[0], yy, cell[1], context);
+            if (claimed.contains(pos)) {
+                continue;
+            }
+            BlockIntent current = world.get(pos);
+            if (!canWrite(placement, current, cell, false)) {
+                continue;
+            }
+            if (replaceMode == 2 && current != null) {
+                continue;
+            }
+            ComponentProfile.TokenAction action = new ComponentProfile.TokenAction(
+                    ComponentProfile.TokenKind.DOOR, base.slot(), null, null,
+                    dy == 0 ? "LOWER" : "UPPER", null, null, props, base.required());
+            BlockSpec state = resolver.state(action, token, placement);
+            if (state == null) {
+                continue;
+            }
+            claimed.add(pos);
+            int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
+                    : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
+            BlockIntent intent = new BlockIntent(pos, state, owner, priority,
+                    replaceMode == 2);
+            out.add(intent);
+            world.put(intent);
         }
     }
 
@@ -217,6 +342,7 @@ final class ComponentProfileRenderer {
             ComponentWorld world,
             List<BlockIntent> out,
             Set<LocalPos> claimed,
+            TokenStateResolver resolver,
             char token,
             int[] cell,
             int y,
@@ -235,46 +361,27 @@ final class ComponentProfileRenderer {
         if (!canWrite(placement, current, cell, roof)) {
             return;
         }
-        claimed.add(pos);
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
+            claimed.add(pos);
             return;
         }
+        if (replaceMode == 3
+                && (current == null || !isOriginalRoomStructure(current.owner()))) {
+            return;
+        }
+        BlockSpec state = resolver.state(token, placement);
+        if (state == null) {
+            // Optional token without an available block: leave the cell untouched.
+            return;
+        }
+        claimed.add(pos);
         if (replaceMode == 2 && current != null) {
             return;
         }
         int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
                 : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
         boolean onlyIfReplaceable = replaceMode == 2;
-        BlockIntent intent = switch (action.kind()) {
-            case NONE -> null;
-            case AIR -> new BlockIntent(pos, BlockSpec.AIR, owner, priority);
-            case MATERIAL -> new BlockIntent(pos,
-                    materialState(action, context, placement), owner, priority);
-            case STAIR -> {
-                Direction planSide = switch (action.facing()) {
-                    case NORTH -> placement.glyphNorth();
-                    case SOUTH -> placement.glyphNorth().getOpposite();
-                    case EAST -> placement.tangent();
-                    case WEST -> placement.tangent().getOpposite();
-                    default -> placement.glyphNorth();
-                };
-                Direction facing = context.orientation()
-                        .toWorldDirection(planSide.getOpposite());
-                yield new BlockIntent(pos, stairState(action, facing, context),
-                        owner, priority);
-            }
-            case SLAB -> new BlockIntent(pos, slabState(action, context),
-                    owner, priority);
-            case DOOR -> new BlockIntent(pos, doorState(action, placement, context),
-                    owner, priority);
-        };
-        if (intent == null) {
-            return;
-        }
-        if (onlyIfReplaceable) {
-            intent = new BlockIntent(intent.pos(), intent.state(), intent.owner(),
-                    intent.priority(), true);
-        }
+        BlockIntent intent = new BlockIntent(pos, state, owner, priority, onlyIfReplaceable);
         out.add(intent);
         world.put(intent);
         if (action.kind() == ComponentProfile.TokenKind.MATERIAL
@@ -282,126 +389,6 @@ final class ComponentProfileRenderer {
             addLadderSupport(context, placement, owner, pos, world, out,
                     onlyIfReplaceable);
         }
-    }
-
-    private static BlockSpec materialState(
-            ComponentProfile.TokenAction action,
-            ComponentContext context,
-            ComponentPlacement placement) {
-        BlockSpec base = context.materials().require(action.slot());
-        if (action.slot() == MaterialSlot.LADDER) {
-            Map<String, String> properties = new LinkedHashMap<>(base.properties());
-            properties.put("facing",
-                    context.orientation().toWorldDirection(placement.inward()).getName());
-            properties.putAll(action.properties());
-            return BlockSpec.with(base.id(), properties);
-        }
-        if (action.slot() == MaterialSlot.GLASS_PANE) {
-            BlockSpec pane = paneState(context, placement, base);
-            Map<String, String> properties = new LinkedHashMap<>(pane.properties());
-            properties.putAll(action.properties());
-            return BlockSpec.with(base.id(), properties);
-        }
-        Map<String, String> properties = new LinkedHashMap<>(base.properties());
-        properties.putAll(orientedProperties(action.properties(), placement, context));
-        if (properties.equals(base.properties())) {
-            return base;
-        }
-        return BlockSpec.with(base.id(), properties);
-    }
-
-    /**
-     * Explicit component properties that name a direction are authored in the
-     * component frame. Translate them through the placement frame and the house
-     * orientation so a log axis or a sign rotation never keeps a local label.
-     */
-    private static Map<String, String> orientedProperties(
-            Map<String, String> authored,
-            ComponentPlacement placement,
-            ComponentContext context) {
-        if (authored.isEmpty()) {
-            return authored;
-        }
-        Map<String, String> result = new LinkedHashMap<>(authored);
-        String facing = result.get("facing");
-        if (facing != null) {
-            result.put("facing", worldFrameDirection(facing, placement, context)
-                    .getSerializedName());
-        }
-        String axis = result.get("axis");
-        if (axis != null && (axis.equals("x") || axis.equals("z"))) {
-            Direction local = axis.equals("x") ? Direction.EAST : Direction.NORTH;
-            result.put("axis", worldFrameDirection(local, placement, context).getAxis().getName());
-        }
-        return result;
-    }
-
-    private static Direction worldFrameDirection(
-            String name, ComponentPlacement placement, ComponentContext context) {
-        Direction local = switch (name.toUpperCase(java.util.Locale.ROOT)) {
-            case "NORTH" -> Direction.NORTH;
-            case "SOUTH" -> Direction.SOUTH;
-            case "EAST" -> Direction.EAST;
-            case "WEST" -> Direction.WEST;
-            default -> Direction.NORTH;
-        };
-        return worldFrameDirection(local, placement, context);
-    }
-
-    private static Direction worldFrameDirection(
-            Direction local, ComponentPlacement placement, ComponentContext context) {
-        Direction planDirection = switch (local) {
-            case NORTH -> placement.glyphNorth();
-            case SOUTH -> placement.glyphNorth().getOpposite();
-            case EAST -> placement.tangent();
-            case WEST -> placement.tangent().getOpposite();
-            default -> placement.glyphNorth();
-        };
-        return context.orientation().toWorldDirection(planDirection);
-    }
-
-    private static BlockSpec doorState(
-            ComponentProfile.TokenAction action,
-            ComponentPlacement placement,
-            ComponentContext context) {
-        BlockSpec base = context.materials().require(action.slot());
-        Map<String, String> properties = new LinkedHashMap<>(base.properties());
-        Direction worldFacing = context.orientation()
-                .toWorldDirection(placement.inward().getOpposite());
-        properties.put("facing", worldFacing.getSerializedName());
-        properties.put("half", action.properties().getOrDefault("half", "lower"));
-        properties.put("hinge", action.properties().getOrDefault("hinge", "left"));
-        Map<String, String> authored = new LinkedHashMap<>(action.properties());
-        authored.remove("half");
-        authored.remove("hinge");
-        properties.putAll(orientedProperties(authored, placement, context));
-        return BlockSpec.with(base.id(), properties);
-    }
-
-    /**
-     * Typed stair token: facing is rotated from the component frame, half comes
-     * from TOP/BOTTOM, shape defaults to straight but may be overridden by an
-     * explicit {@code shape} property; waterlogged and any other explicit state
-     * are merged last.
-     */
-    private static BlockSpec stairState(
-            ComponentProfile.TokenAction action, Direction worldFacing, ComponentContext context) {
-        BlockSpec base = context.materials().require(action.slot());
-        Map<String, String> properties = new LinkedHashMap<>(base.properties());
-        properties.put("facing", worldFacing.getSerializedName());
-        properties.put("half", action.top() ? "top" : "bottom");
-        properties.putIfAbsent("shape", "straight");
-        properties.putAll(action.properties());
-        return BlockSpec.with(base.id(), properties);
-    }
-
-    private static BlockSpec slabState(
-            ComponentProfile.TokenAction action, ComponentContext context) {
-        BlockSpec base = context.materials().require(action.slot());
-        Map<String, String> properties = new LinkedHashMap<>(base.properties());
-        properties.put("type", action.top() ? "top" : "bottom");
-        properties.putAll(action.properties());
-        return BlockSpec.with(base.id(), properties);
     }
 
     private static boolean canWrite(
@@ -434,27 +421,10 @@ final class ComponentProfileRenderer {
         world.put(intent);
     }
 
-    /**
-     * A placed pane has every connection off until a neighbour update. A window
-     * pane connects along the wall face (placement tangent) and stays open
-     * towards the inside and outside; perpendicular connections would make it
-     * render as a post.
-     */
-    private static BlockSpec paneState(
-            ComponentContext context,
-            ComponentPlacement placement,
-            BlockSpec pane) {
-        Map<String, String> props = new java.util.LinkedHashMap<>();
-        props.put("waterlogged", "false");
-        Direction along = placement.tangent();
-        Direction inward = placement.inward();
-        props.put(context.orientation().toWorldDirection(along).getSerializedName(), "true");
-        props.put(context.orientation().toWorldDirection(along.getOpposite()).getSerializedName(),
-                "true");
-        props.put(context.orientation().toWorldDirection(inward).getSerializedName(), "false");
-        props.put(context.orientation().toWorldDirection(inward.getOpposite()).getSerializedName(),
-                "false");
-        return BlockSpec.with(pane.id(), props);
+    /** The only owners mode 3 may replace: original room walls, floors and ceilings. */
+    static boolean isOriginalRoomStructure(String owner) {
+        return Set.of("wall", "floor", "floor.ground", "floor.upper", "floor.upper.infill",
+                "ceiling.fill", "ceiling.trim", "ceiling.beam").contains(owner);
     }
 
     private static int footprintMax(
@@ -477,16 +447,6 @@ final class ComponentProfileRenderer {
         return max;
     }
 
-    private static ComponentProfile.WidthProfile widthVariant(
-            ComponentProfile profile, int width) {
-        for (ComponentProfile.WidthProfile variant : profile.widths()) {
-            if (variant.width() == width) {
-                return variant;
-            }
-        }
-        return null;
-    }
-
     private static int[] cell(
             ComponentProfile profile,
             ComponentPlacement placement,
@@ -506,6 +466,6 @@ final class ComponentProfileRenderer {
     }
 
     private static LocalPos local(int x, int y, int z, ComponentContext context) {
-        return new LocalPos(x, y - context.floorY(), z + HouseBlockPlanner.FORWARD_OFFSET);
+        return context.toLocal(x, y, z);
     }
 }

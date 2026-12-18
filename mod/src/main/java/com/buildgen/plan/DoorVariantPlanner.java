@@ -424,12 +424,7 @@ public final class DoorVariantPlanner {
     }
 
     static Direction directionOf(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case EAST -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-        };
+        return Orientation.directionOf(side);
     }
 
     private static Set<Long> keys(CellSet cells) {
@@ -441,7 +436,7 @@ public final class DoorVariantPlanner {
     }
 
     static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        return CellSet.columnKey(x, z);
     }
 
 }

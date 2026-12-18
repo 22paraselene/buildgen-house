@@ -1,28 +1,43 @@
 {
   "id": "attic_ladder",
-  "wallLine": 1,
+  "wall": {
+    "line": 1
+  },
   "tokens": {
     "L": "LADDER",
     "$": "FENCE",
-    "●": "STRIPPEDA",
-    "━": {"kind": "MATERIAL", "slot": "CORNER_POST","properties": {"axis": "x"}},
-    "T": {"kind": "MATERIAL", "slot": "TRAPDOOR","properties": {"facing": "north","half": "bottom"}},
+    "━": {
+      "kind": "MATERIAL",
+      "slot": "CORNER_POST",
+      "properties": {
+        "axis": "x"
+      }
+    },
+    "T": {
+      "kind": "MATERIAL",
+      "slot": "TRAPDOORA",
+      "properties": {
+        "facing": "north",
+        "half": "bottom"
+      }
+    },
     "~": "AIR",
     ".": "NONE"
   },
-    "replaceModes": {
-    "$": 2
+  "replaceModes": {
+    "$": 2,
+    "■": 2
   },
   "glyphSlots": {
     "STAIR": "STAIRS",
-    "SLAB": "SLAB"
+    "SLAB": "SLAB",
+    "LOG": "STRIPPEDA"
   },
   "widths": [
     {
       "width": 3,
       "sections": [
         {
-          "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 0,
           "grid": [
             "...",
@@ -31,7 +46,6 @@
           ]
         },
         {
-          "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 1,
           "grid": [
             ".●.",
@@ -40,22 +54,38 @@
           ]
         },
         {
-          "anchors": ["ROOF"],
+          "anchors": [
+            "ROOF"
+          ],
           "offset": 0,
           "height": "PER_COLUMN",
           "grid": [
             "━●━",
-            "◁L▷",
-            "▽▽▽"
+            "⇐L⇒",
+            "⇓⇓⇓"
           ]
         },
         {
-          "anchors": ["ROOF"],
+          "anchors": [
+            "ROOF"
+          ],
           "offset": 1,
           "height": "PER_COLUMN",
           "grid": [
-            ".■.",
+            "...",
             ".T.",
+            ".■."
+          ]
+        },
+        {
+          "anchors": [
+            "ROOF"
+          ],
+          "offset": 2,
+          "height": "PER_COLUMN",
+          "grid": [
+            "...",
+            "...",
             "..."
           ]
         }

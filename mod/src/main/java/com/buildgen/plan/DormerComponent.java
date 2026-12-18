@@ -53,7 +53,8 @@ public final class DormerComponent extends ProfiledHouseComponent {
         if (wanted <= 0) {
             return List.of();
         }
-        List<Integer> widths = orderedWidths(context, rule.widthPriority());
+        List<Integer> widths = context.style().component(ID)
+                .orderedWidths(rule.widthPriority());
         List<Candidate> candidates = candidates(context, world, widths);
         if (candidates.isEmpty()) {
             return List.of();
@@ -74,25 +75,6 @@ public final class DormerComponent extends ProfiledHouseComponent {
             remaining.removeIf(other -> overlaps(other.footprint(), chosen.footprint()));
         }
         return List.copyOf(out);
-    }
-
-    private static List<Integer> orderedWidths(
-            ComponentContext context, List<Integer> widthPriority) {
-        List<Integer> available = new ArrayList<>();
-        for (ComponentProfile.WidthProfile variant
-                : context.style().component(ID).widths()) {
-            available.add(variant.width());
-        }
-        if (widthPriority == null || widthPriority.isEmpty()) {
-            return available;
-        }
-        List<Integer> ordered = new ArrayList<>();
-        for (int width : widthPriority) {
-            if (available.contains(width) && !ordered.contains(width)) {
-                ordered.add(width);
-            }
-        }
-        return ordered.isEmpty() ? available : ordered;
     }
 
     private static List<Candidate> candidates(

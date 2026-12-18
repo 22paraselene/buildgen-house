@@ -34,7 +34,7 @@ import net.minecraft.core.Direction;
  */
 public final class HouseGenerator {
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 79;
+    public static final int GENERATOR_VERSION = 115;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -58,15 +58,50 @@ public final class HouseGenerator {
     }
 
     public static HousePlan generate(GenerationContext context) {
-        return assemble(context).plan();
+        return generate(context, LightEmissionResolver.NONE,
+                GenerationRuntime.defaults());
+    }
+
+    public static HousePlan generate(
+            GenerationContext context, LightEmissionResolver lightEmission) {
+        return generate(context, lightEmission, GenerationRuntime.defaults());
+    }
+
+    public static HousePlan generate(
+            GenerationContext context, LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
+        return assemble(context, lightEmission, runtime).plan();
     }
 
     static HouseAssembly assemble(GenerationContext context) {
+        return assemble(context, LightEmissionResolver.NONE,
+                GenerationRuntime.defaults());
+    }
+
+    static HouseAssembly assemble(
+            GenerationContext context, LightEmissionResolver lightEmission) {
+        return assemble(context, lightEmission, GenerationRuntime.defaults());
+    }
+
+    static HouseAssembly assemble(
+            GenerationContext context, LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         Objects.requireNonNull(context, "context");
+        BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
+        return assemble(context, lightEmission, runtime,
+                BuildingBlueprintRegistry.configFor(blueprint.id()));
+    }
+
+    /** Explicit building config entry used by components that are disabled in the bundled house. */
+    static HouseAssembly assemble(
+            GenerationContext context, LightEmissionResolver lightEmission,
+            GenerationRuntime runtime, com.buildgen.config.BuildingConfig config) {
+        Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(lightEmission, "lightEmission");
+        Objects.requireNonNull(runtime, "runtime");
+        Objects.requireNonNull(config, "config");
         long seed = context.resolvedSeed();
         BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
-        com.buildgen.config.BuildingConfig config =
-                BuildingBlueprintRegistry.configFor(blueprint.id());
         StylePack stylePack = resolveStylePack(context);
         List<SpecialRoomPlan> specialRooms = SpecialRoomHandler.select(
                 seed, stylePack, config.specialRooms());
@@ -77,7 +112,7 @@ public final class HouseGenerator {
         for (RoomProgram attempt : attempts) {
             try {
                 return assemble(context, attempt, policy.targetFloors(), components, config,
-                        specialRooms);
+                        specialRooms, lightEmission, runtime);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -131,11 +166,13 @@ public final class HouseGenerator {
             GenerationContext context, RoomProgram program, int requestedFloors,
             List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config,
-            List<SpecialRoomPlan> specialRooms) {
+            List<SpecialRoomPlan> specialRooms,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         long seed = context.resolvedSeed();
         if (program.targetFloors() <= 1) {
             return assembleWithKind(context, program, requestedFloors, null, components, config,
-                    specialRooms);
+                    specialRooms, lightEmission, runtime);
         }
         // The seed-preferred kind may not fit the grown rooms or the upper plan.
         // Retrying the other kind keeps the storey count without touching the
@@ -146,7 +183,7 @@ public final class HouseGenerator {
         for (StairKind kind : List.of(preferred, other)) {
             try {
                 return assembleWithKind(context, program, requestedFloors, kind, components,
-                        config, specialRooms);
+                        config, specialRooms, lightEmission, runtime);
             } catch (PlanValidationException failure) {
                 lastFailure = failure;
             }
@@ -158,14 +195,17 @@ public final class HouseGenerator {
             GenerationContext context, RoomProgram program, int requestedFloors,
             StairKind stairKind, List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config,
-            List<SpecialRoomPlan> specialRooms) {
+            List<SpecialRoomPlan> specialRooms,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         long seed = context.resolvedSeed();
         GroundFloorPlan ground = GroundFloorPlanner.plan(
                 seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms);
         int builtFloors = ground.effectiveFloors();
         BuildingShell groundShell = ShellBuilder.build(ground);
         DoorPlan groundDoors = DoorPlanner.plan(ground);
-        MaterialPalette palette = MaterialResolver.resolve(context.style(), seed);
+        MaterialPalette palette = MaterialResolver.resolveStyle(
+                context.style(), runtime.blocks(), seed, config.materialRoles());
 
         List<BlockIntent> intents;
         UpperFloorPlan upper = null;
@@ -179,11 +219,12 @@ public final class HouseGenerator {
             new MultiFloorPlan(ground, upper, flight);
             intents = HouseBlockPlanner.twoFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
-                    context.orientation(), components, config, context.style());
+                    context.orientation(), components, config, context.style(),
+                    lightEmission, runtime);
         } else {
             intents = HouseBlockPlanner.singleFloor(
                     ground, groundShell, groundDoors, palette, context.orientation(),
-                    components, config, context.style());
+                    components, config, context.style(), lightEmission, runtime);
         }
 
         List<String> notes = new ArrayList<>();

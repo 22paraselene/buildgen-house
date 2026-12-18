@@ -13,9 +13,9 @@ public record RoomStructureProfile(
         String id,
         MaterialSlot base,
         Map<Character, ComponentProfile.TokenAction> tokens,
-        Map<ComponentProfile.TokenKind, MaterialSlot> glyphSlots,
+        Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
         List<Slice> slices,
-        boolean centerWorldTiled) {
+        boolean centerWorldTiled) implements TokenTable {
 
     public RoomStructureProfile(String id) {
         this(id, MaterialSlot.WALL, Map.of(), Map.of(), List.of(), false);
@@ -25,7 +25,7 @@ public record RoomStructureProfile(
             String id,
             MaterialSlot base,
             Map<Character, ComponentProfile.TokenAction> tokens,
-            Map<ComponentProfile.TokenKind, MaterialSlot> glyphSlots,
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
             List<Slice> slices) {
         this(id, base, tokens, glyphSlots, slices, false);
     }
@@ -111,47 +111,10 @@ public record RoomStructureProfile(
         }
     }
 
-    /** Resolves one character through explicit tokens, glyphs, or '.' NONE. */
+    /** Resolves one character through explicit tokens, built-in glyphs, or '.' NONE. */
+    @Override
     public ComponentProfile.TokenAction actionAt(char token) {
-        ComponentProfile.TokenAction explicit = tokens.get(token);
-        if (explicit != null) {
-            return explicit;
-        }
-        MaterialSlot stair = glyphSlots.getOrDefault(
-                ComponentProfile.TokenKind.STAIR, MaterialSlot.STAIRS);
-        MaterialSlot slab = glyphSlots.getOrDefault(
-                ComponentProfile.TokenKind.SLAB, MaterialSlot.SLAB);
-        ComponentProfile.TokenAction glyph = switch (token) {
-            case '▲' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.NORTH, false);
-            case '▼' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.SOUTH, false);
-            case '▶' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.EAST, false);
-            case '◀' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.WEST, false);
-            case '△' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.NORTH, true);
-            case '▽' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.SOUTH, true);
-            case '▷' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.EAST, true);
-            case '◁' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.STAIR, stair, net.minecraft.core.Direction.WEST, true);
-            case '■' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.SLAB, slab, null, false);
-            case '□' -> new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.SLAB, slab, null, true);
-            default -> null;
-        };
-        if (glyph != null) {
-            return glyph;
-        }
-        if (token == '.') {
-            return ComponentProfile.TokenAction.none();
-        }
-        throw new ConfigException("room structure " + id
-                + " has no mapping for token '" + token + "'");
+        return TokenTable.resolveAction("room structure", id, token, tokens, glyphSlots);
     }
 
     /** True when any slice's corner tile writes a non-empty corner structure. */

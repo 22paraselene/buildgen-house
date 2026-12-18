@@ -203,9 +203,9 @@ final class WindowPlanner {
             int storeyCeiling) {
         int startX = placement.alongX() ? placement.from() : placement.fixed();
         int startZ = placement.alongX() ? placement.fixed() : placement.from();
-        Side outside = outsideSide(shell, startX, startZ);
+        Side outside = shell.outsideSide(startX, startZ);
         if (outside == null) {
-            outside = outsideSide(shell,
+            outside = shell.outsideSide(
                     placement.alongX() ? placement.from() + placement.width() - 1
                             : placement.fixed(),
                     placement.alongX() ? placement.fixed()
@@ -403,17 +403,6 @@ final class WindowPlanner {
         return true;
     }
 
-    private static Side outsideSide(BuildingShell shell, int x, int z) {
-        for (Side side : Side.values()) {
-            int nx = x + side.dx();
-            int nz = z + side.dz();
-            if (!shell.floorCells().contains(nx, nz) && !shell.wallCells().contains(nx, nz)) {
-                return side;
-            }
-        }
-        return null;
-    }
-
     private static Set<Long> roofCoveredWallColumns(
             BuildingShell upperShell, RoofPlan lowerPlan, int sill) {
         Set<Long> covered = new HashSet<>();
@@ -524,16 +513,11 @@ final class WindowPlanner {
     }
 
     private static Direction directionOf(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case EAST -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-        };
+        return Orientation.directionOf(side);
     }
 
     private static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        return CellSet.columnKey(x, z);
     }
 
     private record WindowSegment(

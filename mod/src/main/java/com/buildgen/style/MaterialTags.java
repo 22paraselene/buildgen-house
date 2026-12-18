@@ -12,4 +12,14 @@ import java.util.List;
 public interface MaterialTags {
     /** The candidate blocks of one tag; empty when the tag is unknown or empty. */
     List<BlockSpec> candidates(String tag);
+
+    /**
+     * The candidate block of one explicit id; empty when the id is not usable
+     * in this catalog. The default treats a non-blank id as usable; catalogs
+     * backed by a registry override this with an availability check.
+     */
+    default List<BlockSpec> blockCandidates(String blockId) {
+        return blockId == null || blockId.isBlank()
+                ? List.of() : List.of(BlockSpec.of(blockId));
+    }
 }

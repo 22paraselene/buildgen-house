@@ -1,0 +1,26 @@
+{
+  "slots": {
+    "FOUNDATION": {"mode": "fixed", "id": "minecraft:stone"},
+    "FLOOR": {"mode": "fixed", "id": "minecraft:stone"},
+    "WALL": {"mode": "fixed", "id": "minecraft:stone"},
+    "CORNER_POST": {"mode": "fixed", "id": "minecraft:stone"},
+    "ROOF_SURFACE": {"mode": "fixed", "id": "minecraft:stone"},
+    "ROOF_STAIRS": {"mode": "fixed", "id": "minecraft:stone_stairs"},
+    "ROOF_SLAB": {"mode": "fixed", "id": "minecraft:stone_slab"},
+    "GLASS": {"mode": "fixed", "id": "minecraft:glass"},
+    "DOOR": {"mode": "fixed", "id": "minecraft:iron_door"},
+    "STAIRS": {"mode": "fixed", "id": "minecraft:stone_stairs"},
+    "SLAB": {"mode": "fixed", "id": "minecraft:stone_slab"},
+    "LADDER": {"mode": "fixed", "id": "minecraft:ladder"},
+    "ATTIC_TRIM": {"mode": "fixed", "id": "minecraft:stone"},
+    "FENCE": {"mode": "fixed", "id": "minecraft:stone_brick_wall"},
+    "GLASS_PANE": {"mode": "fixed", "id": "minecraft:glass_pane"},
+    "VALLEY_MARKER": {"mode": "fixed", "id": "minecraft:tripwire"},
+    "CHIMNEY_BRICK": {"mode": "fixed", "id": "minecraft:stone_bricks"},
+    "CHIMNEY_FLOOR": {"mode": "fixed", "id": "minecraft:stone"},
+    "CAMPFIRE": {"mode": "fixed", "id": "minecraft:campfire"},
+    "HAY": {"mode": "fixed", "id": "minecraft:hay_block"},
+    "CHIMNEY_STAIRS": {"mode": "fixed", "id": "minecraft:stone_stairs"},
+    "CHIMNEY_SLAB": {"mode": "fixed", "id": "minecraft:stone_slab"}
+  }
+}

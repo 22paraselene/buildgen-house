@@ -1,0 +1,41 @@
+{
+  "id": "terrace_railing_light",
+  "tokens": {
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "LANTERN",
+      "properties": {
+        "hanging": "false"
+      }
+    },
+    ".": "NONE"
+  },
+  "replaceModes": {
+    "L": 2
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchors": ["STOREY_2"],
+          "offset": 2,
+          "grid": [
+            "...",
+            ".L.",
+            "..."
+          ]
+        },
+        {
+          "anchors": ["STOREY_2"],
+          "offset": 3,
+          "grid": [
+            "...",
+            "...",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

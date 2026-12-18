@@ -91,7 +91,6 @@ public final class HouseBlockPlanner {
      */
     static final int FORWARD_OFFSET = 4;
     /** Deck depth in front of a terrace door; a shallower strip is a sill, not an exit. */
-    static final int MIN_TERRACE_DEPTH = 2;
     static final String UPPER_CORRIDOR_ID = "upper_corridor";
     /** Windows are core house geometry, so the component-less overloads still build them. */
     private static final List<ComponentSetting> DEFAULT_COMPONENTS =
@@ -145,6 +144,35 @@ public final class HouseBlockPlanner {
             List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config,
             StyleProfile styleProfile) {
+        return singleFloor(ground, shell, doors, palette, orientation, components,
+                config, styleProfile, LightEmissionResolver.NONE);
+    }
+
+    static List<BlockIntent> singleFloor(
+            GroundFloorPlan ground,
+            BuildingShell shell,
+            DoorPlan doors,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile,
+            LightEmissionResolver lightEmission) {
+        return singleFloor(ground, shell, doors, palette, orientation, components,
+                config, styleProfile, lightEmission, GenerationRuntime.defaults());
+    }
+
+    static List<BlockIntent> singleFloor(
+            GroundFloorPlan ground,
+            BuildingShell shell,
+            DoorPlan doors,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(shell, "shell");
@@ -155,7 +183,6 @@ public final class HouseBlockPlanner {
         int storey = ground.program().storeyHeight();
         StoreyLevels levels = StoreyLevels.singleStorey(floorY, storey);
         int roofY = levels.roofBaseY();
-        Set<Long> passageColumns = passageColumns(doors);
         CellSet posts = usableCornerPosts(ground.floor(),
                 doors.doorWallCells().union(doors.doorHeadCells()), config, styleProfile);
         DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
@@ -179,17 +206,21 @@ public final class HouseBlockPlanner {
                 config.roof().gableWindows()));
         addRoofPlan(out, topRoof, palette, orientation, "roof", floorY);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(topRoof);
+        ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
+                stylePack(styleProfile).maxColors(), ground.rootSeed(),
+                stylePack(styleProfile).woods());
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile));
+                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
+                List.of(), CellSet.of(), lightEmission, runtime, colorPlan);
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         ComponentContext afterContext = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
                 Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
-                doorSites);
+                doorSites, CellSet.of(), lightEmission, runtime, colorPlan);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -236,6 +267,43 @@ public final class HouseBlockPlanner {
             List<ComponentSetting> components,
             com.buildgen.config.BuildingConfig config,
             StyleProfile styleProfile) {
+        return twoFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
+                palette, orientation, components, config, styleProfile,
+                LightEmissionResolver.NONE);
+    }
+
+    static List<BlockIntent> twoFloors(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan groundDoors,
+            UpperFloorPlan upper,
+            BuildingShell upperShell,
+            StairFlight flight,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile,
+            LightEmissionResolver lightEmission) {
+        return twoFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
+                palette, orientation, components, config, styleProfile, lightEmission,
+                GenerationRuntime.defaults());
+    }
+
+    static List<BlockIntent> twoFloors(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan groundDoors,
+            UpperFloorPlan upper,
+            BuildingShell upperShell,
+            StairFlight flight,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
@@ -261,7 +329,6 @@ public final class HouseBlockPlanner {
 
         List<BlockIntent> out = new ArrayList<>();
 
-        Set<Long> passageColumns = passageColumns(groundDoors);
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
         DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
         DoorVariantPlanner.Plan groundDoorVariants = DoorVariantPlanner.planGround(
@@ -390,19 +457,6 @@ public final class HouseBlockPlanner {
                         ROOF_PRIORITY + 3, floorY));
             }
         }
-        for (RoofPlan.GableFill fill : lowerPlan.gableFills()) {
-            // The gable wall stands in the storey above the deck floor: its
-            // triangle spans the whole fill, not just the row under the floor.
-            // Above the floor it must still lose to an opening, so a door in
-            // that face stays a door.
-            for (int y = fill.fromY(); y <= fill.toY(); y++) {
-                out.add(intent(fill.column().x(), y, fill.column().z(),
-                        palette.wall(),
-                        "roof.lower",
-                        WALL_PRIORITY - 1,
-                        floorY));
-            }
-        }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
             out.add(intent(column.x(), upperY, column.z(),
@@ -455,11 +509,15 @@ public final class HouseBlockPlanner {
                 upperShell.wallCells(), config.roof().gableWindows()));
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
+        ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
+                stylePack(styleProfile).maxColors(), ground.rootSeed(),
+                stylePack(styleProfile).woods());
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config, stylePack(styleProfile));
+                roofSurfaces, config, stylePack(styleProfile), List.of(),
+                platform.railing(), lightEmission, runtime, colorPlan);
         // Chimney before the ground openings; upper doors/terrace doors already
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
@@ -487,7 +545,8 @@ public final class HouseBlockPlanner {
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config, stylePack(styleProfile), allDoorSites);
+                roofSurfaces, config, stylePack(styleProfile), allDoorSites,
+                platform.railing(), lightEmission, runtime, colorPlan);
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
@@ -521,28 +580,6 @@ public final class HouseBlockPlanner {
             int priority, int floorY) {
         for (CellSet.Cell cell : cells) {
             out.add(intent(cell.x(), planY, cell.z(), state, owner, priority, floorY));
-        }
-    }
-
-    private static void addWalls(
-            List<BlockIntent> out, CellSet wallCells, int baseY, int topExclusive,
-            MaterialPalette palette, int floorY, Set<Long> passageColumns,
-            Map<GridPos, com.buildgen.style.MaterialSlot> wallSlots) {
-        BlockSpec wall = palette.wall();
-        for (CellSet.Cell cell : wallCells) {
-            boolean passage = passageColumns.contains(key(cell.x(), cell.z()));
-            for (int y = baseY; y < topExclusive; y++) {
-                // A passage keeps its sill block but leaves the two head cells
-                // empty. It never grows a door block: the opening is a wall hole,
-                // not a doorway with a leaf.
-                if (passage && (y == baseY + 1 || y == baseY + 2)) {
-                    continue;
-                }
-                com.buildgen.style.MaterialSlot slot = wallSlots.get(
-                        new GridPos(cell.x(), y, cell.z()));
-                BlockSpec block = slot == null ? wall : palette.require(slot);
-                out.add(intent(cell.x(), y, cell.z(), block, "wall", WALL_PRIORITY, floorY));
-            }
         }
     }
 
@@ -602,12 +639,6 @@ public final class HouseBlockPlanner {
                 occupiedCorner.add(pos);
             }
         }
-    }
-
-    /** Upper cells that sit one cell beyond the ground structure. */
-    static CellSet supportedOverhang(BuildingShell groundShell, BuildingShell upperShell) {
-        return upperShell.structuralCells()
-                .difference(groundShell.structuralCells());
     }
 
     private static String describeFirst(CellSet cells) {
@@ -1046,9 +1077,6 @@ public final class HouseBlockPlanner {
             if (roomSide == null || publicSide == null) {
                 continue;
             }
-            if (roomSide == null || publicSide == null) {
-                continue;
-            }
             if (straightOnly && roomSide != publicSide.opposite()) {
                 continue;
             }
@@ -1061,10 +1089,6 @@ public final class HouseBlockPlanner {
     private static boolean isOtherPublic(
             String candidate, Set<String> publicIds, String roomId) {
         return publicIds.contains(candidate) && !candidate.equals(roomId);
-    }
-
-    private static boolean touchesPublicNode(Set<String> roomIds) {
-        return roomIds.contains(UPPER_CORRIDOR_ID);
     }
 
     private static Map<Long, Set<String>> upperRoomOwners(UpperFloorPlan upper) {
@@ -1105,15 +1129,6 @@ public final class HouseBlockPlanner {
                 OPENING_PRIORITY, floorY));
     }
 
-    /** Wall columns that carry a no-door passage; nothing may seal them. */
-    private static Set<Long> passageColumns(DoorPlan doors) {
-        Set<Long> keys = new HashSet<>();
-        for (Passage passage : doors.passages()) {
-            keys.add(key(passage.wallCell().x(), passage.wallCell().z()));
-        }
-        return keys;
-    }
-
     private static Set<Long> keys(CellSet cells) {
         Set<Long> keys = new HashSet<>();
         for (CellSet.Cell cell : cells) {
@@ -1135,58 +1150,12 @@ public final class HouseBlockPlanner {
      * ring is horizontal log beams, the ring under it is the hanging trim, the
      * rest is a top slab; {@code stairOpen} keeps the stair mouth clear.
      */
-    private static Direction toMinecraft(RoomCeilingPlan.Direction direction) {
-        return switch (direction) {
-            case NORTH -> Direction.NORTH;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-            case EAST -> Direction.EAST;
-        };
-    }
-
-    private static CellSet ring(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            boolean edge = !cells.contains(cell.x() + 1, cell.z())
-                    || !cells.contains(cell.x() - 1, cell.z())
-                    || !cells.contains(cell.x(), cell.z() + 1)
-                    || !cells.contains(cell.x(), cell.z() - 1);
-            if (edge) {
-                builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            }
-        }
-        return builder.build();
-    }
-
-    private static Direction outward(CellSet.Cell cell, RectInt bounds) {
-        int west = cell.x() - bounds.x0();
-        int east = bounds.x1() - 1 - cell.x();
-        int north = cell.z() - bounds.z0();
-        int south = bounds.z1() - 1 - cell.z();
-        int min = Math.min(Math.min(west, east), Math.min(north, south));
-        if (west == min) {
-            return Direction.EAST;
-        }
-        if (east == min) {
-            return Direction.WEST;
-        }
-        if (north == min) {
-            return Direction.SOUTH;
-        }
-        return Direction.NORTH;
-    }
-
     private static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        return CellSet.columnKey(x, z);
     }
 
     private static Direction directionOf(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case EAST -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-        };
+        return Orientation.directionOf(side);
     }
 
     private static BlockIntent intent(

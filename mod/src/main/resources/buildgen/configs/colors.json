@@ -1,0 +1,36 @@
+{
+  "families": {
+    "dye": [
+      "white",
+      "orange",
+      "magenta",
+      "light_blue",
+      "yellow",
+      "lime",
+      "pink",
+      "gray",
+      "light_gray",
+      "cyan",
+      "purple",
+      "blue",
+      "brown",
+      "green",
+      "red",
+      "black"
+    ],
+    "wood": [
+      "oak",
+      "spruce",
+      "birch",
+      "jungle",
+      "acacia",
+      "dark_oak",
+      "mangrove",
+      "cherry",
+      "crimson",
+      "warped",
+      "bamboo"
+    ]
+  },
+  "blocks": {}
+}

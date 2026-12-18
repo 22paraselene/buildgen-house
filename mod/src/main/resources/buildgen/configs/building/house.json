@@ -130,6 +130,25 @@
             "enabled": true,
             "chance": 100,
             "count": 1
+          },
+          "living_cabinet": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "sofa_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "ceiling_light": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1,
+            "widthPriority": [
+              5,
+              3
+            ]
           }
         }
       },
@@ -150,6 +169,11 @@
           "chimney": {
             "enabled": true,
             "chance": 50,
+            "count": 1
+          },
+          "kitchen_cabinet": {
+            "enabled": true,
+            "chance": 100,
             "count": 1
           }
         }
@@ -179,6 +203,32 @@
           "MEDIUM": {
             "width": 7,
             "depth": 8
+          }
+        },
+        "components": {
+          "wardrobe": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bed_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bookcase": {
+            "enabled": true,
+            "chance": 35,
+            "count": 1
+          },
+          "ceiling_light": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1,
+            "widthPriority": [
+              5,
+              3
+            ]
           }
         }
       }
@@ -214,6 +264,13 @@
             "width": 6,
             "depth": 6
           }
+        },
+        "components": {
+          "dining_table_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          }
         }
       },
       {
@@ -230,6 +287,13 @@
             "width": 5,
             "depth": 5
           }
+        },
+        "components": {
+          "bookcase": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          }
         }
       },
       {
@@ -244,6 +308,32 @@
           "MEDIUM": {
             "width": 7,
             "depth": 8
+          }
+        },
+        "components": {
+          "wardrobe": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bed_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bookcase": {
+            "enabled": true,
+            "chance": 35,
+            "count": 1
+          },
+          "ceiling_light": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1,
+            "widthPriority": [
+              5,
+              3
+            ]
           }
         }
       }
@@ -275,6 +365,32 @@
             "width": 7,
             "depth": 8
           }
+        },
+        "components": {
+          "wardrobe": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bed_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bookcase": {
+            "enabled": true,
+            "chance": 35,
+            "count": 1
+          },
+          "ceiling_light": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1,
+            "widthPriority": [
+              5,
+              3
+            ]
+          }
         }
       }
     ],
@@ -292,6 +408,13 @@
           "MEDIUM": {
             "width": 5,
             "depth": 5
+          }
+        },
+        "components": {
+          "bookcase": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
           }
         }
       },
@@ -328,6 +451,32 @@
           "MEDIUM": {
             "width": 7,
             "depth": 8
+          }
+        },
+        "components": {
+          "wardrobe": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bed_set": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1
+          },
+          "bookcase": {
+            "enabled": true,
+            "chance": 35,
+            "count": 1
+          },
+          "ceiling_light": {
+            "enabled": true,
+            "chance": 100,
+            "count": 1,
+            "widthPriority": [
+              5,
+              3
+            ]
           }
         }
       }
@@ -393,6 +542,39 @@
       "enabled": true,
       "chance": 100,
       "count": 1
+    },
+    "exterior_wall_light": {
+      "enabled": true,
+      "chance": 60,
+      "count": 1,
+      "widthPriority": [
+        3
+      ]
+    },
+    "terrace_railing_light": {
+      "enabled": true,
+      "chance": 100,
+      "count": 4,
+      "widthPriority": [
+        3
+      ]
+    },
+    "ceiling_light": {
+      "enabled": false,
+      "chance": 100,
+      "count": 1,
+      "widthPriority": [
+        5,
+        3
+      ]
+    },
+    "wall_light": {
+      "enabled": true,
+      "chance": 100,
+      "count": 1,
+      "widthPriority": [
+        3
+      ]
     }
   }
 }

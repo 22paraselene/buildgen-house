@@ -1,0 +1,39 @@
+{
+  "id": "wall_light",
+  "wall": {"line": 0},
+  "cabinetClearance": 1,
+  "tokens": {
+    "F": "FENCE",
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "LANTERN",
+      "properties": {
+        "hanging": "true"
+      }
+    },
+    ".": "NONE"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "offset": 3,
+          "grid": [
+            ".L.",
+            "...",
+            "..."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            ".F.",
+            "...",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

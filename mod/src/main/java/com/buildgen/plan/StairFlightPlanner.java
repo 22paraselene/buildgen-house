@@ -311,32 +311,6 @@ public final class StairFlightPlanner {
         };
     }
 
-    private static RectInt stripCellOutside(CellSet strip, RectInt well, RectInt wanted) {
-        if (wanted == null) {
-            return null;
-        }
-        for (CellSet.Cell cell : strip) {
-            if (cell.x() == wanted.x0() && cell.z() == wanted.z0()) {
-                return new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1);
-            }
-        }
-        return null;
-    }
-
-    private static RectInt edgeOutward(RectInt cell, Side side) {
-        return new RectInt(cell.x0() + side.dx(), cell.x0() + side.dx() + 1,
-                cell.z0() + side.dz(), cell.z0() + side.dz() + 1);
-    }
-
-    private static Direction outwardDirection(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case SOUTH -> Direction.SOUTH;
-            case EAST -> Direction.EAST;
-            case WEST -> Direction.WEST;
-        };
-    }
-
     /** Ring cells in the fixed N, NE, E, SE, S, SW, W, NW order. */
     public static List<RectInt> spiralRing(RectInt bounds) {
         int cx = bounds.x0() + 1;

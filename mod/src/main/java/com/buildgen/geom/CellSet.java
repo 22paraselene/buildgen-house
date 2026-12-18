@@ -149,6 +149,59 @@ public final class CellSet implements Iterable<CellSet.Cell> {
         return new CellSet(common);
     }
 
+    /** Returns this set plus all 4-neighbour cells around it. */
+    public CellSet dilate4() {
+        if (cells.isEmpty()) {
+            return this;
+        }
+        TreeSet<Cell> expanded = new TreeSet<>(CELL_ORDER);
+        for (Cell cell : cells) {
+            expanded.add(cell);
+            for (Side side : Side.values()) {
+                expanded.add(neighbour(cell, side));
+            }
+        }
+        return new CellSet(expanded);
+    }
+
+    /** Returns the 4-neighbour ring outside this set (excludes the set itself). */
+    public CellSet ring4() {
+        if (cells.isEmpty()) {
+            return this;
+        }
+        TreeSet<Cell> ring = new TreeSet<>(CELL_ORDER);
+        for (Cell cell : cells) {
+            for (Side side : Side.values()) {
+                Cell adj = neighbour(cell, side);
+                if (!cells.contains(adj)) {
+                    ring.add(adj);
+                }
+            }
+        }
+        return new CellSet(ring);
+    }
+
+    /** Returns this set plus all 8-neighbour (Chebyshev distance 1) cells. */
+    public CellSet dilate8() {
+        if (cells.isEmpty()) {
+            return this;
+        }
+        TreeSet<Cell> expanded = new TreeSet<>(CELL_ORDER);
+        for (Cell cell : cells) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    expanded.add(new Cell(cell.x() + dx, cell.z() + dz));
+                }
+            }
+        }
+        return new CellSet(expanded);
+    }
+
+    /** Packs an integer {@code (x, z)} column into one collision-free 64-bit key. */
+    public static long columnKey(int x, int z) {
+        return ((long) x << 32) ^ (z & 0xffffffffL);
+    }
+
     /**
      * Returns one rectangle per contiguous horizontal run per {@code z} row,
      * sorted by {@code z0} then {@code x0}. The rectangles are disjoint and

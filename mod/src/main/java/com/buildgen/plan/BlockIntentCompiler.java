@@ -29,30 +29,14 @@ public final class BlockIntentCompiler {
                 resolved.put(worldPos, candidate);
                 continue;
             }
-            if (existing.state().equals(candidate.state())) {
-                if (existing.onlyIfReplaceable() && !candidate.onlyIfReplaceable()) {
-                    resolved.put(worldPos, candidate);
-                }
-                continue;
-            }
-            // Decoration never displaces anything, whatever its priority says.
-            if (candidate.onlyIfReplaceable()) {
-                continue;
-            }
-            if (existing.onlyIfReplaceable()) {
+            if (BlockIntentMerger.replaces(
+                    existing.state(), existing.owner(), existing.priority(),
+                    existing.onlyIfReplaceable(),
+                    candidate.state(), candidate.owner(), candidate.priority(),
+                    candidate.onlyIfReplaceable(),
+                    "位置 " + worldPos)) {
                 resolved.put(worldPos, candidate);
-                continue;
             }
-            if (existing.priority() != candidate.priority()) {
-                if (candidate.priority() > existing.priority()) {
-                    resolved.put(worldPos, candidate);
-                }
-                continue;
-            }
-            throw new PlanValidationException(
-                    "conflict",
-                    "位置 " + worldPos + " 同时要求 " + existing.state().id() + "（" + existing.owner()
-                            + "）与 " + candidate.state().id() + "（" + candidate.owner() + "）");
         }
 
         List<WorldIntent> result = new ArrayList<>(resolved.values());

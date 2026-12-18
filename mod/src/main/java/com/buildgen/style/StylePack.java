@@ -6,6 +6,7 @@ import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.SpecialRoomTemplate;
 import com.buildgen.plan.DoorProfile;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -14,6 +15,9 @@ import java.util.Map;
  * through ComponentContext instead of static per-component resources.
  */
 public interface StylePack extends StyleProfile {
+    /** Default whole-house color cap when a style does not set {@code maxColors}. */
+    int DEFAULT_MAX_COLORS = 3;
+
     MaterialConfig material();
 
     Map<String, ComponentProfile> components();
@@ -21,6 +25,29 @@ public interface StylePack extends StyleProfile {
     Map<String, RoomStructureProfile> roomStructures();
 
     Map<String, SpecialRoomTemplate> specialRooms();
+
+    /** Room templates keyed by component/template id (same format as components). */
+    default Map<String, ComponentProfile> furnitureTemplates() {
+        return Map.of();
+    }
+
+    /** Cabinet templates keyed by id ({@code styles/<style>/cabinets/}); same profile model as furniture. */
+    default Map<String, ComponentProfile> cabinetTemplates() {
+        return Map.of();
+    }
+
+    /**
+     * Allowed color keys for this style (dye colors and wood tones); an empty
+     * list means every color in the color table is allowed.
+     */
+    default List<String> colors() {
+        return List.of();
+    }
+
+    /** Maximum number of distinct color keys used by one building (default 3). */
+    default int maxColors() {
+        return DEFAULT_MAX_COLORS;
+    }
 
     /**
      * Door component profiles by id. The four layer tables are the door

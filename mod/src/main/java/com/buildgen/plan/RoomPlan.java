@@ -166,16 +166,7 @@ public record RoomPlan(
      * cached, so a plan remains immutable.
      */
     public CellSet envelopeCells() {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            for (Side side : Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                builder.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-        return builder.build();
+        return cells.dilate4();
     }
 
     /**

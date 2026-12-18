@@ -7,10 +7,14 @@ import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomCatalog;
 import com.buildgen.plan.RoomDimensions;
 import com.buildgen.plan.RoomType;
+import com.buildgen.plan.TemplatePlacements;
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialFamilies;
+import com.buildgen.style.MaterialRules;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.StylePack;
+import com.buildgen.style.StylePackRegistry;
 import com.google.gson.JsonArray;
 import net.minecraft.core.Direction;
 import com.google.gson.JsonElement;
@@ -93,7 +97,7 @@ public final class ConfigLoader {
         }
         if (configs.isEmpty()) {
             // Last-resort compatibility when a loader hides directory listings.
-            for (String name : List.of("house", "house_chimney")) {
+            for (String name : List.of("house")) {
                 String path = ROOT + "building/" + name + ".json";
                 if (ConfigLoader.class.getResource(path) != null) {
                     configs.add(parseBuilding(readResource(path)));
@@ -178,17 +182,56 @@ public final class ConfigLoader {
     }
 
     /** Loads one {@code styles/<name>} package: pack metadata, material, profiles. */
+    /** Loads the bundled block color table; a missing file means the built-in table. */
+    public static ColorTable loadBundledColors() {
+        String json = readOptionalResource(ROOT + "colors.json");
+        return json == null ? ColorTable.builtin() : parseColors(json);
+    }
+
+    /** Parses {@code configs/colors.json}: color families and block color overrides. */
+    public static ColorTable parseColors(String json) {
+        JsonObject root = object(json, "color table");
+        strictKeys(root, Set.of("families", "blocks"), "color table");
+        Map<String, List<String>> families = new LinkedHashMap<>();
+        if (root.has("families")) {
+            for (Map.Entry<String, JsonElement> entry
+                    : requiredObject(root, "families", "color table").entrySet()) {
+                if (!entry.getValue().isJsonArray()) {
+                    throw new ConfigException("color family '" + entry.getKey()
+                            + "' must be an array of color names");
+                }
+                families.put(entry.getKey(), stringList(entry.getValue().getAsJsonArray()));
+            }
+        } else {
+            families.put(ColorTable.DYE, ColorTable.DYE_COLORS);
+            families.put(ColorTable.WOOD, ColorTable.WOOD_COLORS);
+        }
+        Map<String, String> blocks = new LinkedHashMap<>();
+        if (root.has("blocks")) {
+            for (Map.Entry<String, JsonElement> entry
+                    : requiredObject(root, "blocks", "color table").entrySet()) {
+                if (!entry.getValue().isJsonPrimitive()
+                        || !entry.getValue().getAsJsonPrimitive().isString()) {
+                    throw new ConfigException("color override for '" + entry.getKey()
+                            + "' must be a color name string");
+                }
+                blocks.put(entry.getKey(), entry.getValue().getAsString());
+            }
+        }
+        return new ColorTable(families, blocks);
+    }
+
     public static StylePack loadBundledStylePack(String name) {
         String base = ROOT + "styles/" + name + "/";
         JsonObject pack = object(readResource(base + "pack.json"),
                 "style pack '" + name + "'");
-          strictKeys(pack, Set.of(
-                  "prototype", "biomes", "components", "roomStructures", "specialRooms"),
+        strictKeys(pack, Set.of(
+                  "prototype", "biomes", "components", "roomStructures", "specialRooms",
+                  "furniture", "cabinets", "colors", "maxColors", "wood"),
                 "style pack '" + name + "'");
         boolean prototype = optionalBoolean(pack, "prototype", false);
         Set<String> biomes = stringSet(pack, "biomes");
-        MaterialConfig material = parseStyleMaterial(
-                readResource(base + "material.json"), name, prototype, biomes);
+        String styleMaterialJson = readResource(base + "material.json");
         Map<String, ComponentProfile> components = new LinkedHashMap<>();
         if (pack.has("components")) {
             for (String profile : stringList(requiredArray(
@@ -213,16 +256,531 @@ public final class ConfigLoader {
                         base + "special_rooms/" + profile + ".json")));
             }
         }
+        Map<String, ComponentProfile> furniture = new LinkedHashMap<>();
+        if (pack.has("furniture")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "furniture", "style pack '" + name + "'"))) {
+                furniture.put(profile, parseFurnitureTemplate(
+                        readResource(base + "furniture/" + profile + ".json")));
+            }
+        }
+        ComponentCatalog.registerFurnitureTemplates(furniture.keySet());
+        Map<String, ComponentProfile> cabinets = new LinkedHashMap<>();
+        if (pack.has("cabinets")) {
+            Map<String, JsonObject> sharedCabinetLibs = new LinkedHashMap<>();
+            for (String profile : stringList(requiredArray(
+                    pack, "cabinets", "style pack '" + name + "'"))) {
+                cabinets.put(profile, parseCabinetProfile(
+                        readResource(base + "cabinets/" + profile + ".json"),
+                        parent -> sharedCabinetLibs.computeIfAbsent(parent, key ->
+                                parseCabinetSharedLibrary(key,
+                                        readResource(base + "cabinets/" + key + ".json")))));
+            }
+        }
+        ComponentCatalog.registerCabinetTemplates(cabinets.keySet());
+        List<String> colors = new ArrayList<>();
+        if (pack.has("colors")) {
+            Set<String> seenColors = new java.util.LinkedHashSet<>();
+            for (String color : stringList(requiredArray(
+                    pack, "colors", "style pack '" + name + "'"))) {
+                String key = color == null ? ""
+                        : color.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!ColorTable.isVanilla(key)) {
+                    throw new ConfigException("style pack '" + name
+                            + "' colors may only list the 16 vanilla wool colors: "
+                            + color);
+                }
+                if (!seenColors.add(key)) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists color '" + color + "' twice");
+                }
+                colors.add(key);
+            }
+        }
+        int maxColors = pack.has("maxColors")
+                ? intValue(pack.get("maxColors"), "style pack '" + name + "' maxColors")
+                : StylePack.DEFAULT_MAX_COLORS;
+        if (maxColors < 1) {
+            throw new ConfigException("style pack '" + name
+                    + "' maxColors must be >= 1: " + maxColors);
+        }
+        List<String> woods = new ArrayList<>();
+        if (pack.has("wood")) {
+            JsonElement woodJson = pack.get("wood");
+            List<String> names = new ArrayList<>();
+            if (woodJson.isJsonPrimitive() && woodJson.getAsJsonPrimitive().isString()) {
+                names.add(woodJson.getAsString());
+            } else if (woodJson.isJsonArray()) {
+                names.addAll(stringList(requiredArray(pack, "wood",
+                        "style pack '" + name + "'")));
+            } else {
+                throw new ConfigException("style pack '" + name
+                        + "' wood must be a wood name or a list of wood names");
+            }
+            Set<String> seenWoods = new java.util.LinkedHashSet<>();
+            for (String wood : names) {
+                String key = wood == null ? ""
+                        : wood.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!WoodTypes.isVanillaWood(key)) {
+                    throw new ConfigException("style pack '" + name
+                            + "' wood may only list vanilla wood types ("
+                            + String.join(", ", WoodTypes.VANILLA_WOODS) + "): " + wood);
+                }
+                if (!seenWoods.add(key)) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists wood '" + wood + "' twice");
+                }
+                woods.add(key);
+            }
+        }
+        if (woods.isEmpty()) {
+            woods = new ArrayList<>(WoodTypes.DEFAULT_WOODS);
+        }
+        MaterialConfig material = parseStyleMaterialWithCommon(styleMaterialJson,
+                name, prototype, biomes, woods, colors);
         return new LoadedStylePack(
-                name, prototype, biomes, material, components, roomStructures, specialRooms);
+                name, prototype, biomes, material, components, roomStructures, specialRooms,
+                furniture, cabinets, List.copyOf(colors), maxColors, List.copyOf(woods));
     }
 
-    private static MaterialConfig parseStyleMaterial(
-            String json, String id, boolean prototype, Set<String> biomes) {
+    /** Parses one room template from {@code styles/<style>/furniture/<id>.json}. */
+    public static ComponentProfile parseFurnitureTemplate(String json) {
+        return parseTemplate(json, ComponentProfile.TemplateKind.FURNITURE);
+    }
+
+    /** Parses one template; the file's own kind decides when no directory kind is given. */
+    public static ComponentProfile parseComponentProfile(String json) {
+        return parseTemplate(json, null);
+    }
+
+    /** Loads the bundled block-state mapping table; a missing file means no mappings. */
+    public static StateMappings loadBundledStateMappings() {
+        String json = readOptionalResource(ROOT + "state_mappings.json");
+        return json == null ? StateMappings.EMPTY : parseStateMappings(json);
+    }
+
+    /** Parses {@code configs/state_mappings.json}: block id/pattern -> complete state map. */
+    public static StateMappings parseStateMappings(String json) {
+        JsonObject root = object(json, "state mappings");
+        strictKeys(root, Set.of("mappings"), "state mappings");
+        JsonObject mappingsJson = requiredObject(root, "mappings", "state mappings");
+        Map<String, Map<String, StateMappings.Value>> mappings = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : mappingsJson.entrySet()) {
+            JsonObject state = object(entry.getValue(), "state mapping '" + entry.getKey() + "'");
+            Map<String, StateMappings.Value> values = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> property : state.entrySet()) {
+                values.put(property.getKey(), parseStateValue(property.getValue(),
+                        "state mapping '" + entry.getKey() + "' property '"
+                                + property.getKey() + "'"));
+            }
+            mappings.put(entry.getKey(), values);
+        }
+        return new StateMappings(mappings);
+    }
+
+    private static StateMappings.Value parseStateValue(JsonElement element, String what) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            String value = element.getAsString();
+            if (value.startsWith("$")) {
+                String name = value.substring(1).trim();
+                if (name.isEmpty()) {
+                    throw new ConfigException(what + " has an empty variable name");
+                }
+                return new StateMappings.Var(name);
+            }
+            return new StateMappings.Literal(value);
+        }
+        if (element.isJsonObject()) {
+            JsonObject value = element.getAsJsonObject();
+            strictKeys(value, Set.of("var", "map"), what);
+            String variable = requiredString(value, "var", what);
+            if (!variable.startsWith("$") || variable.length() < 2) {
+                throw new ConfigException(what + " var must start with $: " + variable);
+            }
+            String name = variable.substring(1).trim();
+            if (!value.has("map")) {
+                return new StateMappings.Var(name);
+            }
+            JsonObject mapJson = requiredObject(value, "map", what);
+            Map<String, String> map = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> entry : mapJson.entrySet()) {
+                if (!entry.getValue().isJsonPrimitive()
+                        || !entry.getValue().getAsJsonPrimitive().isString()) {
+                    throw new ConfigException(what + " map value for '" + entry.getKey()
+                            + "' must be a string");
+                }
+                map.put(entry.getKey(), entry.getValue().getAsString());
+            }
+            return new StateMappings.VarMap(name, map);
+        }
+        throw new ConfigException(what + " must be a string or {var, map} object");
+    }
+
+    private static WallSpec parseWall(JsonObject wall, String id) {
+        strictKeys(wall, Set.of("line", "distance", "corner", "cornerSide"),
+                "template '" + id + "' wall");
+        if (wall.size() == 0) {
+            throw new ConfigException("template '" + id + "' wall needs at least one field");
+        }
+        Integer line = wall.has("line") ? intValue(wall.get("line"), "wall line") : null;
+        List<Integer> distance = wall.has("distance")
+                ? intList(requiredArray(wall, "distance", "template '" + id + "' wall"),
+                        "template '" + id + "' wall.distance")
+                : List.of();
+        List<WallSpec.CornerGap> corner = wall.has("corner")
+                ? cornerGapList(requiredArray(wall, "corner", "template '" + id + "' wall"),
+                        "template '" + id + "' wall.corner")
+                : List.of();
+        WallSpec.CornerSide cornerSide = WallSpec.CornerSide.EITHER;
+        if (wall.has("cornerSide")) {
+            String raw = requiredString(wall, "cornerSide", "template '" + id + "' wall")
+                    .toUpperCase(java.util.Locale.ROOT);
+            try {
+                cornerSide = WallSpec.CornerSide.valueOf(raw);
+            } catch (IllegalArgumentException unknown) {
+                throw new ConfigException("template '" + id
+                        + "' wall.cornerSide must be either/start/end: " + raw);
+            }
+        }
+        return new WallSpec(line, distance, corner, cornerSide);
+    }
+
+    private static List<Integer> intList(JsonArray array, String what) {
+        List<Integer> out = new ArrayList<>();
+        for (JsonElement element : array) {
+            out.add(intValue(element, what));
+        }
+        return out;
+    }
+
+    /**
+     * Corner gap candidates: a JSON number is an exact gap, a string {@code "N+"}
+     * is an open-ended minimum. Anything else is rejected instead of guessed.
+     */
+    private static List<WallSpec.CornerGap> cornerGapList(JsonArray array, String what) {
+        List<WallSpec.CornerGap> out = new ArrayList<>();
+        for (JsonElement element : array) {
+            if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
+                out.add(WallSpec.CornerGap.exact(intValue(element, what)));
+                continue;
+            }
+            if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                String text = element.getAsString().trim();
+                if (text.endsWith("+") && text.length() > 1) {
+                    String digits = text.substring(0, text.length() - 1);
+                    if (digits.chars().allMatch(Character::isDigit)) {
+                        try {
+                            out.add(WallSpec.CornerGap.atLeast(Integer.parseInt(digits)));
+                            continue;
+                        } catch (NumberFormatException ignored) {
+                            // fall through to the error below
+                        }
+                    }
+                }
+            }
+            throw new ConfigException(what + " entries must be a gap number or '<n>+' "
+                    + "(for example 2 or \"2+\"): " + element);
+        }
+        return out;
+    }
+
+    /** Parses a token block selector: weighted candidates plus an optional fallback. */
+    private static BlockSelector parseBlockSelector(JsonElement element, String what) {
+        JsonObject root = object(element, what);
+        String fallback = root.has("fallback")
+                ? block(requiredString(root, "fallback", what + " fallback")).id() : null;
+        List<BlockSelector.Candidate> candidates = new ArrayList<>();
+        if (root.has("candidates")) {
+            strictKeys(root, Set.of("candidates", "fallback"), what);
+            for (JsonElement candidateElement : requiredArray(root, "candidates", what)) {
+                candidates.add(parseBlockCandidate(object(candidateElement, what + " candidate"),
+                        what));
+            }
+        } else {
+            strictKeys(root, Set.of("id", "ids", "tag", "weight", "fallback"),
+                    what + " candidate");
+            candidates.add(parseBlockCandidate(root, what));
+        }
+        return new BlockSelector(candidates, fallback);
+    }
+
+    private static BlockSelector.Candidate parseBlockCandidate(JsonObject candidate, String what) {
+        strictKeys(candidate, Set.of("id", "ids", "tag", "fallback", "weight"),
+                what + " candidate");
+        int weight = candidate.has("weight")
+                ? intValue(candidate.get("weight"), what + " candidate weight") : 1;
+        if (weight <= 0) {
+            throw new ConfigException(what + " candidate weight must be positive: " + weight);
+        }
+        int sources = (candidate.has("id") ? 1 : 0) + (candidate.has("ids") ? 1 : 0)
+                + (candidate.has("tag") ? 1 : 0) + (candidate.has("fallback") ? 1 : 0);
+        if (sources != 1) {
+            throw new ConfigException(what
+                    + " candidate needs exactly one of id, ids, tag or fallback");
+        }
+        if (candidate.has("fallback")) {
+            if (!candidate.get("fallback").isJsonPrimitive()
+                    || !candidate.get("fallback").getAsJsonPrimitive().isBoolean()
+                    || !candidate.get("fallback").getAsBoolean()) {
+                throw new ConfigException(what + " candidate fallback must be true");
+            }
+            return BlockSelector.Candidate.fallback(weight);
+        }
+        if (candidate.has("tag")) {
+            return BlockSelector.Candidate.tag(
+                    requiredString(candidate, "tag", what + " candidate"), weight);
+        }
+        List<String> ids = new ArrayList<>();
+        if (candidate.has("ids")) {
+            for (JsonElement idElement : requiredArray(candidate, "ids", what + " candidate")) {
+                ids.add(blockIdOrFallback(idElement, what + " candidate id"));
+            }
+        } else {
+            ids.add(blockIdOrFallback(candidate.get("id"), what + " candidate id"));
+        }
+        return BlockSelector.Candidate.ids(ids, weight);
+    }
+
+    /** A block id string; the numeric or string {@code 0} is the fallback placeholder. */
+    private static String blockIdOrFallback(JsonElement element, String what) {
+        if (!element.isJsonPrimitive()) {
+            throw new ConfigException(what + " must be a block id or 0");
+        }
+        if (element.getAsJsonPrimitive().isNumber() && element.getAsInt() == 0) {
+            return BlockSelector.FALLBACK_PLACEHOLDER;
+        }
+        String raw = element.getAsString().trim();
+        if (raw.isEmpty()) {
+            throw new ConfigException(what + " must not be blank");
+        }
+        if (raw.equals("0")) {
+            return BlockSelector.FALLBACK_PLACEHOLDER;
+        }
+        return block(raw).id();
+    }
+
+    private static Map<ComponentProfile.GlyphFamily, MaterialSlot> parseGlyphSlots(
+            JsonObject root, String what) {
+        Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots =
+                new java.util.EnumMap<>(ComponentProfile.GlyphFamily.class);
+        if (root.has("glyphSlots")) {
+            for (Map.Entry<String, JsonElement> entry : requiredObject(
+                    root, "glyphSlots", what).entrySet()) {
+                ComponentProfile.GlyphFamily family;
+                try {
+                    family = ComponentProfile.GlyphFamily.valueOf(entry.getKey());
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("unknown glyph slot family '"
+                            + entry.getKey() + "'; supported: STAIR, SLAB, LOG");
+                }
+                glyphSlots.put(family, materialSlot(entry.getValue().getAsString()));
+            }
+        }
+        return glyphSlots;
+    }
+
+    private static Map<Character, ComponentProfile.TokenAction> parseTokens(
+            JsonObject root,
+            String ownerKind,
+            String id,
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
+            boolean required,
+            boolean allowRandom) {
+        Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
+        if (!required && !root.has("tokens")) {
+            return tokens;
+        }
+        JsonObject tokensJson = requiredObject(root, "tokens", ownerKind + " '" + id + "'");
+        for (Map.Entry<String, JsonElement> entry : tokensJson.entrySet()) {
+            String key = entry.getKey();
+            if (key.length() != 1) {
+                throw new ConfigException(ownerKind + " token must be one character: " + key);
+            }
+            ComponentProfile.TokenAction action = tokenAction(
+                    id, key.charAt(0), entry.getValue(), glyphSlots);
+            if (!allowRandom && action.kind() == ComponentProfile.TokenKind.RANDOM) {
+                throw new ConfigException("RANDOM tokens are only supported in cabinet templates:"
+                        + " token '" + key.charAt(0) + "' in " + ownerKind + " '" + id + "'");
+            }
+            tokens.put(key.charAt(0), action);
+        }
+        return tokens;
+    }
+
+    private static List<ComponentProfile.Anchor> parseAnchors(
+            JsonObject section, String what, String errorPrefix) {
+        List<ComponentProfile.Anchor> anchors = new ArrayList<>();
+        for (String name : stringList(requiredArray(section, "anchors", what))) {
+            try {
+                anchors.add(ComponentProfile.Anchor.valueOf(name));
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException(errorPrefix + " '" + name + "'");
+            }
+        }
+        return anchors;
+    }
+
+    /** Omitted anchors means every ordinary storey; an explicit array must stay non-empty. */
+    private static List<ComponentProfile.Anchor> parseTemplateAnchors(
+            JsonObject section, String templateId) {
+        if (!section.has("anchors")) {
+            return List.of();
+        }
+        List<ComponentProfile.Anchor> anchors = parseAnchors(
+                section, "section", "unknown section anchor in template '" + templateId + "':");
+        if (anchors.isEmpty()) {
+            throw new ConfigException("section anchors must not be empty when present in template '"
+                    + templateId + "'");
+        }
+        return anchors;
+    }
+
+    private static Map<String, String> parseStringProperties(
+            JsonObject holder, String what, String propLabel) {
+        Map<String, String> properties = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry
+                : requiredObject(holder, "properties", what).entrySet()) {
+            JsonElement property = entry.getValue();
+            if (!property.isJsonPrimitive() || !property.getAsJsonPrimitive().isString()) {
+                throw new ConfigException(propLabel + " '" + entry.getKey()
+                        + "' must be a string");
+            }
+            properties.put(entry.getKey(), property.getAsString());
+        }
+        return properties;
+    }
+
+    private static MaterialConfig parseStyleMaterialWithCommon(String json,
+            String id, boolean prototype, Set<String> biomes,
+            List<String> woods, List<String> colors) {
         JsonObject root = object(json, "style material");
-        strictKeys(root, Set.of("slots"), "style material");
+        strictKeys(root, Set.of("slots", "materialRoles"), "style material");
         Map<MaterialSlot, SlotRule> slots = parseSlots(root, "style material");
-        return new MaterialConfig(id, prototype, slots, biomes);
+        Map<String, String> roles = new LinkedHashMap<>();
+        if (root.has("materialRoles")) {
+            for (Map.Entry<String, JsonElement> entry : requiredObject(root,
+                    "materialRoles", "style material").entrySet()) {
+                String role = entry.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+                if (role.isEmpty() || !entry.getValue().isJsonPrimitive()
+                        || !entry.getValue().getAsJsonPrimitive().isString()) {
+                    throw new ConfigException("style material role '" + entry.getKey()
+                            + "' must map to a material type string");
+                }
+                roles.put(role, entry.getValue().getAsString().trim()
+                        .toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        MaterialFamilies.Catalog catalog = parseCommonMaterial(
+                readResource(ROOT + "materials/common.json"));
+        MaterialRules rules = MaterialRules.merged(slots, catalog, roles, woods,
+                woods.get(0), colors);
+        return new MaterialConfig(id, prototype, rules.rules(), biomes, rules);
+    }
+
+    private static MaterialFamilies.Catalog parseCommonMaterial(String json) {
+        JsonObject root = object(json, "common material");
+        strictKeys(root, Set.of("families", "slots", "slotRoles", "styleColorSlots"),
+                "common material");
+        Map<String, MaterialFamilies.Family> families = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : requiredObject(root, "families",
+                "common material").entrySet()) {
+            String name = entry.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+            JsonObject def = object(entry.getValue(), "family " + name);
+            strictKeys(def, Set.of("complete", "variants", "pattern", "shapes", "overrides"),
+                    "family " + name);
+            String complete = requiredString(def, "complete", "family " + name)
+                    .trim().toLowerCase(java.util.Locale.ROOT);
+            Map<String, Map<String, String>> variants = new LinkedHashMap<>();
+            JsonElement variantsJson = def.get("variants");
+            if (variantsJson != null && variantsJson.isJsonArray()) {
+                String pattern = requiredString(def, "pattern", "family " + name);
+                Map<String, String> suffixes = new LinkedHashMap<>();
+                for (Map.Entry<String, JsonElement> shape : requiredObject(def, "shapes",
+                        "family " + name).entrySet()) {
+                    suffixes.put(shape.getKey(), shape.getValue().getAsString());
+                }
+                Map<String, Map<String, String>> overrides = new LinkedHashMap<>();
+                if (def.has("overrides")) {
+                    for (Map.Entry<String, JsonElement> variant : requiredObject(def,
+                            "overrides", "family " + name).entrySet()) {
+                        Map<String, String> shapeOverrides = new LinkedHashMap<>();
+                        for (Map.Entry<String, JsonElement> shape : object(variant.getValue(),
+                                "family override " + variant.getKey()).entrySet()) {
+                            shapeOverrides.put(shape.getKey(), shape.getValue().isJsonNull()
+                                    ? null : shape.getValue().getAsString());
+                        }
+                        overrides.put(variant.getKey(), shapeOverrides);
+                    }
+                }
+                for (String variantName : stringList(requiredArray(def, "variants",
+                        "family " + name))) {
+                    String variant = variantName.trim().toLowerCase(java.util.Locale.ROOT);
+                    Map<String, String> shapes = new LinkedHashMap<>();
+                    for (Map.Entry<String, String> shape : suffixes.entrySet()) {
+                        String shapePattern = shape.getValue().replace("{variant}", variant);
+                        String id = pattern.replace("{shape}", shapePattern)
+                                .replace("{variant}", variant);
+                        Map<String, String> changed = overrides.getOrDefault(variant, Map.of());
+                        if (changed.containsKey(shape.getKey())) {
+                            id = changed.get(shape.getKey());
+                        }
+                        if (id != null) {
+                            shapes.put(shape.getKey(), id);
+                        }
+                    }
+                    variants.put(variant, shapes);
+                }
+            } else {
+                for (Map.Entry<String, JsonElement> variant : requiredObject(def, "variants",
+                        "family " + name).entrySet()) {
+                    Map<String, String> shapes = new LinkedHashMap<>();
+                    for (Map.Entry<String, JsonElement> shape : object(variant.getValue(),
+                            "family variant " + variant.getKey()).entrySet()) {
+                        shapes.put(shape.getKey(), shape.getValue().getAsString());
+                    }
+                    variants.put(variant.getKey(), shapes);
+                }
+            }
+            families.put(name, new MaterialFamilies.Family(name, complete, variants));
+        }
+        Map<MaterialSlot, String> slotRoles = new LinkedHashMap<>();
+        if (root.has("slotRoles")) {
+            for (Map.Entry<String, JsonElement> entry : requiredObject(root, "slotRoles",
+                    "common material").entrySet()) {
+                slotRoles.put(MaterialSlot.of(entry.getKey()),
+                        entry.getValue().getAsString().trim()
+                                .toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        Set<MaterialSlot> colorSlots = new java.util.LinkedHashSet<>();
+        if (root.has("styleColorSlots")) {
+            for (String name : stringList(requiredArray(root, "styleColorSlots",
+                    "common material"))) {
+                colorSlots.add(MaterialSlot.of(name));
+            }
+        }
+        Map<MaterialSlot, MaterialFamilies.CommonSlot> slots = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : requiredObject(root, "slots",
+                "common material").entrySet()) {
+            MaterialSlot slot = MaterialSlot.of(entry.getKey());
+            JsonObject value = object(entry.getValue(), "common slot " + slot);
+            if (value.has("family")) {
+                strictKeys(value, Set.of("family", "shape", "role"),
+                        "common slot " + slot);
+                String role = value.has("role")
+                        ? requiredString(value, "role", "common slot " + slot)
+                                .trim().toLowerCase(java.util.Locale.ROOT) : "default";
+                slots.put(slot, new MaterialFamilies.CommonSlot(null,
+                        new MaterialFamilies.FamilyRef(requiredString(value, "family",
+                                "common slot " + slot).trim().toLowerCase(java.util.Locale.ROOT),
+                                requiredString(value, "shape", "common slot " + slot),
+                                role), role));
+            } else {
+                slots.put(slot, new MaterialFamilies.CommonSlot(
+                        parseSlotRule(slot, entry.getValue()), null, slotRoles.get(slot)));
+            }
+        }
+        return new MaterialFamilies.Catalog(families, slots, colorSlots);
     }
 
     public static RoomStructureProfile parseRoomStructureProfile(String json) {
@@ -234,33 +792,10 @@ public final class ConfigLoader {
         com.buildgen.style.MaterialSlot base = root.has("base")
                 ? materialSlot(requiredString(root, "base", "room structure base"))
                 : com.buildgen.style.MaterialSlot.WALL;
-        Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots =
-                new java.util.EnumMap<>(ComponentProfile.TokenKind.class);
-        if (root.has("glyphSlots")) {
-            for (Map.Entry<String, JsonElement> entry
-                    : requiredObject(root, "glyphSlots", "room structure '" + id + "'").entrySet()) {
-                ComponentProfile.TokenKind kind;
-                try {
-                    kind = ComponentProfile.TokenKind.valueOf(entry.getKey());
-                } catch (IllegalArgumentException failure) {
-                    throw new ConfigException("unknown glyph slot kind '" + entry.getKey() + "'");
-                }
-                glyphSlots.put(kind, materialSlot(entry.getValue().getAsString()));
-            }
-        }
-        Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
-        if (root.has("tokens")) {
-            JsonObject tokensJson = requiredObject(root, "tokens", "room structure '" + id + "'");
-            for (Map.Entry<String, JsonElement> entry : tokensJson.entrySet()) {
-                String key = entry.getKey();
-                if (key.length() != 1) {
-                    throw new ConfigException(
-                            "room structure token must be one character: " + key);
-                }
-                tokens.put(key.charAt(0),
-                        tokenAction(id, key.charAt(0), entry.getValue(), glyphSlots));
-            }
-        }
+        Map<ComponentProfile.GlyphFamily, com.buildgen.style.MaterialSlot> glyphSlots =
+                parseGlyphSlots(root, "room structure '" + id + "'");
+        Map<Character, ComponentProfile.TokenAction> tokens = parseTokens(
+                root, "room structure", id, glyphSlots, false, false);
         List<RoomStructureProfile.Slice> slices = new ArrayList<>();
         if (root.has("sections")) {
             for (JsonElement element : requiredArray(root, "sections",
@@ -268,16 +803,8 @@ public final class ConfigLoader {
                 JsonObject section = object(element, "room structure section");
                 strictKeys(section, Set.of("anchors", "offset", "from",
                         "corner", "edge", "center"), "room structure section");
-                List<ComponentProfile.Anchor> anchors = new ArrayList<>();
-                for (String name : stringList(requiredArray(section, "anchors",
-                        "room structure section"))) {
-                    try {
-                        anchors.add(ComponentProfile.Anchor.valueOf(name));
-                    } catch (IllegalArgumentException failure) {
-                        throw new ConfigException(
-                                "unknown room structure anchor '" + name + "'");
-                    }
-                }
+                List<ComponentProfile.Anchor> anchors = parseAnchors(
+                        section, "room structure section", "unknown room structure anchor");
                 int offset = section.has("offset")
                         ? intValue(section.get("offset"), "room structure offset") : 0;
                 ComponentProfile.OffsetFrom from = section.has("from")
@@ -297,6 +824,23 @@ public final class ConfigLoader {
                 && optionalBoolean(root, "center", false);
         return new RoomStructureProfile(id, base, tokens, glyphSlots, slices,
                 centerWorldTiled);
+    }
+
+    /** Parses one cabinet template. Cabinets now use the shared two-dimensional template model. */
+    public static ComponentProfile parseCabinetProfile(String json) {
+        return parseTemplate(json, ComponentProfile.TemplateKind.FURNITURE, null, true);
+    }
+
+    /** Parses one cabinet template, resolving {@code extends} to a same-style shared library. */
+    public static ComponentProfile parseCabinetProfile(
+            String json, java.util.function.Function<String, JsonObject> parentResolver) {
+        return parseTemplate(json, ComponentProfile.TemplateKind.FURNITURE, parentResolver, true);
+    }
+
+    private static JsonObject parseCabinetSharedLibrary(String id, String json) {
+        JsonObject root = object(json, "cabinet library '" + id + "'");
+        strictKeys(root, Set.of("tokens", "glyphSlots", "widths"), "cabinet library '" + id + "'");
+        return root;
     }
 
     /** Parses one special-room template body; {@code id} is the pack profile key. */
@@ -355,89 +899,161 @@ public final class ConfigLoader {
         }
     }
 
-    public static ComponentProfile parseComponentProfile(String json) {
-        JsonObject root = object(json, "component profile");
-        strictKeys(root, Set.of("id", "tokens", "glyphSlots", "widths",
-                "wallLine", "replaceModes", "origin"), "component profile");
-        String id = requiredString(root, "id", "component profile");
-        Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots =
-                new java.util.EnumMap<>(ComponentProfile.TokenKind.class);
-        if (root.has("glyphSlots")) {
-            for (Map.Entry<String, JsonElement> entry
-                    : requiredObject(root, "glyphSlots", "component '" + id + "'").entrySet()) {
-                ComponentProfile.TokenKind kind;
-                try {
-                    kind = ComponentProfile.TokenKind.valueOf(entry.getKey());
-                } catch (IllegalArgumentException failure) {
-                    throw new ConfigException("unknown glyph slot kind '" + entry.getKey() + "'");
-                }
-                glyphSlots.put(kind, materialSlot(entry.getValue().getAsString()));
-            }
+
+    public static ComponentProfile parseTemplate(
+            String json, ComponentProfile.TemplateKind directoryKind) {
+        return parseTemplate(json, directoryKind, null, false);
+    }
+
+    private static ComponentProfile parseTemplate(
+            String json, ComponentProfile.TemplateKind directoryKind,
+            java.util.function.Function<String, JsonObject> parentResolver, boolean cabinet) {
+        JsonObject root = object(json, cabinet ? "cabinet template" : "template");
+        Set<String> rootKeys = new LinkedHashSet<>(Set.of("id", "kind", "placement", "wall",
+                "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance"));
+        if (cabinet) {
+            rootKeys.add("extends");
         }
-        JsonObject tokensJson = requiredObject(root, "tokens", "component '" + id + "'");
+        strictKeys(root, rootKeys, cabinet ? "cabinet template" : "template");
+        String id = requiredString(root, "id", cabinet ? "cabinet template" : "template");
+        ComponentProfile.TemplateKind kind = directoryKind == null
+                ? ComponentProfile.TemplateKind.COMPONENT : directoryKind;
+        if (root.has("kind")) {
+            String raw = requiredString(root, "kind", "template '" + id + "'");
+            ComponentProfile.TemplateKind declared;
+            try {
+                declared = ComponentProfile.TemplateKind.valueOf(raw.toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException("unknown template kind '" + raw + "' in '" + id + "'");
+            }
+            if (directoryKind != null && declared != directoryKind) {
+                throw new ConfigException("template '" + id + "' is kind " + declared
+                        + " but sits in the " + directoryKind + " directory");
+            }
+            kind = declared;
+        }
+        String placement = null;
+        if (root.has("placement")) {
+            JsonObject value = requiredObject(root, "placement", "template '" + id + "'");
+            strictKeys(value, Set.of("type"), "template '" + id + "' placement");
+            placement = requiredString(value, "type", "template '" + id + "' placement");
+        }
+        if (cabinet && !"cabinet".equals(placement)) {
+            throw new ConfigException("cabinet template '" + id
+                    + "' must declare placement.type 'cabinet'");
+        }
+        JsonObject parent = null;
+        if (root.has("extends")) {
+            String parentId = requiredString(root, "extends", "cabinet '" + id + "'");
+            if (parentResolver == null) {
+                throw new ConfigException("cabinet '" + id + "' extends '" + parentId
+                        + "' outside a style pack");
+            }
+            JsonObject parentJson = parentResolver.apply(parentId);
+            if (parentJson == null) {
+                throw new ConfigException("cabinet '" + id + "' extends missing library '"
+                        + parentId + "'");
+            }
+            String parentText = parentJson.toString();
+            parent = parseCabinetSharedLibrary(parentId, parentText);
+        }
+        WallSpec wall = root.has("wall")
+                ? parseWall(requiredObject(root, "wall", "template '" + id + "'"), id) : null;
+        Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots = new LinkedHashMap<>();
+        if (parent != null && parent.has("glyphSlots")) {
+            glyphSlots.putAll(parseGlyphSlots(parent, "cabinet library '" + id + "'"));
+        }
+        glyphSlots.putAll(parseGlyphSlots(root, "template '" + id + "'"));
         Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonElement> entry : tokensJson.entrySet()) {
-            String key = entry.getKey();
-              if (key.length() != 1) {
-                  throw new ConfigException("component token must be one character: " + key);
-              }
-              tokens.put(key.charAt(0), tokenAction(id, key.charAt(0),
-                      entry.getValue(), glyphSlots));
+        if (parent != null) {
+            tokens.putAll(parseTokens(parent, "cabinet library", id, glyphSlots, false, true));
         }
+        tokens.putAll(parseTokens(root, cabinet ? "cabinet" : "template", id, glyphSlots,
+                !cabinet, cabinet));
+        Map<String, ComponentProfile.WidthProfile> available = new LinkedHashMap<>();
         List<ComponentProfile.WidthProfile> widths = new ArrayList<>();
-        for (JsonElement element : requiredArray(root, "widths", "component '" + id + "'")) {
-            JsonObject variant = object(element, "width variant");
-            strictKeys(variant, Set.of("width", "sections"), "width variant");
-            int width = intValue(variant.get("width"), "width");
-            List<ComponentProfile.SectionSpec> sections = new ArrayList<>();
-            for (JsonElement sectionElement
-                    : requiredArray(variant, "sections", "width " + width)) {
-                JsonObject section = object(sectionElement, "section");
-                strictKeys(section, Set.of("anchors", "offset", "height", "from", "grid"),
-                        "section");
-                List<ComponentProfile.Anchor> anchors = new ArrayList<>();
-                for (String name : stringList(requiredArray(section, "anchors", "section"))) {
-                    try {
-                        anchors.add(ComponentProfile.Anchor.valueOf(name));
-                    } catch (IllegalArgumentException failure) {
-                        throw new ConfigException(
-                                "unknown section anchor '" + name + "' in component '" + id + "'");
-                    }
+        if (parent != null && parent.has("widths")) {
+            for (JsonElement element : requiredArray(parent, "widths", "cabinet library '" + id + "'")) {
+                JsonObject variant = object(element, "cabinet library width variant");
+                if (variant.has("use")) {
+                    throw new ConfigException("cabinet library '" + id
+                            + "' cannot reference another variant");
                 }
-                int offset = section.has("offset")
-                        ? intValue(section.get("offset"), "offset")
-                        : 0;
-                if (offset < 0) {
-                    throw new ConfigException("section offset must be >= 0");
+                if (optionalBoolean(variant, "mirror", false)) {
+                    throw new ConfigException("cabinet library '" + id
+                            + "' cannot declare mirror; set it on the reference");
                 }
-                ComponentProfile.RoofHeightMode roofHeight = ComponentProfile.RoofHeightMode.PER_COLUMN;
-                if (section.has("height")) {
-                    String height = requiredString(section, "height", "section");
-                    try {
-                        roofHeight = ComponentProfile.RoofHeightMode.valueOf(height);
-                    } catch (IllegalArgumentException failure) {
-                        throw new ConfigException("unknown roof height mode '" + height
-                                + "' in component '" + id + "'");
-                    }
+                ComponentProfile.WidthProfile profile = parseCompleteWidth(variant, id);
+                if (profile.id() == null || profile.id().isBlank()) {
+                    throw new ConfigException("cabinet library '" + id
+                            + "' needs an id on every width variant");
                 }
-                ComponentProfile.OffsetFrom from = ComponentProfile.OffsetFrom.FLOOR;
-                if (section.has("from")) {
-                    String origin = requiredString(section, "from", "section");
-                    try {
-                        from = ComponentProfile.OffsetFrom.valueOf(origin);
-                    } catch (IllegalArgumentException failure) {
-                        throw new ConfigException("unknown section offset origin '" + origin
-                                + "' in component '" + id + "'");
-                    }
+                if (available.put(profile.id(), profile) != null) {
+                    throw new ConfigException("cabinet library '" + id
+                            + "' duplicate variant id '" + profile.id() + "'");
                 }
-                List<String> grid = grid(requiredArray(section, "grid", "section"));
-                sections.add(new ComponentProfile.SectionSpec(
-                        anchors, offset, roofHeight, from, grid));
             }
-            widths.add(new ComponentProfile.WidthProfile(width, sections));
         }
-        Integer wallLine = root.has("wallLine")
-                ? intValue(root.get("wallLine"), "component wallLine") : null;
+        java.util.Set<String> variantIds = new java.util.LinkedHashSet<>();
+        for (JsonElement element : requiredArray(root, "widths", "template '" + id + "'")) {
+            JsonObject variant = object(element, "width variant");
+            ComponentProfile.WidthProfile base;
+            boolean mirror;
+            if (variant.has("use")) {
+                if (!cabinet) {
+                    throw new ConfigException("template '" + id
+                            + "' cannot use shared variants outside cabinets");
+                }
+                strictKeys(variant, Set.of("use", "id", "weight", "mirror", "fallback"),
+                        "cabinet variant reference");
+                String use = requiredString(variant, "use", "cabinet variant of '" + id + "'");
+                ComponentProfile.WidthProfile shared = available.get(use);
+                if (shared == null) {
+                    throw new ConfigException("cabinet '" + id + "' references unknown shared variant '"
+                            + use + "'");
+                }
+                String variantId = variant.has("id")
+                        ? requiredString(variant, "id", "cabinet variant id") : use;
+                int weight = variant.has("weight")
+                        ? intValue(variant.get("weight"), "width variant weight") : 1;
+                boolean fallback = optionalBoolean(variant, "fallback", false);
+                mirror = optionalBoolean(variant, "mirror", false);
+                base = new ComponentProfile.WidthProfile(variantId, shared.width(), shared.sections(),
+                        shared.minRoomArea(), shared.maxRoomArea(), weight, fallback);
+            } else {
+                base = parseCompleteWidth(variant, id);
+                mirror = optionalBoolean(variant, "mirror", false);
+            }
+            if (cabinet) {
+                if (base.id() == null || base.id().isBlank()) {
+                    throw new ConfigException("cabinet '" + id
+                            + "' needs an id on every width variant");
+                }
+                if (!variantIds.add(base.id())) {
+                    throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
+                            + base.id() + "'");
+                }
+                available.put(base.id(), base);
+            }
+            widths.add(base);
+            if (mirror) {
+                ComponentProfile.WidthProfile reversed = mirrorWidth(base);
+                if (!reversed.sections().equals(base.sections())) {
+                    if (cabinet) {
+                        String mirroredId = base.id() + ".mirror";
+                        if (!variantIds.add(mirroredId)) {
+                            throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
+                                    + mirroredId + "'");
+                        }
+                        reversed = new ComponentProfile.WidthProfile(mirroredId, reversed.width(),
+                                reversed.sections(), reversed.minRoomArea(), reversed.maxRoomArea(),
+                                reversed.weight(), reversed.fallback());
+                        available.put(mirroredId, reversed);
+                    }
+                    widths.add(reversed);
+                }
+            }
+        }
         Integer originRow = null;
         Integer originColumn = null;
         if (root.has("origin")) {
@@ -445,173 +1061,316 @@ public final class ConfigLoader {
             if (origin.isJsonArray()) {
                 JsonArray pair = origin.getAsJsonArray();
                 if (pair.size() != 2) {
-                    throw new ConfigException(
-                            "component origin array must contain [row, col]");
+                    throw new ConfigException("template origin array must contain [row, col]");
                 }
-                originRow = intValue(pair.get(0), "component origin row");
-                originColumn = intValue(pair.get(1), "component origin col");
+                originRow = intValue(pair.get(0), "origin row");
+                originColumn = intValue(pair.get(1), "origin col");
             } else if (origin.isJsonObject()) {
                 JsonObject point = origin.getAsJsonObject();
-                strictKeys(point, Set.of("row", "col"), "component origin");
-                originRow = intValue(point.get("row"), "component origin row");
-                originColumn = intValue(point.get("col"), "component origin col");
+                strictKeys(point, Set.of("row", "col"), "template origin");
+                originRow = intValue(point.get("row"), "origin row");
+                originColumn = intValue(point.get("col"), "origin col");
             } else {
-                throw new ConfigException("component origin must be [row, col] or {row,col}");
+                throw new ConfigException("template origin must be [row, col] or {row,col}");
             }
         }
         Map<Character, Integer> replaceModes = new LinkedHashMap<>();
         if (root.has("replaceModes")) {
-            JsonObject modes = requiredObject(root, "replaceModes",
-                    "component '" + id + "'");
+            JsonObject modes = requiredObject(root, "replaceModes", "template '" + id + "'");
             for (Map.Entry<String, JsonElement> entry : modes.entrySet()) {
                 String key = entry.getKey();
                 if (key.length() != 1) {
-                    throw new ConfigException(
-                            "replaceModes key must be one character: " + key);
+                    throw new ConfigException("replaceModes key must be one character: " + key);
                 }
                 replaceModes.put(key.charAt(0),
                         intValue(entry.getValue(), "replaceModes value for " + key));
             }
         }
-        return new ComponentProfile(id, tokens, glyphSlots, widths, wallLine, replaceModes,
-                originRow, originColumn);
+        int cabinetClearance = root.has("cabinetClearance")
+                ? intValue(root.get("cabinetClearance"), "cabinetClearance") : 0;
+        if (cabinetClearance < 0) {
+            throw new ConfigException("template '" + id
+                    + "' cabinetClearance must be >= 0: " + cabinetClearance);
+        }
+        ComponentProfile profile = new ComponentProfile(id, kind, placement, wall, tokens,
+                glyphSlots, widths, replaceModes, originRow, originColumn, cabinetClearance);
+        if (profile.kind() == ComponentProfile.TemplateKind.FURNITURE
+                && !TemplatePlacements.supports(profile.placement())) {
+            throw new ConfigException("unknown placement type '" + profile.placement()
+                    + "' in template '" + id + "'; supported: " + TemplatePlacements.types());
+        }
+        return profile;
     }
 
-    /**
-     * Parses one token value: a short string form ({@code AIR}, {@code NONE}, a
-     * material slot, or {@code STAIR:EAST:TOP:CHIMNEY_STAIRS} / {@code SLAB:BOTTOM}),
-     * or an explicit state object with kind/slot/facing/half/shape/waterlogged/properties.
-     */
+    private static ComponentProfile.WidthProfile parseCompleteWidth(
+            JsonObject variant, String templateId) {
+        strictKeys(variant, Set.of("id", "width", "weight", "mirror", "fallback",
+                "sections", "roomArea"), "width variant");
+        String id = variant.has("id")
+                ? requiredString(variant, "id", "width variant id of '" + templateId + "'") : null;
+        int width = intValue(variant.get("width"), "width");
+        if (width <= 0) {
+            throw new ConfigException("template width must be positive: " + width);
+        }
+        int weight = variant.has("weight")
+                ? intValue(variant.get("weight"), "width variant weight") : 1;
+        boolean fallback = optionalBoolean(variant, "fallback", false);
+        Integer minRoomArea = null;
+        Integer maxRoomArea = null;
+        if (variant.has("roomArea")) {
+            JsonObject area = requiredObject(variant, "roomArea", "width variant roomArea");
+            strictKeys(area, Set.of("min", "max"), "width variant roomArea");
+            if (area.size() == 0) {
+                throw new ConfigException("width variant roomArea needs min or max");
+            }
+            if (area.has("min")) {
+                minRoomArea = intValue(area.get("min"), "roomArea.min");
+            }
+            if (area.has("max")) {
+                maxRoomArea = intValue(area.get("max"), "roomArea.max");
+            }
+        }
+        List<ComponentProfile.SectionSpec> sections = new ArrayList<>();
+        for (JsonElement sectionElement : requiredArray(variant, "sections", "width " + width)) {
+            JsonObject section = object(sectionElement, "section");
+            strictKeys(section, Set.of("anchors", "offset", "height", "from", "grid"), "section");
+            List<ComponentProfile.Anchor> anchors = parseTemplateAnchors(section, templateId);
+            int offset = section.has("offset") ? intValue(section.get("offset"), "offset") : 0;
+            if (offset < 0) {
+                throw new ConfigException("section offset must be >= 0");
+            }
+            ComponentProfile.RoofHeightMode roofHeight = ComponentProfile.RoofHeightMode.PER_COLUMN;
+            if (section.has("height")) {
+                String height = requiredString(section, "height", "section");
+                try {
+                    roofHeight = ComponentProfile.RoofHeightMode.valueOf(height);
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("unknown roof height mode '" + height
+                            + "' in template '" + templateId + "'");
+                }
+            }
+            ComponentProfile.OffsetFrom from = ComponentProfile.OffsetFrom.FLOOR;
+            if (section.has("from")) {
+                String origin = requiredString(section, "from", "section");
+                try {
+                    from = ComponentProfile.OffsetFrom.valueOf(origin);
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("unknown section offset origin '" + origin
+                            + "' in template '" + templateId + "'");
+                }
+            }
+            List<String> grid = grid(requiredArray(section, "grid", "section"));
+            sections.add(new ComponentProfile.SectionSpec(anchors, offset, roofHeight, from, grid));
+        }
+        return new ComponentProfile.WidthProfile(id, width, sections,
+                minRoomArea, maxRoomArea, weight, fallback);
+    }
+
+    private static ComponentProfile.WidthProfile mirrorWidth(ComponentProfile.WidthProfile variant) {
+        List<ComponentProfile.SectionSpec> mirrored = new ArrayList<>();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            List<String> rows = new ArrayList<>();
+            for (String row : section.grid()) {
+                rows.add(new StringBuilder(row).reverse().toString());
+            }
+            mirrored.add(new ComponentProfile.SectionSpec(section.anchors(), section.offset(),
+                    section.roofHeight(), section.from(), rows));
+        }
+        return new ComponentProfile.WidthProfile(variant.id(), variant.width(), mirrored,
+                variant.minRoomArea(), variant.maxRoomArea(), variant.weight(), variant.fallback());
+    }
+
     private static ComponentProfile.TokenAction tokenAction(
-            String componentId, char symbol, JsonElement element,
-            Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots) {
+            String templateId, char symbol, JsonElement element,
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots) {
         if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
             return stringTokenAction(element.getAsString(), glyphSlots);
         }
         if (!element.isJsonObject()) {
-            throw new ConfigException("component token '" + symbol + "' needs a string or object");
+            throw new ConfigException("token '" + symbol + "' needs a string or object");
         }
-        JsonObject value = object(element, "component token '" + symbol + "'");
-          strictKeys(value, Set.of("kind", "slot", "facing", "half", "hinge", "shape",
-                  "waterlogged", "properties"), "component token '" + symbol + "'");
-        String kindName = requiredString(value, "kind", "component token '" + symbol + "'");
+        JsonObject value = object(element, "token '" + symbol + "'");
+        strictKeys(value, Set.of("kind", "slot", "block", "facing", "half", "hinge", "shape",
+                "waterlogged", "connection", "properties", "required", "choices", "chance"),
+                "token '" + symbol + "'");
+        String kindName = requiredString(value, "kind", "token '" + symbol + "'");
         ComponentProfile.TokenKind kind;
         try {
             kind = ComponentProfile.TokenKind.valueOf(kindName);
         } catch (IllegalArgumentException failure) {
             throw new ConfigException("unknown token kind '" + kindName
-                    + "' in component '" + componentId + "'");
+                    + "' in template '" + templateId + "'");
         }
         if (kind == ComponentProfile.TokenKind.AIR || kind == ComponentProfile.TokenKind.NONE) {
-            if (value.has("slot") || value.has("facing") || value.has("half")
-                    || value.has("hinge")
-                      || value.has("shape") || value.has("waterlogged") || value.has("properties")) {
-                throw new ConfigException("token kind " + kind + " cannot carry block state");
+            if (value.size() > 1) {
+                throw new ConfigException("token kind " + kind + " cannot carry other fields");
             }
             return kind == ComponentProfile.TokenKind.AIR
                     ? ComponentProfile.TokenAction.air()
                     : ComponentProfile.TokenAction.none();
         }
-        if (kind == ComponentProfile.TokenKind.MATERIAL && !value.has("slot")) {
-            throw new ConfigException(
-                    "token kind MATERIAL needs an explicit slot: " + symbol);
-        }
-        com.buildgen.style.MaterialSlot slot = value.has("slot")
-                ? materialSlot(requiredString(value, "slot", "component token '" + symbol + "'"))
-                : glyphSlots.getOrDefault(kind,
-                        kind == ComponentProfile.TokenKind.SLAB
-                                ? com.buildgen.style.MaterialSlot.SLAB
-                                : com.buildgen.style.MaterialSlot.STAIRS);
-          Map<String, String> properties = new LinkedHashMap<>();
-        if (value.has("shape")) {
-            properties.put("shape", requiredString(value, "shape", "component token '" + symbol + "'"));
-        }
-          if (value.has("waterlogged")) {
-              boolean logged = optionalBoolean(value, "waterlogged", false);
-              properties.put("waterlogged", Boolean.toString(logged));
-          }
-          if (kind == ComponentProfile.TokenKind.DOOR) {
-              if (value.has("facing")) {
-                  throw new ConfigException(
-                          "DOOR facing follows the placement; do not author a facing field");
-              }
-              if (value.has("half")) {
-                  String half = requiredString(value, "half", "component token '" + symbol + "'")
-                          .toLowerCase(java.util.Locale.ROOT);
-                  if (!half.equals("lower") && !half.equals("upper")
-                          && !half.equals("bottom") && !half.equals("top")) {
-                      throw new ConfigException("DOOR half must be lower or upper: " + half);
-                  }
-                  properties.put("half", half.equals("top") || half.equals("upper")
-                          ? "upper" : "lower");
-              }
-              if (value.has("hinge")) {
-                  String hinge = requiredString(value, "hinge", "component token '" + symbol + "'")
-                          .toLowerCase(java.util.Locale.ROOT);
-                  if (!hinge.equals("left") && !hinge.equals("right")) {
-                      throw new ConfigException("DOOR hinge must be left or right: " + hinge);
-                  }
-                  properties.put("hinge", hinge);
-              }
-              if (value.has("properties")) {
-                  for (Map.Entry<String, JsonElement> entry
-                          : requiredObject(value, "properties",
-                                  "component token '" + symbol + "'").entrySet()) {
-                      JsonElement property = entry.getValue();
-                      if (!property.isJsonPrimitive()
-                              || !property.getAsJsonPrimitive().isString()) {
-                          throw new ConfigException("component token '" + symbol
-                                  + "' property '" + entry.getKey() + "' must be a string");
-                      }
-                      properties.put(entry.getKey(), property.getAsString());
-                  }
-              }
-              return new ComponentProfile.TokenAction(
-                      kind, slot, null, false, properties);
-          }
-          if (value.has("hinge")) {
-              throw new ConfigException("hinge is only valid for DOOR tokens");
-          }
-        if (value.has("properties")) {
-            for (Map.Entry<String, JsonElement> entry
-                    : requiredObject(value, "properties", "component token '" + symbol + "'")
-                            .entrySet()) {
-                JsonElement property = entry.getValue();
-                if (!property.isJsonPrimitive()
-                        || !property.getAsJsonPrimitive().isString()) {
-                    throw new ConfigException("component token '" + symbol
-                            + "' property '" + entry.getKey() + "' must be a string");
+        if (kind == ComponentProfile.TokenKind.RANDOM) {
+            if (value.has("slot") || value.has("block") || value.has("half")
+                    || value.has("shape") || value.has("connection")
+                    || value.has("hinge") || value.has("waterlogged")
+                    || value.has("chance")) {
+                throw new ConfigException("RANDOM token only supports facing, properties,"
+                        + " required and choices: " + symbol + " in template '"
+                        + templateId + "'");
+            }
+            TokenFacing facing = value.has("facing")
+                    ? tokenFacing(requiredString(value, "facing", "token '" + symbol + "'"),
+                            "token '" + symbol + "'")
+                    : null;
+            Map<String, String> properties = new LinkedHashMap<>();
+            if (value.has("properties")) {
+                properties.putAll(parseStringProperties(
+                        value, "token '" + symbol + "'", "token '" + symbol + "' property"));
+            }
+            boolean required = value.has("required")
+                    && optionalBoolean(value, "required", false);
+            JsonArray choiceArray = requiredArray(value, "choices", "token '" + symbol + "'");
+            if (choiceArray.size() == 0) {
+                throw new ConfigException("RANDOM token '" + symbol + "' needs at least one choice");
+            }
+            List<ComponentProfile.RandomChoice> choices = new ArrayList<>();
+            for (JsonElement choiceElement : choiceArray) {
+                JsonObject choice = object(choiceElement,
+                        "RANDOM choice of token '" + symbol + "'");
+                strictKeys(choice, Set.of("slot", "block", "weight"),
+                        "RANDOM choice of token '" + symbol + "'");
+                boolean hasSlot = choice.has("slot");
+                boolean hasBlock = choice.has("block");
+                if (hasSlot == hasBlock) {
+                    throw new ConfigException("RANDOM choice needs exactly one of slot or block:"
+                            + " token '" + symbol + "'");
                 }
-                properties.put(entry.getKey(), property.getAsString());
+                int weight = choice.has("weight")
+                        ? intValue(choice.get("weight"), "RANDOM choice weight") : 1;
+                if (hasSlot) {
+                    choices.add(new ComponentProfile.RandomChoice(
+                            materialSlot(requiredString(choice, "slot", "RANDOM choice")),
+                            null, weight));
+                } else {
+                    choices.add(new ComponentProfile.RandomChoice(null,
+                            parseBlockSelector(choice.get("block"),
+                                    "RANDOM choice of token '" + symbol + "'"),
+                            weight));
+                }
             }
+            return new ComponentProfile.TokenAction(ComponentProfile.TokenKind.RANDOM,
+                    null, null, facing, null, null, null, properties, required, choices);
         }
-        if (kind == ComponentProfile.TokenKind.MATERIAL) {
-            if (value.has("facing") || value.has("half")) {
-                // MATERIAL has no orientation/half typed fields; put explicit
-                // properties in its properties map instead.
-                throw new ConfigException(
-                        "token kind MATERIAL has no facing/half field; use properties");
+        if (value.has("choices")) {
+            throw new ConfigException("choices are only valid on RANDOM tokens: token '"
+                    + symbol + "' in template '" + templateId + "'");
+        }
+        BlockSelector selector = value.has("block")
+                ? parseBlockSelector(value.get("block"),
+                        "token '" + symbol + "' in template '" + templateId + "'")
+                : null;
+        MaterialSlot slot = null;
+        if (value.has("slot")) {
+            if (selector != null) {
+                throw new ConfigException("token '" + symbol + "' cannot carry both slot and block");
             }
-            return ComponentProfile.TokenAction.material(slot, properties);
+            slot = materialSlot(requiredString(value, "slot", "token '" + symbol + "'"));
+        } else if (selector == null) {
+            if (kind == ComponentProfile.TokenKind.MATERIAL) {
+                throw new ConfigException("token kind MATERIAL needs slot or block: "
+                        + symbol + " in template '" + templateId + "'");
+            }
+            slot = switch (kind) {
+                case SLAB -> glyphSlots.getOrDefault(
+                        ComponentProfile.GlyphFamily.SLAB, MaterialSlot.SLAB);
+                case DOOR -> MaterialSlot.DOOR;
+                default -> glyphSlots.getOrDefault(
+                        ComponentProfile.GlyphFamily.STAIR, MaterialSlot.STAIRS);
+            };
         }
-        Direction facing = value.has("facing")
-                ? direction(requiredString(value, "facing", "component token '" + symbol + "'"))
-                : Direction.NORTH;
-        boolean top = false;
+        TokenFacing facing = value.has("facing")
+                ? tokenFacing(requiredString(value, "facing", "token '" + symbol + "'"),
+                        "token '" + symbol + "'")
+                : null;
+        String half = null;
         if (value.has("half")) {
-            String half = requiredString(value, "half", "component token '" + symbol + "'");
-            if (half.equals("TOP")) {
-                top = true;
-            } else if (!half.equals("BOTTOM")) {
-                throw new ConfigException("token half must be TOP or BOTTOM: " + half);
+            String raw = requiredString(value, "half", "token '" + symbol + "'")
+                    .toUpperCase(java.util.Locale.ROOT);
+            if (raw.equals("TOP") || raw.equals("BOTTOM")
+                    || raw.equals("UPPER") || raw.equals("LOWER")) {
+                half = raw;
+            } else {
+                throw new ConfigException("token half must be TOP/BOTTOM or LOWER/UPPER: " + raw);
             }
         }
-        return new ComponentProfile.TokenAction(kind, slot, facing, top, properties);
+        if (kind == ComponentProfile.TokenKind.DOOR) {
+            if (half != null && (half.equals("TOP") || half.equals("BOTTOM"))) {
+                half = half.equals("TOP") ? "UPPER" : "LOWER";
+            }
+            // A DOOR token without half is an auto leaf: the component
+            // renderer writes its lower and upper halves automatically.
+        } else if (half != null && (half.equals("LOWER") || half.equals("UPPER"))
+                && kind != ComponentProfile.TokenKind.MATERIAL) {
+            throw new ConfigException("token half must be TOP or BOTTOM for " + kind + ": " + half);
+        }
+        if (kind == ComponentProfile.TokenKind.STAIR && facing == null) {
+            facing = TokenFacing.TOWARD_WALL;
+        }
+        if (kind == ComponentProfile.TokenKind.DOOR && facing != null) {
+            throw new ConfigException(
+                    "DOOR facing follows the placement; do not author a facing field");
+        }
+        String shape = value.has("shape")
+                ? requiredString(value, "shape", "token '" + symbol + "'") : null;
+        TokenConnection connection = null;
+        if (value.has("connection")) {
+            String raw = requiredString(value, "connection", "token '" + symbol + "'");
+            try {
+                connection = TokenConnection.valueOf(
+                        raw.toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException("unknown token connection '" + raw + "'");
+            }
+        }
+        Map<String, String> properties = new LinkedHashMap<>();
+        if (shape != null) {
+            properties.put("shape", shape);
+        }
+        if (value.has("waterlogged")) {
+            properties.put("waterlogged",
+                    Boolean.toString(optionalBoolean(value, "waterlogged", false)));
+        }
+        if (value.has("hinge")) {
+            if (kind != ComponentProfile.TokenKind.DOOR) {
+                throw new ConfigException("hinge is only valid for DOOR tokens");
+            }
+            String hinge = requiredString(value, "hinge", "token '" + symbol + "'")
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (!hinge.equals("left") && !hinge.equals("right")) {
+                throw new ConfigException("DOOR hinge must be left or right: " + hinge);
+            }
+            properties.put("hinge", hinge);
+        }
+        if (value.has("properties")) {
+            properties.putAll(parseStringProperties(
+                    value, "token '" + symbol + "'", "token '" + symbol + "' property"));
+        }
+        boolean required = value.has("required") && optionalBoolean(value, "required", false);
+        int chance = 100;
+        if (value.has("chance")) {
+            chance = intValue(value.get("chance"), "token '" + symbol + "' chance");
+            if (chance < 0 || chance > 100) {
+                throw new ConfigException("token '" + symbol + "' chance must be 0..100 in template '"
+                        + templateId + "'");
+            }
+        }
+        return new ComponentProfile.TokenAction(kind, slot, selector, facing, half, shape,
+                connection, properties, required, List.of(), chance);
     }
 
     private static ComponentProfile.TokenAction stringTokenAction(
             String value,
-            Map<ComponentProfile.TokenKind, com.buildgen.style.MaterialSlot> glyphSlots) {
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots) {
         if (value.equals("AIR")) {
             return ComponentProfile.TokenAction.air();
         }
@@ -620,18 +1379,16 @@ public final class ConfigLoader {
         }
         String[] parts = value.split(":");
         String head = parts[0];
-        if (head.equals("STAIR") || head.equals("INVERTED_STAIR")
-                || head.equals("SLAB")) {
+        if (head.equals("STAIR") || head.equals("INVERTED_STAIR") || head.equals("SLAB")) {
             ComponentProfile.TokenKind kind = head.equals("SLAB")
                     ? ComponentProfile.TokenKind.SLAB
                     : ComponentProfile.TokenKind.STAIR;
-            Direction facing = Direction.NORTH;
+            TokenFacing facing = TokenFacing.TOWARD_WALL;
             boolean top = head.equals("INVERTED_STAIR");
             Map<String, String> properties = new LinkedHashMap<>();
-            com.buildgen.style.MaterialSlot slot = glyphSlots.getOrDefault(kind,
-                    kind == ComponentProfile.TokenKind.SLAB
-                            ? com.buildgen.style.MaterialSlot.SLAB
-                            : com.buildgen.style.MaterialSlot.STAIRS);
+            MaterialSlot slot = kind == ComponentProfile.TokenKind.SLAB
+                    ? glyphSlots.getOrDefault(ComponentProfile.GlyphFamily.SLAB, MaterialSlot.SLAB)
+                    : glyphSlots.getOrDefault(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.STAIRS);
             for (int i = 1; i < parts.length; i++) {
                 String part = parts[i];
                 if (part.equals("TOP")) {
@@ -639,7 +1396,7 @@ public final class ConfigLoader {
                 } else if (part.equals("BOTTOM")) {
                     top = false;
                 } else if (isDirection(part)) {
-                    facing = Direction.valueOf(part);
+                    facing = tokenFacing(part, "token '" + value + "'");
                 } else if (part.equals("WATERLOGGED") || part.equals("WET")) {
                     properties.put("waterlogged", "true");
                 } else if (part.equals("DRY")) {
@@ -648,21 +1405,34 @@ public final class ConfigLoader {
                     slot = materialSlot(part);
                 }
             }
-            return new ComponentProfile.TokenAction(kind, slot, facing, top, properties);
+            return new ComponentProfile.TokenAction(kind, slot, null, facing,
+                    top ? "TOP" : "BOTTOM", null, null, properties, false);
         }
         return ComponentProfile.TokenAction.material(materialSlot(head));
     }
 
-    private static Direction direction(String name) {
-        if (!isDirection(name)) {
-            throw new ConfigException("unknown direction '" + name + "'");
-        }
-        return Direction.valueOf(name);
+    /**
+     * Accepts the relative facing vocabulary and the legacy frame names, which
+     * map through {@code glyphNorth = inward.opposite}.
+     */
+    private static TokenFacing tokenFacing(String name, String what) {
+        String upper = name.toUpperCase(java.util.Locale.ROOT);
+        return switch (upper) {
+            case "NORTH", "TOWARD_WALL", "OUTWARD" -> TokenFacing.TOWARD_WALL;
+            case "SOUTH", "INTO_ROOM", "INWARD" -> TokenFacing.INTO_ROOM;
+            case "EAST", "ALONG_TANGENT" -> TokenFacing.ALONG_TANGENT;
+            case "WEST", "AGAINST_TANGENT" -> TokenFacing.AGAINST_TANGENT;
+            default -> throw new ConfigException("unknown direction '" + name + "' in " + what);
+        };
     }
 
     private static boolean isDirection(String value) {
-        return value.equals("NORTH") || value.equals("SOUTH")
-                || value.equals("EAST") || value.equals("WEST");
+        String upper = value.toUpperCase(java.util.Locale.ROOT);
+        return switch (upper) {
+            case "NORTH", "SOUTH", "EAST", "WEST", "INTO_ROOM", "TOWARD_WALL",
+                    "ALONG_TANGENT", "AGAINST_TANGENT", "INWARD", "OUTWARD" -> true;
+            default -> false;
+        };
     }
 
     private static com.buildgen.style.MaterialSlot materialSlot(String name) {
@@ -673,10 +1443,10 @@ public final class ConfigLoader {
         }
     }
 
-    private static String readResource(String path) {
+    private static String readOptionalResource(String path) {
         try (InputStream stream = ConfigLoader.class.getResourceAsStream(path)) {
             if (stream == null) {
-                throw new ConfigException("bundled config resource is missing: " + path);
+                return null;
             }
             try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
                 StringBuilder text = new StringBuilder();
@@ -690,6 +1460,14 @@ public final class ConfigLoader {
         } catch (IOException failure) {
             throw new ConfigException("cannot read bundled config " + path, failure);
         }
+    }
+
+    private static String readResource(String path) {
+        String content = readOptionalResource(path);
+        if (content == null) {
+            throw new ConfigException("bundled config resource is missing: " + path);
+        }
+        return content;
     }
 
     /** Cross-checks the three references and validates rooms against the catalog. */
@@ -767,22 +1545,15 @@ public final class ConfigLoader {
 
     private static SlotRule parseSlotRule(MaterialSlot slot, JsonElement element) {
         JsonObject rule = object(element, "slot " + slot);
-        String mode = requiredString(rule, "mode", "slot " + slot);
+        String mode = rule.has("mode") ? requiredString(rule, "mode", "slot " + slot)
+                : inferSlotMode(rule, slot);
         return switch (mode) {
             case "fixed" -> {
                 strictKeys(rule, Set.of("mode", "id", "properties"), "slot " + slot);
                 BlockSpec block = block(requiredString(rule, "id", "slot " + slot));
                 if (rule.has("properties")) {
-                    Map<String, String> properties = new LinkedHashMap<>();
-                    for (Map.Entry<String, JsonElement> entry
-                            : requiredObject(rule, "properties", "slot " + slot).entrySet()) {
-                        if (!entry.getValue().isJsonPrimitive()
-                                || !entry.getValue().getAsJsonPrimitive().isString()) {
-                            throw new ConfigException("block property '" + entry.getKey()
-                                    + "' in slot " + slot + " must be a string");
-                        }
-                        properties.put(entry.getKey(), entry.getValue().getAsString());
-                    }
+                    Map<String, String> properties = parseStringProperties(
+                            rule, "slot " + slot, "block property in slot " + slot);
                     block = BlockSpec.with(block.id(), properties);
                 }
                 yield SlotRule.pinned(block);
@@ -802,8 +1573,47 @@ public final class ConfigLoader {
                 strictKeys(rule, Set.of("mode", "weights", "fallback"), "slot " + slot);
                 yield SlotRule.weighted(parseWeights(rule, slot), fallbackBlock(rule, slot));
             }
+            case "list" -> {
+                strictKeys(rule, Set.of("mode", "ids", "tags", "fallback"), "slot " + slot);
+                List<String> ids = rule.has("ids")
+                        ? stringList(requiredArray(rule, "ids", "slot " + slot)) : List.of();
+                List<String> tags = rule.has("tags")
+                        ? stringList(requiredArray(rule, "tags", "slot " + slot)) : List.of();
+                BlockSpec fallback = rule.has("fallback")
+                        ? block(requiredString(rule, "fallback", "slot " + slot)) : null;
+                if (ids.isEmpty() && tags.isEmpty() && fallback == null) {
+                    throw new ConfigException(
+                            "slot " + slot + " list mode needs ids, tags or fallback");
+                }
+                yield SlotRule.list(ids, tags, fallback);
+            }
             default -> throw new ConfigException("unknown slot mode '" + mode + "' in slot " + slot);
         };
+    }
+
+    /**
+     * {@code mode} may be omitted: {@code id} implies fixed, {@code ids}/{@code tags}
+     * imply list or family, {@code tag}/{@code customTag} imply tag, {@code weights}
+     * imply palette.
+     */
+    private static String inferSlotMode(JsonObject rule, MaterialSlot slot) {
+        if (rule.has("weights")) {
+            return "palette";
+        }
+        if (rule.has("family")) {
+            return "family";
+        }
+        if (rule.has("ids") || rule.has("tags")) {
+            return "list";
+        }
+        if (rule.has("tag") || rule.has("customTag")) {
+            return "tag";
+        }
+        if (rule.has("id")) {
+            return "fixed";
+        }
+        throw new ConfigException("slot " + slot
+                + " needs mode or one of id/ids/tags/weights");
     }
 
     private static List<String> tagChain(JsonObject rule, MaterialSlot slot) {
@@ -843,10 +1653,12 @@ public final class ConfigLoader {
         strictKeys(root, Set.of(
                 "id", "category", "style", "content", "roof",
                 "floors", "sizes", "rooms", "components", "specialRooms",
-                "roomStructure", "storeyHeight", "rules", "doors"), "building config");
+                "roomStructure", "storeyHeight", "rules", "doors", "materialRoles"),
+                "building config");
         String id = requiredString(root, "id", "building config");
         String category = requiredString(root, "category", "building config '" + id + "'");
         String style = requiredString(root, "style", "building config '" + id + "'");
+        Set<String> furnitureIds = furnitureTemplateIds(style);
         String content = requiredString(root, "content", "building config '" + id + "'");
         RoofConfig roof = parseRoof(requiredObject(root, "roof", "building config '" + id + "'"));
         RoomStructureRef roomStructure = root.has("roomStructure")
@@ -880,36 +1692,47 @@ public final class ConfigLoader {
                 "rooms of '" + id + "'");
         List<BuildingConfig.RoomCount> required = new ArrayList<>();
         for (JsonElement element : requiredArray(rooms, "required", "rooms of '" + id + "'")) {
-            required.add(parseRequiredRoom(object(element, "required room")));
+            required.add(parseRequiredRoom(object(element, "required room"), furnitureIds));
         }
         List<BuildingConfig.OptionalRoom> optional = new ArrayList<>();
         if (rooms.has("optional")) {
             for (JsonElement element : requiredArray(rooms, "optional", "rooms of '" + id + "'")) {
-                optional.add(parseOptionalRoom(object(element, "optional room")));
+                optional.add(parseOptionalRoom(object(element, "optional room"), furnitureIds));
             }
         }
         List<BuildingConfig.RoomCount> upperRequired = new ArrayList<>();
         if (rooms.has("upperRequired")) {
             for (JsonElement element : requiredArray(rooms, "upperRequired", "rooms of '" + id + "'")) {
-                upperRequired.add(parseRequiredRoom(object(element, "upper required room")));
+                upperRequired.add(parseRequiredRoom(
+                        object(element, "upper required room"), furnitureIds));
             }
         }
         List<BuildingConfig.OptionalRoom> upperOptional = new ArrayList<>();
         if (rooms.has("upperOptional")) {
             for (JsonElement element : requiredArray(rooms, "upperOptional", "rooms of '" + id + "'")) {
-                upperOptional.add(parseOptionalRoom(object(element, "upper optional room")));
+                upperOptional.add(parseOptionalRoom(
+                        object(element, "upper optional room"), furnitureIds));
             }
         }
 
-        Map<String, ComponentRule> components = componentRules(root);
+        Map<String, ComponentRule> components = componentRules(root, furnitureIds);
         Map<String, BuildingConfig.SpecialRoomRule> specialRooms = parseSpecialRooms(root, id);
         BuildingConfig.DoorRules doors = root.has("doors")
                 ? parseDoors(requiredObject(root, "doors", "building config '" + id + "'"))
                 : BuildingConfig.DoorRules.DEFAULT;
+        Map<String, String> materialRoles = new LinkedHashMap<>();
+        if (root.has("materialRoles")) {
+            for (Map.Entry<String, JsonElement> entry : requiredObject(root,
+                    "materialRoles", "building config '" + id + "'").entrySet()) {
+                materialRoles.put(entry.getKey().trim().toLowerCase(java.util.Locale.ROOT),
+                        entry.getValue().getAsString().trim()
+                                .toLowerCase(java.util.Locale.ROOT));
+            }
+        }
 
         return new BuildingConfig(id, category, style, content, roof, floors, sizes,
                 required, optional, components, specialRooms, roomStructure, storeyHeight, rules,
-                upperRequired, upperOptional, doors);
+                upperRequired, upperOptional, doors, materialRoles);
     }
 
     private static BuildingConfig.DoorRules parseDoors(JsonObject doors) {
@@ -1018,7 +1841,22 @@ public final class ConfigLoader {
         return loadBundle(pack.material(), building, content);
     }
 
-    private static BuildingConfig.RoomCount parseRequiredRoom(JsonObject room) {
+    private static Set<String> furnitureTemplateIds(String styleId) {
+        try {
+            StylePack pack = StylePackRegistry.find(styleId).orElse(null);
+            if (pack == null) {
+                pack = loadBundledStylePack(styleId);
+            }
+            Set<String> ids = pack.furnitureTemplates().keySet();
+            ComponentCatalog.registerFurnitureTemplates(ids);
+            return ids;
+        } catch (RuntimeException failure) {
+            return Set.of();
+        }
+    }
+
+    private static BuildingConfig.RoomCount parseRequiredRoom(
+            JsonObject room, Set<String> extraComponents) {
         strictKeys(room, Set.of("id", "type", "count", "components",
                 "dimensions", "roomStructure"), "required room");
         RoomType type = roomType(requiredString(room, "type", "required room"));
@@ -1027,11 +1865,12 @@ public final class ConfigLoader {
                 : type.name().toLowerCase(java.util.Locale.ROOT);
         int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
         return new BuildingConfig.RoomCount(
-                roomId, type, count, componentRules(room),
+                roomId, type, count, componentRules(room, extraComponents),
                 optionalRoomStructure(room), optionalDimensions(room));
     }
 
-    private static BuildingConfig.OptionalRoom parseOptionalRoom(JsonObject room) {
+    private static BuildingConfig.OptionalRoom parseOptionalRoom(
+            JsonObject room, Set<String> extraComponents) {
         strictKeys(room, Set.of(
                 "id", "type", "chance", "maxCount", "sizes", "components",
                 "dimensions", "roomStructure"),
@@ -1045,7 +1884,7 @@ public final class ConfigLoader {
                 room.has("chance")
                         ? intValue(room.get("chance"), "optional room chance") : 100,
                 room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
-                sizeFilter(room), componentRules(room),
+                sizeFilter(room), componentRules(room, extraComponents),
                 optionalRoomStructure(room), optionalDimensions(room));
     }
 
@@ -1242,7 +2081,8 @@ public final class ConfigLoader {
         return new GableWindowRule(enabled, chance, count, widths, maxTotal);
     }
 
-    private static Map<String, ComponentRule> componentRules(JsonObject holder) {
+    private static Map<String, ComponentRule> componentRules(
+            JsonObject holder, Set<String> extraComponents) {
         Map<String, ComponentRule> rules = new LinkedHashMap<>();
         if (!holder.has("components")) {
             return rules;
@@ -1250,7 +2090,8 @@ public final class ConfigLoader {
         for (Map.Entry<String, JsonElement> entry
                 : requiredObject(holder, "components", "components").entrySet()) {
             String id = entry.getKey();
-            if (!ComponentCatalog.supportsComponent(id)) {
+            if (!ComponentCatalog.supportsComponent(id)
+                    && !extraComponents.contains(id)) {
                 throw new ConfigException("unknown component '" + id
                         + "'; supported: " + ComponentCatalog.componentIds());
             }
@@ -1323,6 +2164,8 @@ public final class ConfigLoader {
             case "windows" -> Set.of("widthPriority", "storeyLimit", "fallbackOne");
             case "dormer" -> Set.of("widthPriority");
             case "support_posts" -> Set.of("widthPriority", "allowOutsideProjection");
+            case "exterior_wall_light", "terrace_railing_light" -> Set.of("widthPriority");
+            case "ceiling_light", "wall_light" -> Set.of("widthPriority");
             case "attic_ladder" -> Set.of("secondChance");
             default -> Set.of();
         };
@@ -1370,14 +2213,6 @@ public final class ConfigLoader {
             return RoomType.valueOf(name);
         } catch (IllegalArgumentException failure) {
             throw new ConfigException("unknown room type '" + name + "'");
-        }
-    }
-
-    private static DoorKind doorUse(String name) {
-        try {
-            return DoorKind.valueOf(name);
-        } catch (IllegalArgumentException failure) {
-            throw new ConfigException("unknown door use '" + name + "'; expected ENTRY or ROOM");
         }
     }
 

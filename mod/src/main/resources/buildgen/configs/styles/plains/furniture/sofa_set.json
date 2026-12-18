@@ -1,0 +1,56 @@
+{
+  "id": "sofa_set",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "origin": [0,1],
+  "wall": {
+    "distance": [0],
+    "corner": [0,"2+"],
+    "cornerSide": "start"
+  },
+  "tokens": {},
+  "widths": [
+    {
+      "width": 5,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "┌───┐",
+            "│....",
+            "└.■■■"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "┌──┐",
+            "│...",
+            "└.■■"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "┌─┐",
+            "└.."
+          ]
+        }
+      ]
+    }
+  ],
+  "glyphSlots": {
+    "STAIR": "SOFA",
+    "SLAB": "SOFA_SLAB"
+  }
+}

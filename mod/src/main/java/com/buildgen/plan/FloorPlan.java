@@ -165,17 +165,7 @@ public final class FloorPlan {
      * this ring, which is also why no wall cell exists between them.
      */
     static CellSet ringOf(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            for (com.buildgen.geom.Side side : com.buildgen.geom.Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                if (!cells.contains(x, z)) {
-                    builder.add(new RectInt(x, x + 1, z, z + 1));
-                }
-            }
-        }
-        return builder.build();
+        return cells.ring4();
     }
 
     /** True when two clear-cell sets touch along at least one shared edge. */

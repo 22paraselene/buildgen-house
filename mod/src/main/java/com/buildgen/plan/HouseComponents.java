@@ -1,5 +1,7 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.ComponentProfile;
+import com.buildgen.config.ComponentCatalog;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -27,7 +29,12 @@ public final class HouseComponents {
         register(components, new ChimneyComponent());
         register(components, new AtticLadderComponent());
         register(components, new DormerComponent());
+        register(components, new LivingAtriumComponent());
         register(components, new SupportPostComponent());
+        register(components, new ExteriorWallLightComponent());
+        register(components, new TerraceRailingLightComponent());
+        register(components, new CeilingLightComponent());
+        register(components, new WallLightComponent());
         return Map.copyOf(components);
     }
 
@@ -49,7 +56,23 @@ public final class HouseComponents {
     public static void applyAll(
             ComponentContext context, List<ComponentSetting> settings, List<BlockIntent> out,
             HouseComponent.Phase phase) {
-        List<ComponentSetting> ordered = new ArrayList<>(settings);
+        List<ComponentSetting> ordered = new ArrayList<>();
+        List<ComponentSetting> furniture = new ArrayList<>();
+        List<ComponentSetting> cabinets = new ArrayList<>();
+        for (ComponentSetting setting : settings) {
+            String id = setting.id();
+            if (context.style().furnitureTemplates().containsKey(id)) {
+                furniture.add(setting);
+            } else if (context.style().cabinetTemplates().containsKey(id)) {
+                cabinets.add(setting);
+            } else if ((ComponentCatalog.isFurnitureTemplate(id)
+                    || ComponentCatalog.isCabinetTemplate(id)) && find(id).isEmpty()) {
+                // The chosen style pack does not ship this template.
+                continue;
+            } else {
+                ordered.add(setting);
+            }
+        }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
             // Doors must be present before windows and attic ladders plan their
             // placements, regardless of the order listed in the building file.
@@ -62,15 +85,59 @@ public final class HouseComponents {
                     case WindowComponent.ID -> 1;
                     case AtticLadderComponent.ID -> 2;
                     case DormerComponent.ID -> 3;
+                    case LivingAtriumComponent.ID -> 4;
+                    case ExteriorWallLightComponent.ID -> 5;
+                    case TerraceRailingLightComponent.ID -> 6;
+                    case CeilingLightComponent.ID -> 7;
                     default -> 1;
                 };
             }));
         }
         for (ComponentSetting setting : ordered) {
             HouseComponent component = find(setting.id()).orElseThrow(
-                    () -> new IllegalArgumentException("unknown house component: " + setting.id()));
+                    () -> new IllegalArgumentException(
+                            "unknown house component: " + setting.id()));
             if (component.phase() == phase) {
                 component.attach(context, setting, out);
+            }
+        }
+        if (phase == HouseComponent.Phase.AFTER_OPENINGS && !cabinets.isEmpty()) {
+            // Cabinets are the first non-structural pass inside AFTER_OPENINGS:
+            // after chimney (BEFORE_OPENINGS), doors, windows, ladders, dormers
+            // and lights, but before every room furniture template so furniture
+            // can avoid the cabinet cells (and their standing-row occupancy).
+            TemplatePlacements.require("cabinet")
+                    .plan(context, cabinets, out);
+        }
+        if (phase == HouseComponent.Phase.AFTER_OPENINGS && !furniture.isEmpty()) {
+            // Dynamic templates are matched to their placement strategy by the
+            // template's placement.type; wall-mounted furniture and torches use
+            // the same "room" strategy.
+            Map<String, List<ComponentSetting>> byType = new LinkedHashMap<>();
+            for (ComponentSetting setting : furniture) {
+                ComponentProfile template =
+                        context.style().furnitureTemplates().get(setting.id());
+                if (template == null) {
+                    continue;
+                }
+                byType.computeIfAbsent(template.placement(), ignored -> new ArrayList<>())
+                        .add(setting);
+            }
+            for (Map.Entry<String, List<ComponentSetting>> entry : byType.entrySet()) {
+                TemplatePlacements.require(entry.getKey())
+                        .plan(context, entry.getValue(), out);
+            }
+        }
+        if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
+            // Wall lights read the finished plan, including every light emitted
+            // by furniture and cabinets, before choosing supplementary sconces.
+            for (ComponentSetting setting : ordered) {
+                HouseComponent component = find(setting.id()).orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "unknown house component: " + setting.id()));
+                if (component.phase() == HouseComponent.Phase.AFTER_FURNITURE) {
+                    component.attach(context, setting, out);
+                }
             }
         }
     }

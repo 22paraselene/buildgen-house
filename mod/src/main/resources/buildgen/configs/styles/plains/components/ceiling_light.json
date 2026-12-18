@@ -1,0 +1,60 @@
+{
+  "id": "ceiling_light",
+  "tokens": {
+    "B": {"kind": "MATERIAL", "slot": "CEILING_LIGHT_PLANKS"},
+    "L": {"kind": "MATERIAL", "slot": "LANTERN", "properties": {"hanging": "true"}},
+    ".": "NONE"
+  },
+  "widths": [
+    {
+      "width": 5,
+      "sections": [
+        {
+          "anchors": ["ROOF"],
+          "offset": 0,
+          "grid": [
+            ".....",
+            ".....",
+            "..B..",
+            ".....",
+            "....."
+          ]
+        },
+        {
+          "offset": 0,
+          "from": "TOP",
+          "grid": [
+            ".....",
+            ".....",
+            "..L..",
+            ".....",
+            "....."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "sections": [
+        {
+          "anchors": ["ROOF"],
+          "offset": 0,
+          "grid": [
+            "...",
+            ".B.",
+            "..."
+          ]
+        },
+        {
+          "offset": 0,
+          "from": "TOP",
+          "grid": [
+            "...",
+            ".L.",
+            "..."
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,16 +1,12 @@
-﻿{
+{
     "slots": {
         "FOUNDATION": {
             "mode": "fixed",
             "id": "minecraft:stone"
         },
-        "STRIPPEDA": {
+        "GLOWSTONE": {
             "mode": "fixed",
-            "id": "minecraft:stripped_birch_log"
-        },
-        "STRIPPEDB": {
-            "mode": "fixed",
-            "id": "minecraft:stripped_dark_oak_log"
+            "id": "minecraft:glowstone"
         },
         "WALL": {
             "mode": "fixed",
@@ -20,57 +16,13 @@
             "mode": "fixed",
             "id": "minecraft:snow_block"
         },
-        "WALLB": {
-            "mode": "fixed",
-            "id": "minecraft:stone_bricks"
-        },
-        "FLOOR": {
-            "mode": "fixed",
-            "id": "minecraft:oak_planks"
-        },
-        "STAIRS": {
-            "mode": "fixed",
-            "id": "minecraft:birch_stairs"
-        },
-        "SLAB": {
-            "mode": "fixed",
-            "id": "minecraft:birch_slab"
-        },
-        "CORNER_POST": {
-            "mode": "fixed",
-            "id": "minecraft:spruce_log"
-        },
-        "ROOF_SURFACE": {
-            "mode": "fixed",
-            "id": "minecraft:dark_oak_planks"
-        },
-        "ROOF_STAIRS": {
-            "mode": "fixed",
-            "id": "minecraft:dark_oak_stairs"
-        },
-        "ROOF_SLAB": {
-            "mode": "fixed",
-            "id": "minecraft:dark_oak_slab"
-        },
         "GLASS": {
             "mode": "fixed",
             "id": "minecraft:glass"
         },
-        "DOOR": {
-            "mode": "fixed",
-            "id": "minecraft:oak_door"
-        },
         "LADDER": {
             "mode": "fixed",
             "id": "minecraft:ladder"
-        },
-        "ATTIC_TRIM": {
-            "mode": "fixed",
-            "id": "minecraft:stripped_oak_log"
-        },
-        "FENCE": {
-            "mode": "fixed",
-            "id": "minecraft:dark_oak_fence"
         },
         "GLASS_PANE": {
             "mode": "fixed",
@@ -88,29 +40,42 @@
             "mode": "fixed",
             "id": "minecraft:hay_block"
         },
-        "CHIMNEY_BRICK": {
-            "mode": "fixed",
-            "id": "minecraft:stone_bricks"
-        },
-        "CHIMNEY_STAIRS": {
-            "mode": "fixed",
-            "id": "minecraft:stone_brick_stairs"
-        },
-        "CHIMNEY_SLAB": {
-            "mode": "fixed",
-            "id": "minecraft:stone_brick_slab"
-        },
         "LANTERN": {
             "mode": "fixed",
             "id": "minecraft:lantern"
         },
+        "TABLE_LAMP": {
+            "mode": "list",
+            "ids": [],
+            "tags": [
+                "another_furniture:lamps"
+            ],
+            "fallback": "minecraft:lantern"
+        },
+        "CEILING_LIGHT_PLANKS": {
+            "mode": "fixed",
+            "id": "minecraft:birch_planks"
+        },
         "CHIMNEY_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:stone"
-        },
-        "TRAPDOOR": {
-            "mode": "fixed",
-            "id": "minecraft:spruce_trapdoor"
         }
+    },
+    "materialRoles": {
+        "default": "oak",
+        "furniture": "oak",
+        "stairs": "birch",
+        "slab": "birch",
+        "roof": "dark_oak",
+        "post": "spruce",
+        "trim_a": "birch",
+        "trim_b": "dark_oak",
+        "door": "dark_oak",
+        "wardrobe_door": "spruce",
+        "wardrobe_panel": "spruce",
+        "fence": "dark_oak",
+        "trapdoor_a": "spruce",
+        "trapdoor_b": "oak",
+        "stone": "stone_bricks"
     }
 }

@@ -49,7 +49,7 @@ class DoorComponentTest {
         String row = width == 3 ? ".d." : ".dD.";
         String upper = width == 3 ? ".u." : ".uU.";
         return ConfigLoader.parseComponentProfile("""
-                {"id":"%s","wallLine":2,"tokens":{
+                {"id":"%s","wall":{"line":2},"tokens":{
                   "d":{"kind":"DOOR","slot":"WALL","half":"LOWER","hinge":"LEFT"},
                   "D":{"kind":"DOOR","slot":"WALL","half":"LOWER","hinge":"RIGHT"},
                   "u":{"kind":"DOOR","slot":"WALL","half":"UPPER","hinge":"LEFT"},

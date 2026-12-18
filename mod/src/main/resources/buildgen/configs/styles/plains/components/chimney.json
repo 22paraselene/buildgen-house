@@ -1,6 +1,8 @@
 {
   "id": "chimney",
-  "wallLine": 2,
+  "wall": {
+    "line": 2
+  },
   "tokens": {
     "$": "CHIMNEY_BRICK",
     "#": "FOUNDATION",
@@ -18,7 +20,9 @@
       "width": 3,
       "sections": [
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "grid": [
             "###",
             "#H#",
@@ -27,7 +31,9 @@
           "offset": 0
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "grid": [
             "$$$",
             "$C$",
@@ -36,7 +42,9 @@
           "offset": 1
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "grid": [
             "$$$",
             "$~$",
@@ -45,25 +53,31 @@
           "offset": 2
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "grid": [
             "$$$",
             "$~$",
-            "▽~▽"
+            "⇓~⇓"
           ],
           "offset": 3
         },
         {
-          "anchors": ["STOREY_1"],
+          "anchors": [
+            "STOREY_1"
+          ],
           "grid": [
             "$$$",
             "$~$",
-            "$▽$"
+            "$⇓$"
           ],
           "offset": 4
         },
         {
-          "anchors": ["STOREY_2"],
+          "anchors": [
+            "STOREY_2"
+          ],
           "grid": [
             "$$$",
             "$~$",
@@ -72,7 +86,9 @@
           "offset": 0
         },
         {
-          "anchors": ["STOREY_2"],
+          "anchors": [
+            "STOREY_2"
+          ],
           "grid": [
             ".$.",
             "$~$",
@@ -81,7 +97,9 @@
           "offset": 1
         },
         {
-          "anchors": ["ROOF"],
+          "anchors": [
+            "ROOF"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             ".$.",
@@ -91,7 +109,9 @@
           "offset": 0
         },
         {
-          "anchors": ["ROOF"],
+          "anchors": [
+            "ROOF"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             ".$.",
@@ -101,7 +121,9 @@
           "offset": 1
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             ".$.",
@@ -111,7 +133,9 @@
           "offset": 0
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             ".$.",
@@ -121,7 +145,9 @@
           "offset": 1
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             ".$.",
@@ -131,7 +157,9 @@
           "offset": 2
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "height": "FOOTPRINT_MAX",
           "grid": [
             "■■■",

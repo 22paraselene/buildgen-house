@@ -1,0 +1,90 @@
+{
+  "id": "bed_set",
+  "kind": "furniture",
+  "placement": {
+    "type": "room"
+  },
+  "origin": [
+    0,
+    1
+  ],
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "N": {
+      "kind": "MATERIAL",
+      "slot": "NIGHTSTAND",
+      "properties": {
+        "facing": "INTO_ROOM",
+        "open": "false"
+      }
+    },
+    "B": {
+      "kind": "MATERIAL",
+      "slot": "BED"
+    },
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 30
+    }
+  },
+  "widths": [
+    {
+      "width": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "NBBN",
+            ".BB."
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "L..L",
+            "...."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "NB",
+            ".B"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "L.",
+            ".."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "B",
+            "B"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.geom.Side;
 import java.util.Objects;
 import net.minecraft.core.Direction;
 
@@ -63,6 +64,29 @@ public final class Orientation {
         int x = origin.x() + right.getStepX() * local.right() + facing.getStepX() * local.forward();
         int z = origin.z() + right.getStepZ() * local.right() + facing.getStepZ() * local.forward();
         return new GridPos(x, origin.y() + local.y(), z);
+    }
+
+    /** Converts a geometry {@link Side} to its matching horizontal {@link Direction}. */
+    public static Direction directionOf(Side side) {
+        Objects.requireNonNull(side, "side");
+        return switch (side) {
+            case NORTH -> Direction.NORTH;
+            case EAST -> Direction.EAST;
+            case SOUTH -> Direction.SOUTH;
+            case WEST -> Direction.WEST;
+        };
+    }
+
+    /** Converts a horizontal {@link Direction} to its matching geometry {@link Side}. */
+    public static Side sideOf(Direction direction) {
+        Objects.requireNonNull(direction, "direction");
+        return switch (direction) {
+            case NORTH -> Side.NORTH;
+            case EAST -> Side.EAST;
+            case SOUTH -> Side.SOUTH;
+            case WEST -> Side.WEST;
+            default -> throw new IllegalArgumentException("vertical direction: " + direction);
+        };
     }
 
     @Override

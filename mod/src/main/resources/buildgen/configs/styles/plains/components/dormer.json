@@ -15,54 +15,64 @@
       "width": 5,
       "sections": [
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 0,
           "grid": [
             ".....",
             ".WWW.",
             ".W~W.",
-            "◀W~W▶",
-            ".◀~▶."
+            "←W~W→",
+            ".←~→."
           ]
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 1,
           "grid": [
             ".....",
             ".WGW.",
-            "◀W~W▶",
-            ".◀~▶.",
+            "←W~W→",
+            ".←~→.",
             "..■.."
           ]
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 2,
           "grid": [
             ".....",
-            "◀WGW▶",
-            ".◀~▶.",
+            "←WGW→",
+            ".←~→.",
             "..■..",
             "....."
           ]
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 3,
           "grid": [
-            "◀...▶",
-            ".◀W▶.",
+            "←...→",
+            ".←W→.",
             "..■..",
             ".....",
             "....."
           ]
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 4,
           "grid": [
-            ".◀.▶.",
+            ".←.→.",
             "..■..",
             ".....",
             ".....",
@@ -70,7 +80,9 @@
           ]
         },
         {
-          "anchors": ["ROOF_PLUS"],
+          "anchors": [
+            "ROOF_PLUS"
+          ],
           "offset": 5,
           "grid": [
             "..■..",

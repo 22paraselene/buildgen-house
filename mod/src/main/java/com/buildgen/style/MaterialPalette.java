@@ -3,6 +3,7 @@ package com.buildgen.style;
 import com.buildgen.plan.BlockSpec;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -15,11 +16,19 @@ import java.util.Objects;
 public final class MaterialPalette {
     private final Map<MaterialSlot, BlockSpec> bySlot;
     private final Map<MaterialSlot, String> sources;
+    private final Map<MaterialSlot, List<BlockSpec>> pools;
 
     public MaterialPalette(
             Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources) {
+        this(bySlot, sources, Map.of());
+    }
+
+    public MaterialPalette(
+            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
+            Map<MaterialSlot, List<BlockSpec>> listPools) {
         Objects.requireNonNull(bySlot, "bySlot");
         Objects.requireNonNull(sources, "sources");
+        Objects.requireNonNull(listPools, "listPools");
         Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>();
         Map<MaterialSlot, String> provenance = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
@@ -32,15 +41,49 @@ public final class MaterialPalette {
         }
         for (Map.Entry<MaterialSlot, BlockSpec> entry : bySlot.entrySet()) {
             MaterialSlot slot = entry.getKey();
-            if (slot.isStandard()) {
+            if (slot.isStandard() || entry.getValue() == null) {
+                // A custom slot without a fallback is absent when no candidate
+                // is available (for example curtains without Another Furniture).
                 continue;
             }
-            blocks.put(slot, Objects.requireNonNull(entry.getValue(),
-                    "no material resolved for slot " + slot));
+            blocks.put(slot, entry.getValue());
             provenance.put(slot, sources.getOrDefault(slot, "unknown"));
         }
         this.bySlot = Collections.unmodifiableMap(blocks);
         this.sources = Collections.unmodifiableMap(provenance);
+        Map<MaterialSlot, List<BlockSpec>> poolCopy = new LinkedHashMap<>();
+        for (Map.Entry<MaterialSlot, List<BlockSpec>> entry : listPools.entrySet()) {
+            poolCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
+        }
+        this.pools = Collections.unmodifiableMap(poolCopy);
+    }
+
+    /**
+     * Candidate blocks for cabinet per-cell sampling: a {@code list} slot
+     * exposes its whole filtered (wood-aware)
+     * candidate pool; any other slot exposes its single resolved block (empty
+     * when the slot is absent). This differs from {@link #find}, which is the
+     * one-block-per-building unified choice.
+     */
+    public List<BlockSpec> randomCandidates(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        List<BlockSpec> pool = pools.get(slot);
+        if (pool != null) {
+            return pool;
+        }
+        BlockSpec block = bySlot.get(slot);
+        return block == null ? List.of() : List.of(block);
+    }
+
+    /** The resolved block of a slot, or null when the slot is absent. */
+    public BlockSpec find(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        return bySlot.get(slot);
+    }
+
+    public boolean has(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        return bySlot.containsKey(slot);
     }
 
     public BlockSpec require(MaterialSlot slot) {

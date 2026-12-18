@@ -130,24 +130,14 @@ public final class LowerPlatformPlanner {
     }
 
     private static CellSet expand(CellSet cells) {
-        CellSet out = cells;
-        for (CellSet.Cell cell : cells) {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    out = out.union(CellSet.of(new RectInt(
-                            cell.x() + dx, cell.x() + dx + 1,
-                            cell.z() + dz, cell.z() + dz + 1)));
-                }
-            }
-        }
-        return out;
+        return cells.dilate8();
     }
 
     private static CellSet chooseDeck(
             CellSet outdoor, BuildingShell shell, CellSet stairProjection,
             CellSet stairCells, String stairRoomId) {
         List<CellSet> components = terraceComponents(outdoor);
-        components.sort(Comparator.comparingInt(LowerPlatformPlanner::count).reversed());
+        components.sort(Comparator.comparingInt(CellSet::size).reversed());
         for (CellSet component : components) {
             RectInt bounds = component.bounds().orElseThrow();
             if (bounds.width() < 2 || bounds.height() < 2) {
@@ -162,31 +152,7 @@ public final class LowerPlatformPlanner {
     }
 
     private static List<CellSet> components(CellSet cells) {
-        List<CellSet> out = new ArrayList<>();
-        Set<Long> seen = new HashSet<>();
-        for (CellSet.Cell start : cells) {
-            long startKey = key(start.x(), start.z());
-            if (!seen.add(startKey)) {
-                continue;
-            }
-            CellSet component = CellSet.of();
-            ArrayDeque<int[]> queue = new ArrayDeque<>();
-            queue.add(new int[]{start.x(), start.z()});
-            while (!queue.isEmpty()) {
-                int[] cell = queue.removeFirst();
-                component = component.union(CellSet.of(
-                        new RectInt(cell[0], cell[0] + 1, cell[1], cell[1] + 1)));
-                for (Direction side : Direction.Plane.HORIZONTAL) {
-                    int nx = cell[0] + side.getStepX();
-                    int nz = cell[1] + side.getStepZ();
-                    if (cells.contains(nx, nz) && seen.add(key(nx, nz))) {
-                        queue.addLast(new int[]{nx, nz});
-                    }
-                }
-            }
-            out.add(component);
-        }
-        return out;
+        return new ArrayList<>(cells.components4());
     }
 
     /**
@@ -212,15 +178,7 @@ public final class LowerPlatformPlanner {
     }
 
     private static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xffffffffL);
-    }
-
-    private static int count(CellSet cells) {
-        int count = 0;
-        for (CellSet.Cell ignored : cells) {
-            count++;
-        }
-        return count;
+        return CellSet.columnKey(x, z);
     }
 
     private static List<Door> doorCandidates(
@@ -775,8 +733,8 @@ public final class LowerPlatformPlanner {
         int high = alongX ? shape.x1() : shape.z1();
         if (span % 2 == 1) {
             int ridge = (int) ridgeLine;
-            for (int targetEnd : new int[] {low - 1, high + 1}) {
-                int sourceEnd = targetEnd < low ? low : high;
+            for (int targetEnd : new int[] {low - 1, high}) {
+                int sourceEnd = targetEnd < low ? low : high - 1;
                 RoofPlan.Column source = alongX
                         ? new RoofPlan.Column(sourceEnd, ridge)
                         : new RoofPlan.Column(ridge, sourceEnd);

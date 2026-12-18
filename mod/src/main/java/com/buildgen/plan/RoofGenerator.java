@@ -48,66 +48,6 @@ public final class RoofGenerator {
         Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
     };
 
-    /**
-     * Pure data: the decomposed faces, shared edges and junctions of a roof
-     * outline. Adjacency is measured on the real shared edge, not on a
-     * bounding rectangle guessed from the room list.
-     */
-    public record RoofFacePlan(
-            List<RectInt> faces,
-            List<RoofAdjacency> adjacencies,
-            List<RoofJunction> junctions) {
-        public RoofFacePlan {
-            faces = List.copyOf(faces);
-            adjacencies = List.copyOf(adjacencies);
-            junctions = List.copyOf(junctions);
-        }
-
-        public static RoofFacePlan of(CellSet outline) {
-            return ofFaces(decompose(outline, Integer.MAX_VALUE));
-        }
-
-        /**
-         * Builds adjacency for a partition whose rectangles are already fixed.
-         * The production top roof partitions the expanded room projections
-         * first, so a face boundary is always a projection edge, never a
-         * bounding box picked by a global area heuristic.
-         */
-        public static RoofFacePlan ofFaces(List<RectInt> faces) {
-            List<RectInt> sorted = List.copyOf(faces);
-            List<RoofAdjacency> adjacencies = new ArrayList<>();
-            List<RoofJunction> junctions = new ArrayList<>();
-            for (int i = 0; i < sorted.size(); i++) {
-                for (int j = i + 1; j < sorted.size(); j++) {
-                    RectInt left = sorted.get(i);
-                    RectInt right = sorted.get(j);
-                    boolean vertical = left.x1() == right.x0() || right.x1() == left.x0();
-                    boolean horizontal = left.z1() == right.z0() || right.z1() == left.z0();
-                    if (vertical && Math.min(left.z1(), right.z1())
-                            > Math.max(left.z0(), right.z0())) {
-                        adjacencies.add(new RoofAdjacency(left, right,
-                                left.x1() == right.x0() ? Direction.EAST : Direction.WEST));
-                        junctions.add(new RoofJunction(left, right, "vertical"));
-                    } else if (horizontal && Math.min(left.x1(), right.x1())
-                            > Math.max(left.x0(), right.x0())) {
-                        adjacencies.add(new RoofAdjacency(left, right,
-                                left.z1() == right.z0() ? Direction.SOUTH : Direction.NORTH));
-                        junctions.add(new RoofJunction(left, right, "horizontal"));
-                    }
-                }
-            }
-            return new RoofFacePlan(sorted, adjacencies, junctions);
-        }
-    }
-
-    /** Pure data: one real shared edge between two roof faces. */
-    public record RoofAdjacency(RectInt left, RectInt right, Direction direction) {
-    }
-
-    /** Pure data: the junction where two roof faces meet. */
-    public record RoofJunction(RectInt left, RectInt right, String type) {
-    }
-
     private RoofGenerator() {
     }
 
@@ -660,46 +600,6 @@ public final class RoofGenerator {
         RectInt bounds = outline.bounds().orElseThrow();
         return bounds.width() >= bounds.height()
                 ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
-    }
-
-    private static void addSlopePieces(
-            RectInt region, int baseY, int mainRidgeY,
-            RectInt main, List<RoofPlan.Piece> pieces) {
-        int gablePeak = baseY + (shortSide(region) - 1) / 2;
-        if (gablePeak <= mainRidgeY) {
-            pieces.add(gablePiece(region, slopeAxis(region, main),
-                    RoofPlan.PieceRole.WING, baseY));
-            return;
-        }
-        splitIntoBackToBackSheds(region, baseY, mainRidgeY, main, pieces);
-    }
-
-    /**
-     * A residual with a clear long side follows it. A square has no long side;
-     * it follows the edge shared with the main rectangle, so a square below the
-     * main roof does not rotate its ridge across the junction.
-     */
-    private static RoofPlan.RidgeAxis slopeAxis(RectInt region, RectInt main) {
-        if (region.width() != region.height()) {
-            return longAxis(region);
-        }
-        if (region.z0() == main.z1() || region.z1() == main.z0()) {
-            return RoofPlan.RidgeAxis.Z;
-        }
-        return RoofPlan.RidgeAxis.X;
-    }
-
-    /**
-     * A gable that would meet or pass the main ridge is cut across its long
-     * axis. Both halves keep the long axis and put the ridge on the cut, so the
-     * two slopes run away from the seam: a back-to-back pair, not a second
-     * ridge above the main roof.
-     */
-    private static void splitIntoBackToBackSheds(
-            RectInt region, int baseY, int mainRidgeY,
-            RectInt main, List<RoofPlan.Piece> pieces) {
-        int target = Math.max(baseY + 1, mainRidgeY - 1);
-        splitWithAxis(region, slopeAxis(region, main), target, baseY, pieces);
     }
 
     /**
@@ -1381,36 +1281,6 @@ public final class RoofGenerator {
     }
 
     /**
-     * The one-cell expansion of a projection's outer boundary. Each maximal
-     * rectangle is expanded once on its own bounds by one cell on all four
-     * sides (x0-1, x1+1, z0-1, z1+1), so the four corner cells come with the
-     * rectangle and no per-cell neighbour enumeration is needed. Using one
-     * whole-building bounding box here would fill an L or T notch, so the
-     * projection is split into rectangles first and the expansions unioned.
-     */
-    private static CellSet expandProjection(CellSet projection) {
-        CellSet.Builder builder = CellSet.builder();
-        for (RectInt rect : decompose(projection, Integer.MAX_VALUE)) {
-            builder.add(rect.expand(1));
-        }
-        return builder.build();
-    }
-
-    /** The 8-neighbour dilation, shared by the lower roof wall band. */
-    private static CellSet dilate(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    builder.add(new RectInt(cell.x() + dx, cell.x() + dx + 1,
-                            cell.z() + dz, cell.z() + dz + 1));
-                }
-            }
-        }
-        return builder.build();
-    }
-
-    /**
      * Height of a piece's slope plane at a column. The plane is constant along
      * the ridge axis and extends over the piece domain; a relative wing may
      * reach across the main rectangle until the two planes meet. Across the
@@ -1565,15 +1435,6 @@ public final class RoofGenerator {
         return null;
     }
 
-    private static boolean isOuterColumn(CellSet footprint, int x, int z) {
-        for (Direction side : SIDES) {
-            if (!footprint.contains(x + side.getStepX(), z + side.getStepZ())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static Direction eaveFacing(
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
             RoofPlan.Column column, int y) {
@@ -1673,11 +1534,6 @@ public final class RoofGenerator {
         return null;
     }
 
-    private static int clampToRect(int value, int low, int highExclusive) {
-        return Math.max(low, Math.min(value, highExclusive - 1));
-    }
-
-
     private static void retargetValleyFacings(
             TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells) {
         List<RoofPlan.Column> valleys = new ArrayList<>();
@@ -1711,53 +1567,6 @@ public final class RoofGenerator {
                         valley.role(), valley.owner(), facing));
             }
         }
-    }
-
-    /**
-     * Two stairs at the same height whose steps face into each other leave a
-     * notch on the junction line. This happens where two equal-height pieces
-     * meet at an upper-floor projection: each piece climbs toward the other, so
-     * the seam is neither a ridge (backs meeting) nor a valley (feet meeting).
-     * Turn the first column away from the seam; the other side then faces a
-     * slope foot, which is the continuous valley form. Remove this pass if roof
-     * pieces are ever raised to a real ridge at equal-height junctions.
-     */
-    /**
-     * Direction from an eave cell toward the highest adjacent roof surface.
-     * Presence alone is not enough at a convex corner: both sides may touch the
-     * footprint, but only one continues higher toward a ridge. Flat cover only
-     * wins when no slope neighbour sits at the same height.
-     */
-    private static Direction eaveFacing(
-            int x, int z, CellSet footprint,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells) {
-        Direction best = highestNeighbourFacing(new RoofPlan.Column(x, z), cells,
-                Integer.MIN_VALUE);
-        return best != null ? best : eaveFacingPresence(x, z, footprint);
-    }
-
-    private static Direction highestNeighbourFacing(
-            RoofPlan.Column column,
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, int minY) {
-        Direction best = null;
-        int bestY = Integer.MIN_VALUE;
-        boolean bestFlat = true;
-        for (Direction side : SIDES) {
-            RoofPlan.Column neighbour = new RoofPlan.Column(
-                    column.x() + side.getStepX(), column.z() + side.getStepZ());
-            RoofPlan.RoofCell cell = cells.get(neighbour);
-            if (cell == null || cell.role() == RoofPlan.Role.EAVE
-                    || cell.y() < minY) {
-                continue;
-            }
-            boolean flat = cell.role() == RoofPlan.Role.FLAT_COVER;
-            if (cell.y() > bestY || (cell.y() == bestY && bestFlat && !flat)) {
-                bestY = cell.y();
-                best = side;
-                bestFlat = flat;
-            }
-        }
-        return best;
     }
 
     /** Direction from an eave cell toward the roof it supports. */
@@ -2148,9 +1957,7 @@ public final class RoofGenerator {
 
     /**
      * A symmetric gable: the ridge is the middle row of the short axis and the
-     * pitch is one row per step. This is the only piece shape that does not
-     * depend on a neighbour; height over the main ridge is handled by
-     * {@link #splitIntoBackToBackSheds}.
+     * pitch is one row per step.
      */
     private static RoofPlan.Piece gablePiece(
             RectInt rect, RoofPlan.RidgeAxis axis, RoofPlan.PieceRole role,

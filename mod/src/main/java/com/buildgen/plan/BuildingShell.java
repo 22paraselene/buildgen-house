@@ -1,7 +1,9 @@
 package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialSlot;
+import net.minecraft.core.Direction;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -95,5 +97,26 @@ public record BuildingShell(
         Objects.requireNonNull(pos, "pos");
         WallInfo info = walls.get(pos);
         return info == null ? Set.of() : info.roomIds();
+    }
+
+    /**
+     * Returns the first side of column {@code (x, z)} that steps outside both
+     * floor and wall cells, or {@code null} when every side stays inside.
+     */
+    public Side outsideSide(int x, int z) {
+        for (Side side : Side.values()) {
+            int nx = x + side.dx();
+            int nz = z + side.dz();
+            if (!floorCells.contains(nx, nz) && !wallCells.contains(nx, nz)) {
+                return side;
+            }
+        }
+        return null;
+    }
+
+    /** Direction form of {@link #outsideSide(int, int)}. */
+    public Direction outsideDirection(int x, int z) {
+        Side side = outsideSide(x, z);
+        return side == null ? null : Orientation.directionOf(side);
     }
 }

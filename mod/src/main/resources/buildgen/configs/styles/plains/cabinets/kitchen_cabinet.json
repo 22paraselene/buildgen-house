@@ -1,0 +1,398 @@
+{
+  "id": "kitchen_cabinet",
+  "placement": {
+    "type": "cabinet"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "C": {
+      "kind": "MATERIAL",
+      "slot": "KITCHEN_BASE",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "W": {
+      "kind": "MATERIAL",
+      "slot": "KITCHEN_WALL",
+      "facing": "INTO_ROOM"
+    },
+    "E": {
+      "kind": "MATERIAL",
+      "slot": "SHELVES",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "S": {
+      "kind": "MATERIAL",
+      "slot": "STOVE",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "P": {
+      "kind": "MATERIAL",
+      "slot": "COOKING_POT",
+      "facing": "INTO_ROOM"
+    },
+    "M": {
+      "kind": "MATERIAL",
+      "slot": "SMOKER",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "K": {
+      "kind": "MATERIAL",
+      "slot": "CUTTING_BOARD",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "B": {
+      "kind": "MATERIAL",
+      "slot": "BASKET",
+      "properties": {
+        "facing": "up",
+        "enabled": "true"
+      },
+      "required": true
+    },
+    "Q": {
+      "kind": "MATERIAL",
+      "slot": "KITCHEN_UTILITY",
+      "required": true
+    },
+    "A": "ATTIC_TRIM"
+  },
+  "widths": [
+    {
+      "id": "prep+stove",
+      "width": 4,
+      "weight": 6,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "ABSS"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "K.PP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EE.."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WW.."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "prep+stove+smoker",
+      "width": 5,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "ABSSM"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "K.PP."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EE..."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WW..."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "prep+stove+utility",
+      "width": 5,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "ABSSQ"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "K.PP."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EE..."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WW..."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "prep+stove+smoker+utility",
+      "width": 6,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "ABSSMQ"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "K.PP.."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EE...."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WW...."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_upper+prep+stove",
+      "width": 5,
+      "weight": 4,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CABSS"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            ".K.PP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EEE.."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WWW.."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_pair_upper+prep+stove",
+      "width": 6,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CCABSS"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "..K.PP"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EEEE.."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WWWW.."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_upper+stove+smoker",
+      "width": 4,
+      "weight": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CSSM"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            ".PP."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "E..."
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "W..."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "stove+smoker",
+      "width": 3,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "SSM"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "PP."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_open+stove+base_open",
+      "width": 4,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CSSC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            ".PP."
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_pair_upper+prep+stove+base_upper",
+      "width": 7,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CCABSSC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "..K.PP."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EEEE..E"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WWWW..W"
+          ]
+        }
+      ],
+      "mirror": true
+    },
+    {
+      "id": "base_upper+prep+stove+base_upper",
+      "width": 6,
+      "weight": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "CABSSC"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            ".K.PP."
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "EEE..E"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "WWW..W"
+          ]
+        }
+      ],
+      "mirror": true
+    }
+  ]
+}

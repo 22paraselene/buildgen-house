@@ -11,7 +11,7 @@ import java.util.Map;
  * without any mod or datapack. A world-backed tag source should be layered on
  * top later; this class only answers the built-in vanilla tags.
  */
-public final class VanillaMaterialTags implements MaterialTags {
+public final class VanillaMaterialTags implements BlockCatalog {
     public static final VanillaMaterialTags DEFAULT = new VanillaMaterialTags();
 
     private static final Map<String, List<BlockSpec>> TAGS = tags();
@@ -42,6 +42,24 @@ public final class VanillaMaterialTags implements MaterialTags {
         tags.put("minecraft:glass_panes", specs("glass_pane"));
         tags.put("minecraft:base_stone_overworld", specs(
                 "stone", "granite", "diorite", "andesite", "deepslate", "tuff"));
+        // Colored vanilla families for the house color palette (block selectors).
+        tags.put("minecraft:wool", specs(
+                "white_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool",
+                "lime_wool", "pink_wool", "gray_wool", "light_gray_wool", "cyan_wool",
+                "purple_wool", "blue_wool", "brown_wool", "green_wool", "red_wool",
+                "black_wool"));
+        tags.put("minecraft:beds", specs(
+                "white_bed", "orange_bed", "magenta_bed", "light_blue_bed", "yellow_bed",
+                "lime_bed", "pink_bed", "gray_bed", "light_gray_bed", "cyan_bed",
+                "purple_bed", "blue_bed", "brown_bed", "green_bed", "red_bed",
+                "black_bed"));
+        tags.put("minecraft:terracotta", specs(
+                "white_terracotta", "orange_terracotta", "magenta_terracotta",
+                "light_blue_terracotta", "yellow_terracotta", "lime_terracotta",
+                "pink_terracotta", "gray_terracotta", "light_gray_terracotta",
+                "cyan_terracotta", "purple_terracotta", "blue_terracotta",
+                "brown_terracotta", "green_terracotta", "red_terracotta",
+                "black_terracotta"));
         return Map.copyOf(tags);
     }
 
@@ -56,5 +74,19 @@ public final class VanillaMaterialTags implements MaterialTags {
     @Override
     public List<BlockSpec> candidates(String tag) {
         return TAGS.getOrDefault(tag, List.of());
+    }
+
+    @Override
+    public boolean available(String blockId) {
+        return blockId != null && blockId.startsWith("minecraft:");
+    }
+
+    @Override
+    public List<String> tagIds(String tag) {
+        List<String> ids = new java.util.ArrayList<>();
+        for (BlockSpec block : TAGS.getOrDefault(tag, List.of())) {
+            ids.add(block.id());
+        }
+        return List.copyOf(ids);
     }
 }

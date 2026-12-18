@@ -23,7 +23,14 @@ public record MaterialConfig(
         String id,
         boolean prototype,
         Map<MaterialSlot, SlotRule> slots,
-        Set<String> biomes) {
+        Set<String> biomes,
+        MaterialRules rules) {
+
+    public MaterialConfig(
+            String id, boolean prototype,
+            Map<MaterialSlot, SlotRule> slots, Set<String> biomes) {
+        this(id, prototype, slots, biomes, null);
+    }
 
     public MaterialConfig {
         Objects.requireNonNull(id, "id");
@@ -78,6 +85,6 @@ public record MaterialConfig(
     }
 
     public MaterialRules rules() {
-        return MaterialRules.of(slots);
+        return rules != null ? rules : MaterialRules.of(slots);
     }
 }

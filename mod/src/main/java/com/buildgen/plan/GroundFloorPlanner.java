@@ -1883,29 +1883,12 @@ public final class GroundFloorPlanner {
     }
 
     private static CellSet ring(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            for (Side side : Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                builder.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-        return builder.build().difference(cells);
+        return cells.ring4();
     }
 
     /** The one-cell 4-neighbour wall envelope of a clear-cell set. */
     private static CellSet envelopeOf(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            builder.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            for (Side side : Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                builder.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-        return builder.build();
+        return cells.dilate4();
     }
 
     private static CellSet thinCells(CellSet cells) {

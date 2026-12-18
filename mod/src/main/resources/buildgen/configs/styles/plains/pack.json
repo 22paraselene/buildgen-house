@@ -1,26 +1,58 @@
 {
-  "prototype": true,
-  "biomes": [],
-  "components": [
-    "attic_ladder",
-    "chimney",
-    "dormer",
-    "entry_door_double",
-    "entry_door_single",
-    "room_door_double",
-    "room_door_single",
-    "stair_rooms",
-    "window_gable_1",
-    "window_gable_2",
-    "window_wall_1",
-    "window_wall_2",
-    "support_posts"
-  ],
-  "roomStructures": [
-    "default"
-  ],
-  "specialRooms": [
-    "stair_room",
-    "stair_room_spiral"
-  ]
+    "prototype": true,
+    "biomes": [],
+    "components": [
+        "attic_ladder",
+        "ceiling_light",
+        "chimney",
+        "dormer",
+        "entry_door_double",
+        "entry_door_single",
+        "exterior_wall_light",
+        "room_door_double",
+        "room_door_single",
+        "stair_rooms",
+        "window_gable_1",
+        "window_gable_2",
+        "window_wall_1",
+        "window_wall_2",
+        "support_posts",
+        "terrace_railing_light",
+        "wall_light",
+        "living_atrium"
+    ],
+    "roomStructures": [
+        "default"
+    ],
+    "specialRooms": [
+        "stair_room",
+        "stair_room_spiral"
+    ],
+    "furniture": [
+        "bed_set",
+        "desk_set",
+        "dining_table_set",
+        "sofa_set"
+    ],
+    "cabinets": [
+        "bookcase",
+        "kitchen_cabinet",
+        "living_cabinet",
+        "wardrobe"
+    ],
+    "colors": [],
+    "maxColors": 3,
+    "wood": [
+        "oak",
+        "spruce",
+        "birch",
+        "jungle",
+        "acacia",
+        "dark_oak",
+        "mangrove",
+        "cherry",
+        "bamboo",
+        "crimson",
+        "warped"
+    ]
 }

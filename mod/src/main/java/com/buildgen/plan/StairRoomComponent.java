@@ -108,11 +108,6 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
     }
 
     private static Direction directionOf(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case EAST -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-        };
+        return Orientation.directionOf(side);
     }
 }

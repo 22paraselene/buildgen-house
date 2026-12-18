@@ -1,0 +1,107 @@
+{
+  "mappings": {
+    "another_furniture:*_chair": {
+      "facing": "$facing",
+      "tucked": "false",
+      "variant": "1",
+      "waterlogged": "false"
+    },
+    "another_furniture:*_lamp": {
+      "facing": "up",
+      "base": "true",
+      "lit": "true"
+    },
+    "another_furniture:*_table": {
+      "facing": "$facing",
+      "leg_1": "true",
+      "leg_2": "true",
+      "leg_3": "true",
+      "leg_4": "true",
+      "waterlogged": "false"
+    },
+    "another_furniture:*_sofa": {
+      "facing": "$facing",
+      "type": {"var": "$connection", "map": {
+        "single": "single",
+        "left": "left",
+        "middle": "middle",
+        "right": "right",
+        "inner_left": "inner_left",
+        "inner_right": "inner_right",
+        "outer_left": "outer_left",
+        "outer_right": "outer_right"
+      }},
+      "waterlogged": "false"
+    },
+    "another_furniture:*_drawer": {
+      "facing": "$facing",
+      "open": "false"
+    },
+    "another_furniture:*_bench": {
+      "facing": "$facing",
+      "back": "true",
+      "horizontal_1": "$connection",
+      "horizontal_2": "$connection",
+      "waterlogged": "false"
+    },
+    "another_furniture:*_stool": {
+      "low": "false",
+      "waterlogged": "false"
+    },
+    "another_furniture:*_shelf": {
+      "facing": "$facing",
+      "horizontal": "single"
+    },
+    "minecraft:barrel": {
+      "facing": "$facing",
+      "open": "false"
+    },
+    "minecraft:chiseled_bookshelf": {
+      "facing": "$facing"
+    },
+    "another_furniture:*_curtain": {
+      "facing": "$facing",
+      "vertical": {"var": "$half", "map": {"top": "up", "bottom": "down"}},
+      "horizontal": "$connection",
+      "open": "true",
+      "waterlogged": "false"
+    },
+    "farmersdelight:*_cabinet": {
+      "facing": "$facing",
+      "open": "false"
+    },
+    "farmersdelight:stove": {
+      "facing": "$facing",
+      "lit": "false"
+    },
+    "farmersdelight:cutting_board": {
+      "facing": "$facing",
+      "waterlogged": "false"
+    },
+    "farmersdelight:*_basket": {
+      "facing": "$facing",
+      "enabled": "true",
+      "waterlogged": "false"
+    },
+    "farmersdelight:cooking_pot": {
+      "facing": "$facing",
+      "support": "none",
+      "waterlogged": "false"
+    },
+    "farmersdelight:skillet": {
+      "facing": "$facingOpposite",
+      "support": "false",
+      "waterlogged": "false"
+    },
+    "minecraft:furnace": {
+      "facing": "$facing",
+      "lit": "false"
+    },
+    "minecraft:smoker": {
+      "facing": "$facing",
+      "lit": "false"
+    },
+    "minecraft:cauldron": {
+    }
+  }
+}

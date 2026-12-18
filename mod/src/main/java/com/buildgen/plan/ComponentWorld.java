@@ -38,14 +38,12 @@ final class ComponentWorld {
 
     void put(BlockIntent candidate) {
         BlockIntent existing = byPosition.get(candidate.pos());
-        if (existing != null && !existing.state().equals(candidate.state())
-                && existing.priority() == candidate.priority()) {
-            throw new PlanValidationException("conflict",
-                    "组件位置 " + candidate.pos() + " 同时要求 " + existing.state().id()
-                            + "（" + existing.owner() + "）与 " + candidate.state().id()
-                            + "（" + candidate.owner() + "）");
-        }
-        if (existing == null || candidate.priority() >= existing.priority()) {
+        if (existing == null || BlockIntentMerger.replaces(
+                existing.state(), existing.owner(), existing.priority(),
+                existing.onlyIfReplaceable(),
+                candidate.state(), candidate.owner(), candidate.priority(),
+                candidate.onlyIfReplaceable(),
+                "组件位置 " + candidate.pos())) {
             byPosition.put(candidate.pos(), candidate);
             owners.put(new GridPos(candidate.pos().right(), candidate.pos().y() + floorY,
                     candidate.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET), candidate.owner());

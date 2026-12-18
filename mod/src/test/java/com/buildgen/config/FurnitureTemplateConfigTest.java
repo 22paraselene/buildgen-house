@@ -1,0 +1,583 @@
+package com.buildgen.config;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.buildgen.plan.ComponentRuleResolver;
+import com.buildgen.style.BlockCatalog;
+import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.StylePack;
+import com.buildgen.style.VanillaMaterialTags;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Unified template format: bundled reference templates, wall config, token
+ * block selectors with fallback, state mappings for mod blocks and the room
+ * rule wiring on both floors.
+ */
+class FurnitureTemplateConfigTest {
+    @Test
+    void bundledStylePackShipsUnifiedReferenceTemplates() {
+        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
+        assertEquals(Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set"),
+                pack.furnitureTemplates().keySet());
+        ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
+        assertEquals(ComponentProfile.TemplateKind.FURNITURE, bed.kind());
+        assertEquals("room", bed.placement());
+        assertEquals(List.of(0), bed.wall().distance());
+        ComponentProfile.SectionSpec bedSection = bed.widths().get(0).sections().get(0);
+        assertTrue(bedSection.defaultsToAllStoreys(),
+                "built-in furniture omits anchors to cover every ordinary storey");
+        assertTrue(bedSection.appliesTo(ComponentProfile.Anchor.STOREY_1));
+        assertTrue(bedSection.appliesTo(ComponentProfile.Anchor.STOREY_2));
+        assertFalse(bedSection.appliesTo(ComponentProfile.Anchor.ROOF));
+        assertEquals(1, bed.widths().get(0).sections().get(0).offset());
+        assertEquals(List.of("NBBN", ".BB."), bed.widths().get(0).sections().get(0).grid());
+        assertEquals(List.of("NB", ".B"), bed.widths().get(1).sections().get(0).grid());
+        assertEquals(List.of("B", "B"), bed.widths().get(2).sections().get(0).grid());
+        assertEquals(List.of(4, 2, 1), List.of(bed.widths().get(0).width(),
+                        bed.widths().get(1).width(), bed.widths().get(2).width()),
+                "double bed falls back to single, then a narrow single bed");
+        assertEquals(Integer.valueOf(1), bed.originColumn(),
+                "the width-1 fallback clamps origin col 1 to its only column at placement");
+        assertEquals(Map.of(), bed.glyphSlots(), "the bed fills its slots with explicit tokens");
+        // A single B token fills both bed halves; AutoBlockProperties derives
+        // part=head/foot, facing=TOWARD_WALL and occupied=false from the paired
+        // cells at placement time, so B itself carries no authored properties.
+        // The old F foot token is gone.
+        assertEquals(Set.of('N', 'B', 'L'), bed.tokens().keySet());
+        ComponentProfile.TokenAction lamp = bed.actionAt('L');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, lamp.kind());
+        assertEquals(MaterialSlot.of("TABLE_LAMP"), lamp.slot());
+        assertTrue(lamp.chance() > 0, "the optional lamp is sampled per bed placement");
+        ComponentProfile.TokenAction head = bed.actionAt('B');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, head.kind());
+        assertEquals(MaterialSlot.of("BED"), head.slot());
+        assertNull(head.block(), "built-in furniture selects blocks through material slots");
+        assertNull(head.facing());
+        assertTrue(head.properties().isEmpty(),
+                "bed part/facing/occupied are auto-derived, not authored on the token");
+        assertThrows(ConfigException.class, () -> bed.actionAt('F'),
+                "the old foot token must no longer be defined");
+        ComponentProfile.TokenAction nightstand = bed.actionAt('N');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, nightstand.kind());
+        assertEquals(MaterialSlot.of("NIGHTSTAND"), nightstand.slot());
+        assertNull(nightstand.block());
+        assertEquals("INTO_ROOM", nightstand.properties().get("facing"));
+        assertEquals("false", nightstand.properties().get("open"));
+        assertEquals("minecraft:barrel",
+                MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, 7L)
+                        .require(MaterialSlot.of("NIGHTSTAND")).id(),
+                "without Another Furniture the nightstand falls back to the vanilla barrel");
+
+        ComponentProfile sofa = pack.furnitureTemplates().get("sofa_set");
+        assertEquals(Map.of(), sofa.tokens(),
+                "the L outline is drawn entirely with box glyphs");
+        assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("SOFA"),
+                        ComponentProfile.GlyphFamily.SLAB, MaterialSlot.of("SOFA_SLAB")),
+                sofa.glyphSlots());
+        assertEquals(List.of("┌───┐", "│....", "└.■■■"),
+                sofa.widths().get(0).sections().get(0).grid());
+        assertEquals(List.of("┌──┐", "│...", "└.■■"),
+                sofa.widths().get(1).sections().get(0).grid());
+        assertEquals(List.of("┌─┐", "└.."),
+                sofa.widths().get(2).sections().get(0).grid());
+        assertEquals(List.of(5, 4, 3), List.of(sofa.widths().get(0).width(),
+                sofa.widths().get(1).width(), sofa.widths().get(2).width()));
+        assertEquals(Integer.valueOf(0), sofa.originRow());
+        assertEquals(Integer.valueOf(1), sofa.originColumn());
+        // actionAt has no neighbour grid, so every box glyph resolves as an
+        // isolated piece; RoomTemplatePlanner calls resolveBoxShapes for real
+        // shapes (covered by GlyphAndMaterialConfigTest).
+        assertBoxStair(sofa.actionAt('┌'), MaterialSlot.of("SOFA"), TokenFacing.INTO_ROOM,
+                TokenConnection.SINGLE);
+        assertBoxStair(sofa.actionAt('─'), MaterialSlot.of("SOFA"), TokenFacing.INTO_ROOM,
+                TokenConnection.SINGLE);
+        assertBoxStair(sofa.actionAt('│'), MaterialSlot.of("SOFA"), TokenFacing.ALONG_TANGENT,
+                TokenConnection.SINGLE);
+        assertBoxStair(sofa.actionAt('┐'), MaterialSlot.of("SOFA"), TokenFacing.INTO_ROOM,
+                TokenConnection.SINGLE);
+        assertBoxStair(sofa.actionAt('└'), MaterialSlot.of("SOFA"), TokenFacing.TOWARD_WALL,
+                TokenConnection.SINGLE);
+        assertBoxStair(sofa.actionAt('┘'), MaterialSlot.of("SOFA"), TokenFacing.TOWARD_WALL,
+                TokenConnection.SINGLE);
+        // Outer corners keep their fixed facing and outer connection.
+        assertBoxStair(sofa.actionAt('╔'), MaterialSlot.of("SOFA"), TokenFacing.INTO_ROOM,
+                TokenConnection.OUTER_RIGHT);
+        assertBoxStair(sofa.actionAt('╗'), MaterialSlot.of("SOFA"), TokenFacing.INTO_ROOM,
+                TokenConnection.OUTER_LEFT);
+        assertBoxStair(sofa.actionAt('╚'), MaterialSlot.of("SOFA"), TokenFacing.TOWARD_WALL,
+                TokenConnection.OUTER_LEFT);
+        assertBoxStair(sofa.actionAt('╝'), MaterialSlot.of("SOFA"), TokenFacing.TOWARD_WALL,
+                TokenConnection.OUTER_RIGHT);
+        ComponentProfile.TokenAction sofaSlab = sofa.actionAt('■');
+        assertEquals(ComponentProfile.TokenKind.SLAB, sofaSlab.kind());
+        assertEquals(MaterialSlot.of("SOFA_SLAB"), sofaSlab.slot());
+        assertNull(sofaSlab.block());
+        assertFalse(sofaSlab.top());
+        assertNull(sofaSlab.connection());
+        ComponentProfile.TokenAction sofaTopSlab = sofa.actionAt('□');
+        assertEquals(ComponentProfile.TokenKind.SLAB, sofaTopSlab.kind());
+        assertEquals(MaterialSlot.of("SOFA_SLAB"), sofaTopSlab.slot());
+        assertTrue(sofaTopSlab.top());
+        assertEquals(List.of(0), sofa.wall().distance());
+        assertEquals(List.of(WallSpec.CornerGap.exact(0), WallSpec.CornerGap.atLeast(2)),
+                sofa.wall().corner(),
+                "the short leg is either flush with the side wall or at least two cells away");
+        assertEquals(WallSpec.CornerSide.START, sofa.wall().cornerSide(),
+                "the L leg (col 0 side), not the far top-row end, measures the side wall");
+
+        ComponentProfile dining = pack.furnitureTemplates().get("dining_table_set");
+        assertEquals(List.of(1, 0), dining.wall().distance());
+        assertEquals(Integer.valueOf(0), dining.originRow());
+        assertEquals(Integer.valueOf(1), dining.originColumn());
+        assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("CHAIR")),
+                dining.glyphSlots());
+        assertEquals(3, dining.widths().get(0).width());
+        assertEquals(3, dining.widths().get(0).sections().get(0).grid().size());
+        assertEquals(List.of("↓↓↓", "TTT", "↑↑↑"),
+                dining.widths().get(0).sections().get(0).grid());
+        assertEquals(List.of("↓↓", "TT", "↑↑"),
+                dining.widths().get(1).sections().get(0).grid());
+        assertEquals(2, dining.widths().get(1).width());
+        ComponentProfile.TokenAction table = dining.actionAt('T');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, table.kind());
+        assertEquals(MaterialSlot.of("TABLE"), table.slot());
+        assertNull(table.block());
+        assertEquals(TokenFacing.INTO_ROOM, table.facing());
+        assertEquals(Map.of("bottom", "true", "distance", "0", "waterlogged", "false"),
+                table.properties());
+        // Chairs on the room side face the table (INTO_ROOM); the far row faces
+        // the wall (TOWARD_WALL) and is still a bottom stair.
+        ComponentProfile.TokenAction frontChair = dining.actionAt('↓');
+        assertEquals(ComponentProfile.TokenKind.STAIR, frontChair.kind());
+        assertEquals(MaterialSlot.of("CHAIR"), frontChair.slot());
+        assertEquals(TokenFacing.INTO_ROOM, frontChair.facing());
+        assertFalse(frontChair.top());
+        ComponentProfile.TokenAction backChair = dining.actionAt('↑');
+        assertEquals(MaterialSlot.of("CHAIR"), backChair.slot());
+        assertEquals(TokenFacing.TOWARD_WALL, backChair.facing());
+        assertFalse(backChair.top());
+
+        ComponentProfile desk = pack.furnitureTemplates().get("desk_set");
+        // The shipped desk template now offers a 3-wide and a 2-wide variant,
+        // each with a second shelf row (B=BOOKSHELF, optional L=TABLE_LAMP) above the desk.
+        assertEquals(3, desk.widths().get(0).width());
+        assertEquals(2, desk.widths().get(0).sections().size());
+        assertEquals(List.of("DDD", ".↑."), desk.widths().get(0).sections().get(0).grid());
+        assertEquals(List.of("L.B", "..."), desk.widths().get(0).sections().get(1).grid());
+        assertEquals(2, desk.widths().get(1).width());
+        assertEquals(2, desk.widths().get(1).sections().size());
+        assertEquals(List.of("DD", ".↑"), desk.widths().get(1).sections().get(0).grid());
+        assertEquals(List.of("LB", ".."), desk.widths().get(1).sections().get(1).grid());
+        assertEquals(Integer.valueOf(0), desk.originRow());
+        assertEquals(Integer.valueOf(0), desk.originColumn());
+        assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("CHAIR")),
+                desk.glyphSlots());
+        ComponentProfile.TokenAction deskTop = desk.actionAt('D');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, deskTop.kind());
+        assertEquals(MaterialSlot.of("TABLE"), deskTop.slot());
+        assertNull(deskTop.block());
+        assertEquals(TokenFacing.INTO_ROOM, deskTop.facing());
+        assertEquals(Map.of("bottom", "true", "distance", "0", "waterlogged", "false"),
+                deskTop.properties());
+        ComponentProfile.TokenAction deskChair = desk.actionAt('↑');
+        assertEquals(ComponentProfile.TokenKind.STAIR, deskChair.kind());
+        assertEquals(MaterialSlot.of("CHAIR"), deskChair.slot());
+        assertEquals(TokenFacing.TOWARD_WALL, deskChair.facing());
+        assertFalse(deskChair.top());
+        ComponentProfile.TokenAction deskShelf = desk.actionAt('B');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, deskShelf.kind());
+        assertEquals(MaterialSlot.of("BOOKSHELF"), deskShelf.slot());
+        assertNull(deskShelf.block());
+        assertEquals(TokenFacing.INTO_ROOM, deskShelf.facing());
+        assertTrue(deskShelf.properties().isEmpty());
+        ComponentProfile.TokenAction deskLamp = desk.actionAt('L');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, deskLamp.kind());
+        assertEquals(MaterialSlot.of("TABLE_LAMP"), deskLamp.slot());
+        assertTrue(deskLamp.chance() > 0, "the optional desk lamp is sampled per placement");
+        assertEquals(Map.of("hanging", "false"), deskLamp.properties());
+    }
+
+    private static void assertBoxStair(
+            ComponentProfile.TokenAction action,
+            MaterialSlot slot,
+            TokenFacing facing,
+            TokenConnection connection) {
+        assertEquals(ComponentProfile.TokenKind.STAIR, action.kind());
+        assertEquals(slot, action.slot());
+        assertNull(action.block(), "box glyphs read their block through glyphSlots");
+        assertEquals(facing, action.facing());
+        assertEquals(connection, action.connection());
+        assertEquals("BOTTOM", action.half());
+        assertFalse(action.top());
+        assertNull(action.shape(), "the connection names the stair shape");
+        assertTrue(action.properties().isEmpty());
+    }
+
+    @Test
+    void houseRoomsReferenceThePresetTemplatesOnBothFloors() {
+        BuildingConfig house = ConfigLoader.loadBundledBuilding("house");
+        assertTrue(house.roomRules("living").containsKey("sofa_set"));
+        assertTrue(house.roomRules("dining").containsKey("dining_table_set"));
+        assertTrue(house.roomRules("bedroom").containsKey("bed_set"));
+        assertTrue(house.roomRules("bedroom_2").containsKey("bed_set"));
+        assertFalse(house.roomRules("study").containsKey("desk_set"),
+                "study desks now come from weighted bookcase layouts");
+        assertTrue(house.roomRules("upper_bedroom").containsKey("bed_set"));
+        assertTrue(house.roomRules("upper_bedroom_2").containsKey("bed_set"));
+        assertFalse(house.roomRules("upper_study").containsKey("desk_set"));
+        for (String room : List.of("study", "upper_study")) {
+            assertEquals(100, house.roomRules(room).get("bookcase").chance());
+        }
+        for (String room : List.of("bedroom", "bedroom_2", "upper_bedroom",
+                "upper_bedroom_2")) {
+            assertEquals(35, house.roomRules(room).get("bookcase").chance(),
+                    room + " adds bookcases behind the wardrobe as a secondary chance");
+            assertEquals(100, house.roomRules(room).get("wardrobe").chance());
+        }
+        ComponentRuleResolver.ResolvedRule upperBed =
+                ComponentRuleResolver.resolve(house, "bed_set", "upper_bedroom", 0, 2);
+        assertTrue(upperBed.enabled());
+        assertEquals(1, upperBed.count().max());
+        assertFalse(ComponentRuleResolver.resolve(
+                house, "bed_set", "upper_bathroom", 0, 2).enabled());
+    }
+
+    @Test
+    void templatesShareOneFormatAndValidateStrictly() {
+        ComponentProfile furniture = ConfigLoader.parseComponentProfile("""
+                {"id":"my_piece","kind":"furniture","placement":{"type":"room"},
+                 "origin":[0,1],"wall":{"distance":[1,0]},
+                 "tokens":{
+                   "T":{"kind":"MATERIAL","facing":"INTO_ROOM",
+                     "block":{"candidates":[
+                       {"tag":"another_furniture:tables"},
+                       {"id":"minecraft:scaffolding","weight":2}],
+                       "fallback":"minecraft:scaffolding"},
+                     "properties":{"bottom":"true"}},
+                   "C":{"kind":"STAIR","facing":"TOWARD_WALL","connection":"LEFT",
+                     "block":{"candidates":[{"id":"minecraft:oak_stairs"}]}}},
+                 "widths":[{"width":2,"sections":[
+                   {"anchors":["STOREY_1","STOREY_2"],"offset":1,"grid":["TC","CT"]}]}]}
+                """);
+        assertEquals(ComponentProfile.TemplateKind.FURNITURE, furniture.kind());
+        assertEquals("room", furniture.placement());
+        assertEquals(List.of(1, 0), furniture.wall().distance());
+        assertEquals(2, furniture.actionAt('T').block().candidates().size());
+        assertEquals("minecraft:scaffolding", furniture.actionAt('T').block().fallback());
+        assertEquals(TokenConnection.LEFT, furniture.actionAt('C').connection());
+        assertEquals(TokenFacing.TOWARD_WALL, furniture.actionAt('C').facing());
+
+        // The old wallLine field is gone: the unified wall config carries line.
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"wallLine\":2,\"tokens\":{\"#\":\"WALL\"},"
+                        + "\"widths\":[{\"width\":3,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"grid\":[\"###\"]}]}]}"));
+        // Unknown placement types are rejected at load time.
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\",\"placement\":{\"type\":\"nope\"},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"));
+        // Furniture templates cannot replace existing cells or clear blocks.
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"replaceModes\":{\"T\":2},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"));
+        // AIR is an accepted empty placeholder in room templates; DOOR is not.
+        ComponentProfile airPlaceholder = ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\",\"tokens\":{\"~\":\"AIR\"},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"~\"]}]}]}");
+        assertEquals(ComponentProfile.TokenKind.AIR, airPlaceholder.actionAt('~').kind());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\",\"tokens\":{\"D\":{\"kind\":\"DOOR\","
+                        + "\"slot\":\"DOOR\",\"half\":\"LOWER\",\"hinge\":\"LEFT\"}},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"D\"]}]}]}"));
+        // A component template keeps wall.line; wall distance/corner is furniture-only.
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"wall\":{\"line\":2,\"distance\":[0]},"
+                        + "\"tokens\":{\"#\":\"WALL\"},"
+                        + "\"widths\":[{\"width\":3,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"grid\":[\"###\"]}]}]}"));
+        // cornerSide picks which end of the grid measures the side wall.
+        ComponentProfile sideWall = ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                        + "\"wall\":{\"distance\":[0],\"corner\":[0],\"cornerSide\":\"start\"},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}");
+        assertEquals(WallSpec.CornerSide.START, sideWall.wall().cornerSide());
+        // corner accepts an exact gap number or an open-ended minimum "N+".
+        ComponentProfile gapWall = ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                + "\"wall\":{\"distance\":[0],\"corner\":[0,\"2+\"],\"cornerSide\":\"start\"},"
+                + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                + "\"widths\":[{\"width\":1,\"sections\":["
+                + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}");
+        assertEquals(List.of(WallSpec.CornerGap.exact(0), WallSpec.CornerGap.atLeast(2)),
+                gapWall.wall().corner());
+        WallSpec.CornerGap flush = gapWall.wall().corner().get(0);
+        WallSpec.CornerGap spaced = gapWall.wall().corner().get(1);
+        assertTrue(flush.matches(0));
+        assertFalse(flush.matches(1), "the exact zero gap only accepts flush contact");
+        assertFalse(spaced.matches(1), "a one-cell passage is excluded");
+        assertTrue(spaced.matches(2));
+        assertTrue(spaced.matches(5), "an open-ended minimum accepts larger gaps");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                + "\"wall\":{\"distance\":[0],\"corner\":[\"2\"]},"
+                + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                + "\"widths\":[{\"width\":1,\"sections\":["
+                + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"),
+                "a minimum must use the 'N+' form");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                + "\"wall\":{\"distance\":[0],\"corner\":[-1]},"
+                + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                + "\"widths\":[{\"width\":1,\"sections\":["
+                + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"),
+                "a negative corner gap is invalid");
+        // A narrow fallback may be thinner than the origin column: the room
+        // planner clamps the origin to that variant's last column instead of
+        // rejecting the whole template.
+        ComponentProfile narrow = ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\",\"origin\":[0,1],"
+                        + "\"wall\":{\"distance\":[0]},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":3,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                        + "\"offset\":1,\"grid\":[\"TTT\"]}]},"
+                        + "{\"width\":1,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                        + "\"offset\":1,\"grid\":[\"T\"]}]}]}");
+        assertEquals(Integer.valueOf(1), narrow.originColumn());
+        assertEquals(2, narrow.widths().size());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\",\"origin\":[0,3],"
+                        + "\"wall\":{\"distance\":[0]},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":3,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                        + "\"offset\":1,\"grid\":[\"TTT\"]}]}]}"),
+                "origin col beyond every width is still rejected");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                        + "\"wall\":{\"distance\":[0],\"cornerSide\":\"start\"},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"),
+                "cornerSide needs a non-empty corner list");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"x\",\"kind\":\"furniture\","
+                        + "\"wall\":{\"distance\":[0],\"corner\":[0],\"cornerSide\":\"left\"},"
+                        + "\"tokens\":{\"T\":{\"kind\":\"MATERIAL\","
+                        + "\"block\":{\"id\":\"minecraft:stone\"}}},"
+                        + "\"widths\":[{\"width\":1,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"T\"]}]}]}"));
+    }
+
+    @Test
+    void blockSelectorsUseAvailableCandidatesThenFallback() {
+        BlockCatalog withFurniture = new BlockCatalog() {
+            @Override
+            public boolean available(String blockId) {
+                return blockId.startsWith("minecraft:")
+                        || blockId.startsWith("another_furniture:");
+            }
+
+            @Override
+            public List<String> tagIds(String tag) {
+                return switch (tag) {
+                    case "another_furniture:chairs" -> List.of("another_furniture:oak_chair");
+                    case "another_furniture:curtains" -> List.of("another_furniture:white_curtain");
+                    default -> List.of();
+                };
+            }
+        };
+        BlockSelector tagged = new BlockSelector(
+                List.of(BlockSelector.Candidate.tag("another_furniture:chairs", 1)),
+                "minecraft:birch_stairs");
+        assertEquals("minecraft:birch_stairs",
+                tagged.resolve(VanillaMaterialTags.DEFAULT, 1L));
+        assertEquals("another_furniture:oak_chair", tagged.resolve(withFurniture, 1L));
+
+        BlockSelector mixed = new BlockSelector(List.of(
+                BlockSelector.Candidate.ids(List.of("another_furniture:oak_chair",
+                        BlockSelector.FALLBACK_PLACEHOLDER), 1),
+                BlockSelector.Candidate.tag("another_furniture:chairs", 3)),
+                "minecraft:birch_stairs");
+        for (long seed = 0; seed < 16; seed++) {
+            String pick = mixed.resolve(VanillaMaterialTags.DEFAULT, seed);
+            assertTrue(pick.equals("minecraft:birch_stairs"),
+                    "without the mod every seed falls back, got " + pick);
+        }
+        BlockSelector noFallback = new BlockSelector(
+                List.of(BlockSelector.Candidate.tag("another_furniture:curtains", 1)), null);
+        assertNull(noFallback.resolve(VanillaMaterialTags.DEFAULT, 3L),
+                "a mod-only token is omitted without the mod");
+        assertEquals("another_furniture:white_curtain",
+                noFallback.resolve(withFurniture, 3L));
+        assertThrows(ConfigException.class, () -> new BlockSelector(
+                List.of(BlockSelector.Candidate.fallback(1)), null));
+    }
+
+    @Test
+    void roomTemplatesCanUseGlyphSlotsForStairsAndSlabs() {
+        ComponentProfile booth = ConfigLoader.parseComponentProfile("""
+                {"id":"booth","kind":"furniture","placement":{"type":"room"},
+                 "origin":[0,1],"wall":{"distance":[0]},
+                 "glyphSlots":{"STAIR":"STAIRS","SLAB":"SLAB"},
+                 "tokens":{},
+                 "widths":[{"width":3,"sections":[
+                   {"anchors":["STOREY_1","STOREY_2"],"offset":1,"grid":["↓↓↓"]},
+                   {"anchors":["STOREY_1","STOREY_2"],"offset":2,"grid":["⇑⇑■"]}]}]}
+                """);
+        ComponentProfile.TokenAction seat = booth.actionAt('↓');
+        assertEquals(ComponentProfile.TokenKind.STAIR, seat.kind());
+        assertEquals(MaterialSlot.STAIRS, seat.slot(), "glyph path reads the glyphSlots slot");
+        assertNull(seat.block(), "glyphs have no per-token block selector");
+        assertEquals(TokenFacing.INTO_ROOM, seat.facing(), "seat faces the room");
+        assertFalse(seat.top());
+        ComponentProfile.TokenAction back = booth.actionAt('⇑');
+        assertEquals(ComponentProfile.TokenKind.STAIR, back.kind());
+        assertEquals(MaterialSlot.STAIRS, back.slot());
+        assertEquals(TokenFacing.INTO_ROOM, back.facing(),
+                "the arrow direction stays the semantic front; the inverted stair flips only its glyph side");
+        assertTrue(back.top());
+        ComponentProfile.TokenAction slab = booth.actionAt('■');
+        assertEquals(ComponentProfile.TokenKind.SLAB, slab.kind());
+        assertEquals(MaterialSlot.SLAB, slab.slot());
+        assertFalse(slab.top());
+        // An explicit token mapping overrides the built-in glyph, so the same
+        // grid character can carry a block selector / connection when needed.
+        ComponentProfile overridden = ConfigLoader.parseComponentProfile("""
+                {"id":"booth_af","kind":"furniture","placement":{"type":"room"},
+                 "origin":[0,1],"wall":{"distance":[0]},
+                 "tokens":{"↓":{"kind":"STAIR","facing":"INTO_ROOM",
+                   "connection":"MIDDLE",
+                   "block":{"candidates":[{"tag":"another_furniture:sofas"}],
+                            "fallback":"minecraft:birch_stairs"}}},
+                 "widths":[{"width":3,"sections":[
+                   {"anchors":["STOREY_1","STOREY_2"],"offset":1,"grid":["↓↓↓"]}]}]}
+                """);
+        ComponentProfile.TokenAction explicit = overridden.actionAt('↓');
+        assertEquals(TokenConnection.MIDDLE, explicit.connection());
+        assertEquals("another_furniture:sofas",
+                explicit.block().candidates().get(0).tag());
+        assertEquals("minecraft:birch_stairs",
+                explicit.block().resolve(VanillaMaterialTags.DEFAULT, 1L));
+        // A retired triangle character is no longer a valid glyph at use time.
+        ComponentProfile oldGlyph = ConfigLoader.parseComponentProfile(
+                "{\"id\":\"old_glyph\",\"kind\":\"furniture\",\"placement\":{\"type\":\"room\"},"
+                        + "\"tokens\":{},\"widths\":[{\"width\":3,\"sections\":["
+                        + "{\"anchors\":[\"STOREY_1\"],\"offset\":1,\"grid\":[\"▼▼▼\"]}]}]}");
+        assertThrows(ConfigException.class, () -> oldGlyph.actionAt('▼'));
+        assertThrows(ConfigException.class, () -> oldGlyph.actionAt('▽'));
+    }
+
+    @Test
+    void sizeVariantsGateOnRoomAreaAndKeepWidthFallbackOrder() {
+        ComponentProfile sizes = ConfigLoader.parseComponentProfile("""
+                {"id":"sizes","kind":"furniture","placement":{"type":"room"},
+                 "origin":[0,1],"wall":{"distance":[0]},
+                 "tokens":{"T":{"kind":"MATERIAL","block":{"id":"minecraft:scaffolding"}}},
+                 "widths":[
+                   {"width":5,"roomArea":{"min":40},
+                    "sections":[{"anchors":["STOREY_1","STOREY_2"],"offset":1,
+                                 "grid":["TTTTT","TTTTT"]}]},
+                   {"width":4,"roomArea":{"min":20,"max":39},
+                    "sections":[{"anchors":["STOREY_1","STOREY_2"],"offset":1,
+                                 "grid":["TTTT","TTTT"]}]},
+                   {"width":3,
+                    "sections":[{"anchors":["STOREY_1","STOREY_2"],"offset":1,
+                                 "grid":["TTT","TTT"]}]}
+                 ]}
+                """);
+        assertEquals(3, sizes.widths().size());
+        ComponentProfile.WidthProfile large = sizes.widths().get(0);
+        assertTrue(large.acceptsArea(40));
+        assertFalse(large.acceptsArea(39));
+        ComponentProfile.WidthProfile medium = sizes.widths().get(1);
+        assertTrue(medium.acceptsArea(20));
+        assertTrue(medium.acceptsArea(39));
+        assertFalse(medium.acceptsArea(19));
+        ComponentProfile.WidthProfile small = sizes.widths().get(2);
+        assertTrue(small.acceptsArea(1), "no roomArea means the fallback tier applies anywhere");
+        // Declaration order remains the fallback order.
+        assertEquals(5, large.width());
+        assertEquals(4, medium.width());
+        assertEquals(3, small.width());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"bad\",\"kind\":\"furniture\",\"tokens\":{},\"widths\":["
+                        + "{\"width\":3,\"roomArea\":{\"min\":40,\"max\":10},"
+                        + "\"sections\":[{\"anchors\":[\"STOREY_1\"],\"offset\":1,"
+                        + "\"grid\":[\"TTT\",\"TTT\"]}]}]}"));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"bad\",\"kind\":\"furniture\",\"tokens\":{},\"widths\":["
+                        + "{\"width\":3,\"roomArea\":{\"min\":-1},"
+                        + "\"sections\":[{\"anchors\":[\"STOREY_1\"],\"offset\":1,"
+                        + "\"grid\":[\"TTT\",\"TTT\"]}]}]}"));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
+                "{\"id\":\"bad\",\"kind\":\"furniture\",\"tokens\":{},\"widths\":["
+                        + "{\"width\":3,\"roomArea\":{},"
+                        + "\"sections\":[{\"anchors\":[\"STOREY_1\"],\"offset\":1,"
+                        + "\"grid\":[\"TTT\",\"TTT\"]}]}]}"));
+    }
+
+    @Test
+    void stateMappingsRewriteModBlockStatesAndCanMapValues() {
+        StateMappings mappings = ConfigLoader.loadBundledStateMappings();
+        assertFalse(mappings.isEmpty());
+        Map<String, StateMappings.Value> chair = mappings.match("another_furniture:oak_chair");
+        assertNotNull(chair);
+        assertEquals(Map.of("facing", "south", "tucked", "false", "variant", "1",
+                        "waterlogged", "false"),
+                StateMappings.evaluate("another_furniture:oak_chair", chair,
+                        Map.of("facing", "south")));
+        assertThrows(ConfigException.class, () -> StateMappings.evaluate(
+                "another_furniture:oak_chair", chair, Map.of()));
+        Map<String, StateMappings.Value> curtain =
+                mappings.match("another_furniture:white_curtain");
+        assertNotNull(curtain);
+        assertEquals(Map.of("facing", "south", "vertical", "up", "horizontal", "left",
+                        "open", "true", "waterlogged", "false"),
+                StateMappings.evaluate("another_furniture:white_curtain", curtain,
+                        Map.of("facing", "south", "half", "top", "connection", "left")));
+        Map<String, StateMappings.Value> sofa = mappings.match("another_furniture:white_sofa");
+        assertNotNull(sofa);
+        // Another Furniture uses the token's semantic facing and connection names
+        // verbatim: no inversion like the vanilla stair fallback.
+        assertEquals(Map.of("facing", "east", "type", "inner_right", "waterlogged", "false"),
+                StateMappings.evaluate("another_furniture:white_sofa", sofa,
+                        Map.of("facing", "east", "connection", "inner_right")));
+        assertThrows(ConfigException.class, () -> StateMappings.evaluate(
+                "another_furniture:white_sofa", sofa, Map.of("facing", "east")),
+                "a sofa mapping without $connection must fail instead of guessing a type");
+        assertNull(mappings.match("minecraft:birch_stairs"),
+                "vanilla blocks keep the default vanilla state");
+        StateMappings parsed = ConfigLoader.parseStateMappings(
+                "{\"mappings\":{\"a:*_b\":{\"x\":\"$missing\"}}}");
+        assertNotNull(parsed.match("a:1_b"));
+        assertThrows(ConfigException.class, () -> StateMappings.evaluate(
+                "a:1_b", parsed.match("a:1_b"), Map.of()));
+    }
+}

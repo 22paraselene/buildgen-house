@@ -39,34 +39,31 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected List<ComponentPlacement> planPlacements(
+    protected List<RenderTask> planRenders(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         Geometry geometry = geometry(context);
-        return geometry == null ? List.of() : placements(context, geometry);
-    }
-
-    @Override
-    public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
-        Geometry geometry = geometry(context);
         if (geometry == null) {
-            return;
+            return List.of();
         }
-        ComponentWorld world = ComponentWorld.of(out, context.floorY());
         ComponentProfile profile = profile(context);
         boolean allowOutside = context.rule(ID, 1).allowOutsideProjection();
+        ComponentProfileRenderer.Gate gate = (cell, y, token) -> allows(
+                geometry, profile, allowOutside, cell, y, token);
+        List<RenderTask> tasks = new ArrayList<>();
         for (ComponentPlacement placement : placements(context, geometry)) {
-            ComponentProfileRenderer.render(
-                    context, profile, placement, ownerFor(placement), world, out,
-                    (cell, y, token) -> allows(
-                            geometry, profile, allowOutside, cell, y, token));
+            tasks.add(new RenderTask(placement, context, gate));
         }
+        return List.copyOf(tasks);
     }
 
     private List<ComponentPlacement> placements(
             ComponentContext context, Geometry geometry) {
         ComponentProfile profile = profile(context);
         int width = chooseWidth(context, profile);
-        ComponentProfile.WidthProfile variant = variant(profile, width);
+        ComponentProfile.WidthProfile variant = profile.widthVariant(width);
+        if (variant == null) {
+            throw new IllegalStateException("missing support_posts width " + width);
+        }
         List<ComponentPlacement> placements = new ArrayList<>();
         for (OverhangSupport.Anchor anchor : geometry.anchors()) {
             List<ComponentPlacement.StoreySpan> spans = spans(context, variant);
@@ -76,16 +73,6 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
                     width, spans, false));
         }
         return List.copyOf(placements);
-    }
-
-    private static ComponentProfile.WidthProfile variant(
-            ComponentProfile profile, int width) {
-        for (ComponentProfile.WidthProfile candidate : profile.widths()) {
-            if (candidate.width() == width) {
-                return candidate;
-            }
-        }
-        throw new IllegalStateException("missing support_posts width " + width);
     }
 
     private static List<ComponentPlacement.StoreySpan> spans(
@@ -110,7 +97,7 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
             ComponentProfile.WidthProfile variant, ComponentProfile.Anchor anchor) {
         int height = 0;
         for (ComponentProfile.SectionSpec section : variant.sections()) {
-            if (section.anchors().contains(anchor)) {
+            if (section.appliesTo(anchor)) {
                 height = Math.max(height, section.offset() + 1);
             }
         }
@@ -118,15 +105,7 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
     }
 
     private static int chooseWidth(ComponentContext context, ComponentProfile profile) {
-        List<Integer> priority = context.rule(ID, 1).widthPriority();
-        for (int width : priority) {
-            for (ComponentProfile.WidthProfile variant : profile.widths()) {
-                if (variant.width() == width) {
-                    return width;
-                }
-            }
-        }
-        return profile.widths().get(0).width();
+        return profile.orderedWidths(context.rule(ID, 1).widthPriority()).get(0);
     }
 
     private static boolean allows(

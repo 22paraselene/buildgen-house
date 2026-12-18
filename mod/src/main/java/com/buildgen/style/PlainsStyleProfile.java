@@ -55,4 +55,29 @@ public final class PlainsStyleProfile implements StylePack {
         return PACK.specialRooms();
     }
 
+    @Override
+    public Map<String, ComponentProfile> furnitureTemplates() {
+        return PACK.furnitureTemplates();
+    }
+
+    @Override
+    public Map<String, ComponentProfile> cabinetTemplates() {
+        return PACK.cabinetTemplates();
+    }
+
+    @Override
+    public java.util.List<String> colors() {
+        return PACK.colors();
+    }
+
+    @Override
+    public int maxColors() {
+        return PACK.maxColors();
+    }
+
+    @Override
+    public java.util.List<String> woods() {
+        return PACK.woods();
+    }
+
 }

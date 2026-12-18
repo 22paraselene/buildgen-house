@@ -11,40 +11,81 @@ import java.util.Objects;
  *
  * <ul>
  *   <li>pinned: one concrete block, independent of loaded content;</li>
- *   <li>tag: a tag chain tried in order (custom tag before vanilla tag);</li>
+ *   <li>candidates: an explicit {@code ids} list and/or a tag chain tried in
+ *       order (custom tag before vanilla tag);</li>
  *   <li>weights: an explicit weighted palette for a configured look.</li>
  * </ul>
  *
+ * <p>The resolver picks exactly one block per slot for the whole building. A
+ * {@code list} rule collects every available {@code ids} entry plus the
+ * candidates of every listed tag into one pool and the seed picks one of them;
+ * a plain tag/family rule walks its tag chain in order instead. Only when the
+ * candidate pool is empty does the optional {@code fallback} apply; without a fallback the slot is absent (tokens using it are skipped, as
+ * for curtains without Another Furniture).</p>
+ *
  * <p>A tag-driven rule may name a {@code family}: every slot in the same family
  * and with the same tag chain draws the same candidate index, so a house does
- * not mix oak walls with spruce stairs. A vanilla fallback keeps every tag
- * gameplay-grade even when no mod supplies the custom tag.</p>
+ * not mix oak walls with spruce stairs.</p>
  */
 public record SlotRule(
         BlockSpec pinned,
+        List<String> ids,
         List<String> tags,
         String family,
         Map<BlockSpec, Integer> weights,
-        BlockSpec fallback) {
+        BlockSpec fallback,
+        boolean list) {
 
     public SlotRule {
+        Objects.requireNonNull(ids, "ids");
         Objects.requireNonNull(tags, "tags");
         Objects.requireNonNull(weights, "weights");
+        ids = List.copyOf(ids);
         tags = List.copyOf(tags);
         weights = copyWeights(weights);
-        if ((pinned == null ? 0 : 1) + (tags.isEmpty() ? 0 : 1) + (weights.isEmpty() ? 0 : 1) != 1) {
-            throw new IllegalArgumentException(
-                    "a slot rule needs exactly one of pinned block, tags or weights");
+        boolean candidates = !ids.isEmpty() || !tags.isEmpty();
+        // A list may start with an empty extension pool while its vanilla
+        // fallback still supplies the block. Resolving such a rule must never
+        // turn it into a pinned fallback: sources remain "fallback" so a later
+        // config can add candidates without changing rule semantics.
+        boolean fallbackOnlyList = list && !candidates && fallback != null;
+        if (list && !candidates && !fallbackOnlyList) {
+            throw new IllegalArgumentException("a list rule needs ids or tags or a fallback");
         }
-        if (pinned != null || !weights.isEmpty()) {
+        if (!list && !ids.isEmpty()) {
+            throw new IllegalArgumentException("explicit ids require a list rule");
+        }
+        if (!fallbackOnlyList && (pinned == null ? 0 : 1) + (candidates ? 1 : 0)
+                + (weights.isEmpty() ? 0 : 1) != 1) {
+            throw new IllegalArgumentException(
+                    "a slot rule needs exactly one of pinned block, ids/tags or weights");
+        }
+        if (pinned != null) {
             if (family != null) {
                 throw new IllegalArgumentException("only a tag rule can join a family");
             }
+            if (fallback != null) {
+                throw new IllegalArgumentException(
+                        "a pinned rule cannot also carry a fallback block");
+            }
         }
-        if (!tags.isEmpty() || !weights.isEmpty()) {
+        if (!weights.isEmpty()) {
+            if (family != null) {
+                throw new IllegalArgumentException("only a tag rule can join a family");
+            }
             if (fallback == null) {
                 throw new IllegalArgumentException(
-                        "a tag or palette rule needs a vanilla fallback block");
+                        "a palette rule needs a vanilla fallback block");
+            }
+        }
+        if (family != null && (tags.isEmpty() || !ids.isEmpty() || list)) {
+            throw new IllegalArgumentException(
+                    "a family rule needs a tag chain without explicit ids");
+        }
+        for (String id : ids) {
+            Objects.requireNonNull(id, "block id");
+            if (id.isBlank()) {
+                throw new IllegalArgumentException("block id must not be blank");
             }
         }
         for (String tag : tags) {
@@ -60,6 +101,16 @@ public record SlotRule(
         if (family != null && family.isBlank()) {
             throw new IllegalArgumentException("family name must not be blank");
         }
+    }
+
+    /** Compatibility shape for the original pinned/tag/family/weights/fallback rule. */
+    public SlotRule(
+            BlockSpec pinned,
+            List<String> tags,
+            String family,
+            Map<BlockSpec, Integer> weights,
+            BlockSpec fallback) {
+        this(pinned, List.of(), tags, family, weights, fallback, false);
     }
 
     private static Map<BlockSpec, Integer> copyWeights(Map<BlockSpec, Integer> weights) {
@@ -78,23 +129,39 @@ public record SlotRule(
     /** A style that fixes this slot to one block, independent of loaded content. */
     public static SlotRule pinned(BlockSpec block) {
         Objects.requireNonNull(block, "block");
-        return new SlotRule(block, List.of(), null, Map.of(), null);
+        return new SlotRule(block, List.of(), List.of(), null, Map.of(), null, false);
     }
 
     /** A tag chain plus the vanilla fallback; tags are tried in order. */
     public static SlotRule tagged(List<String> tags, BlockSpec fallback) {
-        return new SlotRule(null, tags, null, Map.of(), fallback);
+        return new SlotRule(null, List.of(), tags, null, Map.of(), fallback, false);
     }
 
     /** A tag chain whose pick is shared with every slot of the same family. */
     public static SlotRule family(String family, List<String> tags, BlockSpec fallback) {
         Objects.requireNonNull(family, "family");
-        return new SlotRule(null, tags, family, Map.of(), fallback);
+        return new SlotRule(null, List.of(), tags, family, Map.of(), fallback, false);
+    }
+
+    /**
+     * An explicit id list and/or tag chain; the seed picks one candidate for the
+     * whole building. A non-null fallback also permits an initially empty pool:
+     * the slot then resolves to that fallback and can gain candidates later.
+     * The fallback may be null only with candidates: the slot is then absent
+     * when no candidate is available (for example curtains).
+     */
+    public static SlotRule list(List<String> ids, List<String> tags, BlockSpec fallback) {
+        Objects.requireNonNull(ids, "ids");
+        Objects.requireNonNull(tags, "tags");
+        if (ids.isEmpty() && tags.isEmpty() && fallback == null) {
+            throw new IllegalArgumentException("a list rule needs ids or tags or a fallback");
+        }
+        return new SlotRule(null, ids, tags, null, Map.of(), fallback, true);
     }
 
     /** An explicit weighted palette; the resolver picks one block per house. */
     public static SlotRule weighted(Map<BlockSpec, Integer> weights, BlockSpec fallback) {
-        return new SlotRule(null, List.of(), null, weights, fallback);
+        return new SlotRule(null, List.of(), List.of(), null, weights, fallback, false);
     }
 
     public boolean isPinned() {
@@ -103,6 +170,10 @@ public record SlotRule(
 
     public boolean isWeighted() {
         return !weights.isEmpty();
+    }
+
+    public boolean isIdDriven() {
+        return !ids.isEmpty();
     }
 
     public boolean isTagDriven() {

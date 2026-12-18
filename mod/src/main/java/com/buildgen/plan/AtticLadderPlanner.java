@@ -167,14 +167,6 @@ public final class AtticLadderPlanner {
     private static Ladder firstLadder(
             List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
             Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds) {
-        return firstLadder(rooms, roof, piece, owners, doorColumns, floorY, ceilingY,
-                seed, eligibleRoomIds, cornerColumns(rooms));
-    }
-
-    private static Ladder firstLadder(
-            List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
-            Map<GridPos, String> owners, CellSet doorColumns,
             int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
             CellSet cornerColumns) {
         List<Ladder> candidates = candidates(

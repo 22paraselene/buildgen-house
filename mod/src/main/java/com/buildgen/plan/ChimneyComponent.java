@@ -50,7 +50,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 if (placement == null) {
                     break;
                 }
-                usedWalls.add(columnKey(placement.x(), placement.z()));
+                usedWalls.add(CellSet.columnKey(placement.x(), placement.z()));
                 placements.add(placement);
             }
         }
@@ -65,14 +65,14 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
         List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
         walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         for (GridPos wall : walls) {
-            if (usedWalls.contains(columnKey(wall.x(), wall.z()))) {
+            if (usedWalls.contains(CellSet.columnKey(wall.x(), wall.z()))) {
                 continue;
             }
             WallInfo info = shell.walls().get(wall);
             if (!info.exterior() || !info.roomIds().equals(Set.of(room.id()))) {
                 continue;
             }
-            Side outside = outsideSide(shell, wall.x(), wall.z());
+            Side outside = shell.outsideSide(wall.x(), wall.z());
             if (outside == null) {
                 continue;
             }
@@ -98,9 +98,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_2,
                     context.upperY(), context.roofY()));
         }
-        Direction inward = directionOf(outside.opposite());
+        Direction inward = Orientation.directionOf(outside.opposite());
         return ComponentPlacement.atWall(room, wall.x(), wall.z(), inward,
-                directionOf(tangentOf(outside)), directionOf(outside), width,
+                Orientation.directionOf(tangentOf(outside)), Orientation.directionOf(outside), width,
                 storeys, false, ComponentPlacement.DEFAULT_PROFILE, "", profile);
     }
 
@@ -149,7 +149,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             if (info != null && !info.roomIds().equals(Set.of(placement.room().id()))) {
                 return false;
             }
-            return outsideSide(shell, cell[0], cell[1]) == sideOf(placement.inward().getOpposite());
+            return shell.outsideSide(cell[0], cell[1])
+                    == Orientation.sideOf(placement.inward().getOpposite());
         }
         if (depth < wallRow) {
             return !shell.structuralCells().contains(cell[0], cell[1]);
@@ -164,9 +165,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             ComponentProfile.WidthProfile variant,
             ComponentWorld world) {
         GridPos entry = context.doors().entryWallCell();
-        Side entryOutside = outsideSide(context.groundShell(), entry.x(), entry.z());
+        Side entryOutside = context.groundShell().outsideSide(entry.x(), entry.z());
         Direction inward = placement.inward();
-        Side outside = sideOf(inward.getOpposite());
+        Side outside = Orientation.sideOf(inward.getOpposite());
         if (entryOutside == outside) {
             return false;
         }
@@ -176,7 +177,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 String row = section.grid().get(depth);
                 for (int column = 0; column < row.length(); column++) {
                     int[] cell = placement.cell(depth, column - (row.length() - 1) / 2);
-                    footprint.add(columnKey(cell[0], cell[1]));
+                    footprint.add(CellSet.columnKey(cell[0], cell[1]));
                 }
             }
         }
@@ -191,11 +192,12 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             }
         }
         for (BlockIntent intent : world.values()) {
-            if (!intent.owner().startsWith("door.") && !intent.owner().equals("window")) {
+            if (!intent.owner().startsWith("door.")
+                    && !intent.owner().equals("component.windows")) {
                 continue;
             }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            int x = context.planX(intent.pos());
+            int z = context.planZ(intent.pos());
             if (tooClose(footprint, x, z)) {
                 return false;
             }
@@ -206,46 +208,12 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     private static boolean tooClose(Set<Long> footprint, int x, int z) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (footprint.contains(columnKey(x + dx, z + dz))) {
+                if (footprint.contains(CellSet.columnKey(x + dx, z + dz))) {
                     return true;
                 }
             }
         }
         return false;
-    }
-
-    private static long columnKey(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
-    }
-
-    private static Side outsideSide(BuildingShell shell, int x, int z) {
-        for (Side side : Side.values()) {
-            int nx = x + side.dx();
-            int nz = z + side.dz();
-            if (!shell.floorCells().contains(nx, nz) && !shell.wallCells().contains(nx, nz)) {
-                return side;
-            }
-        }
-        return null;
-    }
-
-    private static Direction directionOf(Side side) {
-        return switch (side) {
-            case NORTH -> Direction.NORTH;
-            case EAST -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-        };
-    }
-
-    private static Side sideOf(Direction direction) {
-        return switch (direction) {
-            case NORTH -> Side.NORTH;
-            case EAST -> Side.EAST;
-            case SOUTH -> Side.SOUTH;
-            case WEST -> Side.WEST;
-            default -> throw new IllegalArgumentException("vertical side: " + direction);
-        };
     }
 
     private static Side tangentOf(Side outside) {

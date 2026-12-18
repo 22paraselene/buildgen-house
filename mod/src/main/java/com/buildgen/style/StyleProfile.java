@@ -18,4 +18,14 @@ public interface StyleProfile {
     }
 
     MaterialRules materials();
+
+    /**
+     * Allowed vanilla wood types for this style. An omitted/empty list means
+     * oak only; material list slots and block selectors filter wood-bearing
+     * candidates by the chosen type (one type per building) and remap wood
+     * fallbacks. Independent of the color whitelist.
+     */
+    default java.util.List<String> woods() {
+        return com.buildgen.config.WoodTypes.DEFAULT_WOODS;
+    }
 }

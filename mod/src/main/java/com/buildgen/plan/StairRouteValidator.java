@@ -244,25 +244,6 @@ public final class StairRouteValidator {
         return Optional.empty();
     }
 
-    private static boolean sameStandingZone(StairFlight flight, GridPos a, GridPos b) {
-        if (a.y() != b.y()) {
-            return false;
-        }
-        if (a.y() == flight.upperY()) {
-            return isUpperExitArea(flight, a) && isUpperExitArea(flight, b);
-        }
-        if (a.y() == flight.lowerY()) {
-            return flight.entryLanding().contains(a.x(), a.z())
-                    && flight.entryLanding().contains(b.x(), b.z());
-        }
-        return false;
-    }
-
-    private static boolean isUpperExitArea(StairFlight flight, GridPos pos) {
-        return flight.exitLanding().contains(pos.x(), pos.z())
-                || flight.exitApproach().contains(pos.x(), pos.z());
-    }
-
     private static void connectLayers(
             Map<GridPos, Set<GridPos>> adjacency,
             CellSet from, int fromY, CellSet to, int toY, boolean diagonalAllowed) {

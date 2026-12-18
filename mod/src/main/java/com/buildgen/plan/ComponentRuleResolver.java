@@ -99,6 +99,9 @@ public final class ComponentRuleResolver {
         return switch (componentId) {
             case "windows" -> List.of(3, 2, 1);
             case "dormer" -> List.of(5);
+            case "exterior_wall_light", "terrace_railing_light" -> List.of(3);
+            case "ceiling_light" -> List.of(5, 3);
+            case "wall_light" -> List.of(3);
             default -> List.of();
         };
     }

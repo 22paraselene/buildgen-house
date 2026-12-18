@@ -1,9 +1,80 @@
 {
   "id": "window_wall_1",
-  "wallLine": 2,
+  "wall": {
+    "line": 2
+  },
+  "replaceModes": {
+    "a": 2,
+    "b": 2,
+    "c": 2,
+    "d": 2,
+    "e": 2,
+    "f": 2
+  },
   "tokens": {
+    "%": "WALLB",
     "G": "GLASS_PANE",
-    ".": "NONE"
+    ".": "NONE",
+    "a": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "BOTTOM",
+      "connection": "LEFT",
+      "properties": {
+        "open": "true"
+      }
+    },
+    "b": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "BOTTOM",
+      "connection": "MIDDLE",
+      "properties": {
+        "open": "true"
+      }
+    },
+    "c": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "BOTTOM",
+      "connection": "RIGHT",
+      "properties": {
+        "open": "true"
+      }
+    },
+    "d": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "TOP",
+      "connection": "LEFT",
+      "properties": {
+        "open": "true"
+      }
+    },
+    "e": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "TOP",
+      "connection": "MIDDLE",
+      "properties": {
+        "open": "true"
+      }
+    },
+    "f": {
+      "kind": "MATERIAL",
+      "slot": "CURTAIN",
+      "facing": "INTO_ROOM",
+      "half": "TOP",
+      "connection": "RIGHT",
+      "properties": {
+        "open": "true"
+      }
+    }
   },
   "glyphSlots": {
     "STAIR": "ROOF_STAIRS",
@@ -14,7 +85,9 @@
       "width": 3,
       "sections": [
         {
-          "anchors": ["STOREY_2"],
+          "anchors": [
+            "STOREY_2"
+          ],
           "offset": 1,
           "grid": [
             "...",
@@ -23,16 +96,22 @@
           ]
         },
         {
-          "anchors": ["STOREY_1", "STOREY_2"],
           "offset": 2,
           "grid": [
             "...",
             ".G.",
-            "..."
+            ".b."
           ]
         },
         {
-          "anchors": ["STOREY_1", "STOREY_2"],
+          "offset": 3,
+          "grid": [
+            "...",
+            ".G.",
+            ".e."
+          ]
+        },
+        {
           "from": "TOP",
           "offset": 0,
           "grid": [

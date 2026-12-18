@@ -1,0 +1,60 @@
+{
+  "id": "dining_table_set",
+  "kind": "furniture",
+  "placement": {
+    "type": "room"
+  },
+  "origin": [
+    0,
+    1
+  ],
+  "wall": {
+    "distance": [
+      1,
+      0
+    ]
+  },
+  "tokens": {
+    "T": {
+      "kind": "MATERIAL",
+      "slot": "TABLE",
+      "facing": "INTO_ROOM",
+      "properties": {
+        "bottom": "true",
+        "distance": "0",
+        "waterlogged": "false"
+      }
+    }
+  },
+  "widths": [
+    {
+      "width": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "↓↓↓",
+            "TTT",
+            "↑↑↑"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "↓↓",
+            "TT",
+            "↑↑"
+          ]
+        }
+      ]
+    }
+  ],
+  "glyphSlots": {
+    "STAIR": "CHAIR"
+  }
+}

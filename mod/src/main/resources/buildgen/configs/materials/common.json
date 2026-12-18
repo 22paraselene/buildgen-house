@@ -1,0 +1,520 @@
+{
+    "families": {
+        "wood": {
+            "complete": "oak",
+            "variants": [
+                "oak",
+                "spruce",
+                "birch",
+                "jungle",
+                "acacia",
+                "dark_oak",
+                "mangrove",
+                "cherry",
+                "crimson",
+                "warped",
+                "bamboo"
+            ],
+            "pattern": "minecraft:{shape}",
+            "overrides": {
+                "warped": {
+                    "STRIPPED_LOG": "minecraft:stripped_warped_stem",
+                    "WOOD": "minecraft:warped_hyphae",
+                    "STRIPPED_WOOD": "minecraft:stripped_warped_hyphae",
+                    "LOG": "minecraft:warped_stem"
+                },
+                "crimson": {
+                    "STRIPPED_LOG": "minecraft:stripped_crimson_stem",
+                    "WOOD": "minecraft:crimson_hyphae",
+                    "STRIPPED_WOOD": "minecraft:stripped_crimson_hyphae",
+                    "LOG": "minecraft:crimson_stem"
+                },
+                "bamboo": {
+                    "STRIPPED_LOG": "minecraft:stripped_bamboo_block",
+                    "WOOD": null,
+                    "STRIPPED_WOOD": null,
+                    "LOG": "minecraft:bamboo_block"
+                }
+            },
+            "shapes": {
+                "LOG": "{variant}_log",
+                "STRIPPED_LOG": "stripped_{variant}_log",
+                "WOOD": "{variant}_wood",
+                "STRIPPED_WOOD": "stripped_{variant}_wood",
+                "PLANKS": "{variant}_planks",
+                "STAIRS": "{variant}_stairs",
+                "SLAB": "{variant}_slab",
+                "DOOR": "{variant}_door",
+                "TRAPDOOR": "{variant}_trapdoor",
+                "FENCE": "{variant}_fence",
+                "FENCE_GATE": "{variant}_fence_gate",
+                "SIGN": "{variant}_sign",
+                "WALL_SIGN": "{variant}_wall_sign",
+                "HANGING_SIGN": "{variant}_hanging_sign",
+                "WALL_HANGING_SIGN": "{variant}_wall_hanging_sign",
+                "BUTTON": "{variant}_button",
+                "PRESSURE_PLATE": "{variant}_pressure_plate"
+            }
+        },
+        "stone": {
+            "variants": {
+                "stone_bricks": {
+                    "STAIRS": "minecraft:stone_brick_stairs",
+                    "WALL": "minecraft:stone_brick_wall",
+                    "BLOCK": "minecraft:stone_bricks",
+                    "SLAB": "minecraft:stone_brick_slab"
+                },
+                "mossy_stone_bricks": {
+                    "STAIRS": "minecraft:mossy_stone_brick_stairs",
+                    "WALL": "minecraft:mossy_stone_brick_wall",
+                    "BLOCK": "minecraft:mossy_stone_bricks",
+                    "SLAB": "minecraft:mossy_stone_brick_slab"
+                },
+                "stone": {
+                    "STAIRS": "minecraft:stone_stairs",
+                    "BLOCK": "minecraft:stone",
+                    "SLAB": "minecraft:stone_slab"
+                },
+                "polished_granite": {
+                    "STAIRS": "minecraft:polished_granite_stairs",
+                    "BLOCK": "minecraft:polished_granite",
+                    "SLAB": "minecraft:polished_granite_slab"
+                },
+                "polished_diorite": {
+                    "STAIRS": "minecraft:polished_diorite_stairs",
+                    "BLOCK": "minecraft:polished_diorite",
+                    "SLAB": "minecraft:polished_diorite_slab"
+                },
+                "polished_andesite": {
+                    "STAIRS": "minecraft:polished_andesite_stairs",
+                    "BLOCK": "minecraft:polished_andesite",
+                    "SLAB": "minecraft:polished_andesite_slab"
+                },
+                "cracked_stone_bricks": {
+                    "BLOCK": "minecraft:cracked_stone_bricks"
+                },
+                "chiseled_stone_bricks": {
+                    "BLOCK": "minecraft:chiseled_stone_bricks"
+                },
+                "mud_bricks": {
+                    "STAIRS": "minecraft:mud_brick_stairs",
+                    "WALL": "minecraft:mud_brick_wall",
+                    "BLOCK": "minecraft:mud_bricks",
+                    "SLAB": "minecraft:mud_brick_slab"
+                },
+                "deepslate_bricks": {
+                    "STAIRS": "minecraft:deepslate_brick_stairs",
+                    "WALL": "minecraft:deepslate_brick_wall",
+                    "BLOCK": "minecraft:deepslate_bricks",
+                    "SLAB": "minecraft:deepslate_brick_slab"
+                },
+                "deepslate_tiles": {
+                    "STAIRS": "minecraft:deepslate_tile_stairs",
+                    "WALL": "minecraft:deepslate_tile_wall",
+                    "BLOCK": "minecraft:deepslate_tiles",
+                    "SLAB": "minecraft:deepslate_tile_slab"
+                },
+                "end_stone_bricks": {
+                    "STAIRS": "minecraft:end_stone_brick_stairs",
+                    "WALL": "minecraft:end_stone_brick_wall",
+                    "BLOCK": "minecraft:end_stone_bricks",
+                    "SLAB": "minecraft:end_stone_brick_slab"
+                },
+                "sandstone": {
+                    "STAIRS": "minecraft:sandstone_stairs",
+                    "WALL": "minecraft:sandstone_wall",
+                    "BLOCK": "minecraft:sandstone",
+                    "SLAB": "minecraft:sandstone_slab"
+                },
+                "red_sandstone": {
+                    "STAIRS": "minecraft:red_sandstone_stairs",
+                    "WALL": "minecraft:red_sandstone_wall",
+                    "BLOCK": "minecraft:red_sandstone",
+                    "SLAB": "minecraft:red_sandstone_slab"
+                },
+                "tuff_bricks": {
+                    "STAIRS": "minecraft:tuff_brick_stairs",
+                    "WALL": "minecraft:tuff_brick_wall",
+                    "BLOCK": "minecraft:tuff_bricks",
+                    "SLAB": "minecraft:tuff_brick_slab"
+                }
+            },
+            "complete": "stone_bricks"
+        }
+    },
+    "slots": {
+        "STRIPPEDA": {
+            "family": "wood",
+            "shape": "STRIPPED_LOG",
+            "role": "trim_a"
+        },
+        "STRIPPEDB": {
+            "family": "wood",
+            "shape": "STRIPPED_LOG",
+            "role": "trim_b"
+        },
+        "FLOOR": {
+            "family": "wood",
+            "shape": "PLANKS",
+            "role": "default"
+        },
+        "STAIRS": {
+            "family": "wood",
+            "shape": "STAIRS",
+            "role": "stairs"
+        },
+        "SLAB": {
+            "family": "wood",
+            "shape": "SLAB",
+            "role": "slab"
+        },
+        "CORNER_POST": {
+            "family": "wood",
+            "shape": "LOG",
+            "role": "post"
+        },
+        "ROOF_SURFACE": {
+            "family": "wood",
+            "shape": "PLANKS",
+            "role": "roof"
+        },
+        "ROOF_STAIRS": {
+            "family": "wood",
+            "shape": "STAIRS",
+            "role": "roof"
+        },
+        "ROOF_SLAB": {
+            "family": "wood",
+            "shape": "SLAB",
+            "role": "roof"
+        },
+        "DOOR": {
+            "family": "wood",
+            "shape": "DOOR",
+            "role": "door"
+        },
+        "ATTIC_TRIM": {
+            "family": "wood",
+            "shape": "STRIPPED_LOG",
+            "role": "default"
+        },
+        "FENCE": {
+            "family": "wood",
+            "shape": "FENCE",
+            "role": "fence"
+        },
+        "TRAPDOORA": {
+            "family": "wood",
+            "shape": "TRAPDOOR",
+            "role": "trapdoor_a"
+        },
+        "TRAPDOORB": {
+            "family": "wood",
+            "shape": "TRAPDOOR",
+            "role": "trapdoor_b"
+        },
+        "WALLB": {
+            "family": "stone",
+            "shape": "BLOCK",
+            "role": "stone"
+        },
+        "CHIMNEY_BRICK": {
+            "family": "stone",
+            "shape": "BLOCK",
+            "role": "stone"
+        },
+        "CHIMNEY_STAIRS": {
+            "family": "stone",
+            "shape": "STAIRS",
+            "role": "stone"
+        },
+        "CHIMNEY_SLAB": {
+            "family": "stone",
+            "shape": "SLAB",
+            "role": "stone"
+        },
+        "SOFA": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:sofas"
+            ],
+            "fallback": "minecraft:oak_stairs"
+        },
+        "CHAIR": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:chairs"
+            ],
+            "fallback": "minecraft:oak_stairs"
+        },
+        "TABLE": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:tables"
+            ],
+            "fallback": "minecraft:scaffolding"
+        },
+        "NIGHTSTAND": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:drawers"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "BED": {
+            "mode": "list",
+            "tags": [
+                "minecraft:beds"
+            ],
+            "fallback": "minecraft:red_bed"
+        },
+        "SOFA_SLAB": {
+            "mode": "list",
+            "tags": [
+                "minecraft:wooden_slabs"
+            ],
+            "fallback": "minecraft:oak_slab"
+        },
+        "CURTAIN": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:curtains"
+            ]
+        },
+        "CHEST": {
+            "mode": "fixed",
+            "id": "minecraft:chest"
+        },
+        "CABINET": {
+            "mode": "list",
+            "ids": [
+                "minecraft:barrel"
+            ],
+            "tags": [
+                "farmersdelight:cabinets/wooden"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "WALLCABINET": {
+            "mode": "list",
+            "ids": [
+                "minecraft:air",
+                "minecraft:barrel"
+            ],
+            "tags": [
+                "another_furniture:drawers",
+                "another_furniture:shelves"
+            ]
+        },
+        "CUPBOARD": {
+            "mode": "list",
+            "ids": [
+                "minecraft:cauldron",
+                "minecraft:barrel"
+            ],
+            "tags": [
+                "another_furniture:shelves"
+            ]
+        },
+        "CABINET_TABLE": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:tables"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "BOOKSHELF": {
+            "mode": "list",
+            "ids": [
+                "minecraft:bookshelf",
+                "minecraft:chiseled_bookshelf"
+            ],
+            "tags": [
+                "another_furniture:shelves"
+            ],
+            "fallback": "minecraft:bookshelf"
+        },
+        "SHELVES": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:shelves"
+            ]
+        },
+        "KITCHEN_BASE": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:drawers",
+                "farmersdelight:cabinets/wooden"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "KITCHEN_WALL": {
+            "mode": "list",
+            "ids": [
+                "minecraft:barrel"
+            ],
+            "tags": [
+                "farmersdelight:cabinets/wooden"
+            ]
+        },
+        "STOVE": {
+            "mode": "list",
+            "ids": [
+                "farmersdelight:stove"
+            ],
+            "fallback": "minecraft:furnace"
+        },
+        "CUTTING_BOARD": {
+            "mode": "list",
+            "ids": [
+                "farmersdelight:cutting_board"
+            ]
+        },
+        "BASKET": {
+            "mode": "list",
+            "ids": [
+                "farmersdelight:wooden_basket"
+            ],
+            "fallback": "minecraft:cauldron"
+        },
+        "COOKING_POT": {
+            "mode": "list",
+            "ids": [
+                "farmersdelight:cooking_pot",
+                "farmersdelight:skillet",
+                "minecraft:air"
+            ]
+        },
+        "SMOKER": {
+            "mode": "fixed",
+            "id": "minecraft:smoker"
+        },
+        "KITCHEN_UTILITY": {
+            "mode": "list",
+            "ids": [
+                "minecraft:cauldron",
+                "minecraft:composter"
+            ]
+        },
+        "STONE_WALL": {
+            "family": "stone",
+            "shape": "WALL",
+            "role": "stone"
+        },
+        "DRAWER": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:drawers"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "WARDROBE_FRAME": {
+            "mode": "list",
+            "ids": [
+                "minecraft:barrel"
+            ],
+            "tags": [
+                "farmersdelight:cabinets/wooden",
+                "another_furniture:drawers"
+            ],
+            "fallback": "minecraft:barrel"
+        },
+        "CHAIN": {
+            "mode": "fixed",
+            "id": "minecraft:chain"
+        },
+        "FINE_CABINET": {
+            "mode": "list",
+            "tags": [
+                "farmersdelight:cabinets/wooden"
+            ]
+        },
+        "FINE_DRAWER": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:drawers"
+            ]
+        },
+        "FINE_TABLE": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:tables"
+            ]
+        },
+        "FINE_SHELF": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:shelves"
+            ]
+        },
+        "FINE_CHAIR": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:chairs"
+            ]
+        },
+        "JUKEBOX": {
+            "mode": "fixed",
+            "id": "minecraft:jukebox"
+        },
+        "CARTOGRAPHY_TABLE": {
+            "mode": "fixed",
+            "id": "minecraft:cartography_table"
+        },
+        "STORAGE_BARREL": {
+            "mode": "fixed",
+            "id": "minecraft:barrel"
+        },
+        "PLAIN_BOOKSHELF": {
+            "mode": "fixed",
+            "id": "minecraft:bookshelf"
+        },
+        "CHISELED_BOOKSHELF": {
+            "mode": "fixed",
+            "id": "minecraft:chiseled_bookshelf"
+        },
+        "WARDROBE_DOOR": {
+            "mode": "list",
+            "tags": [
+                "minecraft:wooden_doors"
+            ],
+            "fallback": "minecraft:oak_door"
+        },
+        "WARDROBE_PANEL": {
+            "mode": "list",
+            "ids": [],
+            "tags": [],
+            "fallback": "minecraft:spruce_trapdoor"
+        }
+    },
+    "slotRoles": {
+        "SOFA": "furniture",
+        "CHAIR": "furniture",
+        "TABLE": "furniture",
+        "NIGHTSTAND": "furniture",
+        "SOFA_SLAB": "furniture",
+        "CABINET": "furniture",
+        "WALLCABINET": "furniture",
+        "CABINET_TABLE": "furniture",
+        "BOOKSHELF": "furniture",
+        "SHELVES": "furniture",
+        "CUPBOARD": "furniture",
+        "KITCHEN_BASE": "furniture",
+        "KITCHEN_WALL": "furniture",
+        "DRAWER": "furniture",
+        "WARDROBE_FRAME": "furniture",
+        "FINE_CABINET": "furniture",
+        "FINE_DRAWER": "furniture",
+        "FINE_TABLE": "furniture",
+        "FINE_SHELF": "furniture",
+        "FINE_CHAIR": "furniture",
+        "WARDROBE_DOOR": "wardrobe_door",
+        "WARDROBE_PANEL": "wardrobe_panel"
+    },
+    "styleColorSlots": [
+        "SOFA",
+        "CHAIR",
+        "CURTAIN",
+        "BED"
+    ]
+}

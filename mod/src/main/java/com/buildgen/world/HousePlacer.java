@@ -144,7 +144,7 @@ public final class HousePlacer {
      * by name. Unknown property names and rejected values fail here, before the
      * placer takes its snapshot, so a bad plan cannot leave a partial house.
      */
-    static BlockState toBlockState(BlockSpec spec) {
+    public static BlockState toBlockState(BlockSpec spec) {
         ResourceLocation id = ResourceLocation.tryParse(spec.id());
         if (id == null) {
             throw new IllegalArgumentException("非法的方块 ID: " + spec.id());

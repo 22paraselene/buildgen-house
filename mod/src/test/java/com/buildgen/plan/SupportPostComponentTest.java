@@ -270,7 +270,7 @@ class SupportPostComponentTest {
                       {"anchors": ["STOREY_1"], "offset": 1,
                        "grid": ["...", ".C.", "..."]},
                       {"anchors": ["STOREY_1"], "offset": 0, "from": "TOP",
-                       "grid": ["...", ".C▷", ".▽."]}
+                       "grid": ["...", ".C⇐", ".⇑."]}
                     ]
                   }]
                 }

@@ -1,0 +1,111 @@
+{
+  "tokens": {
+    "A": "ATTIC_TRIM",
+    "C": {
+      "kind": "MATERIAL",
+      "slot": "FINE_CABINET",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "D": {
+      "kind": "MATERIAL",
+      "slot": "FINE_DRAWER",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "T": {
+      "kind": "MATERIAL",
+      "slot": "FINE_TABLE",
+      "facing": "INTO_ROOM",
+      "required": true
+    },
+    "S": {
+      "kind": "MATERIAL",
+      "slot": "FINE_SHELF",
+      "facing": "INTO_ROOM",
+      "properties": {
+        "horizontal": "auto"
+      },
+      "required": true
+    },
+    "K": {
+      "kind": "MATERIAL",
+      "slot": "FINE_CHAIR",
+      "facing": "TOWARD_WALL",
+      "required": true
+    },
+    "J": {
+      "kind": "MATERIAL",
+      "slot": "JUKEBOX"
+    },
+    "R": {
+      "kind": "MATERIAL",
+      "slot": "STORAGE_BARREL",
+      "facing": "INTO_ROOM"
+    },
+    "L": {
+      "kind": "MATERIAL",
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 12
+    },
+    "P": {
+      "kind": "MATERIAL",
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 30
+    }
+  },
+  "glyphSlots": {},
+  "widths": [
+    {
+      "id": "closed_tower",
+      "width": 1,
+      "weight": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "C"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "C"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "C"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "L"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "music_corner",
+      "width": 1,
+      "weight": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "J",
+            "K"
+          ]
+        }
+      ]
+    }
+  ]
+}

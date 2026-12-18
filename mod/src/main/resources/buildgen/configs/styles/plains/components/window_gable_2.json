@@ -1,6 +1,6 @@
 {
   "id": "window_gable_2",
-  "wallLine": 2,
+  "wall": {"line": 2},
   "tokens": {
     "G": "GLASS_PANE",
     ".": "NONE"

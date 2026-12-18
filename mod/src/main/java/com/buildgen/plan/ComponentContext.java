@@ -1,6 +1,7 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.BuildingConfig;
+import com.buildgen.geom.CellSet;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
 import java.util.List;
@@ -32,7 +33,11 @@ public record ComponentContext(
         RoofSurfaceIndex roofSurfaces,
         BuildingConfig config,
         StylePack style,
-        List<DoorSite> doorSites) {
+        List<DoorSite> doorSites,
+        CellSet terraceRailing,
+        LightEmissionResolver lightEmission,
+        GenerationRuntime runtime,
+        ColorPlan colorPlan) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -49,6 +54,42 @@ public record ComponentContext(
         java.util.Objects.requireNonNull(config, "config");
         java.util.Objects.requireNonNull(style, "style");
         doorSites = List.copyOf(java.util.Objects.requireNonNull(doorSites, "doorSites"));
+        terraceRailing = java.util.Objects.requireNonNull(terraceRailing, "terraceRailing");
+        lightEmission = java.util.Objects.requireNonNull(lightEmission, "lightEmission");
+        runtime = java.util.Objects.requireNonNull(runtime, "runtime");
+        colorPlan = colorPlan == null
+                ? new ColorPlan(runtime.colors(), style.colors(), style.maxColors(), seed,
+                        style.woods())
+                : colorPlan;
+    }
+
+    /** Compatibility constructor that starts a fresh per-building color plan. */
+    public ComponentContext(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan doors,
+            Optional<UpperFloorPlan> upper,
+            Optional<BuildingShell> upperShell,
+            Optional<StairFlight> flight,
+            MaterialPalette materials,
+            Orientation orientation,
+            long seed,
+            int floorY,
+            int storey,
+            int upperY,
+            int roofY,
+            Optional<RoofPlan> lowerRoof,
+            RoofPlan topRoof,
+            RoofSurfaceIndex roofSurfaces,
+            BuildingConfig config,
+            StylePack style,
+            List<DoorSite> doorSites,
+            CellSet terraceRailing,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
+        this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
+                seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
+                config, style, doorSites, terraceRailing, lightEmission, runtime, null);
     }
 
     /** Readers that do not need door layer-table sites (tests, component-only passes). */
@@ -73,11 +114,129 @@ public record ComponentContext(
             StylePack style) {
         this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
                 seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
-                config, style, List.of());
+                config, style, List.of(), CellSet.of(), LightEmissionResolver.NONE,
+                GenerationRuntime.defaults());
+    }
+
+    /** Compatibility constructor for callers that only need door sites. */
+    public ComponentContext(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan doors,
+            Optional<UpperFloorPlan> upper,
+            Optional<BuildingShell> upperShell,
+            Optional<StairFlight> flight,
+            MaterialPalette materials,
+            Orientation orientation,
+            long seed,
+            int floorY,
+            int storey,
+            int upperY,
+            int roofY,
+            Optional<RoofPlan> lowerRoof,
+            RoofPlan topRoof,
+            RoofSurfaceIndex roofSurfaces,
+            BuildingConfig config,
+            StylePack style,
+            List<DoorSite> doorSites) {
+        this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
+                seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
+                config, style, doorSites, CellSet.of(), LightEmissionResolver.NONE,
+                GenerationRuntime.defaults());
+    }
+
+    /** Compatibility constructor for callers that only need terrace geometry. */
+    public ComponentContext(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan doors,
+            Optional<UpperFloorPlan> upper,
+            Optional<BuildingShell> upperShell,
+            Optional<StairFlight> flight,
+            MaterialPalette materials,
+            Orientation orientation,
+            long seed,
+            int floorY,
+            int storey,
+            int upperY,
+            int roofY,
+            Optional<RoofPlan> lowerRoof,
+            RoofPlan topRoof,
+            RoofSurfaceIndex roofSurfaces,
+            BuildingConfig config,
+            StylePack style,
+            List<DoorSite> doorSites,
+            CellSet terraceRailing) {
+        this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
+                seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
+                config, style, doorSites, terraceRailing, LightEmissionResolver.NONE,
+                GenerationRuntime.defaults());
+    }
+
+    /** Compatibility constructor for callers that only need light planning services. */
+    public ComponentContext(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan doors,
+            Optional<UpperFloorPlan> upper,
+            Optional<BuildingShell> upperShell,
+            Optional<StairFlight> flight,
+            MaterialPalette materials,
+            Orientation orientation,
+            long seed,
+            int floorY,
+            int storey,
+            int upperY,
+            int roofY,
+            Optional<RoofPlan> lowerRoof,
+            RoofPlan topRoof,
+            RoofSurfaceIndex roofSurfaces,
+            BuildingConfig config,
+            StylePack style,
+            List<DoorSite> doorSites,
+            CellSet terraceRailing,
+            LightEmissionResolver lightEmission) {
+        this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
+                seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
+                config, style, doorSites, terraceRailing, lightEmission,
+                GenerationRuntime.defaults());
     }
 
     public boolean twoStorey() {
         return upper.isPresent();
+    }
+
+    /** Converts a plan-space {@code (x, y, z)} block coordinate into house-local space. */
+    public LocalPos toLocal(int x, int y, int z) {
+        return new LocalPos(x, y - floorY, z + HouseBlockPlanner.FORWARD_OFFSET);
+    }
+
+    /** Plan-space X coordinate of a house-local position. */
+    public int planX(LocalPos pos) {
+        return pos.right();
+    }
+
+    /** Plan-space Y coordinate of a house-local position. */
+    public int planY(LocalPos pos) {
+        return pos.y() + floorY;
+    }
+
+    /** Plan-space Z coordinate of a house-local position. */
+    public int planZ(LocalPos pos) {
+        return pos.forward() - HouseBlockPlanner.FORWARD_OFFSET;
+    }
+
+    /**
+     * Same committed plan viewed with a different reference row for ROOF
+     * sections. Ceiling lights use this so a pendant plate is written at the
+     * visible ceiling or suspended just below a shared upper floor, without
+     * touching the roof or upper storey itself.
+     */
+    public ComponentContext withRoofY(int referenceRoofY) {
+        return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,
+                materials, orientation, seed, floorY, storey, upperY, referenceRoofY,
+                lowerRoof, topRoof, roofSurfaces, config, style, doorSites, terraceRailing,
+                lightEmission, runtime, colorPlan);
     }
 
     /** Resolved component rule for one actual room and storey. */

@@ -1,8 +1,11 @@
 {
   "id": "entry_door_double",
-  "wallLine": 3,
+  "wall": {
+    "line": 3
+  },
   "tokens": {
     "$": "FENCE",
+    "%": "WALLB",
     "L": {
       "kind": "MATERIAL",
       "slot": "LANTERN",
@@ -10,50 +13,17 @@
         "hanging": "true"
       }
     },
-    "W": {
-      "kind": "MATERIAL",
-      "slot": "STRIPPEDA",
-      "properties": {
-        "axis": "x"
-      }
-    },
-    "A": {
-      "kind": "MATERIAL",
-      "slot": "STRIPPEDA",
-      "properties": {
-        "axis": "x"
-      }
-    },
-    "d": {
-      "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "LOWER",
-      "hinge": "RIGHT"
-    },
+    "~": "AIR",
+    ".": "NONE",
     "D": {
       "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "LOWER",
-      "hinge": "LEFT"
-    },
-    "u": {
-      "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "UPPER",
-      "hinge": "RIGHT"
-    },
-    "U": {
-      "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "UPPER",
-      "hinge": "LEFT"
-    },
-    "~": "AIR",
-    ".": "NONE"
+      "slot": "DOOR"
+    }
   },
   "glyphSlots": {
     "STAIR": "ROOF_STAIRS",
-    "SLAB": "ROOF_SLAB"
+    "SLAB": "ROOF_SLAB",
+    "LOG": "STRIPPEDA"
   },
   "widths": [
     {
@@ -67,7 +37,7 @@
           "grid": [
             "....",
             "....",
-            ".AA."
+            ".━━."
           ]
         },
         {
@@ -78,7 +48,7 @@
           "grid": [
             "$~~$",
             "$~~$",
-            ".dD."
+            ".DD."
           ]
         },
         {
@@ -89,7 +59,7 @@
           "grid": [
             "$~~$",
             ".~~.",
-            ".uU."
+            "...."
           ]
         },
         {
@@ -109,9 +79,9 @@
           ],
           "offset": 4,
           "grid": [
-            "■▷◁■",
-            "■▷◁■",
-            "....."
+            "■⇒⇐■",
+            "■⇒⇐■",
+            "...."
           ]
         }
       ]

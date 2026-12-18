@@ -36,7 +36,8 @@ public record BuildingConfig(
         BuildingRules rules,
         List<RoomCount> upperRequiredRooms,
         List<OptionalRoom> upperOptionalRooms,
-        DoorRules doors) {
+        DoorRules doors,
+        Map<String, String> materialRoles) {
 
     /** How the shared 1F-ceiling / 2F-floor row is resolved. */
     public enum SlabMode {
@@ -220,6 +221,7 @@ public record BuildingConfig(
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(specialRooms, "specialRooms");
         doors = doors == null ? DoorRules.DEFAULT : doors;
+        materialRoles = Map.copyOf(materialRoles == null ? Map.of() : materialRoles);
         if (!ComponentCatalog.supportsRoofKind(roof.kind())) {
             throw new ConfigException("unknown roof kind '" + roof.kind() + "'; supported: "
                     + ComponentCatalog.roofKinds());
@@ -327,6 +329,21 @@ public record BuildingConfig(
         for (OptionalRoom room : optionalRooms) {
             if (room.id().equals(configRoomId)) {
                 return room.components();
+            }
+        }
+        // Upper free rooms carry the runtime id "upper_" + their config id, so
+        // the building's upperRequired/upperOptional entries own their rules.
+        if (configRoomId != null && configRoomId.startsWith("upper_")) {
+            String configId = configRoomId.substring("upper_".length());
+            for (RoomCount room : upperRequiredRooms) {
+                if (room.id().equals(configRoomId) || room.id().equals(configId)) {
+                    return room.components();
+                }
+            }
+            for (OptionalRoom room : upperOptionalRooms) {
+                if (room.id().equals(configRoomId) || room.id().equals(configId)) {
+                    return room.components();
+                }
             }
         }
         return null;

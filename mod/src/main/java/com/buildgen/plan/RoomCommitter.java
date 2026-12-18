@@ -392,15 +392,7 @@ public final class RoomCommitter {
     }
 
     private static CellSet ring(CellSet cells) {
-        CellSet.Builder builder = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            for (Side side : Side.values()) {
-                int x = cell.x() + side.dx();
-                int z = cell.z() + side.dz();
-                builder.add(new RectInt(x, x + 1, z, z + 1));
-            }
-        }
-        return builder.build().difference(cells);
+        return cells.ring4();
     }
 
     /**

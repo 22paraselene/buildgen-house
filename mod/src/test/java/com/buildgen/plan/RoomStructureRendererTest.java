@@ -39,7 +39,10 @@ class RoomStructureRendererTest {
     }
 
     private static RoomPlan room(String id, RectInt clear, String structureId) {
-        CellSet cells = CellSet.of(clear);
+        return roomCells(id, CellSet.of(clear), structureId);
+    }
+
+    private static RoomPlan roomCells(String id, CellSet cells, String structureId) {
         return new RoomPlan(id, new RoomSpec(RoomType.LIVING, 1, 1), true, cells,
                 CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(cells), Set.of(),
                 RoomCeilingPlan.of(cells), id, 0,
@@ -138,7 +141,7 @@ class RoomStructureRendererTest {
                 {"id":"nine_test","base":"WALL","tokens":{"W":"WALL"},
                  "glyphSlots":{"STAIR":"STAIRS"},
                  "sections":[{"anchors":["STOREY_2"],"from":"FLOOR","offset":0,
-                   "corner":["W"],"edge":["W","▽"],"center":["."]}]}""";
+                   "corner":["W"],"edge":["W","⇓"],"center":["."]}]}""";
         RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
         StylePack style = styleWith(profile);
         BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
@@ -149,7 +152,10 @@ class RoomStructureRendererTest {
                 config, style, palette, north,
                 List.of(room("edge", new RectInt(1, 8, 1, 8))),
                 2, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
-        // The triangle tip points down-slope; Minecraft facing is the high face.
+        // ⇓ is an inverted (top) stair whose semantic front is TOWARD_WALL under
+        // the reversed double-stroke definition; for a
+        // top stair the block facing is the semantic direction, so the north edge
+        // trims face the room (south) and mirroring only swaps the tangent side.
         assertEquals("south", facing(out, 4, 0, 0), "north edge");
         assertEquals("north", facing(out, 4, 0, 8), "south edge");
         assertEquals("west", facing(out, 0, 0, 4), "west edge");
@@ -388,6 +394,63 @@ class RoomStructureRendererTest {
         assertEquals("corner.post", corner.owner());
         assertTrue(corner.priority() < HouseBlockPlanner.ROOF_PRIORITY,
                 "a roof must be able to replace the 9-slice ceiling corner");
+    }
+
+    @Test
+    void carvedRoomCeilingTrimFollowsTheBiteWalls() {
+        // The older room is carved into an L when a later room takes its
+        // top-right corner and the later room's wall band. The older room's
+        // cube is still its bounding rectangle, so bbox-anchored 9-slice trim
+        // would stop at the old edge instead of the new carve walls.
+        CellSet victimCells = CellSet.of(new RectInt(0, 2, 0, 3))
+                .union(CellSet.of(new RectInt(0, 6, 3, 5)));
+        CellSet biterCells = CellSet.of(new RectInt(3, 6, 0, 2));
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        StylePack style = styleWith(ConfigLoader.loadBundledStylePack("plains").roomStructures());
+        var palette = MaterialResolver.resolve(style, 0L);
+        Orientation north = Orientation.of(Direction.NORTH);
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, north,
+                List.of(roomCells("victim", victimCells, "default"),
+                        roomCells("biter", biterCells, "default")),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+
+        // Candidate wall band: (4,2) is a south-edge beam at the ceiling row.
+        BlockIntent beam = at(out, 4, 5, 2);
+        assertTrue(beam != null);
+        assertEquals("ceiling.beam", beam.owner(),
+                "the newer room's wall band keeps its beam");
+
+        // Victim cells next to the carved east wall (x=2) take the east trim
+        // and face away from that wall, even where the corner post stands.
+        BlockIntent eastTrim = at(out, 1, 5, 1);
+        assertTrue(eastTrim != null);
+        assertEquals("ceiling.trim", eastTrim.owner(),
+                "cell next to the carved east wall must be trim, not slab");
+        assertEquals("east", eastTrim.state().property("facing").orElse(""));
+        BlockIntent postTrim = at(out, 1, 5, 2);
+        assertTrue(postTrim != null);
+        assertEquals("ceiling.trim", postTrim.owner(),
+                "cell next to the carved corner post must be trim, not slab");
+        assertEquals("east", postTrim.state().property("facing").orElse(""));
+
+        // Victim cells next to the carved north wall (z=2) take the north trim.
+        for (int x = 2; x <= 4; x++) {
+            BlockIntent northTrim = at(out, x, 5, 3);
+            assertTrue(northTrim != null, "missing carved north trim at " + x + ",3");
+            assertEquals("ceiling.trim", northTrim.owner(),
+                    "cell next to the carved north wall must be trim at " + x + ",3");
+            assertEquals("south", northTrim.state().property("facing").orElse(""));
+        }
+        // Convex carved corner at the east edge: walls north+east.
+        BlockIntent eastCorner = at(out, 5, 5, 3);
+        assertTrue(eastCorner != null);
+        assertEquals("ceiling.trim", eastCorner.owner());
+        assertEquals("south", eastCorner.state().property("facing").orElse(""));
+        // A cell with no wall next to it stays the ordinary center slab.
+        BlockIntent center = at(out, 1, 5, 3);
+        assertTrue(center != null);
+        assertEquals("ceiling.fill", center.owner());
     }
 
     private static MaterialSlot paletteSlot(

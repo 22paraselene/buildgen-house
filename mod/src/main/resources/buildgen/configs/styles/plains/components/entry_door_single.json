@@ -1,6 +1,8 @@
 {
   "id": "entry_door_single",
-  "wallLine": 3,
+  "wall": {
+    "line": 3
+  },
   "tokens": {
     "~": "AIR",
     "L": {
@@ -10,37 +12,16 @@
         "hanging": "true"
       }
     },
-    "W": {
-      "kind": "MATERIAL",
-      "slot": "STRIPPEDA",
-      "properties": {
-        "axis": "x"
-      }
-    },
-    "A": {
-      "kind": "MATERIAL",
-      "slot": "STRIPPEDA",
-      "properties": {
-        "axis": "x"
-      }
-    },
+    ".": "NONE",
     "D": {
       "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "LOWER",
-      "hinge": "LEFT"
-    },
-    "U": {
-      "kind": "DOOR",
-      "slot": "DOOR",
-      "half": "UPPER",
-      "hinge": "LEFT"
-    },
-    ".": "NONE"
+      "slot": "DOOR"
+    }
   },
   "glyphSlots": {
     "STAIR": "ROOF_STAIRS",
-    "SLAB": "ROOF_SLAB"
+    "SLAB": "ROOF_SLAB",
+    "LOG": "STRIPPEDA"
   },
   "widths": [
     {
@@ -54,7 +35,7 @@
           "grid": [
             "...",
             "...",
-            ".A."
+            ".━."
           ]
         },
         {
@@ -76,7 +57,7 @@
           "grid": [
             ".~.",
             ".~.",
-            ".U."
+            "..."
           ]
         },
         {

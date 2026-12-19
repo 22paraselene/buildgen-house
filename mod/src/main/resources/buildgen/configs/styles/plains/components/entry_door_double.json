@@ -7,7 +7,6 @@
     "$": "FENCE",
     "%": "WALLB",
     "L": {
-      "kind": "MATERIAL",
       "slot": "LANTERN",
       "properties": {
         "hanging": "true"

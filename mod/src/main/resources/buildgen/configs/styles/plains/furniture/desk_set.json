@@ -8,22 +8,15 @@
   },
   "tokens": {
     "D": {
-      "kind": "MATERIAL",
       "slot": "TABLE",
-      "facing": "INTO_ROOM",
       "properties": {
         "bottom": "true",
         "distance": "0",
         "waterlogged": "false"
       }
     },
-    "B": {
-      "kind": "MATERIAL",
-      "slot": "BOOKSHELF",
-      "facing": "INTO_ROOM"
-    },
+    "B": "BOOKSHELF",
     "L": {
-      "kind": "MATERIAL",
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"

@@ -21,6 +21,7 @@ import com.buildgen.style.MaterialTags;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
@@ -118,7 +119,19 @@ class ConfigLoaderTest {
                 material.slots().get(MaterialSlot.of("CHISELED_BOOKSHELF")).pinned().id());
         SlotRule wardrobeDoor = material.slots().get(MaterialSlot.of("WARDROBE_DOOR"));
         assertEquals(List.of("minecraft:wooden_doors"), wardrobeDoor.tags());
-        assertEquals("minecraft:oak_door", wardrobeDoor.fallback().id());
+        assertNull(wardrobeDoor.fallback(), "bundled fallbacks are not literal block ids");
+        assertEquals("minecraft:{wood}_door",
+                wardrobeDoor.fallbackTemplate().pattern());
+        assertEquals("minecraft:{wood}_stairs",
+                material.slots().get(MaterialSlot.of("SOFA")).fallbackTemplate().pattern());
+        assertEquals("minecraft:{wood}_stairs",
+                material.slots().get(MaterialSlot.of("CHAIR")).fallbackTemplate().pattern());
+        assertEquals("minecraft:{wood}_slab",
+                material.slots().get(MaterialSlot.of("SOFA_SLAB")).fallbackTemplate().pattern());
+        assertEquals("minecraft:{wood}_trapdoor",
+                material.slots().get(MaterialSlot.of("WARDROBE_PANEL")).fallbackTemplate().pattern());
+        assertEquals("minecraft:{color}_bed",
+                material.slots().get(MaterialSlot.of("BED")).fallbackTemplate().pattern());
 
         // Style pack wood whitelist and cabinet template list.
         StylePack plains = ConfigLoader.loadBundledStylePack("plains");
@@ -342,6 +355,73 @@ class ConfigLoaderTest {
             assertEquals("weights", palette.source(MaterialSlot.ROOF_SURFACE));
         }
         assertTrue(copper && oxidized, "a 50/50 palette must reach both blocks");
+    }
+
+    @Test
+    void fallbackTemplatesAreParsedForEveryCandidateSourceMode() {
+        JsonObject tagSlots = fixedSlots();
+        tagSlots.add("DOOR", rule(Map.of(
+                "mode", "tag", "tag", "minecraft:planks",
+                "fallback", "minecraft:{wood}_door")));
+        SlotRule tagRule = ConfigLoader.parseMaterial(materialJson(tagSlots))
+                .slots().get(MaterialSlot.DOOR);
+        assertNull(tagRule.fallback(), "a template is not a literal block id");
+        assertEquals("minecraft:{wood}_door", tagRule.fallbackTemplate().pattern());
+
+        JsonObject familySlots = fixedSlots();
+        for (String slot : List.of("WALL", "STAIRS")) {
+            familySlots.add(slot, rule(Map.of(
+                    "mode", "family", "family", "wood",
+                    "tag", "minecraft:planks",
+                    "fallback", "minecraft:{color}_planks")));
+        }
+        MaterialConfig family = ConfigLoader.parseMaterial(materialJson(familySlots));
+        assertEquals("minecraft:{color}_planks",
+                family.slots().get(MaterialSlot.WALL).fallbackTemplate().pattern());
+        assertEquals(family.slots().get(MaterialSlot.WALL).fallbackTemplate(),
+                family.slots().get(MaterialSlot.STAIRS).fallbackTemplate());
+
+        JsonObject paletteSlots = fixedSlots();
+        paletteSlots.add("ROOF_SURFACE", rule(Map.of(
+                "mode", "palette",
+                "weights", weights(Map.of("minecraft:copper_block", 100)),
+                "fallback", "minecraft:{wood}_planks")));
+        assertEquals("minecraft:{wood}_planks",
+                ConfigLoader.parseMaterial(materialJson(paletteSlots))
+                        .slots().get(MaterialSlot.ROOF_SURFACE)
+                        .fallbackTemplate().pattern());
+
+        JsonObject listSlots = fixedSlots();
+        listSlots.add("SOFA", rule(Map.of(
+                "mode", "list", "fallback", "minecraft:{wood}_stairs")));
+        JsonArray tags = new JsonArray();
+        tags.add("another_furniture:sofas");
+        listSlots.getAsJsonObject("SOFA").add("tags", tags);
+        SlotRule listRule = ConfigLoader.parseMaterial(materialJson(listSlots))
+                .slots().get(MaterialSlot.of("SOFA"));
+        assertNull(listRule.fallback());
+        assertEquals("minecraft:{wood}_stairs", listRule.fallbackTemplate().pattern());
+
+        JsonObject literalSlots = fixedSlots();
+        literalSlots.add("DOOR", rule(Map.of(
+                "mode", "tag", "tag", "minecraft:planks",
+                "fallback", "minecraft:oak_door")));
+        SlotRule literal = ConfigLoader.parseMaterial(materialJson(literalSlots))
+                .slots().get(MaterialSlot.DOOR);
+        assertEquals("minecraft:oak_door", literal.fallback().id());
+        assertNull(literal.fallbackTemplate());
+    }
+
+    @Test
+    void malformedFallbackTemplatesAreRejected() {
+        for (String bad : List.of("minecraft:{variant}_stairs", "minecraft:{wood}_{color}_door",
+                "minecraft:{wood}_stairs!")) {
+            JsonObject slots = fixedSlots();
+            slots.add("DOOR", rule(Map.of(
+                    "mode", "tag", "tag", "minecraft:planks", "fallback", bad)));
+            assertThrows(ConfigException.class,
+                    () -> ConfigLoader.parseMaterial(materialJson(slots)), bad);
+        }
     }
 
     @Test
@@ -605,10 +685,10 @@ class ConfigLoaderTest {
 
     @Test
     void roomComponentChancesAreDataDrivenAndValidated() {
-        BuildingConfig demo = ConfigLoader.loadBundledBuilding("house_chimney");
+        BuildingConfig demo = ConfigLoader.loadBundledBuilding("house");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(6, demo.components().size());
+        assertEquals(10, demo.components().size());
         assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
         assertTrue(demo.components().containsKey("doors"));
@@ -616,6 +696,10 @@ class ConfigLoaderTest {
         assertTrue(demo.components().containsKey("attic_ladder"));
         assertTrue(demo.components().containsKey("dormer"));
         assertTrue(demo.components().containsKey("support_posts"));
+        assertTrue(demo.components().containsKey("exterior_wall_light"));
+        assertTrue(demo.components().containsKey("terrace_railing_light"));
+        assertTrue(demo.components().containsKey("ceiling_light"));
+        assertTrue(demo.components().containsKey("wall_light"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","
@@ -739,12 +823,13 @@ class ConfigLoaderTest {
         }
 
         // Log glyphs emit MATERIAL actions with frame-local axes bound to
-        // glyphSlots.LOG (default CORNER_POST).
+        // glyphSlots.LOG (default CORNER_POST); the MATERIAL facing default
+        // does not write a direction for these plain log tokens.
         ComponentProfile.TokenAction tangentLog = profile.actionAt('━');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, tangentLog.kind());
         assertEquals(MaterialSlot.CORNER_POST, tangentLog.slot());
         assertNull(tangentLog.block());
-        assertNull(tangentLog.facing());
+        assertEquals(TokenFacing.INTO_ROOM, tangentLog.facing());
         assertEquals(Map.of("axis", "x"), tangentLog.properties());
         ComponentProfile.TokenAction inwardLog = profile.actionAt('┃');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, inwardLog.kind());
@@ -861,41 +946,43 @@ class ConfigLoaderTest {
             assertEquals(List.of(ComponentProfile.Anchor.STOREY_1), chimney.get(offset).anchors());
             assertEquals(offset, chimney.get(offset).offset());
         }
-        assertEquals(List.of("###", "#~#", "###"), chimney.get(5).grid());
+        assertEquals(List.of("$$$", "$~$", "$$$"), chimney.get(5).grid());
         assertEquals(List.of(ComponentProfile.Anchor.STOREY_2), chimney.get(5).anchors());
         assertEquals(0, chimney.get(5).offset());
-        assertEquals(List.of(".#.", "#~#", ".#."), chimney.get(6).grid());
+        assertEquals(List.of(".$.", "$~$", ".$."), chimney.get(6).grid());
         assertEquals(1, chimney.get(6).offset());
         assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(7).anchors());
         assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(7).roofHeight());
-        assertEquals(List.of(".#.", "#~#", ".#."), chimney.get(7).grid());
+        assertEquals(List.of(".$.", "$~$", ".$."), chimney.get(7).grid());
         assertEquals(List.of(ComponentProfile.Anchor.ROOF), chimney.get(8).anchors());
         assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, chimney.get(8).roofHeight());
         assertEquals(1, chimney.get(8).offset());
+        assertEquals(List.of(".$.", "$~$", ".$."), chimney.get(8).grid());
         for (int index = 9; index <= 12; index++) {
             assertEquals(List.of(ComponentProfile.Anchor.ROOF_PLUS), chimney.get(index).anchors());
             assertEquals(ComponentProfile.RoofHeightMode.FOOTPRINT_MAX,
                     chimney.get(index).roofHeight());
             assertEquals(index - 9, chimney.get(index).offset());
         }
-        assertEquals(List.of("LLL", "L.L", "LLL"), chimney.get(12).grid());
+        assertEquals(List.of(".$.", "$~$", ".$."), chimney.get(11).grid());
+        assertEquals(List.of("■■■", "■.■", "■■■"), chimney.get(12).grid());
 
         List<ComponentProfile.SectionSpec> ladder = ConfigLoader
                 .loadBundledComponentProfile("attic_ladder").widths().get(0).sections();
-        assertEquals(4, ladder.size());
-        List<ComponentProfile.Anchor> storeys = List.of(
-                ComponentProfile.Anchor.STOREY_1, ComponentProfile.Anchor.STOREY_2);
-        assertEquals(storeys, ladder.get(0).anchors());
-        assertEquals(storeys, ladder.get(1).anchors());
-        assertEquals(List.of(".#.", "...", "..."), ladder.get(0).grid());
-        assertEquals(List.of("%#%", "$L$", "..."), ladder.get(1).grid());
-        for (int index = 2; index <= 3; index++) {
+        assertEquals(5, ladder.size());
+        assertTrue(ladder.get(0).defaultsToAllStoreys());
+        assertTrue(ladder.get(1).defaultsToAllStoreys());
+        assertEquals(List.of("...", "...", "..."), ladder.get(0).grid());
+        assertEquals(1, ladder.get(1).offset());
+        assertEquals(List.of(".●.", "$L$", "..."), ladder.get(1).grid());
+        for (int index = 2; index <= 4; index++) {
             assertEquals(List.of(ComponentProfile.Anchor.ROOF), ladder.get(index).anchors());
             assertEquals(ComponentProfile.RoofHeightMode.PER_COLUMN, ladder.get(index).roofHeight());
             assertEquals(index - 2, ladder.get(index).offset());
         }
-        assertEquals(List.of("%#%", "%L%", "▽▽▽"), ladder.get(2).grid());
-        assertEquals(List.of("...", "...", "..."), ladder.get(3).grid());
+        assertEquals(List.of("━●━", "⇐L⇒", "⇓⇓⇓"), ladder.get(2).grid());
+        assertEquals(List.of("...", ".T.", ".■."), ladder.get(3).grid());
+        assertEquals(List.of("...", "...", "..."), ladder.get(4).grid());
         assertEquals(2, ConfigLoader.loadBundledComponentProfile("attic_ladder")
                 .replaceMode('$'));
 
@@ -924,23 +1011,23 @@ class ConfigLoaderTest {
 
     @Test
     void componentWallLineAndReplaceModesAreParsedAndValidated() {
-        String json = "{\"id\":\"wall_mode_test\",\"wallLine\":2,"
+        String json = "{\"id\":\"wall_mode_test\",\"wall\":{\"line\":2},"
                 + "\"tokens\":{\"#\":\"WALL\",\"~\":\"AIR\",\".\":\"NONE\"},"
-                + "\"replaceModes\":{\"#\":2,\"▲\":1},"
+                + "\"replaceModes\":{\"#\":2,\"■\":1},"
                 + "\"widths\":[{\"width\":3,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
                 + "\"offset\":0,\"grid\":[\"#~.\",\"...\"]}]}]}";
         ComponentProfile profile = ConfigLoader.parseComponentProfile(json);
         assertEquals(2, profile.wallLine());
         assertEquals(2, profile.replaceMode('#'));
-        assertEquals(1, profile.replaceMode('▲'));
+        assertEquals(1, profile.replaceMode('■'));
         assertEquals(1, profile.replaceMode('~'));
 
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
-                json.replace("\"wallLine\":2", "\"wallLine\":-1")));
+                json.replace("\"wall\":{\"line\":2}", "\"wall\":{\"line\":-1}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
-                json.replace("\"wallLine\":2", "\"wallLine\":3")));
+                json.replace("\"wall\":{\"line\":2}", "\"wall\":{\"line\":3}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
-                json.replace("\"#\":2", "\"#\":3")));
+                json.replace("\"#\":2", "\"#\":4")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
                 json.replace("\"#\":2", "\"~\":2")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(
@@ -948,9 +1035,12 @@ class ConfigLoaderTest {
 
         assertEquals(1, ConfigLoader.loadBundledComponentProfile("attic_ladder").wallLine());
         assertEquals(2, ConfigLoader.loadBundledComponentProfile("chimney").wallLine());
-        for (String id : List.of("entry_door_single", "entry_door_double",
-                "room_door_single", "room_door_double",
-                "window_wall_1", "window_wall_2", "window_wall_3",
+        for (String id : List.of("entry_door_single", "entry_door_double")) {
+            assertEquals(3, ConfigLoader.loadBundledComponentProfile(id).wallLine(),
+                    "wallLine of " + id);
+        }
+        for (String id : List.of("room_door_single", "room_door_double",
+                "window_wall_1", "window_wall_2",
                 "window_gable_1", "window_gable_2")) {
             assertEquals(2, ConfigLoader.loadBundledComponentProfile(id).wallLine(),
                     "wallLine of " + id);
@@ -1189,7 +1279,8 @@ class ConfigLoaderTest {
         assertEquals(30, bed.actionAt('L').chance());
         assertEquals(List.of(4, 2, 1), bed.widths().stream()
                 .map(ComponentProfile.WidthProfile::width).toList());
-        assertNull(bed.actionAt('B').facing());
+        assertEquals(TokenFacing.INTO_ROOM, bed.actionAt('B').facing(),
+                "B takes the MATERIAL default; the paired-bed auto properties still derive its block facing");
         assertTrue(bed.actionAt('B').properties().isEmpty(),
                 "bed part/facing/occupied are auto-derived from the pair");
     }
@@ -1316,8 +1407,6 @@ class ConfigLoaderTest {
         assertEquals(3, ConfigLoader.loadBundledComponentProfile("window_wall_1")
                 .widths().get(0).width());
         assertEquals(4, ConfigLoader.loadBundledComponentProfile("window_wall_2")
-                .widths().get(0).width());
-        assertEquals(5, ConfigLoader.loadBundledComponentProfile("window_wall_3")
                 .widths().get(0).width());
         assertEquals(3, ConfigLoader.loadBundledComponentProfile("window_gable_1")
                 .widths().get(0).width());

@@ -62,7 +62,8 @@ class FurnitureTemplateConfigTest {
         assertEquals(ComponentProfile.TokenKind.MATERIAL, head.kind());
         assertEquals(MaterialSlot.of("BED"), head.slot());
         assertNull(head.block(), "built-in furniture selects blocks through material slots");
-        assertNull(head.facing());
+        assertEquals(TokenFacing.INTO_ROOM, head.facing(),
+                "an omitted MATERIAL facing uses the semantic default; the bed pair still overrides its block facing");
         assertTrue(head.properties().isEmpty(),
                 "bed part/facing/occupied are auto-derived, not authored on the token");
         assertThrows(ConfigException.class, () -> bed.actionAt('F'),
@@ -71,6 +72,8 @@ class FurnitureTemplateConfigTest {
         assertEquals(ComponentProfile.TokenKind.MATERIAL, nightstand.kind());
         assertEquals(MaterialSlot.of("NIGHTSTAND"), nightstand.slot());
         assertNull(nightstand.block());
+        assertNull(nightstand.facing(),
+                "properties.facing pins the fixed direction instead of receiving the semantic default");
         assertEquals("INTO_ROOM", nightstand.properties().get("facing"));
         assertEquals("false", nightstand.properties().get("open"));
         assertEquals("minecraft:barrel",

@@ -10,47 +10,28 @@
   },
   "tokens": {
     "C": {
-      "kind": "MATERIAL",
       "slot": "KITCHEN_BASE",
-      "facing": "INTO_ROOM",
       "required": true
     },
-    "W": {
-      "kind": "MATERIAL",
-      "slot": "KITCHEN_WALL",
-      "facing": "INTO_ROOM"
-    },
+    "W": "KITCHEN_WALL",
     "E": {
-      "kind": "MATERIAL",
       "slot": "SHELVES",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "S": {
-      "kind": "MATERIAL",
       "slot": "STOVE",
-      "facing": "INTO_ROOM",
       "required": true
     },
-    "P": {
-      "kind": "MATERIAL",
-      "slot": "COOKING_POT",
-      "facing": "INTO_ROOM"
-    },
+    "P": "COOKING_POT",
     "M": {
-      "kind": "MATERIAL",
       "slot": "SMOKER",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "K": {
-      "kind": "MATERIAL",
       "slot": "CUTTING_BOARD",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "B": {
-      "kind": "MATERIAL",
       "slot": "BASKET",
       "properties": {
         "facing": "up",
@@ -59,7 +40,6 @@
       "required": true
     },
     "Q": {
-      "kind": "MATERIAL",
       "slot": "KITCHEN_UTILITY",
       "required": true
     },
@@ -70,329 +50,455 @@
       "id": "prep+stove",
       "width": 4,
       "weight": 6,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WW..",
+            "EE..",
+            "K.PP",
             "ABSS"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "prep+stove_2f",
+      "width": 4,
+      "weight": 6,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "K.PP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EE.."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WW.."
+            "WW..",
+            "EE..",
+            "K.PP",
+            "ABSS"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "prep+stove+smoker",
       "width": 5,
       "weight": 4,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WW...",
+            "EE...",
+            "K.PP.",
             "ABSSM"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "prep+stove+smoker_2f",
+      "width": 5,
+      "weight": 4,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "K.PP."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EE..."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WW..."
+            "WW...",
+            "EE...",
+            "K.PP.",
+            "ABSSM"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "prep+stove+utility",
       "width": 5,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WW...",
+            "EE...",
+            "K.PP.",
             "ABSSQ"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "prep+stove+utility_2f",
+      "width": 5,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "K.PP."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EE..."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WW..."
+            "WW...",
+            "EE...",
+            "K.PP.",
+            "ABSSQ"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "prep+stove+smoker+utility",
       "width": 6,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WW....",
+            "EE....",
+            "K.PP..",
             "ABSSMQ"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "prep+stove+smoker+utility_2f",
+      "width": 6,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "K.PP.."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EE...."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WW...."
+            "WW....",
+            "EE....",
+            "K.PP..",
+            "ABSSMQ"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_upper+prep+stove",
       "width": 5,
       "weight": 4,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WWW..",
+            "EEE..",
+            ".K.PP",
             "CABSS"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_upper+prep+stove_2f",
+      "width": 5,
+      "weight": 4,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            ".K.PP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EEE.."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WWW.."
+            "WWW..",
+            "EEE..",
+            ".K.PP",
+            "CABSS"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_pair_upper+prep+stove",
       "width": 6,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WWWW..",
+            "EEEE..",
+            "..K.PP",
             "CCABSS"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_pair_upper+prep+stove_2f",
+      "width": 6,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "..K.PP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EEEE.."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WWWW.."
+            "WWWW..",
+            "EEEE..",
+            "..K.PP",
+            "CCABSS"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_upper+stove+smoker",
       "width": 4,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "W...",
+            "E...",
+            ".PP.",
             "CSSM"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_upper+stove+smoker_2f",
+      "width": 4,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            ".PP."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "E..."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "W..."
+            "W...",
+            "E...",
+            ".PP.",
+            "CSSM"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "stove+smoker",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "PP.",
             "SSM"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "stove+smoker_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "PP."
+            "PP.",
+            "SSM"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_open+stove+base_open",
       "width": 4,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            ".PP.",
             "CSSC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_open+stove+base_open_2f",
+      "width": 4,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            ".PP."
+            ".PP.",
+            "CSSC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_pair_upper+prep+stove+base_upper",
       "width": 7,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WWWW..W",
+            "EEEE..E",
+            "..K.PP.",
             "CCABSSC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_pair_upper+prep+stove+base_upper_2f",
+      "width": 7,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "..K.PP."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EEEE..E"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WWWW..W"
+            "WWWW..W",
+            "EEEE..E",
+            "..K.PP.",
+            "CCABSSC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "base_upper+prep+stove+base_upper",
       "width": 6,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "WWW..W",
+            "EEE..E",
+            ".K.PP.",
             "CABSSC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "base_upper+prep+stove+base_upper_2f",
+      "width": 6,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            ".K.PP."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "EEE..E"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "WWW..W"
+            "WWW..W",
+            "EEE..E",
+            ".K.PP.",
+            "CABSSC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     }
   ]
 }

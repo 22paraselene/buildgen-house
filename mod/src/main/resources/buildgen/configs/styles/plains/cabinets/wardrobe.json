@@ -16,7 +16,6 @@
       "required": true
     },
     "F": {
-      "kind": "MATERIAL",
       "slot": "WARDROBE_PANEL",
       "properties": {
         "facing": "INTO_ROOM",
@@ -35,14 +34,44 @@
       "weight": 5
     },
     {
+      "use": "closed_tower_2f",
+      "id": "closed_tower_2f",
+      "weight": 5
+    },
+    {
       "id": "wall",
       "width": 1,
       "weight": 3,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 3,
+          "depth": 0,
           "grid": [
-            "C"
+            "C",
+            ".",
+            "."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wall_2f",
+      "width": 1,
+      "weight": 3,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "C",
+            ".",
+            "."
           ]
         }
       ]
@@ -51,23 +80,36 @@
       "id": "dresser",
       "width": 1,
       "weight": 4,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "P",
+            "D",
             "D"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "dresser_2f",
+      "width": 1,
+      "weight": 4,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            "P",
+            "D",
             "D"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "P"
           ]
         }
       ]
@@ -76,24 +118,52 @@
       "id": "vanity",
       "width": 2,
       "weight": 4,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "TT",
+            "PP",
+            "SS",
+            "TT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
             ".K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "vanity_2f",
+      "width": 2,
+      "weight": 4,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SS"
+            "PP",
+            "SS",
+            "TT"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "PP"
+            "..",
+            "..",
+            ".K"
           ]
         }
       ]
@@ -102,29 +172,38 @@
       "id": "single",
       "width": 3,
       "weight": 5,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            ".L.",
+            "CCC",
+            "F.F",
             "FOF"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "single_2f",
+      "width": 3,
+      "weight": 5,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "F.F"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CCC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            ".L."
+            ".L.",
+            "CCC",
+            "F.F",
+            "FOF"
           ]
         }
       ]
@@ -133,29 +212,38 @@
       "id": "double",
       "width": 4,
       "weight": 5,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            ".LL.",
+            "CCCC",
+            "F..F",
             "FOOF"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "double_2f",
+      "width": 4,
+      "weight": 5,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "F..F"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CCCC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            ".LL."
+            ".LL.",
+            "CCCC",
+            "F..F",
+            "FOOF"
           ]
         }
       ]
@@ -164,121 +252,196 @@
       "id": "closed+wall",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L.",
+            "CC",
+            "C.",
             "C."
-          ]
-        },
-        {
-          "offset": 2,
-          "grid": [
-            "C."
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
           ]
         }
+      ]
+    },
+    {
+      "id": "closed+wall_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
       ],
-      "mirror": true
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "L.",
+            "CC",
+            "C.",
+            "C."
+          ]
+        }
+      ]
     },
     {
       "id": "dresser+vanity",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "DTT",
+            "PPP",
+            "DSS",
+            "DTT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
             "..K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "dresser+vanity_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "DSS"
+            "PPP",
+            "DSS",
+            "DTT"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "PPP"
+            "...",
+            "...",
+            "..K"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "vanity+closed",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "TTC",
+            "..L",
+            "PPC",
+            "SSC",
+            "TTC"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            "...",
             ".K."
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "vanity+closed_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SSC"
+            "..L",
+            "PPC",
+            "SSC",
+            "TTC"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "PPC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "..L"
+            "...",
+            "...",
+            "...",
+            ".K."
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "dresser+closed+dresser",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            ".L.",
+            "PCP",
+            "DCD",
             "DCD"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "dresser+closed+dresser_2f",
+      "width": 3,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            ".L.",
+            "PCP",
+            "DCD",
             "DCD"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "PCP"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            ".L."
           ]
         }
       ]
@@ -287,82 +450,134 @@
       "id": "single+closed",
       "width": 4,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            ".L.L",
+            "CCCC",
+            "F.FC",
             "FOFC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "single+closed_2f",
+      "width": 4,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "F.FC"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CCCC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            ".L.L"
+            ".L.L",
+            "CCCC",
+            "F.FC",
+            "FOFC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "vanity+dresser",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "TTD",
+            "PPP",
+            "SSD",
+            "TTD"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
             ".K."
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "vanity+dresser_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SSD"
+            "PPP",
+            "SSD",
+            "TTD"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "PPP"
+            "...",
+            "...",
+            ".K."
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "dresser+dresser",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "PP",
+            "DD",
             "DD"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "dresser+dresser_2f",
+      "width": 2,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            "PP",
+            "DD",
             "DD"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "PP"
           ]
         }
       ]
@@ -371,33 +586,43 @@
       "id": "fallback_heritage",
       "width": 1,
       "weight": 1,
-      "sections": [
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "R",
+            "R",
             "R"
-          ]
-        },
-        {
-          "offset": 2,
-          "grid": [
-            "R"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "R"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
           ]
         }
+      ]
+    },
+    {
+      "id": "fallback_heritage_2f",
+      "width": 1,
+      "weight": 1,
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
       ],
-      "fallback": true
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "L",
+            "R",
+            "R",
+            "R"
+          ]
+        }
+      ]
     }
   ]
 }

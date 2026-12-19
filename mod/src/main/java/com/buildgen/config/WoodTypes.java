@@ -51,9 +51,9 @@ public final class WoodTypes {
 
     /**
      * Replaces the wood word of a block id with {@code wood}; non-wood block
-     * ids are returned unchanged. Used to keep vanilla fallbacks such as
-     * {@code minecraft:oak_stairs} or {@code minecraft:oak_slab} on the wood
-     * type the style selected.
+     * ids are returned unchanged. Used only by the legacy {@code block}
+     * selector color fallback in {@code BlockSelector}; material slots express
+     * substitutions with explicit templates and never remap literal ids.
      */
     public static String remap(String blockId, String wood) {
         if (blockId == null || wood == null || !isVanillaWood(wood)) {

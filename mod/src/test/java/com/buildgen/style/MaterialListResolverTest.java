@@ -296,21 +296,27 @@ class MaterialListResolverTest {
     void bundledFurnitureSlotsResolveAgainstAFAndVanillaCatalogs() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
 
-        // Vanilla catalog: every fallback slot lands on its vanilla fallback and
-        // the curtain slot (no fallback) is absent.
+        // Vanilla catalog: style-backed fallbacks follow this building's wood,
+        // while literal fallbacks keep their configured id.
+        String chosenWood = MaterialResolver.chooseWood(11L, pack.woods());
+        String chosenColor = MaterialResolver.chooseColor(
+                11L, pack.materials().allowedColors());
         MaterialPalette vanilla = MaterialResolver.resolve(
                 pack, VanillaMaterialTags.DEFAULT, 11L);
-        assertEquals("minecraft:oak_stairs", vanilla.require(MaterialSlot.of("SOFA")).id());
+        assertEquals("minecraft:" + chosenWood + "_stairs",
+                vanilla.require(MaterialSlot.of("SOFA")).id());
         assertEquals("fallback", vanilla.source(MaterialSlot.of("SOFA")));
-        assertEquals("minecraft:oak_stairs", vanilla.require(MaterialSlot.of("CHAIR")).id());
+        assertEquals("minecraft:" + chosenWood + "_stairs",
+                vanilla.require(MaterialSlot.of("CHAIR")).id());
         assertEquals("fallback", vanilla.source(MaterialSlot.of("CHAIR")));
         assertEquals("minecraft:scaffolding", vanilla.require(MaterialSlot.of("TABLE")).id());
         assertEquals("fallback", vanilla.source(MaterialSlot.of("TABLE")));
         assertEquals("minecraft:barrel", vanilla.require(MaterialSlot.of("NIGHTSTAND")).id());
         assertEquals("fallback", vanilla.source(MaterialSlot.of("NIGHTSTAND")));
-        assertEquals("minecraft:oak_slab", vanilla.require(MaterialSlot.of("SOFA_SLAB")).id());
-        assertEquals("list", vanilla.source(MaterialSlot.of("SOFA_SLAB")),
-                "SOFA_SLAB is a list rule over wooden_slabs filtered to oak");
+        assertEquals("minecraft:" + chosenWood + "_slab",
+                vanilla.require(MaterialSlot.of("SOFA_SLAB")).id());
+        assertTrue(Set.of("list", "fallback").contains(
+                vanilla.source(MaterialSlot.of("SOFA_SLAB"))));
         assertEquals("minecraft:barrel", vanilla.require(MaterialSlot.of("CABINET")).id());
         assertEquals("list", vanilla.source(MaterialSlot.of("CABINET")),
                 "CABINET pools barrel as an explicit id, so vanilla keeps a [barrel] list pool");
@@ -326,23 +332,24 @@ class MaterialListResolverTest {
         assertEquals("fallback", vanilla.source(MaterialSlot.of("CABINET_TABLE")));
         assertEquals("minecraft:spruce_trapdoor",
                 vanilla.require(MaterialSlot.of("WARDROBE_PANEL")).id(),
-                "the empty panel extension pool starts on its warm-spruce trapdoor fallback");
+                "the panel template uses the wardrobe_panel role, not furniture wood");
         assertEquals("fallback", vanilla.source(MaterialSlot.of("WARDROBE_PANEL")));
+        assertEquals("minecraft:spruce_door",
+                vanilla.require(MaterialSlot.of("WARDROBE_DOOR")).id());
         assertEquals("list", vanilla.source(MaterialSlot.of("BOOKSHELF")));
         assertTrue(Set.of("minecraft:bookshelf", "minecraft:chiseled_bookshelf").contains(
                 vanilla.require(MaterialSlot.of("BOOKSHELF")).id()));
-        // BED is a list rule whose tag is a vanilla tag, so it picks a bed.
+        // The vanilla bed pool is filtered to the one dye color chosen for this building.
         assertEquals("list", vanilla.source(MaterialSlot.of("BED")));
-        String vanillaBed = vanilla.require(MaterialSlot.of("BED")).id();
-        assertTrue(vanillaBed.startsWith("minecraft:") && vanillaBed.endsWith("_bed"),
-                vanillaBed);
+        assertEquals("minecraft:" + chosenColor + "_bed",
+                vanilla.require(MaterialSlot.of("BED")).id());
         assertFalse(vanilla.has(MaterialSlot.of("CURTAIN")));
         assertNull(vanilla.find(MaterialSlot.of("CURTAIN")));
         assertThrows(IllegalArgumentException.class,
                 () -> vanilla.require(MaterialSlot.of("CURTAIN")));
 
-        // Another Furniture catalog: the list slots pick mod blocks from their
-        // tags; the seed selects one block per slot for the whole building.
+        // Another Furniture catalog: wood and dye filters apply before a list
+        // falls back; only blocks that differ from the defaults are configured.
         BlockCatalog af = new FurnitureCatalog();
         Set<String> sofas = new LinkedHashSet<>();
         Set<String> tables = new LinkedHashSet<>();
@@ -350,35 +357,69 @@ class MaterialListResolverTest {
         Set<String> cabinets = new LinkedHashSet<>();
         Set<String> wallCabinets = new LinkedHashSet<>();
         Set<String> cupboards = new LinkedHashSet<>();
+        Set<String> expectedBeds = new LinkedHashSet<>();
+        Set<String> expectedSofaList = new LinkedHashSet<>();
+        boolean sawSofaFallback = false;
+        boolean sawChairFallback = false;
         for (long seed = 0; seed < 100; seed++) {
+            String wood = MaterialResolver.chooseWood(seed, pack.woods());
+            String color = MaterialResolver.chooseColor(
+                    seed, pack.materials().allowedColors());
             MaterialPalette palette = MaterialResolver.resolve(pack, af, seed);
             MaterialPalette again = MaterialResolver.resolve(pack, af, seed);
             assertEquals(palette.require(MaterialSlot.of("SOFA")),
                     again.require(MaterialSlot.of("SOFA")), "seed " + seed);
-            String sofa = palette.require(MaterialSlot.of("SOFA")).id();
-            assertTrue(sofa.startsWith("another_furniture:") && sofa.endsWith("_sofa"), sofa);
-            assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
-            sofas.add(sofa);
-            assertEquals("another_furniture:oak_chair",
-                    palette.require(MaterialSlot.of("CHAIR")).id());
-            assertEquals("list", palette.source(MaterialSlot.of("CHAIR")));
-            String table = palette.require(MaterialSlot.of("TABLE")).id();
-            assertEquals("another_furniture:oak_table", table,
-                    "default oak filters the spruce table candidate out of the list pool");
-            assertEquals("list", palette.source(MaterialSlot.of("TABLE")));
-            tables.add(table);
-            assertEquals("another_furniture:oak_drawer",
-                    palette.require(MaterialSlot.of("NIGHTSTAND")).id());
-            assertEquals("list", palette.source(MaterialSlot.of("NIGHTSTAND")));
+            if (color.equals("white") || color.equals("red")) {
+                String sofa = "another_furniture:" + color + "_sofa";
+                assertEquals(sofa, palette.require(MaterialSlot.of("SOFA")).id(),
+                        "seed " + seed);
+                assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
+                sofas.add(sofa);
+                expectedSofaList.add(sofa);
+            } else {
+                assertEquals("minecraft:" + wood + "_stairs",
+                        palette.require(MaterialSlot.of("SOFA")).id(), "seed " + seed);
+                assertEquals("fallback", palette.source(MaterialSlot.of("SOFA")));
+                sawSofaFallback = true;
+            }
+            if (wood.equals("oak")) {
+                assertEquals("another_furniture:oak_chair",
+                        palette.require(MaterialSlot.of("CHAIR")).id());
+                assertEquals("list", palette.source(MaterialSlot.of("CHAIR")));
+            } else {
+                assertEquals("minecraft:" + wood + "_stairs",
+                        palette.require(MaterialSlot.of("CHAIR")).id(), "seed " + seed);
+                assertEquals("fallback", palette.source(MaterialSlot.of("CHAIR")));
+                sawChairFallback = true;
+            }
+            if (wood.equals("oak") || wood.equals("spruce")) {
+                assertEquals("another_furniture:" + wood + "_table",
+                        palette.require(MaterialSlot.of("TABLE")).id(), "seed " + seed);
+                assertEquals("list", palette.source(MaterialSlot.of("TABLE")));
+                tables.add(palette.require(MaterialSlot.of("TABLE")).id());
+            } else {
+                assertEquals("minecraft:scaffolding",
+                        palette.require(MaterialSlot.of("TABLE")).id(), "seed " + seed);
+                assertEquals("fallback", palette.source(MaterialSlot.of("TABLE")));
+            }
+            if (wood.equals("oak")) {
+                assertEquals("another_furniture:oak_drawer",
+                        palette.require(MaterialSlot.of("NIGHTSTAND")).id());
+                assertEquals("list", palette.source(MaterialSlot.of("NIGHTSTAND")));
+            } else {
+                assertEquals("minecraft:barrel",
+                        palette.require(MaterialSlot.of("NIGHTSTAND")).id(), "seed " + seed);
+                assertEquals("fallback", palette.source(MaterialSlot.of("NIGHTSTAND")));
+            }
             String cabinet = palette.require(MaterialSlot.of("CABINET")).id();
-            assertTrue(Set.of("another_furniture:oak_drawer",
-                            "another_furniture:oak_table", "minecraft:barrel").contains(cabinet),
-                    "seed " + seed + " CABINET " + cabinet);
+            assertEquals("minecraft:barrel", cabinet, "seed " + seed + " CABINET");
             assertEquals("list", palette.source(MaterialSlot.of("CABINET")));
             cabinets.add(cabinet);
             String wallCabinet = palette.require(MaterialSlot.of("WALLCABINET")).id();
-            assertTrue(Set.of("another_furniture:oak_drawer", "minecraft:air",
-                            "minecraft:barrel").contains(wallCabinet),
+            Set<String> wallPool = wood.equals("oak")
+                    ? Set.of("another_furniture:oak_drawer", "minecraft:air", "minecraft:barrel")
+                    : Set.of("minecraft:air", "minecraft:barrel");
+            assertTrue(wallPool.contains(wallCabinet),
                     "seed " + seed + " WALLCABINET " + wallCabinet);
             assertEquals("list", palette.source(MaterialSlot.of("WALLCABINET")));
             wallCabinets.add(wallCabinet);
@@ -387,34 +428,55 @@ class MaterialListResolverTest {
                     "seed " + seed + " CUPBOARD " + cupboard);
             assertEquals("list", palette.source(MaterialSlot.of("CUPBOARD")));
             cupboards.add(cupboard);
-            assertEquals("another_furniture:oak_table",
-                    palette.require(MaterialSlot.of("CABINET_TABLE")).id());
-            assertEquals("list", palette.source(MaterialSlot.of("CABINET_TABLE")));
+            if (wood.equals("oak") || wood.equals("spruce")) {
+                assertEquals("another_furniture:" + wood + "_table",
+                        palette.require(MaterialSlot.of("CABINET_TABLE")).id());
+                assertEquals("list", palette.source(MaterialSlot.of("CABINET_TABLE")));
+            } else {
+                assertEquals("minecraft:barrel",
+                        palette.require(MaterialSlot.of("CABINET_TABLE")).id());
+                assertEquals("fallback", palette.source(MaterialSlot.of("CABINET_TABLE")));
+            }
             assertTrue(Set.of("minecraft:bookshelf", "minecraft:chiseled_bookshelf")
                             .contains(palette.require(MaterialSlot.of("BOOKSHELF")).id()),
                     "the AF catalog has no shelves tag in this fake, so BOOKSHELF uses vanilla");
-            assertEquals("another_furniture:white_curtain",
-                    palette.require(MaterialSlot.of("CURTAIN")).id());
-            assertEquals("list", palette.source(MaterialSlot.of("CURTAIN")));
-            assertEquals("minecraft:oak_slab",
+            if (color.equals("white")) {
+                assertEquals("another_furniture:white_curtain",
+                        palette.require(MaterialSlot.of("CURTAIN")).id());
+                assertEquals("list", palette.source(MaterialSlot.of("CURTAIN")));
+            } else {
+                assertFalse(palette.has(MaterialSlot.of("CURTAIN")),
+                        "seed " + seed + " color " + color);
+            }
+            assertEquals("minecraft:" + wood + "_slab",
                     palette.require(MaterialSlot.of("SOFA_SLAB")).id());
-            assertEquals("list", palette.source(MaterialSlot.of("SOFA_SLAB")));
+            assertEquals(Set.of("bamboo", "crimson", "warped").contains(wood)
+                            ? "fallback" : "list",
+                    palette.source(MaterialSlot.of("SOFA_SLAB")), "seed " + seed);
             String bed = palette.require(MaterialSlot.of("BED")).id();
             assertEquals("list", palette.source(MaterialSlot.of("BED")));
-            assertTrue(bed.startsWith("minecraft:") && bed.endsWith("_bed"), bed);
+            assertEquals("minecraft:" + color + "_bed", bed, "seed " + seed);
             beds.add(bed);
+            expectedBeds.add(bed);
+            assertEquals("minecraft:spruce_door",
+                    palette.require(MaterialSlot.of("WARDROBE_DOOR")).id());
+            assertEquals("minecraft:spruce_trapdoor",
+                    palette.require(MaterialSlot.of("WARDROBE_PANEL")).id());
         }
-        assertEquals(Set.of("another_furniture:white_sofa", "another_furniture:red_sofa"),
-                sofas, "both sofa candidates are reachable across seeds");
-        assertEquals(Set.of("another_furniture:oak_table"), tables,
-                "with the default oak whitelist only the oak table candidate is reachable");
+        assertEquals(expectedSofaList, sofas, "sofas follow the building's chosen dye color");
+        assertTrue(sawSofaFallback, "other dye colors exhaust the sofa pool and use wood stairs");
+        assertTrue(sawChairFallback, "chairs use fallback stairs for non-oak building wood");
+        assertEquals(Set.of("another_furniture:oak_table", "another_furniture:spruce_table"),
+                tables, "only the fake catalog's oak/spruce tables can enter the filtered pool");
         assertEquals(Set.of("minecraft:barrel"), cabinets,
-                "this fake catalog has no FD cabinet tag, so CABINET falls back to barrel");
+                "this fake catalog has no FD cabinet tag, so CABINET uses its barrel id");
         assertEquals(Set.of("another_furniture:oak_drawer", "minecraft:air",
                         "minecraft:barrel"), wallCabinets,
                 "WALLCABINET reaches its drawer, air and barrel candidates");
         assertEquals(Set.of("minecraft:barrel", "minecraft:cauldron"), cupboards,
-                "CUPBOARD reaches barrel and cauldron without AF shelves in this fake");
-        assertEquals(16, beds.size(), "the vanilla bed tag offers all sixteen beds");
+                "CUPBOARD reaches its explicit barrel and cauldron ids");
+        assertEquals(expectedBeds, beds);
+        assertEquals(16, beds.size(),
+                "across seeds every style dye choice produces its matching vanilla bed");
     }
 }

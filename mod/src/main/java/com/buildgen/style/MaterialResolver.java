@@ -58,21 +58,17 @@ public final class MaterialResolver {
     /**
      * Resolves every slot for one house attempt. {@code woods} is the style's
      * wood whitelist (empty/omitted means oak): one wood type is chosen for the
-     * building, list-slot candidates of other wood types are filtered out, and
-     * list-slot wood fallbacks are remapped to the chosen type. Pinned, tag,
-     * family and weighted rules (structural material slots) are unchanged.
+     * building and list-slot candidates of other wood types are filtered out.
+     * The chosen wood and the style's dye color fill {@link FallbackTemplate}
+     * fallbacks; a literal fallback id is kept exactly as configured. Pinned,
+     * tag, family and weighted rules (structural material slots) are unchanged.
      */
     public static MaterialPalette resolve(
             MaterialRules rules, MaterialTags tags, long seed, java.util.List<String> woods) {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(tags, "tags");
         String chosenWood = chooseWood(seed, woods);
-        String chosenColor = null;
-        if (!rules.allowedColors().isEmpty()) {
-            long colorRoll = SeedResolver.derive(seed, "materials.color");
-            chosenColor = rules.allowedColors().get((int) Math.floorMod(
-                    colorRoll, rules.allowedColors().size()));
-        }
+        String chosenColor = chooseColor(seed, rules.allowedColors());
         Map<MaterialSlot, BlockSpec> resolved = new LinkedHashMap<>();
         Map<MaterialSlot, String> sources = new LinkedHashMap<>();
         Map<MaterialSlot, java.util.List<BlockSpec>> pools = new LinkedHashMap<>();
@@ -138,6 +134,30 @@ public final class MaterialResolver {
             return allowed.get(0);
         }
         long derived = SeedResolver.derive(seed, "materials.wood");
+        return allowed.get((int) Math.floorMod(derived, allowed.size()));
+    }
+
+    /**
+     * One dye color for the whole building. An empty style whitelist means all
+     * sixteen vanilla dye colors are eligible.
+     */
+    public static String chooseColor(long seed, java.util.List<String> colors) {
+        java.util.List<String> allowed = new java.util.ArrayList<>();
+        if (colors != null) {
+            for (String color : colors) {
+                if (color != null) {
+                    String key = color.trim().toLowerCase(Locale.ROOT);
+                    if (com.buildgen.config.ColorTable.DYE_COLORS.contains(key)
+                            && !allowed.contains(key)) {
+                        allowed.add(key);
+                    }
+                }
+            }
+        }
+        if (allowed.isEmpty()) {
+            allowed.addAll(com.buildgen.config.ColorTable.DYE_COLORS);
+        }
+        long derived = SeedResolver.derive(seed, "materials.color");
         return allowed.get((int) Math.floorMod(derived, allowed.size()));
     }
 
@@ -218,23 +238,19 @@ public final class MaterialResolver {
             }
         }
         if (pick == null) {
-            pick = rule.fallback();
-            if (pick != null && rule.list()) {
-                String wood = com.buildgen.config.WoodTypes.woodOf(pick.id());
-                if (wood != null && !wood.equals(slotWood)) {
-                    String remapped = com.buildgen.config.WoodTypes.remap(
-                            pick.id(), slotWood);
-                    if (!remapped.equals(pick.id())) {
-                        pick = BlockSpec.with(remapped, pick.properties());
-                    }
-                }
-                pick = remapStyleColor(rules, slot, pick, chosenColor);
+            if (rule.fallbackTemplate() != null) {
+                pick = rule.fallbackTemplate().resolve(slotWood, chosenColor);
+                source = "fallback";
+            } else if (rule.fallback() != null) {
+                // A configured literal block id is exact: never rename its
+                // namespace, wood family or dye color.
+                pick = rule.fallback();
+                source = "fallback";
             }
-            source = "fallback";
         }
         if (rule.list() && !pools.containsKey(slot)) {
             // The filtered list pool was empty: the per-position random
-            // candidates degrade to the (remapped) fallback, or to nothing when
+            // candidates degrade to the resolved fallback, or to nothing when
             // the slot is absent.
             pools.put(slot, pick == null
                     ? java.util.List.of() : java.util.List.of(pick));
@@ -257,28 +273,6 @@ public final class MaterialResolver {
                 com.buildgen.config.ColorTable.builtin().of(id);
         return color == null || !com.buildgen.config.ColorTable.DYE.equals(color.family())
                 || chosenColor.equals(color.color());
-    }
-
-    private static BlockSpec remapStyleColor(MaterialRules rules, MaterialSlot slot,
-            BlockSpec block, String chosenColor) {
-        if (block == null || chosenColor == null
-                || !rules.catalog().styleColorSlots().contains(slot)) {
-            return block;
-        }
-        com.buildgen.config.ColorTable.Color color =
-                com.buildgen.config.ColorTable.builtin().of(block.id());
-        if (color == null || !com.buildgen.config.ColorTable.DYE.equals(color.family())
-                || chosenColor.equals(color.color())) {
-            return block;
-        }
-        int colon = block.id().indexOf(':');
-        String namespace = colon >= 0 ? block.id().substring(0, colon + 1) : "";
-        String path = colon >= 0 ? block.id().substring(colon + 1) : block.id();
-        if (!path.startsWith(color.color() + "_")) {
-            return block;
-        }
-        String remapped = namespace + chosenColor + path.substring(color.color().length());
-        return BlockSpec.with(remapped, block.properties());
     }
 
     private static BlockSpec weightedPick(

@@ -11,6 +11,7 @@ import com.buildgen.plan.TemplatePlacements;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialFamilies;
 import com.buildgen.style.MaterialRules;
+import com.buildgen.style.FallbackTemplate;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.StylePack;
@@ -964,6 +965,26 @@ public final class ConfigLoader {
             glyphSlots.putAll(parseGlyphSlots(parent, "cabinet library '" + id + "'"));
         }
         glyphSlots.putAll(parseGlyphSlots(root, "template '" + id + "'"));
+        Integer originRow = null;
+        Integer originColumn = null;
+        if (root.has("origin")) {
+            JsonElement origin = root.get("origin");
+            if (origin.isJsonArray()) {
+                JsonArray pair = origin.getAsJsonArray();
+                if (pair.size() != 2) {
+                    throw new ConfigException("template origin array must contain [row, col]");
+                }
+                originRow = intValue(pair.get(0), "origin row");
+                originColumn = intValue(pair.get(1), "origin col");
+            } else if (origin.isJsonObject()) {
+                JsonObject point = origin.getAsJsonObject();
+                strictKeys(point, Set.of("row", "col"), "template origin");
+                originRow = intValue(point.get("row"), "origin row");
+                originColumn = intValue(point.get("col"), "origin col");
+            } else {
+                throw new ConfigException("template origin must be [row, col] or {row,col}");
+            }
+        }
         Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
         if (parent != null) {
             tokens.putAll(parseTokens(parent, "cabinet library", id, glyphSlots, false, true));
@@ -983,7 +1004,8 @@ public final class ConfigLoader {
                     throw new ConfigException("cabinet library '" + id
                             + "' cannot declare mirror; set it on the reference");
                 }
-                ComponentProfile.WidthProfile profile = parseCompleteWidth(variant, id);
+                ComponentProfile.WidthProfile profile =
+                        parseFurnitureWidth(variant, id, tokens.keySet());
                 if (profile.id() == null || profile.id().isBlank()) {
                     throw new ConfigException("cabinet library '" + id
                             + "' needs an id on every width variant");
@@ -995,83 +1017,114 @@ public final class ConfigLoader {
             }
         }
         java.util.Set<String> variantIds = new java.util.LinkedHashSet<>();
-        for (JsonElement element : requiredArray(root, "widths", "template '" + id + "'")) {
-            JsonObject variant = object(element, "width variant");
-            ComponentProfile.WidthProfile base;
-            boolean mirror;
-            if (variant.has("use")) {
-                if (!cabinet) {
-                    throw new ConfigException("template '" + id
-                            + "' cannot use shared variants outside cabinets");
-                }
-                strictKeys(variant, Set.of("use", "id", "weight", "mirror", "fallback"),
-                        "cabinet variant reference");
-                String use = requiredString(variant, "use", "cabinet variant of '" + id + "'");
-                ComponentProfile.WidthProfile shared = available.get(use);
-                if (shared == null) {
-                    throw new ConfigException("cabinet '" + id + "' references unknown shared variant '"
-                            + use + "'");
-                }
-                String variantId = variant.has("id")
-                        ? requiredString(variant, "id", "cabinet variant id") : use;
-                int weight = variant.has("weight")
-                        ? intValue(variant.get("weight"), "width variant weight") : 1;
-                boolean fallback = optionalBoolean(variant, "fallback", false);
-                mirror = optionalBoolean(variant, "mirror", false);
-                base = new ComponentProfile.WidthProfile(variantId, shared.width(), shared.sections(),
-                        shared.minRoomArea(), shared.maxRoomArea(), weight, fallback);
-            } else {
-                base = parseCompleteWidth(variant, id);
-                mirror = optionalBoolean(variant, "mirror", false);
-            }
-            if (cabinet) {
-                if (base.id() == null || base.id().isBlank()) {
-                    throw new ConfigException("cabinet '" + id
-                            + "' needs an id on every width variant");
-                }
-                if (!variantIds.add(base.id())) {
-                    throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
-                            + base.id() + "'");
-                }
-                available.put(base.id(), base);
-            }
-            widths.add(base);
-            if (mirror) {
-                ComponentProfile.WidthProfile reversed = mirrorWidth(base);
-                if (!reversed.sections().equals(base.sections())) {
-                    if (cabinet) {
-                        String mirroredId = base.id() + ".mirror";
-                        if (!variantIds.add(mirroredId)) {
-                            throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
-                                    + mirroredId + "'");
-                        }
-                        reversed = new ComponentProfile.WidthProfile(mirroredId, reversed.width(),
-                                reversed.sections(), reversed.minRoomArea(), reversed.maxRoomArea(),
-                                reversed.weight(), reversed.fallback());
-                        available.put(mirroredId, reversed);
-                    }
-                    widths.add(reversed);
-                }
-            }
+        JsonArray rootWidths = requiredArray(root, "widths", "template '" + id + "'");
+        boolean furniture = kind == ComponentProfile.TemplateKind.FURNITURE;
+        boolean wallView = false;
+        for (JsonElement element : rootWidths) {
+            wallView |= object(element, "width variant").has("view");
         }
-        Integer originRow = null;
-        Integer originColumn = null;
-        if (root.has("origin")) {
-            JsonElement origin = root.get("origin");
-            if (origin.isJsonArray()) {
-                JsonArray pair = origin.getAsJsonArray();
-                if (pair.size() != 2) {
-                    throw new ConfigException("template origin array must contain [row, col]");
+        if (!furniture && wallView) {
+            // Components share one wall.line across width variants. Normalize every
+            // variant to the largest line any old or wall-view variant needs, so
+            // legacy variants keep the same world cells as before.
+            List<ParsedComponentWidth> parsed = new ArrayList<>();
+            int targetLine = wall == null || wall.line() == null ? 0 : wall.line();
+            for (JsonElement element : rootWidths) {
+                JsonObject variant = object(element, "width variant");
+                if (variant.has("view")) {
+                    ParsedComponentWidth normalized = parseComponentWallWidth(
+                            variant, id, originRow, tokens.keySet());
+                    parsed.add(normalized);
+                    targetLine = Math.max(targetLine, normalized.usedWallLine());
+                } else {
+                    if (variant.has("use")) {
+                        throw new ConfigException("template '" + id
+                                + "' cannot use shared variants outside cabinets");
+                    }
+                    if (wall == null || wall.line() == null) {
+                        throw new ConfigException("component template '" + id
+                                + "' needs wall.line to mix legacy and wall-view variants");
+                    }
+                    ComponentProfile.WidthProfile legacy = parseLegacyCompleteWidth(variant, id);
+                    parsed.add(new ParsedComponentWidth(legacy, wall.line(),
+                            optionalBoolean(variant, "mirror", false)));
                 }
-                originRow = intValue(pair.get(0), "origin row");
-                originColumn = intValue(pair.get(1), "origin col");
-            } else if (origin.isJsonObject()) {
-                JsonObject point = origin.getAsJsonObject();
-                strictKeys(point, Set.of("row", "col"), "template origin");
-                originRow = intValue(point.get("row"), "origin row");
-                originColumn = intValue(point.get("col"), "origin col");
-            } else {
-                throw new ConfigException("template origin must be [row, col] or {row,col}");
+            }
+            wall = new WallSpec(targetLine,
+                    wall == null ? List.of() : wall.distance(),
+                    wall == null ? List.of() : wall.corner(),
+                    wall == null ? WallSpec.CornerSide.EITHER : wall.cornerSide());
+            for (ParsedComponentWidth item : parsed) {
+                ComponentProfile.WidthProfile base = shiftWidthRows(
+                        item.profile(), targetLine - item.usedWallLine());
+                widths.add(base);
+                if (item.mirror()) {
+                    ComponentProfile.WidthProfile reversed = mirrorWidth(base);
+                    if (!reversed.sections().equals(base.sections())) {
+                        widths.add(reversed);
+                    }
+                }
+            }
+        } else {
+            for (JsonElement element : rootWidths) {
+                JsonObject variant = object(element, "width variant");
+                ComponentProfile.WidthProfile base;
+                boolean mirror;
+                if (variant.has("use")) {
+                    if (!cabinet) {
+                        throw new ConfigException("template '" + id
+                                + "' cannot use shared variants outside cabinets");
+                    }
+                    strictKeys(variant, Set.of("use", "id", "weight", "mirror", "fallback"),
+                            "cabinet variant reference");
+                    String use = requiredString(variant, "use", "cabinet variant of '" + id + "'");
+                    ComponentProfile.WidthProfile shared = available.get(use);
+                    if (shared == null) {
+                        throw new ConfigException("cabinet '" + id + "' references unknown shared variant '"
+                                + use + "'");
+                    }
+                    String variantId = variant.has("id")
+                            ? requiredString(variant, "id", "cabinet variant id") : use;
+                    int weight = variant.has("weight")
+                            ? intValue(variant.get("weight"), "width variant weight") : 1;
+                    boolean fallback = optionalBoolean(variant, "fallback", false);
+                    mirror = optionalBoolean(variant, "mirror", false);
+                    base = new ComponentProfile.WidthProfile(variantId, shared.width(), shared.sections(),
+                            shared.minRoomArea(), shared.maxRoomArea(), weight, fallback);
+                } else {
+                    base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet())
+                            : parseLegacyCompleteWidth(variant, id);
+                    mirror = optionalBoolean(variant, "mirror", false);
+                }
+                if (cabinet) {
+                    if (base.id() == null || base.id().isBlank()) {
+                        throw new ConfigException("cabinet '" + id
+                                + "' needs an id on every width variant");
+                    }
+                    if (!variantIds.add(base.id())) {
+                        throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
+                                + base.id() + "'");
+                    }
+                    available.put(base.id(), base);
+                }
+                widths.add(base);
+                if (mirror) {
+                    ComponentProfile.WidthProfile reversed = mirrorWidth(base);
+                    if (!reversed.sections().equals(base.sections())) {
+                        if (cabinet) {
+                            String mirroredId = base.id() + ".mirror";
+                            if (!variantIds.add(mirroredId)) {
+                                throw new ConfigException("cabinet '" + id + "' duplicate variant id '"
+                                        + mirroredId + "'");
+                            }
+                            reversed = new ComponentProfile.WidthProfile(mirroredId, reversed.width(),
+                                    reversed.sections(), reversed.minRoomArea(), reversed.maxRoomArea(),
+                                    reversed.weight(), reversed.fallback());
+                            available.put(mirroredId, reversed);
+                        }
+                        widths.add(reversed);
+                    }
+                }
             }
         }
         Map<Character, Integer> replaceModes = new LinkedHashMap<>();
@@ -1102,7 +1155,7 @@ public final class ConfigLoader {
         return profile;
     }
 
-    private static ComponentProfile.WidthProfile parseCompleteWidth(
+    private static ComponentProfile.WidthProfile parseLegacyCompleteWidth(
             JsonObject variant, String templateId) {
         strictKeys(variant, Set.of("id", "width", "weight", "mirror", "fallback",
                 "sections", "roomArea"), "width variant");
@@ -1115,21 +1168,7 @@ public final class ConfigLoader {
         int weight = variant.has("weight")
                 ? intValue(variant.get("weight"), "width variant weight") : 1;
         boolean fallback = optionalBoolean(variant, "fallback", false);
-        Integer minRoomArea = null;
-        Integer maxRoomArea = null;
-        if (variant.has("roomArea")) {
-            JsonObject area = requiredObject(variant, "roomArea", "width variant roomArea");
-            strictKeys(area, Set.of("min", "max"), "width variant roomArea");
-            if (area.size() == 0) {
-                throw new ConfigException("width variant roomArea needs min or max");
-            }
-            if (area.has("min")) {
-                minRoomArea = intValue(area.get("min"), "roomArea.min");
-            }
-            if (area.has("max")) {
-                maxRoomArea = intValue(area.get("max"), "roomArea.max");
-            }
-        }
+        RoomAreaLimits area = parseRoomArea(variant);
         List<ComponentProfile.SectionSpec> sections = new ArrayList<>();
         for (JsonElement sectionElement : requiredArray(variant, "sections", "width " + width)) {
             JsonObject section = object(sectionElement, "section");
@@ -1163,7 +1202,232 @@ public final class ConfigLoader {
             sections.add(new ComponentProfile.SectionSpec(anchors, offset, roofHeight, from, grid));
         }
         return new ComponentProfile.WidthProfile(id, width, sections,
-                minRoomArea, maxRoomArea, weight, fallback);
+                area.min(), area.max(), weight, fallback);
+    }
+
+    private record RoomAreaLimits(Integer min, Integer max) {
+    }
+
+    private record ParsedComponentWidth(
+            ComponentProfile.WidthProfile profile, int usedWallLine, boolean mirror) {
+    }
+
+    private record WallViewWidth(ComponentProfile.WidthProfile profile, int usedWallLine) {
+    }
+
+    private record WallViewLayers(
+            int minDepth, int maxDepth, int maxHeight, Map<Integer, List<String>> rowsByDepth) {
+    }
+
+    /**
+     * Wall-view furniture and cabinets keep their existing depth rows: row 0 is
+     * the wall, positive depths go into the room, and height is counted upward
+     * from floor + 1. No renderer or room planner branch is needed.
+     */
+    private static ComponentProfile.WidthProfile parseFurnitureWidth(
+            JsonObject variant, String templateId, Set<Character> tokens) {
+        if (!variant.has("view")) {
+            return parseLegacyCompleteWidth(variant, templateId);
+        }
+        return normalizeWallView(variant, templateId, true, null, tokens).profile();
+    }
+
+    private static ParsedComponentWidth parseComponentWallWidth(
+            JsonObject variant, String templateId, Integer originRow, Set<Character> tokens) {
+        WallViewWidth normalized =
+                normalizeWallView(variant, templateId, false, originRow, tokens);
+        return new ParsedComponentWidth(normalized.profile(), normalized.usedWallLine(),
+                optionalBoolean(variant, "mirror", false));
+    }
+
+    /**
+     * Translates a wall-view variant into ordinary sections. The renderer puts
+     * component row r at actual inward depth r + 1 - W, or r + 2 - W - O when
+     * origin.row is O. Picking the smallest line W that keeps every row inside
+     * the grid preserves negative exterior depths and arbitrary interior depths
+     * without adding another geometry path to the renderer.
+     */
+    private static WallViewWidth normalizeWallView(
+            JsonObject variant, String templateId, boolean furniture, Integer originRow,
+            Set<Character> tokens) {
+        strictKeys(variant, Set.of("id", "width", "weight", "mirror", "fallback",
+                "roomArea", "view", "anchors", "layers"), "wall-view width variant");
+        String view = requiredString(variant, "view", "width variant of '" + templateId + "'");
+        if (!"wall".equals(view)) {
+            throw new ConfigException("unknown width variant view '" + view
+                    + "' in template '" + templateId + "'; supported: wall");
+        }
+        String id = variant.has("id")
+                ? requiredString(variant, "id", "width variant id of '" + templateId + "'") : null;
+        int width = intValue(variant.get("width"), "width");
+        if (width <= 0) {
+            throw new ConfigException("template width must be positive: " + width);
+        }
+        int weight = variant.has("weight")
+                ? intValue(variant.get("weight"), "width variant weight") : 1;
+        boolean fallback = optionalBoolean(variant, "fallback", false);
+        RoomAreaLimits area = parseRoomArea(variant);
+        if (!variant.has("anchors")) {
+            throw new ConfigException("wall-view variant of '" + templateId
+                    + "' must declare anchors with exactly one ordinary storey");
+        }
+        List<ComponentProfile.Anchor> anchors = parseTemplateAnchors(variant, templateId);
+        if (anchors.size() != 1
+                || (anchors.get(0) != ComponentProfile.Anchor.STOREY_1
+                && anchors.get(0) != ComponentProfile.Anchor.STOREY_2)) {
+            throw new ConfigException("wall-view variant of '" + templateId
+                    + "' anchors must name exactly one ordinary storey: STOREY_1 or STOREY_2");
+        }
+        WallViewLayers layers =
+                parseWallViewLayers(variant, width, templateId, furniture, tokens);
+        int usedWallLine;
+        int rowCount;
+        int canonicalRowOffset;
+        if (furniture) {
+            // Room templates and cabinets read canonical row directly as inward depth.
+            usedWallLine = 0;
+            canonicalRowOffset = 0;
+            rowCount = layers.maxDepth() + 1;
+        } else {
+            // Treat a missing origin as its implicit anchor row 1. At ordinary
+            // depths this gives W = 1 and row = depth, as in the old tables.
+            int anchorRow = originRow != null ? originRow : 1;
+            usedWallLine = Math.max(0, 2 - anchorRow - layers.minDepth());
+            canonicalRowOffset = usedWallLine + anchorRow - 2;
+            rowCount = Math.max(layers.maxDepth() + canonicalRowOffset + 1,
+                    Math.max(originRow != null ? originRow + 1 : 0, usedWallLine));
+        }
+        List<ComponentProfile.SectionSpec> sections = new ArrayList<>();
+        for (int height = 1; height <= layers.maxHeight(); height++) {
+            char[][] cells = new char[rowCount][width];
+            for (char[] row : cells) {
+                for (int column = 0; column < width; column++) {
+                    row[column] = '.';
+                }
+            }
+            for (Map.Entry<Integer, List<String>> layer : layers.rowsByDepth().entrySet()) {
+                List<String> rows = layer.getValue();
+                int sourceRow = rows.size() - height;
+                if (sourceRow < 0) {
+                    continue;
+                }
+                int canonicalRow = layer.getKey() + canonicalRowOffset;
+                rows.get(sourceRow).getChars(0, width, cells[canonicalRow], 0);
+            }
+            List<String> rows = new ArrayList<>();
+            for (char[] row : cells) {
+                rows.add(new String(row));
+            }
+            // Every height is explicit, including an all-NONE layer: otherwise
+            // the renderer would copy the previous height into it.
+            sections.add(new ComponentProfile.SectionSpec(anchors, height,
+                    ComponentProfile.RoofHeightMode.PER_COLUMN,
+                    ComponentProfile.OffsetFrom.FLOOR, rows));
+        }
+        return new WallViewWidth(new ComponentProfile.WidthProfile(id, width, sections,
+                area.min(), area.max(), weight, fallback), usedWallLine);
+    }
+
+    private static RoomAreaLimits parseRoomArea(JsonObject variant) {
+        Integer min = null;
+        Integer max = null;
+        if (variant.has("roomArea")) {
+            JsonObject area = requiredObject(variant, "roomArea", "width variant roomArea");
+            strictKeys(area, Set.of("min", "max"), "width variant roomArea");
+            if (area.size() == 0) {
+                throw new ConfigException("width variant roomArea needs min or max");
+            }
+            if (area.has("min")) {
+                min = intValue(area.get("min"), "roomArea.min");
+            }
+            if (area.has("max")) {
+                max = intValue(area.get("max"), "roomArea.max");
+            }
+        }
+        return new RoomAreaLimits(min, max);
+    }
+
+    private static WallViewLayers parseWallViewLayers(
+            JsonObject variant, int width, String templateId, boolean furniture,
+            Set<Character> tokens) {
+        JsonArray layerArray = requiredArray(variant, "layers", "wall-view variant of '"
+                + templateId + "'");
+        if (layerArray.isEmpty()) {
+            throw new ConfigException("wall-view variant of '" + templateId
+                    + "' needs at least one layer");
+        }
+        Map<Integer, List<String>> rowsByDepth = new LinkedHashMap<>();
+        int minDepth = Integer.MAX_VALUE;
+        int maxDepth = Integer.MIN_VALUE;
+        int maxHeight = 0;
+        boolean hasToken = false;
+        for (JsonElement layerElement : layerArray) {
+            JsonObject layer = object(layerElement, "wall-view layer");
+            strictKeys(layer, Set.of("depth", "grid"), "wall-view layer");
+            int depth = intValue(layer.get("depth"), "wall-view layer depth");
+            if (furniture && depth < 0) {
+                throw new ConfigException("wall-view furniture/cabinet variant of '" + templateId
+                        + "' supports only depth >= 0; found " + depth);
+            }
+            if (rowsByDepth.containsKey(depth)) {
+                throw new ConfigException("wall-view variant of '" + templateId
+                        + "' repeats depth " + depth);
+            }
+            List<String> rows = grid(requiredArray(layer, "grid", "wall-view layer"));
+            if (rows.isEmpty()) {
+                throw new ConfigException("wall-view layer depth " + depth + " of '"
+                        + templateId + "' needs at least one grid row");
+            }
+            for (String row : rows) {
+                if (row.length() != width) {
+                    throw new ConfigException("wall-view row length " + row.length()
+                            + " does not match width " + width + " in template '"
+                            + templateId + "' depth " + depth);
+                }
+                for (int column = 0; column < row.length(); column++) {
+                    char glyph = row.charAt(column);
+                    if (glyph != '.' && !tokens.contains(glyph)) {
+                        throw new ConfigException("wall-view grid of '" + templateId
+                                + "' uses undeclared token '" + glyph + "' at depth "
+                                + depth + ", column " + column);
+                    }
+                    hasToken |= glyph != '.';
+                }
+            }
+            rowsByDepth.put(depth, rows);
+            minDepth = Math.min(minDepth, depth);
+            maxDepth = Math.max(maxDepth, depth);
+            maxHeight = Math.max(maxHeight, rows.size());
+        }
+        if (!hasToken) {
+            throw new ConfigException("wall-view variant of '" + templateId
+                    + "' places no non-NONE token");
+        }
+        return new WallViewLayers(minDepth, maxDepth, maxHeight, rowsByDepth);
+    }
+
+    /** Prepends explicit empty rows so an old or newly parsed variant moves to a shared wall.line. */
+    private static ComponentProfile.WidthProfile shiftWidthRows(
+            ComponentProfile.WidthProfile variant, int delta) {
+        if (delta < 0) {
+            throw new ConfigException("wall-view normalization cannot remove grid rows");
+        }
+        if (delta == 0) {
+            return variant;
+        }
+        String empty = ".".repeat(variant.width());
+        List<ComponentProfile.SectionSpec> shifted = new ArrayList<>();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            List<String> rows = new ArrayList<>();
+            for (int i = 0; i < delta; i++) {
+                rows.add(empty);
+            }
+            rows.addAll(section.grid());
+            shifted.add(new ComponentProfile.SectionSpec(section.anchors(), section.offset(),
+                    section.roofHeight(), section.from(), rows));
+        }
+        return new ComponentProfile.WidthProfile(variant.id(), variant.width(), shifted,
+                variant.minRoomArea(), variant.maxRoomArea(), variant.weight(), variant.fallback());
     }
 
     private static ComponentProfile.WidthProfile mirrorWidth(ComponentProfile.WidthProfile variant) {
@@ -1193,7 +1457,9 @@ public final class ConfigLoader {
         strictKeys(value, Set.of("kind", "slot", "block", "facing", "half", "hinge", "shape",
                 "waterlogged", "connection", "properties", "required", "choices", "chance"),
                 "token '" + symbol + "'");
-        String kindName = requiredString(value, "kind", "token '" + symbol + "'");
+        String kindName = value.has("kind")
+                ? requiredString(value, "kind", "token '" + symbol + "'")
+                : ComponentProfile.TokenKind.MATERIAL.name();
         ComponentProfile.TokenKind kind;
         try {
             kind = ComponentProfile.TokenKind.valueOf(kindName);
@@ -1277,7 +1543,7 @@ public final class ConfigLoader {
             slot = materialSlot(requiredString(value, "slot", "token '" + symbol + "'"));
         } else if (selector == null) {
             if (kind == ComponentProfile.TokenKind.MATERIAL) {
-                throw new ConfigException("token kind MATERIAL needs slot or block: "
+                throw new ConfigException("token needs slot or block (MATERIAL is the default kind): "
                         + symbol + " in template '" + templateId + "'");
             }
             slot = switch (kind) {
@@ -1561,17 +1827,29 @@ public final class ConfigLoader {
             case "tag" -> {
                 strictKeys(rule, Set.of("mode", "tag", "tags", "customTag", "fallback"),
                         "slot " + slot);
-                yield SlotRule.tagged(tagChain(rule, slot), fallbackBlock(rule, slot));
+                List<String> tags = tagChain(rule, slot);
+                ParsedFallback fallback = parsedFallback(rule, slot);
+                yield fallback.template() != null
+                        ? SlotRule.taggedTemplate(tags, fallback.template())
+                        : SlotRule.tagged(tags, fallback.literal());
             }
             case "family" -> {
                 strictKeys(rule, Set.of(
                         "mode", "family", "tag", "tags", "customTag", "fallback"), "slot " + slot);
                 String family = requiredString(rule, "family", "slot " + slot);
-                yield SlotRule.family(family, tagChain(rule, slot), fallbackBlock(rule, slot));
+                List<String> tags = tagChain(rule, slot);
+                ParsedFallback fallback = parsedFallback(rule, slot);
+                yield fallback.template() != null
+                        ? SlotRule.familyTemplate(family, tags, fallback.template())
+                        : SlotRule.family(family, tags, fallback.literal());
             }
             case "palette" -> {
                 strictKeys(rule, Set.of("mode", "weights", "fallback"), "slot " + slot);
-                yield SlotRule.weighted(parseWeights(rule, slot), fallbackBlock(rule, slot));
+                Map<BlockSpec, Integer> weights = parseWeights(rule, slot);
+                ParsedFallback fallback = parsedFallback(rule, slot);
+                yield fallback.template() != null
+                        ? SlotRule.weightedTemplate(weights, fallback.template())
+                        : SlotRule.weighted(weights, fallback.literal());
             }
             case "list" -> {
                 strictKeys(rule, Set.of("mode", "ids", "tags", "fallback"), "slot " + slot);
@@ -1579,13 +1857,16 @@ public final class ConfigLoader {
                         ? stringList(requiredArray(rule, "ids", "slot " + slot)) : List.of();
                 List<String> tags = rule.has("tags")
                         ? stringList(requiredArray(rule, "tags", "slot " + slot)) : List.of();
-                BlockSpec fallback = rule.has("fallback")
-                        ? block(requiredString(rule, "fallback", "slot " + slot)) : null;
-                if (ids.isEmpty() && tags.isEmpty() && fallback == null) {
+                ParsedFallback fallback = rule.has("fallback")
+                        ? parsedFallback(rule, slot)
+                        : new ParsedFallback(null, null);
+                if (ids.isEmpty() && tags.isEmpty() && fallback.empty()) {
                     throw new ConfigException(
                             "slot " + slot + " list mode needs ids, tags or fallback");
                 }
-                yield SlotRule.list(ids, tags, fallback);
+                yield fallback.template() != null
+                        ? SlotRule.listTemplate(ids, tags, fallback.template())
+                        : SlotRule.list(ids, tags, fallback.literal());
             }
             default -> throw new ConfigException("unknown slot mode '" + mode + "' in slot " + slot);
         };
@@ -1632,8 +1913,19 @@ public final class ConfigLoader {
         return tags;
     }
 
-    private static BlockSpec fallbackBlock(JsonObject rule, MaterialSlot slot) {
-        return block(requiredString(rule, "fallback", "slot " + slot));
+    /** A fallback is either one literal block id or a style-backed template. */
+    private record ParsedFallback(BlockSpec literal, FallbackTemplate template) {
+        boolean empty() {
+            return literal == null && template == null;
+        }
+    }
+
+    private static ParsedFallback parsedFallback(JsonObject rule, MaterialSlot slot) {
+        String text = requiredString(rule, "fallback", "slot " + slot);
+        if (FallbackTemplate.declares(text)) {
+            return new ParsedFallback(null, FallbackTemplate.of(text));
+        }
+        return new ParsedFallback(block(text), null);
     }
 
     private static Map<BlockSpec, Integer> parseWeights(JsonObject rule, MaterialSlot slot) {

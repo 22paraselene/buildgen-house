@@ -2,49 +2,32 @@
   "tokens": {
     "A": "ATTIC_TRIM",
     "C": {
-      "kind": "MATERIAL",
       "slot": "FINE_CABINET",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "D": {
-      "kind": "MATERIAL",
       "slot": "FINE_DRAWER",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "T": {
-      "kind": "MATERIAL",
       "slot": "FINE_TABLE",
-      "facing": "INTO_ROOM",
       "required": true
     },
     "S": {
-      "kind": "MATERIAL",
       "slot": "FINE_SHELF",
-      "facing": "INTO_ROOM",
       "properties": {
         "horizontal": "auto"
       },
       "required": true
     },
     "K": {
-      "kind": "MATERIAL",
       "slot": "FINE_CHAIR",
       "facing": "TOWARD_WALL",
       "required": true
     },
-    "J": {
-      "kind": "MATERIAL",
-      "slot": "JUKEBOX"
-    },
-    "R": {
-      "kind": "MATERIAL",
-      "slot": "STORAGE_BARREL",
-      "facing": "INTO_ROOM"
-    },
+    "J": "JUKEBOX",
+    "R": "STORAGE_BARREL",
     "L": {
-      "kind": "MATERIAL",
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"
@@ -52,7 +35,6 @@
       "chance": 12
     },
     "P": {
-      "kind": "MATERIAL",
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"
@@ -66,29 +48,38 @@
       "id": "closed_tower",
       "width": 1,
       "weight": 1,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "C",
+            "C",
             "C"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower_2f",
+      "width": 1,
+      "weight": 1,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            "L",
+            "C",
+            "C",
             "C"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "C"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
           ]
         }
       ]
@@ -97,11 +88,43 @@
       "id": "music_corner",
       "width": 1,
       "weight": 1,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "J",
+            "J"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "K"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "music_corner_2f",
+      "width": 1,
+      "weight": 1,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "J"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
             "K"
           ]
         }

@@ -68,12 +68,13 @@ class MaterialResolverTest {
         // auto chest templates and SOFA_SLAB the fixed slab companion of SOFA.
         assertEquals("minecraft:chest", first.require(MaterialSlot.of("CHEST")).id());
         assertEquals("pinned", first.source(MaterialSlot.of("CHEST")));
-        // SOFA_SLAB is a list rule (wooden slabs + fallback) and follows the
-        // The kitchen module slots use the same wood-aware list resolution.
-        assertEquals("minecraft:oak_slab", first.require(MaterialSlot.of("SOFA_SLAB")).id());
+        // Wood-bearing furniture lists follow the wood selected for this building.
+        String chosen = MaterialResolver.chooseWood(0L, new PlainsStyleProfile().woods());
+        assertEquals("minecraft:" + chosen + "_slab",
+                first.require(MaterialSlot.of("SOFA_SLAB")).id());
         assertEquals("list", first.source(MaterialSlot.of("SOFA_SLAB")));
-        assertEquals(71, new PlainsStyleProfile().materials().rules().size(),
-                "bundled plains ships 71 material slots");
+        assertEquals(70, new PlainsStyleProfile().materials().rules().size(),
+                "bundled plains ships 70 material slots");
         for (String name : List.of("CABINET", "WALLCABINET", "CUPBOARD",
                 "CABINET_TABLE", "BOOKSHELF", "KITCHEN_BASE", "KITCHEN_WALL",
                 "STOVE", "CUTTING_BOARD", "BASKET", "COOKING_POT",
@@ -373,7 +374,7 @@ class MaterialResolverTest {
                 oak.require(MaterialSlot.of("BOOKSHELF")).id()));
         assertFalse(oak.has(MaterialSlot.of("CURTAIN")));
 
-        // spruce whitelist: oak wood fallbacks remap to spruce stairs/slab.
+        // spruce whitelist: {wood} fallback templates resolve to spruce.
         MaterialPalette spruce = MaterialResolver.resolve(
                 rules, VanillaMaterialTags.DEFAULT, 11L, List.of("spruce"));
         assertEquals("minecraft:spruce_stairs", spruce.require(MaterialSlot.of("SOFA")).id());
@@ -399,22 +400,65 @@ class MaterialResolverTest {
     }
 
     @Test
-    void emptyListPoolFallsBackToTheRemappedWoodInsteadOfAnUnfilteredTag() {
+    void builtInFurnitureFallbacksFollowTheSelectedStyleWood() {
+        StylePack plains = new PlainsStyleProfile();
+        Set<String> seen = new LinkedHashSet<>();
+        Set<String> seenBeds = new LinkedHashSet<>();
+        boolean sawVanillaMissingWood = false;
+        for (long seed = 0; seed < 32; seed++) {
+            String chosen = MaterialResolver.chooseWood(seed, plains.woods());
+            String color = MaterialResolver.chooseColor(
+                    seed, plains.materials().allowedColors());
+            MaterialPalette palette = MaterialResolver.resolveStyle(
+                    plains, VanillaMaterialTags.DEFAULT, seed, Map.of());
+            assertEquals("minecraft:" + chosen + "_stairs",
+                    palette.require(MaterialSlot.of("SOFA")).id(), "seed " + seed);
+            assertEquals("minecraft:" + chosen + "_stairs",
+                    palette.require(MaterialSlot.of("CHAIR")).id(), "seed " + seed);
+            assertEquals("minecraft:" + chosen + "_slab",
+                    palette.require(MaterialSlot.of("SOFA_SLAB")).id(), "seed " + seed);
+            if (Set.of("bamboo", "crimson", "warped").contains(chosen)) {
+                sawVanillaMissingWood = true;
+                assertEquals("fallback", palette.source(MaterialSlot.of("SOFA")));
+                assertEquals("fallback", palette.source(MaterialSlot.of("CHAIR")));
+                assertEquals("fallback", palette.source(MaterialSlot.of("SOFA_SLAB")));
+            }
+            assertEquals("minecraft:stripped_birch_log",
+                    palette.require(MaterialSlot.of("STRIPPEDA")).id());
+            assertEquals("minecraft:birch_stairs",
+                    palette.require(MaterialSlot.STAIRS).id());
+            assertEquals("minecraft:spruce_door",
+                    palette.require(MaterialSlot.of("WARDROBE_DOOR")).id());
+            assertEquals("minecraft:spruce_trapdoor",
+                    palette.require(MaterialSlot.of("WARDROBE_PANEL")).id());
+            assertEquals("minecraft:" + color + "_bed",
+                    palette.require(MaterialSlot.of("BED")).id(), "seed " + seed);
+            seen.add(chosen);
+            seenBeds.add(color);
+        }
+        assertTrue(seen.size() > 1, "seeds must exercise more than one selected wood");
+        assertTrue(seenBeds.size() > 1, "seeds must exercise more than one selected dye");
+        assertTrue(sawVanillaMissingWood,
+                "vanilla pools without the selected wood must use style-backed fallbacks");
+    }
+
+    @Test
+    void emptyListPoolUsesTheStyleTemplateInsteadOfAnUnfilteredTag() {
         MaterialRules rules = legacyRules();
         MaterialTags af = afTags();
         // The fake AF tags only contain oak/spruce/cherry; vanilla wooden_slabs
-        // only oak..cherry. With a crimson/bamboo whitelist every wood candidate
-        // is filtered out, so a list slot must fall back (remapping a wood
-        // fallback to the chosen wood) rather than pick an unfiltered tag block.
+        // only oak..cherry. With crimson every wood candidate is filtered out,
+        // so a list slot must resolve its template for the selected wood rather
+        // than pick an unfiltered tag block.
         MaterialPalette crimsonAf = MaterialResolver.resolve(
                 rules, af, 5L, List.of("crimson"));
         assertEquals("minecraft:crimson_stairs",
                 crimsonAf.require(MaterialSlot.of("CHAIR")).id(),
-                "an exhausted AF list pool must use the remapped CHAIR fallback");
+                "an exhausted AF list pool must resolve the CHAIR template");
         assertEquals("fallback", crimsonAf.source(MaterialSlot.of("CHAIR")));
         assertEquals("minecraft:crimson_slab",
                 crimsonAf.require(MaterialSlot.of("SOFA_SLAB")).id(),
-                "an exhausted wooden_slabs list pool must use the remapped SOFA_SLAB fallback");
+                "an exhausted wooden_slabs list pool must resolve the SOFA_SLAB template");
         assertEquals("fallback", crimsonAf.source(MaterialSlot.of("SOFA_SLAB")));
         assertEquals("minecraft:barrel",
                 crimsonAf.require(MaterialSlot.of("CABINET")).id(),
@@ -426,6 +470,49 @@ class MaterialResolverTest {
         assertEquals("minecraft:crimson_slab",
                 vanillaCrimson.require(MaterialSlot.of("SOFA_SLAB")).id());
         assertEquals("fallback", vanillaCrimson.source(MaterialSlot.of("SOFA_SLAB")));
+    }
+
+    @Test
+    void literalFallbacksKeepTheirExactBlockId() {
+        MaterialRules rules = rulesWith(MaterialSlot.of("SOFA"), SlotRule.list(
+                List.of(), List.of("another_furniture:sofas"),
+                BlockSpec.of("minecraft:oak_stairs")));
+        assertEquals("spruce", MaterialResolver.chooseWood(5L, List.of("spruce")));
+        MaterialPalette wood = MaterialResolver.resolve(
+                rules, tag -> List.of(), 5L, List.of("spruce"));
+        assertEquals("minecraft:oak_stairs",
+                wood.require(MaterialSlot.of("SOFA")).id(),
+                "a literal oak fallback must not be renamed for a spruce building");
+
+        MaterialRules exact = rulesWith(MaterialSlot.of("BED"), SlotRule.list(
+                List.of(), List.of(), BlockSpec.of("minecraft:red_bed")));
+        boolean sawAnotherColor = false;
+        for (long seed = 0; seed < 32; seed++) {
+            String chosen = MaterialResolver.chooseColor(seed, List.of());
+            sawAnotherColor |= !chosen.equals("red");
+            MaterialPalette palette = MaterialResolver.resolve(
+                    exact, VanillaMaterialTags.DEFAULT, seed, List.of("spruce"));
+            assertEquals("minecraft:red_bed",
+                    palette.require(MaterialSlot.of("BED")).id(), "seed " + seed);
+            assertEquals("fallback", palette.source(MaterialSlot.of("BED")));
+        }
+        assertTrue(sawAnotherColor, "the literal fallback test must cover a non-red dye choice");
+    }
+
+    @Test
+    void fallbackTemplatesValidatePlaceholderAndBlockSyntax() {
+        assertEquals("minecraft:spruce_trapdoor",
+                FallbackTemplate.of("minecraft:{wood}_trapdoor")
+                        .resolve("spruce", "red").id());
+        assertEquals("minecraft:blue_bed",
+                FallbackTemplate.of("minecraft:{color}_bed")
+                        .resolve("spruce", "blue").id());
+        assertFalse(FallbackTemplate.declares("minecraft:barrel"));
+        assertTrue(FallbackTemplate.declares("minecraft:{WOOD}_stairs"));
+        for (String bad : List.of("minecraft:stone", "minecraft:{variant}_stairs!",
+                "minecraft:{wood}_{color}_door", "minecraft:{wood}_stairs!")) {
+            assertThrows(IllegalArgumentException.class, () -> FallbackTemplate.of(bad), bad);
+        }
     }
 
     @Test
@@ -544,7 +631,7 @@ class MaterialResolverTest {
         assertEquals(List.of("minecraft:barrel"),
                 ids(vanilla.randomCandidates(MaterialSlot.of("CABINET_TABLE"))),
                 "an empty list pool degrades to its single (non-wood) fallback");
-        // An empty pool with a wood fallback exposes the remapped fallback block.
+        // An empty pool exposes the wood template's resolved fallback block.
         MaterialPalette crimson = MaterialResolver.resolve(
                 rules, VanillaMaterialTags.DEFAULT, 5L, List.of("crimson"));
         assertEquals(List.of("minecraft:crimson_slab"),
@@ -655,8 +742,13 @@ class MaterialResolverTest {
         assertEquals("minecraft:dark_oak_door", original.door().id());
         assertEquals("minecraft:stripped_oak_log", plains.materials().require(
                 MaterialSlot.ATTIC_TRIM).pinned().id());
-        assertEquals("minecraft:oak_stairs", original.require(
+        String selected = MaterialResolver.chooseWood(5L, plains.woods());
+        assertEquals("minecraft:" + selected + "_stairs", original.require(
                 MaterialSlot.of("SOFA")).id());
+        assertEquals("minecraft:" + selected + "_stairs", original.require(
+                MaterialSlot.of("CHAIR")).id());
+        assertEquals("minecraft:" + selected + "_slab", original.require(
+                MaterialSlot.of("SOFA_SLAB")).id());
 
         MaterialPalette furnished = MaterialResolver.resolveStyle(plains,
                 VanillaMaterialTags.DEFAULT, 5L, Map.of("furniture", "spruce"));

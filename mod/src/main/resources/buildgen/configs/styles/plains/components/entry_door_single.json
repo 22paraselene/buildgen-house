@@ -6,7 +6,6 @@
   "tokens": {
     "~": "AIR",
     "L": {
-      "kind": "MATERIAL",
       "slot": "LANTERN",
       "properties": {
         "hanging": "true"

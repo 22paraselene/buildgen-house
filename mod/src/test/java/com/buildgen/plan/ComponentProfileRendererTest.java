@@ -1386,12 +1386,15 @@ class ComponentProfileRendererTest {
         ComponentProfile chest = ConfigLoader.parseComponentProfile("""
                 {"id":"chest_test","kind":"furniture","placement":{"type":"room"},
                  "origin":[0,0],"wall":{"distance":[0]},
-                 "tokens":{"C":{"kind":"MATERIAL","slot":"CHEST","facing":"INTO_ROOM"}},
+                 "tokens":{"C":{"slot":"CHEST"}},
                  "glyphSlots":{},
                  "widths":[{"width":2,"sections":[{"anchors":["STOREY_1"],"offset":1,
                    "grid":["CC"]}]}]}
                 """);
         ComponentProfile.TokenAction chestAction = chest.actionAt('C');
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, chestAction.kind());
+        assertEquals(TokenFacing.INTO_ROOM, chestAction.facing(),
+                "omitted kind/facing still orient the chest into the room");
         Map<Long, Map<String, String>> auto = AutoBlockProperties.resolve(List.of(
                 new AutoBlockProperties.Cell(1, 0, 0, chestAction, "minecraft:chest"),
                 new AutoBlockProperties.Cell(1, 0, 1, chestAction, "minecraft:chest")));

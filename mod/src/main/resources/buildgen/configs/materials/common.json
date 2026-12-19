@@ -238,14 +238,14 @@
             "tags": [
                 "another_furniture:sofas"
             ],
-            "fallback": "minecraft:oak_stairs"
+            "fallback": "minecraft:{wood}_stairs"
         },
         "CHAIR": {
             "mode": "list",
             "tags": [
                 "another_furniture:chairs"
             ],
-            "fallback": "minecraft:oak_stairs"
+            "fallback": "minecraft:{wood}_stairs"
         },
         "TABLE": {
             "mode": "list",
@@ -266,14 +266,14 @@
             "tags": [
                 "minecraft:beds"
             ],
-            "fallback": "minecraft:red_bed"
+            "fallback": "minecraft:{color}_bed"
         },
         "SOFA_SLAB": {
             "mode": "list",
             "tags": [
                 "minecraft:wooden_slabs"
             ],
-            "fallback": "minecraft:oak_slab"
+            "fallback": "minecraft:{wood}_slab"
         },
         "CURTAIN": {
             "mode": "list",
@@ -478,13 +478,13 @@
             "tags": [
                 "minecraft:wooden_doors"
             ],
-            "fallback": "minecraft:oak_door"
+            "fallback": "minecraft:{wood}_door"
         },
         "WARDROBE_PANEL": {
             "mode": "list",
             "ids": [],
             "tags": [],
-            "fallback": "minecraft:spruce_trapdoor"
+            "fallback": "minecraft:{wood}_trapdoor"
         }
     },
     "slotRoles": {

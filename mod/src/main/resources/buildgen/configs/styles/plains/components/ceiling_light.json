@@ -1,8 +1,8 @@
 {
   "id": "ceiling_light",
   "tokens": {
-    "B": {"kind": "MATERIAL", "slot": "CEILING_LIGHT_PLANKS"},
-    "L": {"kind": "MATERIAL", "slot": "LANTERN", "properties": {"hanging": "true"}},
+    "B": "CEILING_LIGHT_PLANKS",
+    "L": {"slot": "LANTERN","properties": {"hanging": "true"}},
     ".": "NONE"
   },
   "widths": [

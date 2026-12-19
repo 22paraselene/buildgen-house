@@ -5,12 +5,10 @@
             "kind": "AIR"
         },
         "F": {
-            "kind": "MATERIAL",
             "slot": "FENCE",
             "required": true
         },
         "C": {
-            "kind": "MATERIAL",
             "slot": "CHAIN",
             "required": true,
             "properties": {
@@ -19,7 +17,6 @@
             }
         },
         "H": {
-            "kind": "MATERIAL",
             "slot": "LANTERN",
             "required": true,
             "properties": {
@@ -28,7 +25,6 @@
             }
         },
         "U": {
-            "kind": "MATERIAL",
             "slot": "LANTERN",
             "required": true,
             "properties": {
@@ -37,7 +33,6 @@
             }
         },
         "R": {
-            "kind": "MATERIAL",
             "slot": "ROOF_SURFACE",
             "required": true
         }

@@ -15,19 +15,14 @@
   },
   "tokens": {
     "N": {
-      "kind": "MATERIAL",
       "slot": "NIGHTSTAND",
       "properties": {
         "facing": "INTO_ROOM",
         "open": "false"
       }
     },
-    "B": {
-      "kind": "MATERIAL",
-      "slot": "BED"
-    },
+    "B": "BED",
     "L": {
-      "kind": "MATERIAL",
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"

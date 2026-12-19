@@ -10,15 +10,8 @@
     ]
   },
   "tokens": {
-    "B": {
-      "kind": "MATERIAL",
-      "slot": "PLAIN_BOOKSHELF",
-      "facing": "INTO_ROOM"
-    },
-    "G": {
-      "kind": "MATERIAL",
-      "slot": "CARTOGRAPHY_TABLE"
-    }
+    "B": "PLAIN_BOOKSHELF",
+    "G": "CARTOGRAPHY_TABLE"
   },
   "widths": [
     {
@@ -27,32 +20,46 @@
       "weight": 2
     },
     {
+      "use": "music_corner_2f",
+      "id": "music_corner_2f",
+      "weight": 2
+    },
+    {
       "id": "tall",
       "width": 1,
       "weight": 4,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "B",
+            "B",
             "B"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "tall_2f",
+      "width": 1,
+      "weight": 4,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            "L",
+            "B",
+            "B",
             "B"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
           ]
         }
       ]
@@ -61,30 +68,56 @@
       "id": "study",
       "width": 1,
       "weight": 4,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "T",
+            "L",
+            "S",
+            "S",
+            "T"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            ".",
+            ".",
+            ".",
             "K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "study_2f",
+      "width": 1,
+      "weight": 4,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "S"
+            "L",
+            "S",
+            "S",
+            "T"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "S"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
+            ".",
+            ".",
+            ".",
+            "K"
           ]
         }
       ]
@@ -93,29 +126,38 @@
       "id": "cabinet",
       "width": 1,
       "weight": 3,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "B",
+            "B",
             "C"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "cabinet_2f",
+      "width": 1,
+      "weight": 3,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
+            "L",
+            "B",
+            "B",
+            "C"
           ]
         }
       ]
@@ -124,29 +166,38 @@
       "id": "drawer",
       "width": 1,
       "weight": 3,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "B",
+            "B",
             "D"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "drawer_2f",
+      "width": 1,
+      "weight": 3,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
+            "L",
+            "B",
+            "B",
+            "D"
           ]
         }
       ]
@@ -155,18 +206,48 @@
       "id": "map",
       "width": 1,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "G",
-            "K"
+            "P",
+            "G"
           ]
         },
         {
-          "offset": 2,
+          "depth": 1,
           "grid": [
-            "P"
+            ".",
+            "K"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "map_2f",
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "P",
+            "G"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            ".",
+            "K"
           ]
         }
       ]
@@ -175,262 +256,427 @@
       "id": "tall+study",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "BT",
+            "LL",
+            "BS",
+            "BS",
+            "BT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
+            "..",
             ".K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "tall+study_2f",
+      "width": 2,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BS"
+            "LL",
+            "BS",
+            "BS",
+            "BT"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "BS"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
+            "..",
+            "..",
+            "..",
+            ".K"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "cabinet+study",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "CT",
+            "LL",
+            "BS",
+            "BS",
+            "CT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
+            "..",
             ".K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "cabinet+study_2f",
+      "width": 2,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BS"
+            "LL",
+            "BS",
+            "BS",
+            "CT"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "BS"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
+            "..",
+            "..",
+            "..",
+            ".K"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "drawer+tall",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LL",
+            "BB",
+            "BB",
             "DB"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "drawer+tall_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BB"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "BB"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
+            "LL",
+            "BB",
+            "BB",
+            "DB"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "tall+map",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "BG",
+            "L.",
+            "B.",
+            "BP",
+            "BG"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
+            "..",
             ".K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "tall+map_2f",
+      "width": 2,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BP"
+            "L.",
+            "B.",
+            "BP",
+            "BG"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "B."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
+            "..",
+            "..",
+            "..",
+            ".K"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "tall+music",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "BJ",
+            "L.",
+            "B.",
+            "B.",
+            "BJ"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
+            "..",
             ".K"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "tall+music_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "B."
+            "L.",
+            "B.",
+            "B.",
+            "BJ"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "B."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
+            "..",
+            "..",
+            "..",
+            ".K"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "tall+study+tall",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "BTB",
+            "LLL",
+            "BSB",
+            "BSB",
+            "BTB"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            "...",
             ".K."
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "tall+study+tall_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BSB"
+            "LLL",
+            "BSB",
+            "BSB",
+            "BTB"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "BSB"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LLL"
+            "...",
+            "...",
+            "...",
+            ".K."
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "cabinet+tall+cabinet",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LLL",
+            "BBB",
+            "BBB",
             "CBC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "cabinet+tall+cabinet_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "BBB"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "BBB"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LLL"
+            "LLL",
+            "BBB",
+            "BBB",
+            "CBC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "fallback_tall",
       "width": 1,
       "weight": 1,
-      "sections": [
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "B",
+            "B",
             "B"
-          ]
-        },
-        {
-          "offset": 2,
-          "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "B"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
           ]
         }
+      ]
+    },
+    {
+      "id": "fallback_tall_2f",
+      "width": 1,
+      "weight": 1,
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
       ],
-      "fallback": true
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "L",
+            "B",
+            "B",
+            "B"
+          ]
+        }
+      ]
     }
   ]
 }

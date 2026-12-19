@@ -4,7 +4,6 @@
     "$": "FENCE",
     "F": "FOUNDATION",
     "h": {
-      "kind": "MATERIAL",
       "slot": "TRAPDOORB",
       "properties": {
         "facing": "north",
@@ -13,7 +12,6 @@
       }
     },
     "v": {
-      "kind": "MATERIAL",
       "slot": "TRAPDOORB",
       "properties": {
         "facing": "west",

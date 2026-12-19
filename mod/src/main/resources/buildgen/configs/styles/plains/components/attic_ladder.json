@@ -7,14 +7,12 @@
     "L": "LADDER",
     "$": "FENCE",
     "━": {
-      "kind": "MATERIAL",
       "slot": "CORNER_POST",
       "properties": {
         "axis": "x"
       }
     },
     "T": {
-      "kind": "MATERIAL",
       "slot": "TRAPDOORA",
       "properties": {
         "facing": "north",

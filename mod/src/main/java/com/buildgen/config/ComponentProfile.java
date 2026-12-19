@@ -125,6 +125,8 @@ public enum GlyphFamily {
      * One token action. {@code facing} is relative to the placement frame; the
      * default vanilla state writer maps {@code STAIR}/{@code DOOR} facing to the
      * opposite direction and {@code MATERIAL} facing to the semantic direction.
+     * {@code MATERIAL} defaults to {@code INTO_ROOM} unless it pins
+     * {@code properties.facing}; explicit authored facing remains authoritative.
      * {@code half} is canonical {@code TOP}/{@code BOTTOM} (stair/slab/material)
      * or {@code LOWER}/{@code UPPER} (door). {@code block} and {@code slot} are
      * mutually exclusive; {@code required} aborts the whole placement when the
@@ -181,6 +183,10 @@ public enum GlyphFamily {
             choices = List.copyOf(choices == null ? List.of() : choices);
             if (kind == null) {
                 throw new ConfigException("token kind must not be null");
+            }
+            if (kind == TokenKind.MATERIAL && facing == null
+                    && !properties.containsKey("facing")) {
+                facing = TokenFacing.INTO_ROOM;
             }
             if (chance < 0 || chance > 100) {
                 throw new ConfigException("token chance must be 0..100: " + chance);

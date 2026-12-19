@@ -63,7 +63,6 @@
     },
     "materialRoles": {
         "default": "oak",
-        "furniture": "oak",
         "stairs": "birch",
         "slab": "birch",
         "roof": "dark_oak",

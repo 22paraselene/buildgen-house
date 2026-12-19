@@ -7,14 +7,12 @@
     "$": "WALLA",
     "%": "WALLB",
     "A": {
-      "kind": "MATERIAL",
       "slot": "STRIPPEDA",
       "properties": {
         "axis": "x"
       }
     },
     "B": {
-      "kind": "MATERIAL",
       "slot": "STRIPPEDB",
       "properties": {
         "axis": "z"

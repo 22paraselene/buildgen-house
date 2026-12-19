@@ -2,7 +2,6 @@
   "id": "terrace_railing_light",
   "tokens": {
     "L": {
-      "kind": "MATERIAL",
       "slot": "LANTERN",
       "properties": {
         "hanging": "false"

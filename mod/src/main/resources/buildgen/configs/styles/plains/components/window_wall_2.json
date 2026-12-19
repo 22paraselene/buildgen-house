@@ -16,9 +16,7 @@
     "G": "GLASS_PANE",
     ".": "NONE",
     "a": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "BOTTOM",
       "connection": "LEFT",
       "properties": {
@@ -26,9 +24,7 @@
       }
     },
     "b": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "BOTTOM",
       "connection": "MIDDLE",
       "properties": {
@@ -36,9 +32,7 @@
       }
     },
     "c": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "BOTTOM",
       "connection": "RIGHT",
       "properties": {
@@ -46,9 +40,7 @@
       }
     },
     "d": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "TOP",
       "connection": "LEFT",
       "properties": {
@@ -56,9 +48,7 @@
       }
     },
     "e": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "TOP",
       "connection": "MIDDLE",
       "properties": {
@@ -66,9 +56,7 @@
       }
     },
     "f": {
-      "kind": "MATERIAL",
       "slot": "CURTAIN",
-      "facing": "INTO_ROOM",
       "half": "TOP",
       "connection": "RIGHT",
       "properties": {

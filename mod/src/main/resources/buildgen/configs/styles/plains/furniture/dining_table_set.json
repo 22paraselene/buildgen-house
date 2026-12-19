@@ -16,9 +16,7 @@
   },
   "tokens": {
     "T": {
-      "kind": "MATERIAL",
       "slot": "TABLE",
-      "facing": "INTO_ROOM",
       "properties": {
         "bottom": "true",
         "distance": "0",

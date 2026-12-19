@@ -10,11 +10,7 @@
     ]
   },
   "tokens": {
-    "H": {
-      "kind": "MATERIAL",
-      "slot": "CHISELED_BOOKSHELF",
-      "facing": "INTO_ROOM"
-    }
+    "H": "CHISELED_BOOKSHELF"
   },
   "widths": [
     {
@@ -23,37 +19,56 @@
       "weight": 5
     },
     {
+      "use": "closed_tower_2f",
+      "id": "closed_tower_2f",
+      "weight": 5
+    },
+    {
       "use": "music_corner",
       "id": "music_corner",
+      "weight": 3
+    },
+    {
+      "use": "music_corner_2f",
+      "id": "music_corner_2f",
       "weight": 3
     },
     {
       "id": "shelved",
       "width": 1,
       "weight": 4,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "S",
+            "S",
             "C"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "shelved_2f",
+      "width": 1,
+      "weight": 4,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "S"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "S"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
+            "L",
+            "S",
+            "S",
+            "C"
           ]
         }
       ]
@@ -62,17 +77,34 @@
       "id": "low",
       "width": 1,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "P",
             "T"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "low_2f",
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "P"
+            "P",
+            "T"
           ]
         }
       ]
@@ -81,17 +113,34 @@
       "id": "drawer",
       "width": 1,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "P",
             "D"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "drawer_2f",
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "P"
+            "P",
+            "D"
           ]
         }
       ]
@@ -100,147 +149,234 @@
       "id": "closed_tower+low",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L.",
+            "C.",
+            "CP",
             "CT"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+low_2f",
+      "width": 2,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "CP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "C."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
+            "L.",
+            "C.",
+            "CP",
+            "CT"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "shelved+low",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L.",
+            "S.",
+            "SP",
             "CT"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "shelved+low_2f",
+      "width": 2,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "S."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
+            "L.",
+            "S.",
+            "SP",
+            "CT"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "closed_tower+music_corner+low",
       "width": 3,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "CJT",
+            "L..",
+            "C..",
+            "C.P",
+            "CJT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            "...",
             ".K."
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+music_corner+low_2f",
+      "width": 3,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "C.P"
+            "L..",
+            "C..",
+            "C.P",
+            "CJT"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "C.."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L.."
+            "...",
+            "...",
+            "...",
+            ".K."
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "low+music_corner+low",
       "width": 3,
       "weight": 3,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "TJT",
-            ".K."
+            "P.P",
+            "TJT"
           ]
         },
         {
-          "offset": 2,
+          "depth": 1,
           "grid": [
-            "P.P"
+            "...",
+            ".K."
           ]
         }
+      ]
+    },
+    {
+      "id": "low+music_corner+low_2f",
+      "width": 3,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
       ],
-      "mirror": true
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "P.P",
+            "TJT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            ".K."
+          ]
+        }
+      ]
     },
     {
       "id": "closed_tower+closed_tower",
       "width": 2,
       "weight": 3,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LL",
+            "CC",
+            "CC",
             "CC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+closed_tower_2f",
+      "width": 2,
+      "weight": 3,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
+            "LL",
+            "CC",
+            "CC",
             "CC"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
           ]
         }
       ]
@@ -249,29 +385,38 @@
       "id": "shelved+shelved",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LL",
+            "SS",
+            "SS",
             "CC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "shelved+shelved_2f",
+      "width": 2,
+      "weight": 2,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SS"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "SS"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
+            "LL",
+            "SS",
+            "SS",
+            "CC"
           ]
         }
       ]
@@ -280,183 +425,281 @@
       "id": "shelved+drawer",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L.",
+            "S.",
+            "SP",
             "CD"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "shelved+drawer_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "SP"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "S."
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L."
+            "L.",
+            "S.",
+            "SP",
+            "CD"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "closed_tower+shelved+closed_tower",
       "width": 3,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LLL",
+            "CSC",
+            "CSC",
             "CCC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+shelved+closed_tower_2f",
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "CSC"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CSC"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LLL"
+            "LLL",
+            "CSC",
+            "CSC",
+            "CCC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "closed_tower+low+music_corner+closed_tower",
       "width": 4,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "CTJC",
+            "L..L",
+            "C..C",
+            "CP.C",
+            "CTJC"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "....",
+            "....",
+            "....",
             "..K."
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+low+music_corner+closed_tower_2f",
+      "width": 4,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "CP.C"
+            "L..L",
+            "C..C",
+            "CP.C",
+            "CTJC"
           ]
         },
         {
-          "offset": 3,
+          "depth": 1,
           "grid": [
-            "C..C"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L..L"
+            "....",
+            "....",
+            "....",
+            "..K."
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "drawer+music_corner",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
-            "DJ",
-            ".K"
+            "P.",
+            "DJ"
           ]
         },
         {
-          "offset": 2,
+          "depth": 1,
           "grid": [
-            "P."
+            "..",
+            ".K"
           ]
         }
+      ]
+    },
+    {
+      "id": "drawer+music_corner_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
       ],
-      "mirror": true
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "P.",
+            "DJ"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            ".K"
+          ]
+        }
+      ]
     },
     {
       "id": "closed_tower+shelved",
       "width": 2,
       "weight": 2,
-      "sections": [
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "LL",
+            "CS",
+            "CS",
             "CC"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "closed_tower+shelved_2f",
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "CS"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "CS"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "LL"
+            "LL",
+            "CS",
+            "CS",
+            "CC"
           ]
         }
-      ],
-      "mirror": true
+      ]
     },
     {
       "id": "fallback_hutch",
       "width": 1,
       "weight": 1,
-      "sections": [
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_1"
+      ],
+      "layers": [
         {
-          "offset": 1,
+          "depth": 0,
           "grid": [
+            "L",
+            "H",
+            "H",
             "R"
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "fallback_hutch_2f",
+      "width": 1,
+      "weight": 1,
+      "fallback": true,
+      "view": "wall",
+      "anchors": [
+        "STOREY_2"
+      ],
+      "layers": [
         {
-          "offset": 2,
+          "depth": 0,
           "grid": [
-            "H"
-          ]
-        },
-        {
-          "offset": 3,
-          "grid": [
-            "H"
-          ]
-        },
-        {
-          "offset": 4,
-          "grid": [
-            "L"
+            "L",
+            "H",
+            "H",
+            "R"
           ]
         }
-      ],
-      "fallback": true
+      ]
     }
   ]
 }

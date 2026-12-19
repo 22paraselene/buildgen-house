@@ -8,6 +8,8 @@ import com.buildgen.config.TokenFacing;
 import com.buildgen.config.TokenTable;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialScope;
+import com.buildgen.style.MaterialSampler;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,15 +28,14 @@ import net.minecraft.core.Direction;
  * variables in the default state and semantic fields, and explicit token
  * properties override the mapping's values for properties it declares. A token
  * whose selector resolves nothing is omitted, unless it is marked
- * {@code required}, in which case the whole placement is abandoned. Cabinet
- * placements additionally sample list pools per cell and resolve
- * {@code RANDOM} choices through the same block/state path.</p>
+ * {@code required}, in which case the whole placement is abandoned. List slots
+ * and {@code RANDOM} tokens sample at their configured scope: once for the
+ * whole building, once per placed component, or once per written cell. Every
+ * sampled block still goes through the same state-mapping path.</p>
  */
 final class TokenStateResolver {
     private final ComponentContext context;
     private final TokenTable profile;
-    private final Map<Object, String> blockIds = new HashMap<>();
-    private final Map<Object, Boolean> looked = new HashMap<>();
 
     TokenStateResolver(ComponentContext context, TokenTable profile) {
         this.context = context;
@@ -43,32 +44,66 @@ final class TokenStateResolver {
 
     /** Chosen block id for a glyph; null when the token is omitted. */
     String blockId(char glyph) {
-        if (looked.containsKey(glyph)) {
-            return blockIds.get(glyph);
+        ComponentProfile.TokenAction action = profile.actionAt(glyph);
+        if (action.kind() == ComponentProfile.TokenKind.RANDOM) {
+            return null;
         }
-        return cachedBlockId(glyph, profile.actionAt(glyph));
+        BlockSpec selected = select(action, glyph, null, glyph);
+        return selected == null || "minecraft:air".equals(selected.id()) ? null : selected.id();
     }
 
-    private String cachedBlockId(Object cacheKey, ComponentProfile.TokenAction action) {
-        if (looked.containsKey(cacheKey)) {
-            return blockIds.get(cacheKey);
+    private String componentKey(ComponentPlacement placement) {
+        if (placement == null) {
+            return profile.id() + ".house";
         }
-        String id;
-        if (action.kind() == ComponentProfile.TokenKind.AIR
-                || action.kind() == ComponentProfile.TokenKind.NONE) {
-            id = null;
-        } else if (action.block() != null) {
+        StringBuilder key = new StringBuilder(profile.id()).append('.')
+                .append(placement.room() == null ? "free" : placement.room().id())
+                .append('.').append(placement.x()).append('.').append(placement.z())
+                .append('.').append(placement.inward().name())
+                .append('.').append(placement.tangent().name())
+                .append('.').append(placement.glyphNorth().name())
+                .append(".w").append(placement.width())
+                .append('.').append(placement.owner())
+                .append('.').append(placement.profileVariant());
+        for (ComponentPlacement.StoreySpan span : placement.storeys()) {
+            key.append('.').append(span.anchor().name())
+                    .append(':').append(span.floorY()).append('-').append(span.ceilingY());
+        }
+        return key.toString();
+    }
+
+    private BlockSpec select(ComponentProfile.TokenAction action, Object actionKey,
+            ComponentPlacement placement, Object cellKey) {
+        if (action.kind() == ComponentProfile.TokenKind.RANDOM) {
+            return sampleRandom(action, actionKey, placement, cellKey, action.required());
+        }
+        if (action.block() != null) {
             long seed = SeedResolver.derive(context.seed(),
-                    "tokens." + profile.id() + "." + cacheKey);
-            id = action.block().resolve(context.runtime().blocks(), seed,
+                    "tokens." + profile.id() + "." + actionKey);
+            String id = action.block().resolve(context.runtime().blocks(), seed,
                     context.colorPlan());
-        } else {
-            BlockSpec resolved = context.materials().find(action.slot());
-            id = resolved == null ? null : resolved.id();
+            return id == null ? null : new BlockSpec(id, Map.of());
         }
-        looked.put(cacheKey, true);
-        blockIds.put(cacheKey, id);
-        return id;
+        if (action.slot() == null) {
+            return null;
+        }
+        MaterialScope scope = context.materials().scope(action.slot());
+        if (scope == MaterialScope.HOUSE || placement == null) {
+            return context.materials().find(action.slot());
+        }
+        List<BlockSpec> pool = context.materials().candidates(action.slot());
+        if (action.required()) {
+            pool = pool.stream().filter(block -> !"minecraft:air".equals(block.id())).toList();
+        }
+        if (pool.isEmpty()) {
+            return null;
+        }
+        String key = scope == MaterialScope.BLOCK
+                ? componentKey(placement) + "." + cellKey
+                : componentKey(placement);
+        String slot = action.slot().name().toLowerCase(Locale.ROOT);
+        return MaterialSampler.pick(context.seed(), pool,
+                "materials.sample." + scope.key() + "." + slot + "." + key);
     }
 
     /** True when a required token has no available block, so the placement must be skipped. */
@@ -79,10 +114,7 @@ final class TokenStateResolver {
                 || !action.required()) {
             return false;
         }
-        if (action.kind() == ComponentProfile.TokenKind.RANDOM || action.slot() != null) {
-            return !available(action, true);
-        }
-        return blockId(glyph) == null;
+        return !available(action, true);
     }
 
     /**
@@ -97,6 +129,12 @@ final class TokenStateResolver {
     BlockSpec state(char glyph, ComponentPlacement placement,
             Map<String, String> autoProperties) {
         return state(profile.actionAt(glyph), glyph, placement, autoProperties);
+    }
+
+    /** Resolves a glyph at one written cell; {@code cellKey} identifies that cell. */
+    BlockSpec state(char glyph, ComponentPlacement placement,
+            Map<String, String> autoProperties, Object cellKey) {
+        return state(profile.actionAt(glyph), glyph, placement, autoProperties, cellKey);
     }
 
     /**
@@ -124,45 +162,32 @@ final class TokenStateResolver {
      */
     BlockSpec state(ComponentProfile.TokenAction action, Object cacheKey,
             ComponentPlacement placement, Map<String, String> autoProperties) {
+        return state(action, cacheKey, placement, autoProperties, cacheKey);
+    }
+
+    /**
+     * Unified token resolution. {@code actionKey} keeps the authored glyph for
+     * legacy selectors; {@code cellKey} identifies the concrete written cell.
+     */
+    BlockSpec state(ComponentProfile.TokenAction action, Object actionKey,
+            ComponentPlacement placement, Map<String, String> autoProperties, Object cellKey) {
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
             return null;
         }
         if (action.kind() == ComponentProfile.TokenKind.AIR) {
             return BlockSpec.AIR;
         }
-        String blockId = cachedBlockId(cacheKey, action);
-        if (blockId == null) {
+        BlockSpec selected = select(action, actionKey, placement, cellKey);
+        if (selected == null) {
             return null;
         }
-        BlockSpec base = action.slot() == null ? null
-                : context.materials().find(action.slot());
-        return resolveState(blockId, base, action, placement, autoProperties);
-    }
-
-    /**
-     * Resolves the state of one concrete block chosen outside the slot cache
-     * (cabinet cell/module list sampling and RANDOM choices). The block's own
-     * properties seed the defaults and state mappings supply the rest, so a
-     * chosen barrel/chiseled/table gets the same facing/connection mapping as a
-     * slot-resolved block. {@code RANDOM} actions are treated like MATERIAL.
-     */
-    BlockSpec stateForBlock(BlockSpec block, ComponentProfile.TokenAction action,
-            ComponentPlacement placement) {
-        return stateForBlock(block, action, placement, Map.of());
-    }
-
-    BlockSpec stateForBlock(BlockSpec block, ComponentProfile.TokenAction action,
-            ComponentPlacement placement, Map<String, String> autoProperties) {
-        if (block == null) {
-            return null;
-        }
-        if ("minecraft:air".equals(block.id())) {
+        if ("minecraft:air".equals(selected.id())) {
             return BlockSpec.AIR;
         }
-        return resolveState(block.id(), block, action, placement, autoProperties);
+        return resolveState(selected.id(), selected, action, placement, autoProperties);
     }
 
-    /** True when a cabinet token can sample at least one usable block. */
+    /** True when a token can sample at least one usable block. */
     boolean available(ComponentProfile.TokenAction action, boolean nonAir) {
         if (action.kind() == ComponentProfile.TokenKind.AIR) {
             return !nonAir;
@@ -173,7 +198,7 @@ final class TokenStateResolver {
         if (action.kind() == ComponentProfile.TokenKind.RANDOM) {
             for (ComponentProfile.RandomChoice choice : action.choices()) {
                 if (choice.slot() != null) {
-                    for (BlockSpec block : context.materials().randomCandidates(choice.slot())) {
+                    for (BlockSpec block : context.materials().candidates(choice.slot())) {
                         if (!nonAir || !"minecraft:air".equals(block.id())) {
                             return true;
                         }
@@ -186,7 +211,7 @@ final class TokenStateResolver {
             return false;
         }
         if (action.slot() != null) {
-            for (BlockSpec block : context.materials().randomCandidates(action.slot())) {
+            for (BlockSpec block : context.materials().candidates(action.slot())) {
                 if (!nonAir || !"minecraft:air".equals(block.id())) {
                     return true;
                 }
@@ -199,59 +224,29 @@ final class TokenStateResolver {
         return false;
     }
 
-    /**
-     * Resolves one cabinet cell: list/tag pools sample one block per cell and
-     * RANDOM picks a weighted choice pool before sampling its block. The state
-     * itself still goes through {@link #stateForBlock}, so mapped facing and
-     * connection rules have a single implementation.
-     */
-    BlockSpec stateForCell(ComponentProfile.TokenAction action, Object cacheKey,
-            ComponentPlacement placement, Map<String, String> autoProperties) {
-        if (action.kind() == ComponentProfile.TokenKind.AIR) {
-            return BlockSpec.AIR;
-        }
-        if (action.kind() == ComponentProfile.TokenKind.NONE) {
-            return null;
-        }
-        boolean nonAir = action.required();
-        BlockSpec selected;
-        if (action.kind() == ComponentProfile.TokenKind.RANDOM) {
-            selected = sampleRandom(action, cacheKey, nonAir);
-        } else if (action.slot() != null) {
-            selected = samplePool(context.materials().randomCandidates(action.slot()),
-                    "cabinets.material." + profile.id() + "." + cacheKey, nonAir);
-        } else if (action.block() != null) {
-            long seed = SeedResolver.derive(context.seed(),
-                    "cabinets.selector." + profile.id() + "." + cacheKey);
-            String id = action.block().resolve(context.runtime().blocks(), seed,
-                    context.colorPlan());
-            selected = id == null ? null : new BlockSpec(id, Map.of());
-        } else {
-            return null;
-        }
-        if (selected == null) {
-            return null;
-        }
-        return stateForBlock(selected, action, placement, autoProperties);
-    }
-
-    private BlockSpec sampleRandom(ComponentProfile.TokenAction action, Object cacheKey,
-            boolean nonAir) {
+    private BlockSpec sampleRandom(ComponentProfile.TokenAction action, Object actionKey,
+            ComponentPlacement placement, Object cellKey, boolean nonAir) {
+        MaterialScope scope = action.scope();
+        String anchor = scope == MaterialScope.HOUSE
+                ? profile.id() + "." + actionKey
+                : componentKey(placement)
+                        + (scope == MaterialScope.BLOCK
+                                ? "." + cellKey : "");
+        String prefix = "tokens.random." + scope.key() + "." + profile.id() + "." + anchor;
         List<List<BlockSpec>> pools = new java.util.ArrayList<>();
         List<Integer> weights = new java.util.ArrayList<>();
         int choiceIndex = 0;
         for (ComponentProfile.RandomChoice choice : action.choices()) {
             List<BlockSpec> pool = new java.util.ArrayList<>();
             if (choice.slot() != null) {
-                for (BlockSpec block : context.materials().randomCandidates(choice.slot())) {
+                for (BlockSpec block : context.materials().candidates(choice.slot())) {
                     if (!nonAir || !"minecraft:air".equals(block.id())) {
                         pool.add(block);
                     }
                 }
             } else {
                 long selectorSeed = SeedResolver.derive(context.seed(),
-                        "cabinets.random." + profile.id() + "." + cacheKey
-                                + ".selector." + choiceIndex);
+                        prefix + ".selector." + choiceIndex);
                 String id = choice.block().resolve(context.runtime().blocks(), selectorSeed,
                         context.colorPlan());
                 if (id != null && (!nonAir || !"minecraft:air".equals(id))) {
@@ -269,7 +264,7 @@ final class TokenStateResolver {
         }
         long total = weights.stream().mapToLong(Integer::longValue).sum();
         long roll = Math.floorMod(SeedResolver.derive(context.seed(),
-                "cabinets.random." + profile.id() + "." + cacheKey + ".choice"), total);
+                prefix + ".choice"), total);
         int chosen = 0;
         for (int i = 0; i < weights.size(); i++) {
             if (roll < weights.get(i)) {
@@ -279,25 +274,19 @@ final class TokenStateResolver {
             roll -= weights.get(i);
         }
         List<BlockSpec> pool = pools.get(chosen);
-        if (pool.size() == 1) {
-            return pool.get(0);
-        }
-        long pick = Math.floorMod(SeedResolver.derive(context.seed(),
-                "cabinets.random." + profile.id() + "." + cacheKey + ".block." + chosen),
-                (long) pool.size());
-        return pool.get((int) pick);
+        return MaterialSampler.pick(context.seed(), pool, prefix + ".block." + chosen);
     }
 
-    private BlockSpec samplePool(List<BlockSpec> pool, String seedKey, boolean nonAir) {
-        List<BlockSpec> candidates = nonAir
-                ? pool.stream().filter(block -> !"minecraft:air".equals(block.id())).toList()
-                : pool;
-        if (candidates.isEmpty()) {
+    /** State-only entry for isolated mapping tests; selection stays in {@link #select}. */
+    BlockSpec resolveState(BlockSpec base, ComponentProfile.TokenAction action,
+            ComponentPlacement placement) {
+        if (base == null) {
             return null;
         }
-        long pick = Math.floorMod(SeedResolver.derive(context.seed(), seedKey),
-                (long) candidates.size());
-        return candidates.get((int) pick);
+        if ("minecraft:air".equals(base.id())) {
+            return BlockSpec.AIR;
+        }
+        return resolveState(base.id(), base, action, placement, Map.of());
     }
 
     private BlockSpec resolveState(
@@ -468,8 +457,8 @@ final class TokenStateResolver {
 
     /**
      * Finds a block that can express the current semantic variables when the
-     * primary mapped block cannot. Other candidates in the slot's filtered pool
-     * come first; the declared material fallback is the last resort.
+     * primary mapped block cannot. Other candidates in the winning pool come
+     * first, then usable candidates from lower material tiers in priority order.
      */
     private BlockSpec supportingReplacement(
             String rejectedId,
@@ -479,26 +468,19 @@ final class TokenStateResolver {
             return null;
         }
         StateMappings mappings = context.runtime().stateMappings();
-        for (BlockSpec candidate : context.materials().randomCandidates(action.slot())) {
-            if (candidate.id().equals(rejectedId)) {
-                continue;
+        for (List<BlockSpec> tier : context.materials().tiers(action.slot())) {
+            for (BlockSpec candidate : tier) {
+                if (candidate.id().equals(rejectedId)) {
+                    continue;
+                }
+                Map<String, StateMappings.Value> candidateMapping =
+                        mappings.match(candidate.id());
+                if (candidateMapping == null
+                        || StateMappings.tryEvaluate(candidate.id(), candidateMapping,
+                                variables) != null) {
+                    return candidate;
+                }
             }
-            Map<String, StateMappings.Value> candidateMapping = mappings.match(candidate.id());
-            if (candidateMapping != null
-                    && StateMappings.tryEvaluate(candidate.id(), candidateMapping,
-                            variables) != null) {
-                return candidate;
-            }
-        }
-        BlockSpec fallback = context.materials().fallback(action.slot());
-        if (fallback == null || fallback.id().equals(rejectedId)) {
-            return null;
-        }
-        Map<String, StateMappings.Value> fallbackMapping = mappings.match(fallback.id());
-        if (fallbackMapping == null
-                || StateMappings.tryEvaluate(fallback.id(), fallbackMapping,
-                        variables) != null) {
-            return fallback;
         }
         return null;
     }

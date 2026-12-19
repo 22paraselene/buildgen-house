@@ -1,6 +1,7 @@
 package com.buildgen.config;
 
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialScope;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -131,8 +132,8 @@ public enum GlyphFamily {
      * or {@code LOWER}/{@code UPPER} (door). {@code block} and {@code slot} are
      * mutually exclusive; {@code required} aborts the whole placement when the
      * selector cannot resolve a block, otherwise the token is omitted.
-     * {@code RANDOM} carries {@code choices} instead of slot/block; the
-     * cabinet placement samples one per cell and resolves it as MATERIAL.
+     * {@code RANDOM} carries {@code choices} instead of slot/block and follows
+     * {@code scope} (whole house, one component, or one cell) as MATERIAL.
      * {@code chance} is an optional 0..100 per-cell placement probability for
      * furniture/cabinet tokens; 100 always writes. A skipped token writes no
      * block and is not treated as furniture occupying the row.
@@ -148,7 +149,17 @@ public enum GlyphFamily {
             Map<String, String> properties,
             boolean required,
             List<RandomChoice> choices,
-            int chance) {
+            int chance,
+            MaterialScope scope) {
+
+        public TokenAction(
+                TokenKind kind, MaterialSlot slot, BlockSelector block, TokenFacing facing,
+                String half, String shape, TokenConnection connection,
+                Map<String, String> properties, boolean required,
+                List<RandomChoice> choices, int chance) {
+            this(kind, slot, block, facing, half, shape, connection, properties, required,
+                    choices, chance, MaterialScope.HOUSE);
+        }
 
         public TokenAction(
                 TokenKind kind, MaterialSlot slot, BlockSelector block, TokenFacing facing,
@@ -184,6 +195,7 @@ public enum GlyphFamily {
             if (kind == null) {
                 throw new ConfigException("token kind must not be null");
             }
+            scope = scope == null ? MaterialScope.HOUSE : scope;
             if (kind == TokenKind.MATERIAL && facing == null
                     && !properties.containsKey("facing")) {
                 facing = TokenFacing.INTO_ROOM;
@@ -227,6 +239,9 @@ public enum GlyphFamily {
                             "RANDOM cannot carry both a facing field and a facing property");
                 }
             } else {
+                if (scope != MaterialScope.HOUSE) {
+                    throw new ConfigException("token scope applies only to RANDOM tokens");
+                }
                 if (!choices.isEmpty()) {
                     throw new ConfigException("choices are only valid on RANDOM tokens");
                 }

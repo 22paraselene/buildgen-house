@@ -1,30 +1,11 @@
-{
+﻿{
   "tokens": {
     "A": "ATTIC_TRIM",
-    "C": {
-      "slot": "FINE_CABINET",
-      "required": true
-    },
-    "D": {
-      "slot": "FINE_DRAWER",
-      "required": true
-    },
-    "T": {
-      "slot": "FINE_TABLE",
-      "required": true
-    },
-    "S": {
-      "slot": "FINE_SHELF",
-      "properties": {
-        "horizontal": "auto"
-      },
-      "required": true
-    },
-    "K": {
-      "slot": "FINE_CHAIR",
-      "facing": "TOWARD_WALL",
-      "required": true
-    },
+    "C": "CABINET",
+    "D": "DRAWER",
+    "T": "TABLE",
+    "S": "SHELVES",
+    "K": "CHAIR",
     "J": "JUKEBOX",
     "R": "STORAGE_BARREL",
     "L": {

@@ -1,4 +1,4 @@
-{
+﻿{
     "slots": {
         "FOUNDATION": {
             "mode": "fixed",
@@ -45,12 +45,18 @@
             "id": "minecraft:lantern"
         },
         "TABLE_LAMP": {
-            "mode": "list",
-            "ids": [],
-            "tags": [
-                "another_furniture:lamps"
-            ],
-            "fallback": "minecraft:lantern"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:lamps"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:lantern"
+                    ]
+                }
+            ]
         },
         "CEILING_LIGHT_PLANKS": {
             "mode": "fixed",

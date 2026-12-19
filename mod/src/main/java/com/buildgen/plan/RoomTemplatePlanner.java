@@ -179,9 +179,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         }
                         ComponentProfile.TokenAction action = template.actionAt(glyph);
                         if (action.kind() == ComponentProfile.TokenKind.NONE
-                                || (cabinet
-                                    ? !resolver.available(action, action.required())
-                                    : resolver.blockId(glyph) == null)) {
+                                || !resolver.available(action, action.required())) {
                             continue;
                         }
                         cells.add(new TokenCell(glyph, row, col, section.offset()));
@@ -421,22 +419,19 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             long cellKey = ComponentProfile.boxCellKey(
                     cell.offset(), cell.row(), cell.column());
             Map<String, String> auto = autoProps.getOrDefault(cellKey, Map.of());
+            Object stateKey = xyz[0] + "," + xyz[1] + "," + xyz[2];
             BlockSpec state;
-            if ("cabinet".equals(template.placement())) {
-                Object stateKey = template.id() + "." + room.id() + "."
-                        + xyz[0] + "." + xyz[1] + "." + xyz[2] + "." + cell.glyph();
-                state = resolver.stateForCell(template.actionAt(cell.glyph()),
-                        stateKey, placement, auto);
-                if (state != null && "minecraft:air".equals(state.id())) {
-                    state = null;
-                }
-            } else if (ComponentProfile.isBoxGlyph(cell.glyph())) {
+            if (ComponentProfile.isBoxGlyph(cell.glyph())) {
                 ComponentProfile.BoxShape shape = boxShapes.get(cellKey);
                 state = resolver.state(ComponentProfile.boxAction(
                         cell.glyph(), template.glyphSlots(), shape),
-                        cell.glyph(), placement, auto);
+                        cell.glyph(), placement, auto, stateKey);
             } else {
-                state = resolver.state(cell.glyph(), placement, auto);
+                state = resolver.state(template.actionAt(cell.glyph()), cell.glyph(),
+                        placement, auto, stateKey);
+            }
+            if (state != null && "minecraft:air".equals(state.id())) {
+                state = null;
             }
             if (state == null) {
                 continue;

@@ -199,7 +199,7 @@ class FurnitureTemplateConfigTest {
         assertFalse(deskChair.top());
         ComponentProfile.TokenAction deskShelf = desk.actionAt('B');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, deskShelf.kind());
-        assertEquals(MaterialSlot.of("BOOKSHELF"), deskShelf.slot());
+        assertEquals(MaterialSlot.of("SHELVES"), deskShelf.slot());
         assertNull(deskShelf.block());
         assertEquals(TokenFacing.INTO_ROOM, deskShelf.facing());
         assertTrue(deskShelf.properties().isEmpty());

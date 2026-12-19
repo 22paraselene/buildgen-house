@@ -320,7 +320,8 @@ final class ComponentProfileRenderer {
             ComponentProfile.TokenAction action = new ComponentProfile.TokenAction(
                     ComponentProfile.TokenKind.DOOR, base.slot(), null, null,
                     dy == 0 ? "LOWER" : "UPPER", null, null, props, base.required());
-            BlockSpec state = resolver.state(action, token, placement);
+            BlockSpec state = resolver.state(action, token, placement, Map.of(),
+                    cell[0] + "," + yy + "," + cell[1]);
             if (state == null) {
                 continue;
             }
@@ -369,7 +370,8 @@ final class ComponentProfileRenderer {
                 && (current == null || !isOriginalRoomStructure(current.owner()))) {
             return;
         }
-        BlockSpec state = resolver.state(token, placement);
+        BlockSpec state = resolver.state(token, placement, Map.of(),
+                cell[0] + "," + y + "," + cell[1]);
         if (state == null) {
             // Optional token without an available block: leave the cell untouched.
             return;

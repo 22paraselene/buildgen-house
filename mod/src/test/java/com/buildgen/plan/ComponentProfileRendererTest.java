@@ -18,6 +18,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.style.BlockCatalog;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.MaterialScope;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StylePack;
@@ -963,8 +964,105 @@ class ComponentProfileRendererTest {
             sources.put(present, base.source(present));
         }
         sources.put(slot, "list");
-        return new MaterialPalette(blocks, sources, Map.of(slot, List.copyOf(pool)),
-                Map.of(slot, fallback));
+        return MaterialPalette.ofPlans(blocks, sources,
+                Map.of(slot, new MaterialPalette.SlotPlan(
+                        List.of(List.copyOf(pool), List.of(fallback)), com.buildgen.style.MaterialScope.HOUSE)));
+    }
+
+    /**
+     * One sampling contract serves material slots and RANDOM tokens: house scope
+     * is constant across placements, component scope is one block per placed
+     * combination, and block scope may vary at every written cell.
+     */
+    @Test
+    void materialAndRandomSamplingRespectHouseComponentAndBlockScopes() {
+        Fixture fixture = Fixture.create();
+        MaterialScope house = MaterialScope.HOUSE;
+        MaterialSlot slot = MaterialSlot.of("SOFA");
+        List<BlockSpec> pool = List.of(
+                BlockSpec.of("minecraft:oak_planks"), BlockSpec.of("minecraft:spruce_planks"),
+                BlockSpec.of("minecraft:birch_planks"), BlockSpec.of("minecraft:jungle_planks"),
+                BlockSpec.of("minecraft:acacia_planks"), BlockSpec.of("minecraft:dark_oak_planks"),
+                BlockSpec.of("minecraft:mangrove_planks"));
+        GenerationRuntime runtime = new GenerationRuntime(
+                VanillaMaterialTags.DEFAULT, ConfigLoader.loadBundledStateMappings(),
+                ConfigLoader.loadBundledColors());
+        ComponentProfile material = ConfigLoader.parseComponentProfile("""
+                {"id":"scope_material_test","kind":"furniture","placement":{"type":"room"},
+                 "origin":[0,0],"tokens":{"T":"SOFA"},"glyphSlots":{},
+                 "widths":[{"width":7,"sections":[{"anchors":["STOREY_1"],"offset":1,
+                   "grid":["TTTTTTT"]}]}]}
+                """);
+
+        for (MaterialScope scope : MaterialScope.values()) {
+            MaterialPalette palette = withTieredSlot(PALETTE, slot, pool, scope);
+            TokenStateResolver resolver = new TokenStateResolver(
+                    fixture.context(runtime, palette), material);
+            assertSamplingScope(resolver, fixture, scope, "MATERIAL " + scope);
+        }
+        for (String scope : List.of("", "\"scope\":\"component\",", "\"scope\":\"block\",")) {
+            MaterialScope expected = scope.contains("component") ? MaterialScope.COMPONENT
+                    : scope.contains("block") ? MaterialScope.BLOCK : MaterialScope.HOUSE;
+            ComponentProfile random = ConfigLoader.parseComponentProfile(
+                    "{\"id\":\"scope_random_test\",\"kind\":\"furniture\",\"placement\":{\"type\":\"room\"},"
+                    + "\"origin\":[0,0],\"tokens\":{\"T\":{\"kind\":\"RANDOM\"," + scope
+                    + "\"choices\":[{\"slot\":\"SOFA\"}]}},\"glyphSlots\":{},"
+                    + "\"widths\":[{\"width\":7,\"sections\":[{\"anchors\":[\"STOREY_1\"],"
+                    + "\"offset\":1,\"grid\":[\"TTTTTTT\"]}]}]}");
+            MaterialPalette palette = withTieredSlot(PALETTE, slot, pool, house);
+            TokenStateResolver resolver = new TokenStateResolver(
+                    fixture.context(runtime, palette), random);
+            assertSamplingScope(resolver, fixture, expected, "RANDOM " + expected);
+        }
+    }
+
+    private static MaterialPalette withTieredSlot(
+            MaterialPalette base, MaterialSlot slot, List<BlockSpec> pool, MaterialScope scope) {
+        Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>(base.blocks());
+        blocks.put(slot, pool.get(0));
+        Map<MaterialSlot, String> sources = new LinkedHashMap<>();
+        for (MaterialSlot present : base.blocks().keySet()) {
+            sources.put(present, base.source(present));
+        }
+        sources.put(slot, "list");
+        return MaterialPalette.ofPlans(blocks, sources,
+                Map.of(slot, new MaterialPalette.SlotPlan(List.of(List.copyOf(pool)), scope)));
+    }
+
+    private static void assertSamplingScope(
+            TokenStateResolver resolver, Fixture fixture, MaterialScope scope, String label) {
+        List<String> houseIds = new ArrayList<>();
+        List<String> componentIds = new ArrayList<>();
+        boolean blockMixed = false;
+        for (int p = 0; p < 24; p++) {
+            ComponentPlacement placement = new ComponentPlacement(
+                    fixture.placement().room(), p, 0, NORTH, Direction.WEST, NORTH, 7,
+                    fixture.placement().storeys(), false);
+            List<String> row = new ArrayList<>();
+            for (int col = 0; col < 7; col++) {
+                BlockSpec state = resolver.state('T', placement, Map.of(), p + "," + col);
+                assertNotNull(state, label);
+                row.add(state.id());
+            }
+            houseIds.addAll(row);
+            componentIds.add(row.get(0));
+            if (!row.stream().distinct().toList().equals(List.of(row.get(0)))) {
+                blockMixed = true;
+            }
+            if (scope == MaterialScope.COMPONENT) {
+                assertEquals(1, row.stream().distinct().toList().size(),
+                        label + ": all cells of one combination select the same block");
+            }
+        }
+        if (scope == MaterialScope.HOUSE) {
+            assertEquals(1, houseIds.stream().distinct().toList().size(),
+                    label + ": the whole house samples one block");
+        } else if (scope == MaterialScope.COMPONENT) {
+            assertTrue(componentIds.stream().distinct().toList().size() > 1,
+                    label + ": different combinations can select different blocks");
+        } else {
+            assertTrue(blockMixed, label + ": cells inside one combination can select different blocks");
+        }
     }
 
     private static Map<Long, Character> boxGlyphs(List<String> grid) {
@@ -1612,13 +1710,13 @@ class ComponentProfileRendererTest {
     }
 
     /**
-     * stateForBlock resolves the state of a concrete per-cell cabinet block:
+     * resolveState applies state mappings of a concrete per-cell cabinet block:
      * mappings give barrel/chiseled/shelf/table/drawer their facing (and table
      * legs, shelf horizontal, barrel open), bookshelf stays un-mapped, air is
      * the AIR marker, and RANDOM actions resolve like MATERIAL.
      */
     @Test
-    void stateForBlockAppliesStateMappingsToConcreteCabinetBlocks() {
+    void resolveStateAppliesStateMappingsToConcreteCabinetBlocks() {
         Fixture fixture = Fixture.create();
         GenerationRuntime runtime = new GenerationRuntime(
                 VanillaMaterialTags.DEFAULT, ConfigLoader.loadBundledStateMappings(),
@@ -1635,7 +1733,7 @@ class ComponentProfileRendererTest {
                 TokenFacing.INTO_ROOM, null, null, null, Map.of(), false);
 
         // barrel: facing is the world INTO_ROOM direction, open=false from mapping.
-        BlockSpec barrel = resolver.stateForBlock(
+        BlockSpec barrel = resolver.resolveState(
                 BlockSpec.of("minecraft:barrel"), material, placement);
         assertEquals("minecraft:barrel", barrel.id());
         assertEquals("south", barrel.property("facing").orElse(""),
@@ -1644,13 +1742,13 @@ class ComponentProfileRendererTest {
         assertEquals(2, barrel.properties().size(), "only facing/open, no vanilla leakage");
 
         // chiseled_bookshelf: only facing.
-        BlockSpec chiseled = resolver.stateForBlock(
+        BlockSpec chiseled = resolver.resolveState(
                 BlockSpec.of("minecraft:chiseled_bookshelf"), material, placement);
         assertEquals("minecraft:chiseled_bookshelf", chiseled.id());
         assertEquals(Map.of("facing", "south"), chiseled.properties());
 
         // AF oak table: facing + four legs + waterlogged from its mapping.
-        BlockSpec table = resolver.stateForBlock(
+        BlockSpec table = resolver.resolveState(
                 BlockSpec.of("another_furniture:oak_table"), material, placement);
         assertEquals("another_furniture:oak_table", table.id());
         assertEquals("south", table.property("facing").orElse(""));
@@ -1660,33 +1758,33 @@ class ComponentProfileRendererTest {
         assertEquals("false", table.property("waterlogged").orElse(""));
 
         // AF drawer and shelf mappings.
-        BlockSpec drawer = resolver.stateForBlock(
+        BlockSpec drawer = resolver.resolveState(
                 BlockSpec.of("another_furniture:oak_drawer"), material, placement);
         assertEquals("south", drawer.property("facing").orElse(""));
         assertEquals("false", drawer.property("open").orElse(""));
-        BlockSpec shelf = resolver.stateForBlock(
+        BlockSpec shelf = resolver.resolveState(
                 BlockSpec.of("another_furniture:oak_shelf"), material, placement);
         assertEquals("south", shelf.property("facing").orElse(""));
         assertEquals("single", shelf.property("horizontal").orElse(""));
 
         // unmapped vanilla bookshelf keeps no state properties.
-        BlockSpec bookshelf = resolver.stateForBlock(
+        BlockSpec bookshelf = resolver.resolveState(
                 BlockSpec.of("minecraft:bookshelf"), material, placement);
         assertEquals("minecraft:bookshelf", bookshelf.id());
         assertTrue(bookshelf.properties().isEmpty(),
                 "an unmapped cabinet block must not inherit facing/legs/waterlogged");
 
         // minecraft:air is the empty-cell marker; null block stays null.
-        assertEquals(BlockSpec.AIR, resolver.stateForBlock(
+        assertEquals(BlockSpec.AIR, resolver.resolveState(
                 BlockSpec.of("minecraft:air"), material, placement));
-        assertNull(resolver.stateForBlock(null, material, placement));
+        assertNull(resolver.resolveState(null, material, placement));
 
         // RANDOM actions follow the same MATERIAL mapping path.
         ComponentProfile.TokenAction random = new ComponentProfile.TokenAction(
                 ComponentProfile.TokenKind.RANDOM, null, null, TokenFacing.INTO_ROOM,
                 null, null, null, Map.of(), false,
                 List.of(ComponentProfile.RandomChoice.slot(MaterialSlot.of("CABINET"), 1)));
-        assertEquals(barrel, resolver.stateForBlock(
+        assertEquals(barrel, resolver.resolveState(
                 BlockSpec.of("minecraft:barrel"), random, placement),
                 "a RANDOM action resolves the chosen block state exactly like MATERIAL");
 
@@ -1694,7 +1792,7 @@ class ComponentProfileRendererTest {
         ComponentProfile.TokenAction opened = new ComponentProfile.TokenAction(
                 ComponentProfile.TokenKind.MATERIAL, MaterialSlot.of("CABINET"), null,
                 TokenFacing.INTO_ROOM, null, null, null, Map.of("open", "true"), false);
-        BlockSpec openedBarrel = resolver.stateForBlock(
+        BlockSpec openedBarrel = resolver.resolveState(
                 BlockSpec.of("minecraft:barrel"), opened, placement);
         assertEquals("true", openedBarrel.property("open").orElse(""));
         assertEquals("south", openedBarrel.property("facing").orElse(""));
@@ -1703,7 +1801,7 @@ class ComponentProfileRendererTest {
         ComponentContext eastContext = fixture.context(runtime,
                 Orientation.of(Direction.EAST));
         TokenStateResolver eastResolver = new TokenStateResolver(eastContext, cabinet);
-        BlockSpec eastBarrel = eastResolver.stateForBlock(
+        BlockSpec eastBarrel = eastResolver.resolveState(
                 BlockSpec.of("minecraft:barrel"), material, placement);
         String expectedEast = Orientation.of(Direction.EAST)
                 .toWorldDirection(NORTH).getSerializedName();
@@ -1725,44 +1823,44 @@ class ComponentProfileRendererTest {
         TokenStateResolver resolver = new TokenStateResolver(
                 context, kitchen);
 
-        BlockSpec board = resolver.stateForBlock(
+        BlockSpec board = resolver.resolveState(
                 BlockSpec.of("farmersdelight:cutting_board"), kitchen.actionAt('K'), placement);
         assertEquals("south", board.property("facing").orElse(""));
         assertEquals("false", board.property("waterlogged").orElse(""));
 
-        BlockSpec basket = resolver.stateForBlock(
+        BlockSpec basket = resolver.resolveState(
                 BlockSpec.of("farmersdelight:wooden_basket"), kitchen.actionAt('B'), placement);
         assertEquals("up", basket.property("facing").orElse(""),
                 "the floor basket collects the diagonally elevated board output");
         assertEquals("true", basket.property("enabled").orElse(""));
         assertEquals("false", basket.property("waterlogged").orElse(""));
-        BlockSpec cauldronFallback = resolver.stateForBlock(
+        BlockSpec cauldronFallback = resolver.resolveState(
                 BlockSpec.of("minecraft:cauldron"), kitchen.actionAt('B'), placement);
         assertEquals("minecraft:cauldron", cauldronFallback.id());
         assertTrue(cauldronFallback.properties().isEmpty(),
                 "the cauldron fallback must not inherit basket facing/enabled");
 
-        BlockSpec cabinet = resolver.stateForBlock(
+        BlockSpec cabinet = resolver.resolveState(
                 BlockSpec.of("farmersdelight:oak_cabinet"), kitchen.actionAt('C'), placement);
         assertEquals(Map.of("facing", "south", "open", "false"), cabinet.properties());
-        BlockSpec stove = resolver.stateForBlock(
+        BlockSpec stove = resolver.resolveState(
                 BlockSpec.of("farmersdelight:stove"), kitchen.actionAt('S'), placement);
         assertEquals(Map.of("facing", "south", "lit", "false"), stove.properties());
-        BlockSpec pot = resolver.stateForBlock(
+        BlockSpec pot = resolver.resolveState(
                 BlockSpec.of("farmersdelight:cooking_pot"), kitchen.actionAt('P'), placement);
         assertEquals("none", pot.property("support").orElse(""));
         assertEquals("south", pot.property("facing").orElse(""));
-        BlockSpec skillet = resolver.stateForBlock(
+        BlockSpec skillet = resolver.resolveState(
                 BlockSpec.of("farmersdelight:skillet"), kitchen.actionAt('P'), placement);
         assertEquals("north", skillet.property("facing").orElse(""),
                 "skillet handle/pan faces opposite the pot while sharing token P");
         assertEquals("false", skillet.property("support").orElse(""));
-        assertEquals(BlockSpec.AIR, resolver.stateForBlock(
+        assertEquals(BlockSpec.AIR, resolver.resolveState(
                 BlockSpec.AIR, kitchen.actionAt('P'), placement));
-        BlockSpec smoker = resolver.stateForBlock(
+        BlockSpec smoker = resolver.resolveState(
                 BlockSpec.of("minecraft:smoker"), kitchen.actionAt('M'), placement);
         assertEquals(Map.of("facing", "south", "lit", "false"), smoker.properties());
-        BlockSpec furnace = resolver.stateForBlock(
+        BlockSpec furnace = resolver.resolveState(
                 BlockSpec.of("minecraft:furnace"), kitchen.actionAt('S'), placement);
         assertEquals(Map.of("facing", "south", "lit", "false"), furnace.properties());
     }

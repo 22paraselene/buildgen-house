@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialScope;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -14,9 +15,9 @@ import org.junit.jupiter.api.Test;
 class CabinetTokenConfigTest {
     private static final String BASE = """
             {"id":"r","placement":{"type":"cabinet"},"wall":{"distance":[0]},
-             "tokens":{"C":{"kind":"MATERIAL","slot":"FINE_CABINET"},
+             "tokens":{"C":{"kind":"MATERIAL","slot":"CABINET"},
                        "R":{"kind":"RANDOM","facing":"INTO_ROOM","choices":[
-                         {"slot":"FINE_CABINET","weight":3},{"slot":"FINE_DRAWER"}]}},
+                          {"slot":"CABINET","weight":3},{"slot":"DRAWER"}]}},
              "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["R"]}]}]}
             """;
 
@@ -27,11 +28,39 @@ class CabinetTokenConfigTest {
         assertEquals(3, valid.actionAt('R').choices().get(0).weight());
         assertEquals(1, valid.actionAt('R').choices().get(1).weight());
         assertEquals(ComponentProfile.TokenKind.RANDOM, valid.actionAt('R').kind());
-        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(BASE));
+        assertEquals(ComponentProfile.TokenKind.RANDOM,
+                ConfigLoader.parseFurnitureTemplate(BASE).actionAt('R').kind(),
+                "RANDOM is a shared template token, not a cabinet-only extension");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                BASE.replace("{\"slot\":\"FINE_DRAWER\"}", "{\"slot\":\"FINE_DRAWER\",\"weight\":0}")));
+                BASE.replace("{\"slot\":\"DRAWER\"}", "{\"slot\":\"DRAWER\",\"weight\":0}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                BASE.replace("{\"slot\":\"FINE_DRAWER\"}", "{}")));
+                BASE.replace("{\"slot\":\"DRAWER\"}", "{}")));
+    }
+
+    @Test
+    void randomTokensShareTheSamplingScopeVocabulary() {
+        String template = """
+                {"id":"scoped_random","placement":{"type":"room"},
+                 "tokens":{
+                   "A":{"slot":"SOFA"},
+                   "R":{"kind":"RANDOM","scope":"component","choices":[{"slot":"DRAWER"}]},
+                   "B":{"kind":"RANDOM","scope":"block","choices":[{"slot":"CABINET"}]}},
+                 "widths":[{"id":"one","width":1,"sections":[{"offset":1,"grid":["R"]}]}]}
+                """;
+        ComponentProfile scoped = ConfigLoader.parseFurnitureTemplate(template);
+        assertEquals(MaterialScope.HOUSE, scoped.actionAt('A').scope(),
+                "MATERIAL inherits its slot's sampling scope");
+        assertEquals(MaterialScope.COMPONENT, scoped.actionAt('R').scope());
+        assertEquals(MaterialScope.BLOCK, scoped.actionAt('B').scope());
+        assertEquals(MaterialScope.HOUSE, ConfigLoader.parseFurnitureTemplate(
+                template.replace("\"scope\":\"component\",", "")).actionAt('R').scope(),
+                "RANDOM without a scope stays house-scoped");
+
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
+                template.replace("\"scope\":\"block\"", "\"scope\":\"cell\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
+                template.replace("\"slot\":\"SOFA\"", "\"slot\":\"SOFA\",\"scope\":\"block\"")),
+                "only RANDOM carries an explicit scope; MATERIAL inherits its slot");
     }
 
     @Test
@@ -39,11 +68,11 @@ class CabinetTokenConfigTest {
         String template = """
                 {"id":"token_defaults","placement":{"type":"cabinet"},
                  "tokens":{
-                   "O":{"slot":"FINE_CABINET"},
-                   "S":"FINE_CABINET",
-                   "E":{"kind":"MATERIAL","slot":"FINE_CHAIR","facing":"TOWARD_WALL"},
+                   "O":{"slot":"CABINET"},
+                   "S":"CABINET",
+                   "E":{"kind":"MATERIAL","slot":"CHAIR","facing":"TOWARD_WALL"},
                    "P":{"slot":"NIGHTSTAND","properties":{"facing":"TOWARD_WALL","open":"false"}},
-                   "R":{"kind":"RANDOM","choices":[{"slot":"FINE_DRAWER"}]},
+                   "R":{"kind":"RANDOM","choices":[{"slot":"DRAWER"}]},
                    "T":{"kind":"STAIR","slot":"STAIRS"},
                    "L":{"kind":"SLAB","slot":"SLAB"}},
                  "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["O"]}]}]}
@@ -51,7 +80,7 @@ class CabinetTokenConfigTest {
         ComponentProfile profile = ConfigLoader.parseCabinetProfile(template);
         ComponentProfile.TokenAction object = profile.actionAt('O');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, object.kind());
-        assertEquals(MaterialSlot.of("FINE_CABINET"), object.slot());
+        assertEquals(MaterialSlot.of("CABINET"), object.slot());
         assertEquals(TokenFacing.INTO_ROOM, object.facing());
         assertTrue(object.properties().isEmpty());
         assertEquals(object, profile.actionAt('S'),
@@ -71,7 +100,7 @@ class CabinetTokenConfigTest {
         assertNull(profile.actionAt('L').facing());
 
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                template.replace("{\"slot\":\"FINE_CABINET\"}", "{\"facing\":\"INTO_ROOM\"}")),
+                template.replace("{\"slot\":\"CABINET\"}", "{\"facing\":\"INTO_ROOM\"}")),
                 "a default kind still needs a slot or block selector");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 template.replace("\"facing\":\"TOWARD_WALL\"}",
@@ -96,7 +125,7 @@ class CabinetTokenConfigTest {
     @Test
     void cabinetVariantsValidateTokensWidthsAndAnchors() {
         String base = """
-                {"id":"bad_cabinet","placement":{"type":"cabinet"},"tokens":{"C":"FINE_CABINET"},
+                {"id":"bad_cabinet","placement":{"type":"cabinet"},"tokens":{"C":"CABINET"},
                  "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["C"]}]}]}
                 """;
         assertEquals("bad_cabinet", ConfigLoader.parseCabinetProfile(base).id());
@@ -113,7 +142,7 @@ class CabinetTokenConfigTest {
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"grid\":[\"C\"]", "\"grid\":[\"CC\"]")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                base.replace("\"tokens\":{\"C\":\"FINE_CABINET\"}", "\"tokens\":{\"CC\":\"FINE_CABINET\"}")));
+                base.replace("\"tokens\":{\"C\":\"CABINET\"}", "\"tokens\":{\"CC\":\"CABINET\"}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"id\":\"one\"", "\"id\":\"one\",\"use\":\"other\"")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(

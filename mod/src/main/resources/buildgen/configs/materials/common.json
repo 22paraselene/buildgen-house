@@ -234,80 +234,144 @@
             "role": "stone"
         },
         "SOFA": {
-            "mode": "list",
-            "tags": [
-                "mcwfurnitures:couch",
-                "another_furniture:sofas"
-            ],
-            "fallback": "minecraft:{wood}_stairs"
+            "scope": "component",
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:couch",
+                        "another_furniture:sofas"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_stairs"
+                    ]
+                }
+            ]
         },
         "CHAIR": {
-            "mode": "list",
-            "tags": [
-                "mcwfurnitures:chair",
-                "mcwfurnitures:striped_chair",
-                "mcwfurnitures:modern_chair",
-                "another_furniture:chairs"
-            ],
-            "fallback": "minecraft:{wood}_stairs"
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:chair",
+                        "mcwfurnitures:striped_chair",
+                        "mcwfurnitures:modern_chair",
+                        "another_furniture:chairs"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_stairs"
+                    ]
+                }
+            ]
         },
         "BENCH": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:benches"
-            ],
-            "fallback": "minecraft:{wood}_stairs"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:benches"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_stairs"
+                    ]
+                }
+            ]
         },
         "STOOL": {
-            "mode": "list",
-            "tags": [
-                "mcwfurnitures:stool_chair",
-                "mcwfurnitures:chaise",
-                "another_furniture:stools"
-            ],
-            "fallback": "minecraft:{wood}_slab"
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:stool_chair",
+                        "mcwfurnitures:chaise",
+                        "another_furniture:stools"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_slab"
+                    ]
+                }
+            ]
         },
         "TALLSTOOL": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:tall_stools"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:tall_stools"
+                    ]
+                }
             ]
         },
         "TABLE": {
-            "mode": "list",
-            "tags": [
-                "mcwfurnitures:table",
-                "mcwfurnitures:end_table",
-                "mcwfurnitures:glass_table",
-                "another_furniture:tables"
-            ],
-            "fallback": "minecraft:scaffolding"
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:table",
+                        "mcwfurnitures:end_table",
+                        "mcwfurnitures:glass_table",
+                        "another_furniture:tables"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:scaffolding"
+                    ]
+                }
+            ]
         },
         "NIGHTSTAND": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:drawers"
-            ],
-            "fallback": "minecraft:barrel"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:drawers"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
+            ]
         },
         "BED": {
-            "mode": "list",
-            "tags": [
-                "minecraft:beds"
-            ],
-            "fallback": "minecraft:{color}_bed"
+            "tiers": [
+                {
+                    "tags": [
+                        "minecraft:beds"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{color}_bed"
+                    ]
+                }
+            ]
         },
         "SOFA_SLAB": {
-            "mode": "list",
-            "tags": [
-                "minecraft:wooden_slabs"
-            ],
-            "fallback": "minecraft:{wood}_slab"
+            "scope": "component",
+            "tiers": [
+                {
+                    "tags": [
+                        "minecraft:wooden_slabs"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_slab"
+                    ]
+                }
+            ]
         },
         "CURTAIN": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:curtains"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:curtains"
+                    ]
+                }
             ]
         },
         "CHEST": {
@@ -315,103 +379,148 @@
             "id": "minecraft:chest"
         },
         "CABINET": {
-            "mode": "list",
-            "ids": [
-                "minecraft:barrel"
-            ],
-            "tags": [
-                "farmersdelight:cabinets/wooden"
-            ],
-            "fallback": "minecraft:barrel"
-        },
-        "WALLCABINET": {
-            "mode": "list",
-            "ids": [
-                "minecraft:air",
-                "minecraft:barrel"
-            ],
-            "tags": [
-                "another_furniture:drawers",
-                "another_furniture:shelves"
+            "tiers": [
+                {
+                    "tags": [
+                        "farmersdelight:cabinets/wooden"
+                    ]
+                },
+                {
+                    "tags": [
+                        "mcwfurnitures:cabinet",
+                        "mcwfurnitures:wadrobe",
+                        "mcwfurnitures:double_wardrobe",
+                        "mcwfurnitures:modern_wardrobe",
+                        "mcwfurnitures:bookshelf",
+                        "mcwfurnitures:bookshelf_cupboard"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
             ]
-        },
-        "CUPBOARD": {
-            "mode": "list",
-            "ids": [
-                "minecraft:cauldron",
-                "minecraft:barrel"
-            ],
-            "tags": [
-                "another_furniture:shelves"
-            ]
-        },
-        "CABINET_TABLE": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:tables"
-            ],
-            "fallback": "minecraft:barrel"
-        },
-        "BOOKSHELF": {
-            "mode": "list",
-            "ids": [
-                "minecraft:bookshelf",
-                "minecraft:chiseled_bookshelf"
-            ],
-            "tags": [
-                "another_furniture:shelves"
-            ],
-            "fallback": "minecraft:bookshelf"
         },
         "SHELVES": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:shelves"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:shelves"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:bookshelf",
+                        "minecraft:chiseled_bookshelf"
+                    ]
+                }
             ]
         },
         "KITCHEN_BASE": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:drawers",
-                "farmersdelight:cabinets/wooden"
-            ],
-            "fallback": "minecraft:barrel"
+            "tiers": [
+                {
+                    "tags": [
+                        "farmersdelight:cabinets/wooden",
+                        "another_furniture:drawers"
+                    ]
+                },
+                {
+                    "tags": [
+                        "mcwfurnitures:cabinet",
+                        "mcwfurnitures:wadrobe",
+                        "mcwfurnitures:double_wardrobe",
+                        "mcwfurnitures:modern_wardrobe",
+                        "mcwfurnitures:bookshelf",
+                        "mcwfurnitures:bookshelf_cupboard",
+                        "mcwfurnitures:bookshelf_drawer",
+                        "mcwfurnitures:double_drawer",
+                        "mcwfurnitures:double_drawer_counter",
+                        "mcwfurnitures:drawer",
+                        "mcwfurnitures:drawer_counter",
+                        "mcwfurnitures:large_drawer",
+                        "mcwfurnitures:lower_bookshelf_drawer",
+                        "mcwfurnitures:lower_triple_drawer",
+                        "mcwfurnitures:triple_drawer"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
+            ]
         },
         "KITCHEN_WALL": {
-            "mode": "list",
-            "ids": [
-                "minecraft:barrel"
-            ],
-            "tags": [
-                "farmersdelight:cabinets/wooden"
+            "tiers": [
+                {
+                    "tags": [
+                        "farmersdelight:cabinets/wooden"
+                    ]
+                },
+                {
+                    "tags": [
+                        "mcwfurnitures:cabinet",
+                        "mcwfurnitures:wadrobe",
+                        "mcwfurnitures:double_wardrobe",
+                        "mcwfurnitures:modern_wardrobe",
+                        "mcwfurnitures:bookshelf",
+                        "mcwfurnitures:bookshelf_cupboard"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
             ]
         },
         "STOVE": {
-            "mode": "list",
-            "ids": [
-                "farmersdelight:stove"
-            ],
-            "fallback": "minecraft:furnace"
+            "tiers": [
+                {
+                    "ids": [
+                        "farmersdelight:stove"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:furnace"
+                    ]
+                }
+            ]
         },
         "CUTTING_BOARD": {
-            "mode": "list",
-            "ids": [
-                "farmersdelight:cutting_board"
+            "tiers": [
+                {
+                    "ids": [
+                        "farmersdelight:cutting_board"
+                    ]
+                }
             ]
         },
         "BASKET": {
-            "mode": "list",
-            "ids": [
-                "farmersdelight:wooden_basket"
-            ],
-            "fallback": "minecraft:cauldron"
+            "tiers": [
+                {
+                    "ids": [
+                        "farmersdelight:wooden_basket"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:cauldron"
+                    ]
+                }
+            ]
         },
         "COOKING_POT": {
-            "mode": "list",
-            "ids": [
-                "farmersdelight:cooking_pot",
-                "farmersdelight:skillet",
-                "minecraft:air"
+            "tiers": [
+                {
+                    "ids": [
+                        "farmersdelight:cooking_pot",
+                        "farmersdelight:skillet",
+                        "minecraft:air"
+                    ]
+                }
             ]
         },
         "SMOKER": {
@@ -419,10 +528,13 @@
             "id": "minecraft:smoker"
         },
         "KITCHEN_UTILITY": {
-            "mode": "list",
-            "ids": [
-                "minecraft:cauldron",
-                "minecraft:composter"
+            "tiers": [
+                {
+                    "ids": [
+                        "minecraft:cauldron",
+                        "minecraft:composter"
+                    ]
+                }
             ]
         },
         "STONE_WALL": {
@@ -431,56 +543,87 @@
             "role": "stone"
         },
         "DRAWER": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:drawers"
-            ],
-            "fallback": "minecraft:barrel"
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:drawers"
+                    ]
+                },
+                {
+                    "tags": [
+                        "mcwfurnitures:bookshelf_drawer",
+                        "mcwfurnitures:double_drawer",
+                        "mcwfurnitures:double_drawer_counter",
+                        "mcwfurnitures:drawer",
+                        "mcwfurnitures:drawer_counter",
+                        "mcwfurnitures:large_drawer",
+                        "mcwfurnitures:lower_bookshelf_drawer",
+                        "mcwfurnitures:lower_triple_drawer",
+                        "mcwfurnitures:triple_drawer"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
+            ]
         },
-        "WARDROBE_FRAME": {
-            "mode": "list",
-            "ids": [
-                "minecraft:barrel"
-            ],
-            "tags": [
-                "farmersdelight:cabinets/wooden",
-                "another_furniture:drawers"
-            ],
-            "fallback": "minecraft:barrel"
+        "WARDROBE_DRAWER": {
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:bookshelf_drawer",
+                        "mcwfurnitures:double_drawer",
+                        "mcwfurnitures:double_drawer_counter",
+                        "mcwfurnitures:drawer",
+                        "mcwfurnitures:drawer_counter",
+                        "mcwfurnitures:large_drawer",
+                        "mcwfurnitures:lower_bookshelf_drawer",
+                        "mcwfurnitures:lower_triple_drawer",
+                        "mcwfurnitures:triple_drawer"
+                    ]
+                },
+                {
+                    "tags": [
+                        "another_furniture:drawers"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
+            ]
+        },
+        "WARDROBE": {
+            "tiers": [
+                {
+                    "tags": [
+                        "mcwfurnitures:cabinet",
+                        "mcwfurnitures:wadrobe",
+                        "mcwfurnitures:double_wardrobe",
+                        "mcwfurnitures:modern_wardrobe",
+                        "mcwfurnitures:bookshelf",
+                        "mcwfurnitures:bookshelf_cupboard"
+                    ]
+                },
+                {
+                    "tags": [
+                        "farmersdelight:cabinets/wooden",
+                        "another_furniture:drawers"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:barrel"
+                    ]
+                }
+            ]
         },
         "CHAIN": {
             "mode": "fixed",
             "id": "minecraft:chain"
-        },
-        "FINE_CABINET": {
-            "mode": "list",
-            "tags": [
-                "farmersdelight:cabinets/wooden"
-            ]
-        },
-        "FINE_DRAWER": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:drawers"
-            ]
-        },
-        "FINE_TABLE": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:tables"
-            ]
-        },
-        "FINE_SHELF": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:shelves"
-            ]
-        },
-        "FINE_CHAIR": {
-            "mode": "list",
-            "tags": [
-                "another_furniture:chairs"
-            ]
         },
         "JUKEBOX": {
             "mode": "fixed",
@@ -503,40 +646,45 @@
             "id": "minecraft:chiseled_bookshelf"
         },
         "WARDROBE_DOOR": {
-            "mode": "list",
-            "tags": [
-                "minecraft:wooden_doors"
-            ],
-            "fallback": "minecraft:{wood}_door"
+            "tiers": [
+                {
+                    "tags": [
+                        "minecraft:wooden_doors"
+                    ]
+                },
+                {
+                    "templates": [
+                        "minecraft:{wood}_door"
+                    ]
+                }
+            ]
         },
         "WARDROBE_PANEL": {
-            "mode": "list",
-            "ids": [],
-            "tags": [],
-            "fallback": "minecraft:{wood}_trapdoor"
+            "tiers": [
+                {
+                    "templates": [
+                        "minecraft:{wood}_trapdoor"
+                    ]
+                }
+            ]
         }
     },
     "slotRoles": {
         "SOFA": "furniture",
         "CHAIR": "furniture",
+        "BENCH": "furniture",
+        "STOOL": "furniture",
+        "TALLSTOOL": "furniture",
         "TABLE": "furniture",
         "NIGHTSTAND": "furniture",
         "SOFA_SLAB": "furniture",
         "CABINET": "furniture",
-        "WALLCABINET": "furniture",
-        "CABINET_TABLE": "furniture",
-        "BOOKSHELF": "furniture",
         "SHELVES": "furniture",
-        "CUPBOARD": "furniture",
         "KITCHEN_BASE": "furniture",
         "KITCHEN_WALL": "furniture",
         "DRAWER": "furniture",
-        "WARDROBE_FRAME": "furniture",
-        "FINE_CABINET": "furniture",
-        "FINE_DRAWER": "furniture",
-        "FINE_TABLE": "furniture",
-        "FINE_SHELF": "furniture",
-        "FINE_CHAIR": "furniture",
+        "WARDROBE": "furniture",
+        "WARDROBE_DRAWER": "furniture",
         "WARDROBE_DOOR": "wardrobe_door",
         "WARDROBE_PANEL": "wardrobe_panel"
     },

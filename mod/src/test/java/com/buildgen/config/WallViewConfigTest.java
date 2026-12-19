@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class WallViewConfigTest {
     private static final String VIEW_BASE = """
             {"id":"view_check","placement":{"type":"cabinet"},"wall":{"distance":[0]},
-             "tokens":{"A":"FINE_CABINET","B":"FINE_DRAWER"},
+             "tokens":{"A":"CABINET","B":"DRAWER"},
              "widths":[{"id":"one","width":2,"view":"wall","anchors":["STOREY_1"],
                "layers":[{"depth":0,"grid":["AB"]}]}]}
             """;
@@ -31,7 +31,7 @@ class WallViewConfigTest {
         ComponentProfile cabinet = ConfigLoader.parseCabinetProfile("""
                 {"id":"layered_cabinet","placement":{"type":"cabinet"},
                  "wall":{"distance":[0]},
-                 "tokens":{"A":"FINE_CABINET","B":"FINE_DRAWER"},
+                 "tokens":{"A":"CABINET","B":"DRAWER"},
                  "widths":[
                    {"id":"tall","width":2,"weight":3,"fallback":true,
                     "roomArea":{"min":4,"max":12},"view":"wall","anchors":["STOREY_2"],
@@ -69,7 +69,7 @@ class WallViewConfigTest {
         ComponentProfile cabinet = ConfigLoader.parseCabinetProfile("""
                 {"id":"mirror_cabinet","placement":{"type":"cabinet"},
                  "wall":{"distance":[0]},
-                 "tokens":{"A":"FINE_CABINET","B":"FINE_DRAWER"},
+                 "tokens":{"A":"CABINET","B":"DRAWER"},
                  "widths":[
                    {"id":"pair","width":2,"weight":2,"fallback":true,"mirror":true,
                     "view":"wall","anchors":["STOREY_1"],

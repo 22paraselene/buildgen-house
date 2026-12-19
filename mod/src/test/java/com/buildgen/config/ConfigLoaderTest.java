@@ -16,7 +16,9 @@ import com.buildgen.plan.RoomProgramPolicy;
 import com.buildgen.plan.RoomType;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.MaterialScope;
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialTemplate;
 import com.buildgen.style.MaterialTags;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.StylePack;
@@ -48,65 +50,66 @@ class ConfigLoaderTest {
             }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
-        assertEquals(73, material.slots().size(),
-                "bundled plains ships 73 material slots including couch/bench/stool and lighting slots");
+        assertEquals(65, material.slots().size(),
+                "bundled plains keeps 65 slots after folding FINE_* and legacy fallback-only slots into role tiers");
         for (String custom : List.of("WALLA", "WALLB", "STRIPPEDA", "STRIPPEDB",
                 "GLOWSTONE", "LANTERN", "TRAPDOORA", "TRAPDOORB",
                 "SOFA", "CHAIR", "BENCH", "STOOL", "TALLSTOOL", "TABLE", "NIGHTSTAND", "BED", "SOFA_SLAB",
-                "CURTAIN", "CHEST", "CABINET", "WALLCABINET", "CUPBOARD",
-                "CABINET_TABLE", "BOOKSHELF", "KITCHEN_BASE", "KITCHEN_WALL",
+                "CURTAIN", "CHEST", "CABINET", "WARDROBE", "WARDROBE_DRAWER",
+                "KITCHEN_BASE", "KITCHEN_WALL",
                 "STOVE", "CUTTING_BOARD", "BASKET", "COOKING_POT",
-                "SMOKER", "KITCHEN_UTILITY", "SHELVES", "FINE_CABINET",
-                "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF", "STORAGE_BARREL",
+                "SMOKER", "KITCHEN_UTILITY", "SHELVES", "STORAGE_BARREL",
                 "PLAIN_BOOKSHELF", "CHISELED_BOOKSHELF", "WARDROBE_DOOR",
-                "FINE_CHAIR", "JUKEBOX", "CARTOGRAPHY_TABLE", "WARDROBE_PANEL")) {
+                "JUKEBOX", "CARTOGRAPHY_TABLE", "WARDROBE_PANEL")) {
             MaterialSlot slot = MaterialSlot.of(custom);
             assertTrue(material.slots().containsKey(slot), "custom slot " + custom);
             assertFalse(slot.isStandard(), "slot " + custom + " is a style custom slot");
         }
+        for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE", "BOOKSHELF",
+                "WARDROBE_FRAME", "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF",
+                "FINE_CHAIR")) {
+            assertFalse(material.slots().containsKey(MaterialSlot.of(removed)),
+                    "retired compatibility/duplicate slot " + removed);
+        }
         SlotRule chest = material.slots().get(MaterialSlot.of("CHEST"));
         assertTrue(chest.isPinned(), "CHEST is a fixed slot");
         assertEquals(BlockSpec.of("minecraft:chest"), chest.pinned());
-        // Current cabinet slots: list pools with barrel/vanilla ids and no fallback.
+        // One cabinet role carries exclusive priority tiers; vanilla barrel is a later tier, not a separate fallback.
         SlotRule cabinet = material.slots().get(MaterialSlot.of("CABINET"));
-        assertTrue(cabinet.list());
-        assertEquals(List.of("minecraft:barrel"), cabinet.ids());
-        assertEquals(List.of("farmersdelight:cabinets/wooden"), cabinet.tags());
-        assertEquals("minecraft:barrel", cabinet.fallback().id());
+        assertTrue(cabinet.isTiered());
+        assertEquals(MaterialScope.HOUSE, cabinet.scope());
+        assertEquals(3, cabinet.tiers().size());
+        assertEquals(List.of("farmersdelight:cabinets/wooden"), cabinet.tiers().get(0).tags());
+        assertTrue(cabinet.tiers().get(1).tags().contains("mcwfurnitures:cabinet"));
+        assertTrue(cabinet.tiers().get(1).tags().contains("mcwfurnitures:wadrobe"));
+        assertTrue(cabinet.tiers().get(1).tags().contains("mcwfurnitures:bookshelf_cupboard"));
+        assertEquals(List.of("minecraft:barrel"), cabinet.tiers().get(2).ids());
         SlotRule drawer = material.slots().get(MaterialSlot.of("DRAWER"));
-        assertEquals(List.of("another_furniture:drawers"), drawer.tags());
-        assertEquals("minecraft:barrel", drawer.fallback().id());
-        SlotRule frame = material.slots().get(MaterialSlot.of("WARDROBE_FRAME"));
+        assertEquals(3, drawer.tiers().size());
+        assertEquals(List.of("another_furniture:drawers"), drawer.tiers().get(0).tags());
+        assertTrue(drawer.tiers().get(1).tags().contains("mcwfurnitures:triple_drawer"));
+        assertFalse(drawer.tiers().get(1).tags().contains("mcwfurnitures:cabinet"));
+        assertEquals(List.of("minecraft:barrel"), drawer.tiers().get(2).ids());
+        SlotRule wardrobe = material.slots().get(MaterialSlot.of("WARDROBE"));
+        assertEquals(cabinet.tiers().get(1).tags(), wardrobe.tiers().get(0).tags(),
+                "wardrobes reverse the ordinary cabinet order: Macaw first");
+        assertTrue(wardrobe.tiers().get(1).tags().contains("farmersdelight:cabinets/wooden"));
+        assertTrue(wardrobe.tiers().get(1).tags().contains("another_furniture:drawers"));
+        assertEquals(List.of("minecraft:barrel"), wardrobe.tiers().get(2).ids());
+        SlotRule wardrobeDrawer = material.slots().get(MaterialSlot.of("WARDROBE_DRAWER"));
+        assertEquals(drawer.tiers().get(1).tags(), wardrobeDrawer.tiers().get(0).tags(),
+                "wardrobe drawers put Macaw horizontal drawers before AF drawers");
+        assertEquals(List.of("another_furniture:drawers"), wardrobeDrawer.tiers().get(1).tags());
+        assertEquals(List.of("minecraft:barrel"), wardrobeDrawer.tiers().get(2).ids());
+        SlotRule kitchenBase = material.slots().get(MaterialSlot.of("KITCHEN_BASE"));
         assertEquals(List.of("farmersdelight:cabinets/wooden", "another_furniture:drawers"),
-                frame.tags());
-        SlotRule wallCabinet = material.slots().get(MaterialSlot.of("WALLCABINET"));
-        assertTrue(wallCabinet.list());
-        assertEquals(List.of("minecraft:air", "minecraft:barrel"), wallCabinet.ids());
-        assertEquals(List.of("another_furniture:drawers", "another_furniture:shelves"),
-                wallCabinet.tags());
-        assertNull(wallCabinet.fallback());
-        SlotRule cupboard = material.slots().get(MaterialSlot.of("CUPBOARD"));
-        assertTrue(cupboard.list());
-        assertEquals(List.of("minecraft:cauldron", "minecraft:barrel"), cupboard.ids());
-        assertEquals(List.of("another_furniture:shelves"), cupboard.tags());
-        assertNull(cupboard.fallback());
-        for (String fine : List.of("FINE_CABINET", "FINE_DRAWER", "FINE_TABLE",
-                "FINE_SHELF")) {
-            SlotRule rule = material.slots().get(MaterialSlot.of(fine));
-            assertTrue(rule.list(), fine + " stays a material pool");
-            assertNull(rule.fallback(), fine + " has no cross-role substitute");
-        }
-        assertEquals(List.of("farmersdelight:cabinets/wooden"),
-                material.slots().get(MaterialSlot.of("FINE_CABINET")).tags());
-        assertEquals(List.of("another_furniture:drawers"),
-                material.slots().get(MaterialSlot.of("FINE_DRAWER")).tags());
-        assertEquals(List.of("another_furniture:tables"),
-                material.slots().get(MaterialSlot.of("FINE_TABLE")).tags());
-        assertEquals(List.of("another_furniture:shelves"),
-                material.slots().get(MaterialSlot.of("FINE_SHELF")).tags());
-        assertEquals(List.of("another_furniture:chairs"),
-                material.slots().get(MaterialSlot.of("FINE_CHAIR")).tags());
-        assertNull(material.slots().get(MaterialSlot.of("FINE_CHAIR")).fallback());
+                kitchenBase.tiers().get(0).tags());
+        assertTrue(kitchenBase.tiers().get(1).tags().contains("mcwfurnitures:drawer"));
+        assertEquals(List.of("minecraft:barrel"), kitchenBase.tiers().get(2).ids());
+        SlotRule shelves = material.slots().get(MaterialSlot.of("SHELVES"));
+        assertEquals(List.of("another_furniture:shelves"), shelves.tiers().get(0).tags());
+        assertEquals(List.of("minecraft:bookshelf", "minecraft:chiseled_bookshelf"),
+                shelves.tiers().get(1).ids());
         assertEquals("minecraft:jukebox",
                 material.slots().get(MaterialSlot.of("JUKEBOX")).pinned().id());
         assertEquals("minecraft:cartography_table",
@@ -118,20 +121,22 @@ class ConfigLoaderTest {
         assertEquals("minecraft:chiseled_bookshelf",
                 material.slots().get(MaterialSlot.of("CHISELED_BOOKSHELF")).pinned().id());
         SlotRule wardrobeDoor = material.slots().get(MaterialSlot.of("WARDROBE_DOOR"));
-        assertEquals(List.of("minecraft:wooden_doors"), wardrobeDoor.tags());
-        assertNull(wardrobeDoor.fallback(), "bundled fallbacks are not literal block ids");
+        assertEquals(List.of("minecraft:wooden_doors"), wardrobeDoor.tiers().get(0).tags());
         assertEquals("minecraft:{wood}_door",
-                wardrobeDoor.fallbackTemplate().pattern());
+                wardrobeDoor.tiers().get(1).templates().get(0).pattern());
         assertEquals("minecraft:{wood}_stairs",
-                material.slots().get(MaterialSlot.of("SOFA")).fallbackTemplate().pattern());
+                material.slots().get(MaterialSlot.of("SOFA")).tiers().get(1).templates().get(0).pattern());
+        assertEquals(MaterialScope.COMPONENT, material.slots().get(MaterialSlot.of("SOFA")).scope(),
+                "each sofa combination picks one whole sofa, independently from other combinations");
+        assertEquals(MaterialScope.COMPONENT, material.slots().get(MaterialSlot.of("SOFA_SLAB")).scope());
         assertEquals("minecraft:{wood}_stairs",
-                material.slots().get(MaterialSlot.of("CHAIR")).fallbackTemplate().pattern());
+                material.slots().get(MaterialSlot.of("CHAIR")).tiers().get(1).templates().get(0).pattern());
         assertEquals("minecraft:{wood}_slab",
-                material.slots().get(MaterialSlot.of("SOFA_SLAB")).fallbackTemplate().pattern());
+                material.slots().get(MaterialSlot.of("SOFA_SLAB")).tiers().get(1).templates().get(0).pattern());
         assertEquals("minecraft:{wood}_trapdoor",
-                material.slots().get(MaterialSlot.of("WARDROBE_PANEL")).fallbackTemplate().pattern());
+                material.slots().get(MaterialSlot.of("WARDROBE_PANEL")).tiers().get(0).templates().get(0).pattern());
         assertEquals("minecraft:{color}_bed",
-                material.slots().get(MaterialSlot.of("BED")).fallbackTemplate().pattern());
+                material.slots().get(MaterialSlot.of("BED")).tiers().get(1).templates().get(0).pattern());
 
         // Style pack wood whitelist and cabinet template list.
         StylePack plains = ConfigLoader.loadBundledStylePack("plains");
@@ -237,7 +242,8 @@ class ConfigLoaderTest {
     void configuredMaterialResolvesToTheShippedPalette() {
         MaterialConfig material = ConfigLoader.loadBundledMaterial("plains");
         MaterialPalette palette = MaterialResolver.resolve(
-                material.rules(), VanillaMaterialTags.DEFAULT, 123L);
+                material.rules(), VanillaMaterialTags.DEFAULT, 123L,
+                material.rules().allowedWoods());
         assertEquals("minecraft:stone", palette.foundation().id());
         assertEquals("minecraft:snow_block", palette.wall().id());
         assertEquals("minecraft:spruce_log", palette.cornerPost().id());
@@ -258,52 +264,47 @@ class ConfigLoaderTest {
                 assertEquals("pinned", palette.source(slot));
             }
         }
-        // Custom list slots: vanilla tags or fallbacks resolve, and a slot without
-        // a fallback (CURTAIN) is absent when its mod tag is empty.
-        assertEquals("minecraft:oak_stairs", palette.require(MaterialSlot.of("SOFA")).id());
-        assertEquals("fallback", palette.source(MaterialSlot.of("SOFA")));
-        assertEquals("minecraft:oak_stairs", palette.require(MaterialSlot.of("CHAIR")).id());
+        String wood = MaterialResolver.chooseWood(123L, material.rules().allowedWoods());
+        String color = MaterialResolver.chooseColor(123L, material.rules().allowedColors());
+        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("SOFA")).id());
+        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("CHAIR")).id());
+        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("BENCH")).id());
+        assertEquals("minecraft:" + wood + "_slab", palette.require(MaterialSlot.of("STOOL")).id());
+        assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
         assertEquals("minecraft:scaffolding", palette.require(MaterialSlot.of("TABLE")).id());
         assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("NIGHTSTAND")).id());
-        assertEquals("minecraft:oak_slab", palette.require(MaterialSlot.of("SOFA_SLAB")).id());
+        assertEquals("minecraft:" + wood + "_slab", palette.require(MaterialSlot.of("SOFA_SLAB")).id());
         assertEquals("list", palette.source(MaterialSlot.of("SOFA_SLAB")),
-                "SOFA_SLAB is a list rule over wooden_slabs filtered to oak");
-        // CABINET pools barrel as an explicit id + AF tables/drawers; without AF
-        // the filtered pool is the single barrel and records source 'list'.
+                "SOFA_SLAB resolves its template to the selected wood inside a tier");
         assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("CABINET")).id());
         assertEquals("list", palette.source(MaterialSlot.of("CABINET")));
         assertEquals(List.of("minecraft:barrel"),
-                palette.randomCandidates(MaterialSlot.of("CABINET")).stream()
+                palette.candidates(MaterialSlot.of("CABINET")).stream()
                         .map(BlockSpec::id).toList());
-        // WALLCABINET lists air + barrel; the unified pick is one of the pool.
-        assertTrue(Set.of("minecraft:air", "minecraft:barrel").contains(
-                palette.require(MaterialSlot.of("WALLCABINET")).id()));
-        assertEquals("list", palette.source(MaterialSlot.of("WALLCABINET")));
-        assertEquals(List.of("minecraft:air", "minecraft:barrel"),
-                palette.randomCandidates(MaterialSlot.of("WALLCABINET")).stream()
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("DRAWER")).id());
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WARDROBE")).id());
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WARDROBE_DRAWER")).id());
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("KITCHEN_BASE")).id());
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("KITCHEN_WALL")).id());
+        assertEquals("list", palette.source(MaterialSlot.of("SHELVES")));
+        assertEquals(List.of("minecraft:bookshelf", "minecraft:chiseled_bookshelf"),
+                palette.candidates(MaterialSlot.of("SHELVES")).stream()
                         .map(BlockSpec::id).toList());
-        // CUPBOARD lists barrel + cauldron; without AF the unified pick is one of them.
-        assertTrue(Set.of("minecraft:barrel", "minecraft:cauldron").contains(
-                palette.require(MaterialSlot.of("CUPBOARD")).id()));
-        assertEquals("list", palette.source(MaterialSlot.of("CUPBOARD")));
-        assertEquals(List.of("minecraft:barrel", "minecraft:cauldron"),
-                palette.randomCandidates(MaterialSlot.of("CUPBOARD")).stream()
-                        .map(BlockSpec::id).toList());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("CABINET_TABLE")).id());
-        assertEquals("fallback", palette.source(MaterialSlot.of("CABINET_TABLE")));
-        assertEquals("list", palette.source(MaterialSlot.of("BOOKSHELF")));
-        assertTrue(Set.of("minecraft:bookshelf", "minecraft:chiseled_bookshelf").contains(
-                palette.require(MaterialSlot.of("BOOKSHELF")).id()));
         assertEquals("minecraft:chest", palette.require(MaterialSlot.of("CHEST")).id());
         assertEquals("pinned", palette.source(MaterialSlot.of("CHEST")),
                 "CHEST is a fixed custom slot, not a list or tag rule");
         assertEquals("list", palette.source(MaterialSlot.of("BED")),
-                "a list rule pools the tag candidates and records 'list'");
-        assertTrue(palette.require(MaterialSlot.of("BED")).id().endsWith("_bed"));
+                "BED participates in the same tier pipeline");
+        assertEquals("minecraft:" + color + "_bed", palette.require(MaterialSlot.of("BED")).id(),
+                "the bed template follows the dye selected for this house");
         assertFalse(palette.has(MaterialSlot.of("CURTAIN")));
         assertNull(palette.find(MaterialSlot.of("CURTAIN")));
         assertThrows(IllegalArgumentException.class,
                 () -> palette.require(MaterialSlot.of("CURTAIN")));
+        for (String retired : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE", "WARDROBE_FRAME",
+                "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF", "FINE_CHAIR")) {
+            assertFalse(material.slots().containsKey(MaterialSlot.of(retired)), retired);
+        }
     }
 
     @Test
@@ -320,105 +321,58 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void tagFamilyAndPaletteRulesProjectToTheResolver() {
+    void orderedTiersAndSamplingScopeProjectToTheResolver() {
         JsonObject slots = fixedSlots();
-        slots.add("WALL", rule(Map.of(
-                "mode", "family", "family", "wood",
-                "tag", "minecraft:planks", "fallback", "minecraft:oak_planks")));
-        slots.add("STAIRS", rule(Map.of(
-                "mode", "family", "family", "wood",
-                "tag", "minecraft:planks", "fallback", "minecraft:oak_planks")));
-        slots.add("ROOF_SURFACE", rule(Map.of(
-                "mode", "palette",
-                "weights", weights(Map.of(
-                        "minecraft:copper_block", 50, "minecraft:oxidized_copper", 50)),
-                "fallback", "minecraft:copper_block")));
+        slots.add("SOFA", com.google.gson.JsonParser.parseString("""
+                {"tiers":[
+                  {"ids":["minecraft:copper_block"],"tags":["mod:empty_tag"]},
+                  {"ids":["minecraft:oxidized_copper"],"templates":["minecraft:{wood}_stairs"]}
+                ],"scope":"block"}
+                """).getAsJsonObject());
+        slots.add("KITCHEN_BASE", com.google.gson.JsonParser.parseString("""
+                {"tiers":[{"ids":["minecraft:barrel"]}],"scope":"component"}
+                """).getAsJsonObject());
         MaterialConfig config = ConfigLoader.parseMaterial(materialJson(slots));
+        assertTrue(config.slots().get(MaterialSlot.of("SOFA")).isTiered());
+        assertEquals(MaterialScope.BLOCK, config.slots().get(MaterialSlot.of("SOFA")).scope());
+        assertEquals(MaterialScope.COMPONENT, config.slots().get(MaterialSlot.of("KITCHEN_BASE")).scope());
 
-        MaterialTags tags = tag -> List.of(
-                com.buildgen.plan.BlockSpec.of("minecraft:oak_planks"),
-                com.buildgen.plan.BlockSpec.of("minecraft:spruce_planks"),
-                com.buildgen.plan.BlockSpec.of("minecraft:birch_planks"),
-                com.buildgen.plan.BlockSpec.of("minecraft:jungle_planks"));
-        MaterialPalette first = MaterialResolver.resolve(config.rules(), tags, 11L);
-        assertEquals(first.require(MaterialSlot.WALL), first.require(MaterialSlot.STAIRS),
-                "a family shares one pick across its slots");
-        assertEquals("tag:minecraft:planks", first.source(MaterialSlot.WALL));
-
-        boolean copper = false;
-        boolean oxidized = false;
-        for (long seed = 0; seed < 40; seed++) {
-            MaterialPalette palette = MaterialResolver.resolve(config.rules(), tags, seed);
-            String id = palette.roof().id();
-            copper |= id.equals("minecraft:copper_block");
-            oxidized |= id.equals("minecraft:oxidized_copper");
-            assertEquals("weights", palette.source(MaterialSlot.ROOF_SURFACE));
-        }
-        assertTrue(copper && oxidized, "a 50/50 palette must reach both blocks");
+        MaterialPalette palette = MaterialResolver.resolve(config.rules(), VanillaMaterialTags.DEFAULT, 11L);
+        assertEquals("minecraft:copper_block", palette.require(MaterialSlot.of("SOFA")).id());
+        assertEquals(List.of("minecraft:copper_block"),
+                palette.candidates(MaterialSlot.of("SOFA")).stream().map(BlockSpec::id).toList());
+        assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("KITCHEN_BASE")).id());
     }
 
     @Test
-    void fallbackTemplatesAreParsedForEveryCandidateSourceMode() {
-        JsonObject tagSlots = fixedSlots();
-        tagSlots.add("DOOR", rule(Map.of(
-                "mode", "tag", "tag", "minecraft:planks",
-                "fallback", "minecraft:{wood}_door")));
-        SlotRule tagRule = ConfigLoader.parseMaterial(materialJson(tagSlots))
-                .slots().get(MaterialSlot.DOOR);
-        assertNull(tagRule.fallback(), "a template is not a literal block id");
-        assertEquals("minecraft:{wood}_door", tagRule.fallbackTemplate().pattern());
-
-        JsonObject familySlots = fixedSlots();
-        for (String slot : List.of("WALL", "STAIRS")) {
-            familySlots.add(slot, rule(Map.of(
-                    "mode", "family", "family", "wood",
-                    "tag", "minecraft:planks",
-                    "fallback", "minecraft:{color}_planks")));
-        }
-        MaterialConfig family = ConfigLoader.parseMaterial(materialJson(familySlots));
-        assertEquals("minecraft:{color}_planks",
-                family.slots().get(MaterialSlot.WALL).fallbackTemplate().pattern());
-        assertEquals(family.slots().get(MaterialSlot.WALL).fallbackTemplate(),
-                family.slots().get(MaterialSlot.STAIRS).fallbackTemplate());
-
-        JsonObject paletteSlots = fixedSlots();
-        paletteSlots.add("ROOF_SURFACE", rule(Map.of(
-                "mode", "palette",
-                "weights", weights(Map.of("minecraft:copper_block", 100)),
-                "fallback", "minecraft:{wood}_planks")));
-        assertEquals("minecraft:{wood}_planks",
-                ConfigLoader.parseMaterial(materialJson(paletteSlots))
-                        .slots().get(MaterialSlot.ROOF_SURFACE)
-                        .fallbackTemplate().pattern());
-
-        JsonObject listSlots = fixedSlots();
-        listSlots.add("SOFA", rule(Map.of(
-                "mode", "list", "fallback", "minecraft:{wood}_stairs")));
-        JsonArray tags = new JsonArray();
-        tags.add("another_furniture:sofas");
-        listSlots.getAsJsonObject("SOFA").add("tags", tags);
-        SlotRule listRule = ConfigLoader.parseMaterial(materialJson(listSlots))
+    void templatesParticipateInTheSamePriorityTiersAsIdsAndTags() {
+        JsonObject slots = fixedSlots();
+        slots.add("SOFA", com.google.gson.JsonParser.parseString("""
+                {"mode":"tiers","tiers":[
+                  {"ids":["minecraft:oak_stairs"],"tags":["another_furniture:sofas"],
+                   "templates":["minecraft:{wood}_stairs"]},
+                  {"templates":["minecraft:{color}_bed"]}
+                ],"scope":"component"}
+                """).getAsJsonObject());
+        SlotRule sofa = ConfigLoader.parseMaterial(materialJson(slots))
                 .slots().get(MaterialSlot.of("SOFA"));
-        assertNull(listRule.fallback());
-        assertEquals("minecraft:{wood}_stairs", listRule.fallbackTemplate().pattern());
-
-        JsonObject literalSlots = fixedSlots();
-        literalSlots.add("DOOR", rule(Map.of(
-                "mode", "tag", "tag", "minecraft:planks",
-                "fallback", "minecraft:oak_door")));
-        SlotRule literal = ConfigLoader.parseMaterial(materialJson(literalSlots))
-                .slots().get(MaterialSlot.DOOR);
-        assertEquals("minecraft:oak_door", literal.fallback().id());
-        assertNull(literal.fallbackTemplate());
+        assertTrue(sofa.isTiered());
+        assertEquals(List.of("minecraft:{wood}_stairs"),
+                sofa.tiers().get(0).templates().stream().map(MaterialTemplate::pattern).toList());
+        assertEquals(List.of("minecraft:{color}_bed"),
+                sofa.tiers().get(1).templates().stream().map(MaterialTemplate::pattern).toList());
+        assertEquals(MaterialScope.COMPONENT, sofa.scope());
     }
 
     @Test
-    void malformedFallbackTemplatesAreRejected() {
+    void malformedTierTemplatesAreRejected() {
         for (String bad : List.of("minecraft:{variant}_stairs", "minecraft:{wood}_{color}_door",
                 "minecraft:{wood}_stairs!")) {
             JsonObject slots = fixedSlots();
-            slots.add("DOOR", rule(Map.of(
-                    "mode", "tag", "tag", "minecraft:planks", "fallback", bad)));
+            slots.add("SOFA", com.google.gson.JsonParser.parseString(
+                    "{\"mode\":\"tiers\",\"tiers\":[{\"templates\":[\"" + bad + "\"]}]}")
+                    .getAsJsonObject());
             assertThrows(ConfigException.class,
                     () -> ConfigLoader.parseMaterial(materialJson(slots)), bad);
         }
@@ -459,34 +413,71 @@ class ConfigLoaderTest {
         assertThrows(ConfigException.class,
                 () -> ConfigLoader.parseMaterial(materialJson(unknownMode)));
 
-        JsonObject tagWithoutFallback = fixedSlots();
-        tagWithoutFallback.add("DOOR", rule(Map.of(
-                "mode", "tag", "tag", "minecraft:planks")));
-        assertThrows(ConfigException.class,
-                () -> ConfigLoader.parseMaterial(materialJson(tagWithoutFallback)));
-
-        JsonObject badPalette = fixedSlots();
-        badPalette.add("DOOR", rule(Map.of(
-                "mode", "palette",
-                "weights", weights(Map.of("minecraft:oak_door", 90)),
-                "fallback", "minecraft:oak_door")));
-        assertThrows(ConfigException.class,
-                () -> ConfigLoader.parseMaterial(materialJson(badPalette)));
-
-        JsonObject familyMismatch = fixedSlots();
-        familyMismatch.add("WALL", rule(Map.of(
-                "mode", "family", "family", "wood",
-                "tag", "minecraft:planks", "fallback", "minecraft:oak_planks")));
-        familyMismatch.add("STAIRS", rule(Map.of(
-                "mode", "family", "family", "wood",
-                "tag", "minecraft:logs", "fallback", "minecraft:oak_log")));
-        assertThrows(ConfigException.class,
-                () -> ConfigLoader.parseMaterial(materialJson(familyMismatch)));
+        for (String retired : List.of("tag", "family", "palette", "list")) {
+            JsonObject oldMode = fixedSlots();
+            oldMode.add("DOOR", rule(Map.of("mode", retired, "tag", "minecraft:planks")));
+            assertThrows(ConfigException.class,
+                    () -> ConfigLoader.parseMaterial(materialJson(oldMode)),
+                    "retired material mode " + retired);
+        }
 
         assertThrows(ConfigException.class, () -> ConfigLoader.parseMaterial("{"));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseMaterial(
                 "{\"id\":\"x\",\"prototype\":true,\"biomes\":[\"minecraft:is_forest\"],"
                         + "\"slots\":{}}"));
+    }
+
+    @Test
+    void prioritizedListTiersAndSamplingScopeParseInOrder() {
+        JsonObject slots = fixedSlots();
+        slots.add("SOFA", com.google.gson.JsonParser.parseString("""
+                {"tiers":[
+                  {"ids":["minecraft:oak_stairs","minecraft:spruce_stairs"],
+                   "tags":["another_furniture:sofas"],"templates":["minecraft:{wood}_stairs"]},
+                  {"tags":["mcwfurnitures:couchs"]}
+                 ],
+                 "scope":"component"}
+                """).getAsJsonObject());
+        SlotRule rule = ConfigLoader.parseMaterial(materialJson(slots))
+                .slots().get(MaterialSlot.of("SOFA"));
+        assertTrue(rule.isTiered());
+        assertEquals(MaterialScope.COMPONENT, rule.scope());
+        assertEquals(2, rule.tiers().size());
+        assertEquals(List.of("minecraft:oak_stairs", "minecraft:spruce_stairs"),
+                rule.tiers().get(0).ids());
+        assertEquals(List.of("another_furniture:sofas"), rule.tiers().get(0).tags());
+        assertEquals("minecraft:{wood}_stairs",
+                rule.tiers().get(0).templates().get(0).pattern());
+        assertEquals(List.of("mcwfurnitures:couchs"), rule.tiers().get(1).tags());
+
+        JsonObject legacy = fixedSlots();
+        JsonArray tags = new JsonArray();
+        tags.add("another_furniture:sofas");
+        JsonObject flat = new JsonObject();
+        flat.addProperty("mode", "list");
+        flat.add("tags", tags);
+        flat.addProperty("fallback", "minecraft:oak_stairs");
+        legacy.add("SOFA", flat);
+        assertThrows(ConfigException.class,
+                () -> ConfigLoader.parseMaterial(materialJson(legacy)),
+                "flat legacy list rules are retired; priority is expressed only by tiers");
+    }
+
+    @Test
+    void malformedListPriorityAndScopeConfigsAreRejected() {
+        for (String bad : List.of(
+                "{\"mode\":\"list\",\"tiers\":[{}],\"fallback\":\"minecraft:oak_stairs\"}",
+                "{\"mode\":\"list\",\"tiers\":\"x\",\"fallback\":\"minecraft:oak_stairs\"}",
+                "{\"mode\":\"list\",\"ids\":[\"minecraft:oak_stairs\"],\"tiers\":[{\"ids\":[\"minecraft:spruce_stairs\"]}],\"fallback\":\"minecraft:oak_stairs\"}",
+                "{\"mode\":\"list\",\"tiers\":[{\"ids\":[\"minecraft:oak_stairs\"],\"weight\":2}],\"fallback\":\"minecraft:oak_stairs\"}",
+                "{\"mode\":\"list\",\"tiers\":[{\"tags\":[]}],\"fallback\":\"minecraft:oak_stairs\"}",
+                "{\"mode\":\"list\",\"ids\":[\"minecraft:oak_stairs\"],\"fallback\":\"minecraft:oak_stairs\",\"scope\":\"cell\"}",
+                "{\"mode\":\"fixed\",\"id\":\"minecraft:oak_stairs\",\"scope\":\"component\"}")) {
+            JsonObject slots = fixedSlots();
+            slots.add("SOFA", com.google.gson.JsonParser.parseString(bad).getAsJsonObject());
+            assertThrows(ConfigException.class,
+                    () -> ConfigLoader.parseMaterial(materialJson(slots)), bad);
+        }
     }
 
     @Test
@@ -1353,8 +1344,8 @@ class ConfigLoaderTest {
         String child = """
                 {"id": "test_cabinet", "extends": "library", "placement": {"type": "cabinet"},
                  "wall": {"distance": [0]},
-                 "tokens": {"T": {"kind": "MATERIAL", "slot": "FINE_TABLE", "facing": "INTO_ROOM"},
-                            "K": {"kind": "MATERIAL", "slot": "FINE_CHAIR", "facing": "TOWARD_WALL"}},
+                 "tokens": {"T": {"kind": "MATERIAL", "slot": "TABLE", "facing": "INTO_ROOM"},
+                            "K": {"kind": "MATERIAL", "slot": "CHAIR", "facing": "TOWARD_WALL"}},
                  "widths": [
                    {"use": "desk", "weight": 3},
                    {"use": "desk", "id": "desk_turned", "mirror": true},
@@ -1378,7 +1369,7 @@ class ConfigLoaderTest {
     void legacyCabinetStructureFieldsAreRejected() {
         String template = """
                 {"id": "legacy", "placement": {"type": "cabinet"}, "wall": {"distance": [0]},
-                 "tokens": {"C": {"kind": "MATERIAL", "slot": "FINE_CABINET"}},
+                 "tokens": {"C": {"kind": "MATERIAL", "slot": "WARDROBE"}},
                  "widths": [{"id": "tower", "width": 1,
                    "sections": [{"anchors": ["STOREY_1"], "offset": 1, "grid": ["C"]}]}],
                  %s}

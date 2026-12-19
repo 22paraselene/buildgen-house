@@ -1,4 +1,4 @@
-{
+﻿{
   "id": "wardrobe",
   "extends": "_common",
   "placement": {
@@ -25,7 +25,9 @@
         "waterlogged": "false"
       },
       "required": true
-    }
+    },
+    "D": "WARDROBE_DRAWER",
+    "C": "WARDROBE"
   },
   "widths": [
     {

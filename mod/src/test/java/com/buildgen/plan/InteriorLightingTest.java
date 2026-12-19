@@ -226,9 +226,12 @@ class InteriorLightingTest {
         assertFalse(owners.contains("component.kitchen_cabinet"));
         assertFalse(owners.contains("component.dining_table_set"),
                 "dining tables are intentionally left without lamps");
-        assertTrue(supports.contains("another_furniture:oak_table"), "table lamps: " + supports);
-        assertTrue(supports.contains("another_furniture:oak_drawer"), "drawer lamps: " + supports);
-        assertTrue(supports.contains("farmersdelight:oak_cabinet"), "closed cabinet tops: " + supports);
+        assertTrue(supports.stream().anyMatch(id -> id.startsWith("another_furniture:")
+                && id.endsWith("_table")), "table lamps: " + supports);
+        assertTrue(supports.stream().anyMatch(id -> id.startsWith("another_furniture:")
+                && id.endsWith("_drawer")), "drawer lamps: " + supports);
+        assertTrue(supports.stream().anyMatch(id -> id.startsWith("farmersdelight:")
+                && id.endsWith("_cabinet")), "closed cabinet tops: " + supports);
         assertTrue(supports.stream().anyMatch(id -> id.endsWith("shelf")),
                 "shelf-top lamps: " + supports);
     }

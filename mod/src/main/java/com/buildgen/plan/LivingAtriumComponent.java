@@ -131,7 +131,8 @@ public final class LivingAtriumComponent implements HouseComponent {
                     }
                     int x = template.left(hole) + col;
                     int z = template.top(hole) + row;
-                    BlockSpec state = resolver.state(action, glyph, placement, Map.of());
+                    BlockSpec state = resolver.state(action, glyph, placement, Map.of(),
+                            x + "," + (context.roofY() + roof.offset) + "," + z);
                     if (state == null || state.id().equals("minecraft:air")) {
                         continue;
                     }
@@ -185,7 +186,8 @@ public final class LivingAtriumComponent implements HouseComponent {
                                 owner, priority));
                         continue;
                     }
-                    BlockSpec state = resolver.state(action, glyph, placement, Map.of());
+                    BlockSpec state = resolver.state(action, glyph, placement, Map.of(),
+                            x + "," + y + "," + z);
                     if (state == null) {
                         if (action.required()) {
                             return;

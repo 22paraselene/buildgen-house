@@ -11,7 +11,8 @@ import com.buildgen.plan.TemplatePlacements;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialFamilies;
 import com.buildgen.style.MaterialRules;
-import com.buildgen.style.FallbackTemplate;
+import com.buildgen.style.MaterialScope;
+import com.buildgen.style.MaterialTemplate;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.StylePack;
@@ -585,8 +586,7 @@ public final class ConfigLoader {
             String ownerKind,
             String id,
             Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
-            boolean required,
-            boolean allowRandom) {
+            boolean required) {
         Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
         if (!required && !root.has("tokens")) {
             return tokens;
@@ -599,10 +599,6 @@ public final class ConfigLoader {
             }
             ComponentProfile.TokenAction action = tokenAction(
                     id, key.charAt(0), entry.getValue(), glyphSlots);
-            if (!allowRandom && action.kind() == ComponentProfile.TokenKind.RANDOM) {
-                throw new ConfigException("RANDOM tokens are only supported in cabinet templates:"
-                        + " token '" + key.charAt(0) + "' in " + ownerKind + " '" + id + "'");
-            }
             tokens.put(key.charAt(0), action);
         }
         return tokens;
@@ -796,7 +792,7 @@ public final class ConfigLoader {
         Map<ComponentProfile.GlyphFamily, com.buildgen.style.MaterialSlot> glyphSlots =
                 parseGlyphSlots(root, "room structure '" + id + "'");
         Map<Character, ComponentProfile.TokenAction> tokens = parseTokens(
-                root, "room structure", id, glyphSlots, false, false);
+                root, "room structure", id, glyphSlots, false);
         List<RoomStructureProfile.Slice> slices = new ArrayList<>();
         if (root.has("sections")) {
             for (JsonElement element : requiredArray(root, "sections",
@@ -987,10 +983,10 @@ public final class ConfigLoader {
         }
         Map<Character, ComponentProfile.TokenAction> tokens = new LinkedHashMap<>();
         if (parent != null) {
-            tokens.putAll(parseTokens(parent, "cabinet library", id, glyphSlots, false, true));
+            tokens.putAll(parseTokens(parent, "cabinet library", id, glyphSlots, false));
         }
         tokens.putAll(parseTokens(root, cabinet ? "cabinet" : "template", id, glyphSlots,
-                !cabinet, cabinet));
+                !cabinet));
         Map<String, ComponentProfile.WidthProfile> available = new LinkedHashMap<>();
         List<ComponentProfile.WidthProfile> widths = new ArrayList<>();
         if (parent != null && parent.has("widths")) {
@@ -1455,7 +1451,8 @@ public final class ConfigLoader {
         }
         JsonObject value = object(element, "token '" + symbol + "'");
         strictKeys(value, Set.of("kind", "slot", "block", "facing", "half", "hinge", "shape",
-                "waterlogged", "connection", "properties", "required", "choices", "chance"),
+                "waterlogged", "connection", "properties", "required", "choices", "chance",
+                "scope"),
                 "token '" + symbol + "'");
         String kindName = value.has("kind")
                 ? requiredString(value, "kind", "token '" + symbol + "'")
@@ -1488,6 +1485,11 @@ public final class ConfigLoader {
                     ? tokenFacing(requiredString(value, "facing", "token '" + symbol + "'"),
                             "token '" + symbol + "'")
                     : null;
+            MaterialScope scope = value.has("scope")
+                    ? MaterialScope.parse(
+                            requiredString(value, "scope", "token '" + symbol + "'"),
+                            "token '" + symbol + "' in template '" + templateId + "'")
+                    : MaterialScope.HOUSE;
             Map<String, String> properties = new LinkedHashMap<>();
             if (value.has("properties")) {
                 properties.putAll(parseStringProperties(
@@ -1525,7 +1527,12 @@ public final class ConfigLoader {
                 }
             }
             return new ComponentProfile.TokenAction(ComponentProfile.TokenKind.RANDOM,
-                    null, null, facing, null, null, null, properties, required, choices);
+                    null, null, facing, null, null, null, properties, required, choices,
+                    100, scope);
+        }
+        if (value.has("scope")) {
+            throw new ConfigException("scope is only valid on RANDOM tokens: token '"
+                    + symbol + "' in template '" + templateId + "'");
         }
         if (value.has("choices")) {
             throw new ConfigException("choices are only valid on RANDOM tokens: token '"
@@ -1824,118 +1831,78 @@ public final class ConfigLoader {
                 }
                 yield SlotRule.pinned(block);
             }
-            case "tag" -> {
-                strictKeys(rule, Set.of("mode", "tag", "tags", "customTag", "fallback"),
-                        "slot " + slot);
-                List<String> tags = tagChain(rule, slot);
-                ParsedFallback fallback = parsedFallback(rule, slot);
-                yield fallback.template() != null
-                        ? SlotRule.taggedTemplate(tags, fallback.template())
-                        : SlotRule.tagged(tags, fallback.literal());
-            }
-            case "family" -> {
-                strictKeys(rule, Set.of(
-                        "mode", "family", "tag", "tags", "customTag", "fallback"), "slot " + slot);
-                String family = requiredString(rule, "family", "slot " + slot);
-                List<String> tags = tagChain(rule, slot);
-                ParsedFallback fallback = parsedFallback(rule, slot);
-                yield fallback.template() != null
-                        ? SlotRule.familyTemplate(family, tags, fallback.template())
-                        : SlotRule.family(family, tags, fallback.literal());
-            }
-            case "palette" -> {
-                strictKeys(rule, Set.of("mode", "weights", "fallback"), "slot " + slot);
-                Map<BlockSpec, Integer> weights = parseWeights(rule, slot);
-                ParsedFallback fallback = parsedFallback(rule, slot);
-                yield fallback.template() != null
-                        ? SlotRule.weightedTemplate(weights, fallback.template())
-                        : SlotRule.weighted(weights, fallback.literal());
-            }
-            case "list" -> {
-                strictKeys(rule, Set.of("mode", "ids", "tags", "fallback"), "slot " + slot);
-                List<String> ids = rule.has("ids")
-                        ? stringList(requiredArray(rule, "ids", "slot " + slot)) : List.of();
-                List<String> tags = rule.has("tags")
-                        ? stringList(requiredArray(rule, "tags", "slot " + slot)) : List.of();
-                ParsedFallback fallback = rule.has("fallback")
-                        ? parsedFallback(rule, slot)
-                        : new ParsedFallback(null, null);
-                if (ids.isEmpty() && tags.isEmpty() && fallback.empty()) {
-                    throw new ConfigException(
-                            "slot " + slot + " list mode needs ids, tags or fallback");
+            case "tiers" -> {
+                strictKeys(rule, Set.of("mode", "tiers", "scope"), "slot " + slot);
+                MaterialScope scope = rule.has("scope")
+                        ? MaterialScope.parse(
+                                requiredString(rule, "scope", "slot " + slot), "slot " + slot)
+                        : MaterialScope.HOUSE;
+                if (!rule.has("tiers")) {
+                    throw new ConfigException("slot " + slot
+                            + " tiers mode needs a non-empty tiers array");
                 }
-                yield fallback.template() != null
-                        ? SlotRule.listTemplate(ids, tags, fallback.template())
-                        : SlotRule.list(ids, tags, fallback.literal());
+                JsonElement rawTiers = rule.get("tiers");
+                if (!rawTiers.isJsonArray()) {
+                    throw new ConfigException("slot " + slot + " tiers must be an array");
+                }
+                if (rawTiers.getAsJsonArray().isEmpty()) {
+                    throw new ConfigException("slot " + slot + " tiers must not be empty");
+                }
+                List<SlotRule.ListRuleTier> tiers = new ArrayList<>();
+                int level = 1;
+                for (JsonElement tierElement : rawTiers.getAsJsonArray()) {
+                    String where = "slot " + slot + " tier " + level++;
+                    JsonObject tier = object(tierElement, where);
+                    strictKeys(tier, Set.of("ids", "tags", "templates"), where);
+                    List<String> ids = new ArrayList<>();
+                    if (tier.has("ids")) {
+                        for (String id : stringList(requiredArray(tier, "ids", where))) {
+                            ids.add(block(id).id());
+                        }
+                    }
+                    List<String> tags = new ArrayList<>();
+                    if (tier.has("tags")) {
+                        for (String tag : stringList(requiredArray(tier, "tags", where))) {
+                            if (!tag.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                                throw new ConfigException(where + " has invalid block tag '" + tag + "'");
+                            }
+                            tags.add(tag);
+                        }
+                    }
+                    List<MaterialTemplate> templates = new ArrayList<>();
+                    if (tier.has("templates")) {
+                        for (String template : stringList(requiredArray(tier, "templates", where))) {
+                            try {
+                                templates.add(MaterialTemplate.of(template));
+                            } catch (IllegalArgumentException failure) {
+                                throw new ConfigException(where + ": " + failure.getMessage(), failure);
+                            }
+                        }
+                    }
+                    if (ids.isEmpty() && tags.isEmpty() && templates.isEmpty()) {
+                        throw new ConfigException(where + " needs ids, tags or templates");
+                    }
+                    tiers.add(new SlotRule.ListRuleTier(ids, tags, templates));
+                }
+                yield SlotRule.tiers(tiers, scope);
             }
             default -> throw new ConfigException("unknown slot mode '" + mode + "' in slot " + slot);
         };
     }
 
     /**
-     * {@code mode} may be omitted: {@code id} implies fixed, {@code ids}/{@code tags}
-     * imply list or family, {@code tag}/{@code customTag} imply tag, {@code weights}
-     * imply palette.
+     * {@code mode} may be omitted: {@code id} implies fixed, {@code tiers} implies
+     * ordered candidate pools.
      */
     private static String inferSlotMode(JsonObject rule, MaterialSlot slot) {
-        if (rule.has("weights")) {
-            return "palette";
-        }
-        if (rule.has("family")) {
-            return "family";
-        }
-        if (rule.has("ids") || rule.has("tags")) {
-            return "list";
-        }
-        if (rule.has("tag") || rule.has("customTag")) {
-            return "tag";
+        if (rule.has("tiers")) {
+            return "tiers";
         }
         if (rule.has("id")) {
             return "fixed";
         }
         throw new ConfigException("slot " + slot
-                + " needs mode or one of id/ids/tags/weights");
-    }
-
-    private static List<String> tagChain(JsonObject rule, MaterialSlot slot) {
-        List<String> tags = new ArrayList<>();
-        if (rule.has("customTag")) {
-            tags.add(requiredString(rule, "customTag", "slot " + slot));
-        }
-        if (rule.has("tag")) {
-            tags.add(requiredString(rule, "tag", "slot " + slot));
-        } else if (rule.has("tags")) {
-            tags.addAll(stringList(requiredArray(rule, "tags", "slot " + slot)));
-        }
-        if (tags.isEmpty()) {
-            throw new ConfigException("slot " + slot + " needs tag or tags");
-        }
-        return tags;
-    }
-
-    /** A fallback is either one literal block id or a style-backed template. */
-    private record ParsedFallback(BlockSpec literal, FallbackTemplate template) {
-        boolean empty() {
-            return literal == null && template == null;
-        }
-    }
-
-    private static ParsedFallback parsedFallback(JsonObject rule, MaterialSlot slot) {
-        String text = requiredString(rule, "fallback", "slot " + slot);
-        if (FallbackTemplate.declares(text)) {
-            return new ParsedFallback(null, FallbackTemplate.of(text));
-        }
-        return new ParsedFallback(block(text), null);
-    }
-
-    private static Map<BlockSpec, Integer> parseWeights(JsonObject rule, MaterialSlot slot) {
-        JsonObject weightsJson = requiredObject(rule, "weights", "slot " + slot);
-        Map<BlockSpec, Integer> weights = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonElement> entry : weightsJson.entrySet()) {
-            weights.put(block(entry.getKey()), intValue(entry.getValue(),
-                    "weight of " + entry.getKey() + " in slot " + slot));
-        }
-        return weights;
+                + " needs id or tiers");
     }
 
     // ------------------------------------------------------------- building

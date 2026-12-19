@@ -6,7 +6,6 @@ import com.buildgen.style.SlotRule;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -66,21 +65,6 @@ public record MaterialConfig(
         if (prototype && !biomes.isEmpty()) {
             throw new ConfigException(
                     "prototype material config '" + id + "' cannot carry biome tags");
-        }
-        // Slots sharing a family must offer the same tag chain, or the shared
-        // pick index would mean different candidate lists.
-        Map<String, List<String>> familyTags = new java.util.HashMap<>();
-        for (Map.Entry<MaterialSlot, SlotRule> entry : slots.entrySet()) {
-            SlotRule rule = entry.getValue();
-            if (rule.family() == null) {
-                continue;
-            }
-            List<String> previous = familyTags.putIfAbsent(rule.family(), rule.tags());
-            if (previous != null && !previous.equals(rule.tags())) {
-                throw new ConfigException("family '" + rule.family()
-                        + "' is used with different tag chains: " + previous + " vs "
-                        + rule.tags());
-            }
         }
     }
 

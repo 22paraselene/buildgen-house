@@ -8,36 +8,37 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * The resolved materials of one house: one block per {@link MaterialSlot} plus
- * the provenance of each choice ({@code pinned}, {@code tag:<id>} or
- * {@code fallback}). This is a per-attempt snapshot; the planner reads slots
- * from here and never knows which style or tag produced them.
+ * The resolved materials of one house: one preferred block per present
+ * {@link MaterialSlot}, its provenance ({@code pinned}, {@code list} or
+ * {@code inherit:<slot>}) and the ordered usable pools for tiered slots. This is
+ * a per-attempt snapshot; planners and renderers only read the palette.
  */
 public final class MaterialPalette {
+    /** Ordered usable pools of one tiered slot and the scope used to sample them. */
+    public record SlotPlan(List<List<BlockSpec>> tiers, MaterialScope scope) {
+        public SlotPlan {
+            tiers = tiers.stream().map(List::copyOf).toList();
+            Objects.requireNonNull(scope, "scope");
+        }
+    }
+
     private final Map<MaterialSlot, BlockSpec> bySlot;
     private final Map<MaterialSlot, String> sources;
-    private final Map<MaterialSlot, List<BlockSpec>> pools;
-    private final Map<MaterialSlot, BlockSpec> fallbacks;
+    private final Map<MaterialSlot, SlotPlan> plans;
 
-    public MaterialPalette(
-            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources) {
-        this(bySlot, sources, Map.of());
+    /** Snapshot assembled from already resolved pools; shared by resolvers and rendering tests. */
+    public static MaterialPalette ofPlans(
+            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
+            Map<MaterialSlot, SlotPlan> plans) {
+        return new MaterialPalette(bySlot, sources, plans);
     }
 
-    public MaterialPalette(
+    MaterialPalette(
             Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
-            Map<MaterialSlot, List<BlockSpec>> listPools) {
-        this(bySlot, sources, listPools, Map.of());
-    }
-
-    public MaterialPalette(
-            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
-            Map<MaterialSlot, List<BlockSpec>> listPools,
-            Map<MaterialSlot, BlockSpec> fallbacks) {
+            Map<MaterialSlot, SlotPlan> plans) {
         Objects.requireNonNull(bySlot, "bySlot");
         Objects.requireNonNull(sources, "sources");
-        Objects.requireNonNull(listPools, "listPools");
-        Objects.requireNonNull(fallbacks, "fallbacks");
+        Objects.requireNonNull(plans, "plans");
         Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>();
         Map<MaterialSlot, String> provenance = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
@@ -51,8 +52,8 @@ public final class MaterialPalette {
         for (Map.Entry<MaterialSlot, BlockSpec> entry : bySlot.entrySet()) {
             MaterialSlot slot = entry.getKey();
             if (slot.isStandard() || entry.getValue() == null) {
-                // A custom slot without a fallback is absent when no candidate
-                // is available (for example curtains without Another Furniture).
+                // A custom slot with no available candidate is absent, for
+                // example curtains without Another Furniture.
                 continue;
             }
             blocks.put(slot, entry.getValue());
@@ -60,52 +61,56 @@ public final class MaterialPalette {
         }
         this.bySlot = Collections.unmodifiableMap(blocks);
         this.sources = Collections.unmodifiableMap(provenance);
-        Map<MaterialSlot, List<BlockSpec>> poolCopy = new LinkedHashMap<>();
-        for (Map.Entry<MaterialSlot, List<BlockSpec>> entry : listPools.entrySet()) {
-            poolCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
-        }
-        this.pools = Collections.unmodifiableMap(poolCopy);
-        Map<MaterialSlot, BlockSpec> fallbackCopy = new LinkedHashMap<>();
-        for (Map.Entry<MaterialSlot, BlockSpec> entry : fallbacks.entrySet()) {
-            if (entry.getValue() != null) {
-                fallbackCopy.put(entry.getKey(), entry.getValue());
-            }
-        }
-        this.fallbacks = Collections.unmodifiableMap(fallbackCopy);
+        this.plans = Collections.unmodifiableMap(new LinkedHashMap<>(plans));
     }
 
     /**
-     * The filtered candidates of a slot: a {@code list} slot exposes its whole
-     * wood/color-aware pool; any other slot exposes its single resolved block
-     * (empty when absent). Cabinet rendering samples this pool per cell and
-     * {@code RANDOM} tokens sample it per grid cell; state resolution also
-     * scans it for an alternative that supports a token's requested shape.
-     * Ordinary templates use {@link #find} instead, the unified choice.
+     * Usable candidates in the winning priority tier for this slot: the first
+     * non-empty wood/color-filtered pool. Pinned slots and inherited roof slots
+     * expose their single block. Sampling is separate and governed by
+     * {@link #scope}; callers sample only from this winning pool.
      */
-    public List<BlockSpec> randomCandidates(MaterialSlot slot) {
+    public List<BlockSpec> candidates(MaterialSlot slot) {
         Objects.requireNonNull(slot, "slot");
-        List<BlockSpec> pool = pools.get(slot);
-        if (pool != null) {
-            return pool;
+        SlotPlan plan = plans.get(slot);
+        if (plan != null) {
+            for (List<BlockSpec> tier : plan.tiers()) {
+                if (!tier.isEmpty()) {
+                    return tier;
+                }
+            }
+            BlockSpec resolved = bySlot.get(slot);
+            return resolved == null ? List.of() : List.of(resolved);
         }
         BlockSpec block = bySlot.get(slot);
         return block == null ? List.of() : List.of(block);
+    }
+
+    /**
+     * Every non-empty usable tier in priority order. State compatibility may
+     * walk these pools when the sampled block cannot express a token's state.
+     */
+    public List<List<BlockSpec>> tiers(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        SlotPlan plan = plans.get(slot);
+        if (plan != null) {
+            return plan.tiers().stream().filter(tier -> !tier.isEmpty()).toList();
+        }
+        BlockSpec block = bySlot.get(slot);
+        return block == null ? List.of() : List.of(List.of(block));
+    }
+
+    /** Sampling scope of a tiered slot; other slots are house-scoped singletons. */
+    public MaterialScope scope(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        SlotPlan plan = plans.get(slot);
+        return plan == null ? MaterialScope.HOUSE : plan.scope();
     }
 
     /** The resolved block of a slot, or null when the slot is absent. */
     public BlockSpec find(MaterialSlot slot) {
         Objects.requireNonNull(slot, "slot");
         return bySlot.get(slot);
-    }
-
-    /**
-     * The configured fallback of a slot, even when a candidate was available.
-     * State resolution uses it when the selected block cannot express a token's
-     * semantic state. Null when the rule declares no fallback.
-     */
-    public BlockSpec fallback(MaterialSlot slot) {
-        Objects.requireNonNull(slot, "slot");
-        return fallbacks.get(slot);
     }
 
     public boolean has(MaterialSlot slot) {

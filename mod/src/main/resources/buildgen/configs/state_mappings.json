@@ -33,6 +33,22 @@
       }},
       "waterlogged": "false"
     },
+    "mcwfurnitures:*_couch": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "shape": {"var": "$connection", "map": {
+        "single": "single",
+        "left": "right",
+        "middle": "middle",
+        "right": "left",
+        "inner_left": "left_corner",
+        "inner_right": "right_corner"
+      }}
+    },
     "another_furniture:*_drawer": {
       "facing": "$facing",
       "open": "false"

@@ -2,6 +2,7 @@ package com.buildgen.style;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -73,8 +74,8 @@ class MaterialResolverTest {
         assertEquals("minecraft:" + chosen + "_slab",
                 first.require(MaterialSlot.of("SOFA_SLAB")).id());
         assertEquals("list", first.source(MaterialSlot.of("SOFA_SLAB")));
-        assertEquals(70, new PlainsStyleProfile().materials().rules().size(),
-                "bundled plains ships 70 material slots");
+        assertEquals(73, new PlainsStyleProfile().materials().rules().size(),
+                "bundled plains ships 73 material slots");
         for (String name : List.of("CABINET", "WALLCABINET", "CUPBOARD",
                 "CABINET_TABLE", "BOOKSHELF", "KITCHEN_BASE", "KITCHEN_WALL",
                 "STOVE", "CUTTING_BOARD", "BASKET", "COOKING_POT",
@@ -671,6 +672,53 @@ class MaterialResolverTest {
         MaterialPalette noPools = new MaterialPalette(vanilla.blocks(), Map.of());
         assertEquals(List.of(vanilla.floor()), noPools.randomCandidates(MaterialSlot.FLOOR));
         assertTrue(noPools.randomCandidates(MaterialSlot.of("CURTAIN")).isEmpty());
+    }
+
+    @Test
+    void listSlotsKeepTheirDeclaredFallbackEvenWhenACandidateIsChosen() {
+        MaterialSlot sofaSlot = MaterialSlot.of("SOFA");
+        BlockSpec stairs = BlockSpec.of("minecraft:oak_stairs");
+        MaterialRules rules = rulesWith(sofaSlot,
+                SlotRule.list(List.of("mcwfurnitures:white_couch"), List.of(), stairs));
+        MaterialTags withCouch = new MaterialTags() {
+            @Override
+            public List<BlockSpec> candidates(String tag) {
+                return List.of();
+            }
+
+            @Override
+            public List<BlockSpec> blockCandidates(String blockId) {
+                return "mcwfurnitures:white_couch".equals(blockId)
+                        ? List.of(BlockSpec.of(blockId)) : List.of();
+            }
+        };
+        MaterialPalette chosen = MaterialResolver.resolve(rules, withCouch, 17L);
+        assertEquals("mcwfurnitures:white_couch", chosen.require(sofaSlot).id());
+        assertEquals("list", chosen.source(sofaSlot));
+        assertEquals(stairs, chosen.fallback(sofaSlot),
+                "a state-incompatible mapped candidate still needs the configured fallback");
+        assertEquals(List.of("mcwfurnitures:white_couch"),
+                ids(chosen.randomCandidates(sofaSlot)));
+
+        MaterialTags withoutCouch = new MaterialTags() {
+            @Override
+            public List<BlockSpec> candidates(String tag) {
+                return List.of();
+            }
+
+            @Override
+            public List<BlockSpec> blockCandidates(String blockId) {
+                return List.of();
+            }
+        };
+        MaterialPalette missing = MaterialResolver.resolve(rules, withoutCouch, 17L);
+        assertEquals(stairs, missing.require(sofaSlot));
+        assertEquals("fallback", missing.source(sofaSlot));
+        assertEquals(stairs, missing.fallback(sofaSlot));
+        assertEquals(List.of(stairs), missing.randomCandidates(sofaSlot));
+        assertNull(new MaterialPalette(missing.blocks(), Map.of())
+                        .fallback(MaterialSlot.of("CURTAIN")),
+                "a slot without a declared fallback has none to offer state resolution");
     }
 
     private static List<String> ids(List<BlockSpec> blocks) {

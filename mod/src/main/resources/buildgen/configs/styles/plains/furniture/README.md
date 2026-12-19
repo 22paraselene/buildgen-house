@@ -11,15 +11,15 @@
 | 模板 id | 形状（grid，按 `widths` 顺序回退） | 组成与材料槽 | `wall` / `origin` | 启用房间 |
 |---|---|---|---|---|
 | `dining_table_set` | 3 宽 `["↓↓↓","TTT","↑↑↑"]` → 2 宽 `["↓↓","TT","↑↑"]` | 椅：字形 `↓`（INTO_ROOM）/`↑`（TOWARD_WALL），`glyphSlots.STAIR=CHAIR`；桌 `T` 是 `MATERIAL` 槽 `TABLE`（`slot:TABLE`，省略默认 `kind` 与朝向 `INTO_ROOM`；保留 `bottom=true`/`distance=0`/`waterlogged=false`） | `distance: [1, 0]`；`origin: [0,1]` | `dining` |
-| `sofa_set` | 5 宽 `["┌───┐","│....","└.■■■"]` → 4 宽 `["┌──┐","│...","└.■■"]` → 3 宽 `["┌─┐","└.."]` | L 形沙发：方块字形 `┌───┐/│/└`，`glyphSlots.STAIR=SOFA`；茶几 `■`（下半砖），`glyphSlots.SLAB=SOFA_SLAB`；`tokens:{}` | `distance: [0]`、`corner: [0, "2+"]`、`cornerSide: "start"`；`origin: [0,1]` | `living`（含 2F `upper_living`） |
+| `sofa_set` | 5 宽 `["┌───┐","│....","└.■■■"]` → 4 宽 `["┌──┐","│...","└.■■"]` → 3 宽 `["┌─┐","└.."]` | L 形沙发：方块字形 `┌───┐/│/└`，`glyphSlots.STAIR=SOFA`（整栋首选 AF 沙发或本栋木种 MCW couch）；茶几 `■`（下半砖），`glyphSlots.SLAB=SOFA_SLAB`；`tokens:{}` | `distance: [0]`、`corner: [0, "2+"]`、`cornerSide: "start"`；`origin: [0,1]` | `living`（含 2F `upper_living`） |
 | `bed_set` | 4 宽 `["NBBN",".BB."]` → 2 宽 `["NB",".B"]` → 1 宽 `["B","B"]` | 床 `B`=`"BED"`（材料槽名字符串，等价 `{"slot":"BED"}`；省略默认 `kind` 与语义朝向 `INTO_ROOM`，无 `properties`；沿进深成对时自动 `part: head/foot`、`facing: TOWARD_WALL`、`occupied: false`）；床头柜 `N` 对象只写 `slot:"NIGHTSTAND"` 与显式 `properties`（`facing: INTO_ROOM`、`open: false`），省略默认 `kind` 与语义朝向 | `distance: [0]`；`origin: [0,1]` | `bedroom`、`bedroom_2`（1F 与 upper 条目） |
 | `desk_set` | 2 宽 `["DD",".↑"]` | 书桌 `D`=`TABLE`、椅 `↑`=`CHAIR`、可选台灯 `L`=`TABLE_LAMP` | `distance: [0]`；`origin: [0,0]` | 保留参考模板；`house.json` 默认不启用（学习桌已整合进 `bookcase` 的 `study_desk`） |
 
 ## 材料槽与木材白名单（摘要）
 
-- 公共槽定义在 `configs/materials/common.json`（56 槽），`styles/plains/material.json` 覆盖角色与风格专用槽（含 `TABLE_LAMP`、`CEILING_LIGHT_PLANKS`，合并共 70 槽）。
-- 家具常用槽：`SOFA`、`CHAIR`、`TABLE`、`NIGHTSTAND`、`BED`、`SOFA_SLAB`、`CURTAIN`（窗帘，无 fallback）、`TABLE_LAMP`（台灯，回退站立灯笼）。
-- 风格木材白名单由 `pack.json` 的 `"wood"` 控制（省略 = `["oak"]`）。每栋从白名单选一个木种，用于过滤 `list` 材料槽；固定 id 的 `fallback` 原样保留，只有显式写 `{wood}` 的模板才按本槽的角色木种展开。`plains` 的 `furniture` 不固定木种，所以 `SOFA`/`CHAIR`/`SOFA_SLAB` 的模板保底跟随本栋所选木种；`WARDROBE_DOOR`/`WARDROBE_PANEL` 的云杉是独立角色覆盖，结构固定槽仍按各自规则解析（见 3.11）。
+- 公共槽定义在 `configs/materials/common.json`（56 槽），`styles/plains/material.json` 覆盖角色与风格专用槽（含 `TABLE_LAMP`、`CEILING_LIGHT_PLANKS`，合并共 73 槽）。
+- 家具常用槽：`SOFA`、`CHAIR`、`BENCH`、`STOOL`、`TALLSTOOL`、`TABLE`、`NIGHTSTAND`、`BED`、`SOFA_SLAB`、`CURTAIN`（窗帘，无 fallback）、`TABLE_LAMP`（台灯，回退站立灯笼）。`SOFA`/`CHAIR`/`BENCH`/`STOOL`/`TALLSTOOL`/`TABLE` 同时服务 Another Furniture 和 MrCrayfish's Furniture Mod（MCW）的对应家具。
+- 风格木材白名单由 `pack.json` 的 `"wood"` 控制（省略 = `["oak"]`）。每栋从白名单选一个木种，用于过滤 `list` 材料槽：MCW 木家具跟随本栋木种，AF 染色沙发还要命中本栋 `materials.color`，两套候选取并集后每栋每槽只选一个普通模板首选，不按家具组合或单格再抽。只有柜子模板的多候选 `list` 槽和 `RANDOM` 逐格采样，普通家具/组件没有逐格随机混搭开关。固定 id 的 `fallback` 原样保留，只有显式写 `{wood}`/`{color}` 的模板才按本槽的角色木种/本栋染色展开。`plains` 的 `furniture` 不固定木种，所以 `SOFA`/`CHAIR`/`SOFA_SLAB` 的模板保底跟随本栋所选木种；`WARDROBE_DOOR`/`WARDROBE_PANEL` 的云杉是独立角色覆盖，结构固定槽仍按各自规则解析（见 3.11）。
 - 完整槽清单与解析规则见 `docs/配置指南-风格包与建筑.md` 第 2.4 节与 3.11 节。
 
 ## 约定
@@ -70,7 +70,7 @@
 | (2,0) | `└` | `ALONG_TANGENT` | `RIGHT` |
 | (2,2..4) | `■` | —（SLAB 下半砖） | — |
 
-**`connection` 映射**：`INNER_*/OUTER_*` → 楼梯 `shape=inner_*/outer_*`、AF 沙发 `type=inner_*/outer_*`；`LEFT/MIDDLE/RIGHT/SINGLE` → 楼梯 `shape=straight`、AF 沙发 `type=left/middle/right/single`。`$facing` 语义 = 沙发坐向 / 楼梯坡面方向；楼梯 fallback 时 bottom 楼梯方块 `facing`=语义反向；AF 沙发映射 `facing:$facing`、`type:$connection`。mirror 帧自动互换后，`sofa_set` 得到 `┌=inner_left`、`┐=right`、`└=left`、`│=middle`（楼梯 fallback 的 `┌` shape 相应变 `inner_left`）。
+**`connection` 映射**：模板统一用八形态 `INNER_*/OUTER_*/LEFT/MIDDLE/RIGHT/SINGLE`；楼梯 `shape=inner_*/outer_*/straight`，AF 沙发 `type=inner_*/outer_*/left/middle/right/single`，`$facing` 是沙发坐向/楼梯坡面方向。AF 映射直接写 `facing:$facing`、`type:$connection`；MCW couch 映射写 `facing` 坐向→家具正面（`north→west,east→north,south→east,west→south`），`type` 写 `single→single,left→right,middle→middle,right→left,inner_left→left_corner,inner_right→right_corner`，没有外转角。普通模板首选块不能表达请求形态时，`TokenStateResolver` 从同槽当前过滤池按排序取首个能表达该形态的候选（例如 MCW couch 选到 `┌` 时优先选 AF 蓝色沙发），否则取声明的保底（有 AF 用 AF，只有 MCW 时外转角退本栋木种楼梯）；保底也不能表达时报错。这是确定性的形态兼容替代，不改变整栋首选，也不是逐格随机。mirror 帧仍自动左右互换后，`sofa_set` 在 preferred 帧为 `┌=inner_right`、`┐=left`、`└=right`、`│=middle`（AF/楼梯对应各自 `inner_right` 等；MCW `┌→left_corner`、`└→right_corner`）。
 
 ## 自动识别与多格方块
 
@@ -97,14 +97,14 @@
 
 - `tokens: {}`、`glyphSlots: {"STAIR":"SOFA","SLAB":"SOFA_SLAB"}`、`wall: {"distance":[0],"corner":[0,"2+"],"cornerSide":"start"}`、`origin: [0,1]`；三档 5/4/3 宽见上表。
 - 轮廓自动推导整组 `facing`/`connection`，无需手写 `CMMME/V~~~~/R~TTT` 之类的逐字符 token（该旧写法已移除）。茶几 `■` 位于侧列转向内侧（列 2..W-1、行 2），3 宽无茶几。
-- AF 沙发 `type` 在放置/邻居更新时由 `SofaBlock.getConnection` 按世界邻居重算：`facing` 是坐者面朝方向，`type` 必须与整组 `facing` 布局自洽；因此轮廓要连续、空位用 `.` 隔开。AF 映射 `another_furniture:*_sofa` = `facing: $facing` + `type: {"var":"$connection","map":{8 项一一对应}}` + `waterlogged:false`。
-- 没装 AF（或染色候选池空）：`SOFA` 的 `fallback` 是 `minecraft:{wood}_stairs`，按 `furniture` 角色展开为本栋所选木种的楼梯（如 `cherry_stairs`）；`SOFA_SLAB` 同样是 `{wood}_slab` 模板，不靠解析器改名（配置写固定 `oak_stairs` 就一定保留橡木）。字形默认 half=bottom，方块 `facing`=语义反向（顶行 `INTO_ROOM` → 方块 `TOWARD_WALL` 高侧朝墙；侧列 `ALONG_TANGENT` → 方块 `AGAINST_TANGENT`），`┌` 的 `shape=inner_right`（mirror 帧 `inner_left`），其余 `straight`，同样形成 L 形转向。
+- AF 沙发 `type` 在放置/邻居更新时由 `SofaBlock.getConnection` 按世界邻居重算：`facing` 是坐者面朝方向，`type` 必须与整组 `facing` 布局自洽；因此轮廓要连续、空位用 `.` 隔开。AF 映射 `another_furniture:*_sofa` = `facing: $facing` + `type: {"var":"$connection","map":{8 项一一对应}}` + `waterlogged:false`；MCW couch 映射 `mcwfurnitures:*_couch` 为独立六形态映射（见上），`facing` 是家具正面/坐者背后，不是 AF 的坐向。
+- AF 染色池空或没有可表达的 AF 形态时：`SOFA` 的 `fallback` 是 `minecraft:{wood}_stairs`，按 `furniture` 角色展开为本栋所选木种的楼梯（如 `cherry_stairs`）；`SOFA_SLAB` 同样是 `{wood}_slab` 模板，不靠解析器改名（配置写固定 `oak_stairs` 就一定保留橡木）。只装 MCW 时整栋普通沙发首选云杉/所选木种的 MCW couch，直段和两个内转角合法，两个外转角没有可表达形态，退保底楼梯；同时装 AF 时外转角改用同池 AF 沙发。楼梯字形默认 half=bottom，方块 `facing`=语义反向（顶行 `INTO_ROOM` → 方块 `TOWARD_WALL` 高侧朝墙；侧列 `ALONG_TANGENT` → 方块 `AGAINST_TANGENT`），`┌` 在 preferred 帧 `connection=INNER_RIGHT`、楼梯 `shape=inner_right`，其余 `straight`，同样形成 L 形转向；mirror 帧互换左右。
 - `wall` 的 `cornerSide:"start"` 让侧列（列 0）而不是顶行远端量垂直侧墙；`corner:[0,"2+"]` 先贴侧墙，否则离侧墙 ≥2 格，排除 1 格通道。
 
 ## 状态、颜色与新增模板
 
-- 状态：原版方块按 `kind` 的默认状态写；Another Furniture 等模组方块由 `configs/state_mappings.json` 的 `another_furniture:*_chair|table|sofa|drawer|bench|stool|curtain|shelf` 条目及新增的 `minecraft:barrel`、`minecraft:chiseled_bookshelf` 条目完整改写（变量 `$facing`/`$connection`/`$half` 等；`minecraft:bookshelf`/`minecraft:cauldron` 无映射/无朝向属性、不写状态）。柜内逐格选块与 `RANDOM` 选中方块后由 `TokenStateResolver.stateForBlock` 按**该方块 id** 命中映射（`RANDOM` 按 `MATERIAL` 处理）；token 显式 `properties` 只覆盖映射已声明的同名属性（如窗帘 `open:true`；脚手架专用的 `bottom`/`distance` 不会写进 AF 桌子）。新增模组方块时补映射表条目。
-- 颜色：`ColorPlan` 的 16 色预算、组合统一及旧木色/染色 remap 只作用于使用 `block` 选择器的 token；本目录内置模板已不用 `block`。材料槽按栋各选一个木种和一个染色：`list` 的木种过滤与 `{wood}` 保底使用角色木种，`styleColorSlots`（`SOFA`/`CHAIR`/`BED`/`CURTAIN`）的 `dye` 候选过滤与 `{color}` 保底使用本栋染色（`BED` 回退 `{color}_bed`）；两者都不消耗 `maxColors` 预算（见 3.11）。
+- 状态：原版方块按 `kind` 的默认状态写；Another Furniture 等模组方块由 `configs/state_mappings.json` 的 `another_furniture:*` 条目及新增的 `minecraft:barrel`、`minecraft:chiseled_bookshelf` 条目完整改写（变量 `$facing`/`$connection`/`$half` 等；`minecraft:bookshelf`/`minecraft:cauldron` 无映射/无朝向属性、不写状态）。t1045 新增 `mcwfurnitures:*_couch` 独立映射：`facing` 坐向转家具正面、`shape` 六形态转 MCW 的 `single/left/right/middle/left_corner/right_corner`，**不得与 AF 八形态混写**。映射声明的变量若当前值不在 `map` 中视为不支持该形态；普通模板可从同槽过滤池确定性取兼容候选，或退声明的保底，保底也不支持时报错。柜内逐格选块与 `RANDOM` 选中方块后由 `TokenStateResolver.stateForBlock` 按**该方块 id** 命中映射（`RANDOM` 按 `MATERIAL` 处理）；token 显式 `properties` 只覆盖映射已声明的同名属性（如窗帘 `open:true`；脚手架专用的 `bottom`/`distance` 不会写进 AF 桌子）。新增模组方块时补映射表条目；其他 MCW 家具虽已进入相应候选槽，仍须按各自方块状态表单独核对，不能套用 couch 映射。
+- 颜色：`ColorPlan` 的 16 色预算、组合统一及旧木色/染色 remap 只作用于使用 `block` 选择器的 token；本目录内置模板已不用 `block`。材料槽按栋各选一个木种和一个染色：`list` 的木种过滤与 `{wood}` 保底使用角色木种，MCW 木家具是木种族、跟随所需木种；`styleColorSlots`（`SOFA`/`CHAIR`/`BED`/`CURTAIN`）的 `dye` 候选过滤（主要是 AF 染色沙发/窗帘/椅和原版床）与 `{color}` 保底使用本栋染色（`BED` 回退 `{color}_bed`）；两者都不消耗 `maxColors` 预算（见 3.11）。
 - 新增模板：放 JSON 到本目录 → 在 `pack.json` 的 `furniture` 登记 id → 在 `house.json` 对应房间条目 `components` 引用模板 id（2F 自由房间改 `upperRequired`/`upperOptional` 里的条目）。房间模板按房间 `components` 顺序决定优先级，小房间先、最大房间后；站立层家具不得堵住门/楼梯/梯子/公共开放边，高层壁挂件不受此限制。新增材料槽只在 `material.json` 写一次，模板用 `slot`/`glyphSlots` 引用。
 - 窗帘见 `components/window_wall_1.json` / `window_wall_2.json` 的 `a..f`：`slot: "CURTAIN"`（无 fallback 的 `list` 槽），无 AF 时槽缺席、token 跳过、窗照常；映射 `$half`→`vertical=up/down`、`$connection`→`horizontal`、`facing`、默认 `open:true`。壁挂火把/灯笼可用同一 `room` 机制（`wall.distance:[0]` + `offset: 2`，token 用 `MATERIAL` + `slot`）。
 - 详细字段与示例见 `docs/配置指南-风格包与建筑.md` 的 2.4、3.3、3.8、3.9、3.10、3.11（`wood`）、第 11 节（`cabinets/`/`RANDOM`）；改造记录见 `设计/家具与村庄建筑方案-讨论稿.md` 第 16 节（材料槽/字形）、第 17 节（t1008 自动识别与原木字形化）与第 18 节（t1009/t1010 木材白名单与柜子通用系统）。

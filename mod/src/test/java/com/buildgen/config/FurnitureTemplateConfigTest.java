@@ -572,9 +572,38 @@ class FurnitureTemplateConfigTest {
         assertEquals(Map.of("facing", "east", "type", "inner_right", "waterlogged", "false"),
                 StateMappings.evaluate("another_furniture:white_sofa", sofa,
                         Map.of("facing", "east", "connection", "inner_right")));
+        assertEquals("outer_left", StateMappings.tryEvaluate(
+                "another_furniture:white_sofa", sofa,
+                Map.of("facing", "east", "connection", "outer_left")).get("type"),
+                "Another Furniture supports both outer-corner types");
         assertThrows(ConfigException.class, () -> StateMappings.evaluate(
                 "another_furniture:white_sofa", sofa, Map.of("facing", "east")),
                 "a sofa mapping without $connection must fail instead of guessing a type");
+        Map<String, StateMappings.Value> couch = mappings.match("mcwfurnitures:white_couch");
+        assertNotNull(couch);
+        // MCW's block facing is rotated counter-clockwise from the semantic seat
+        // direction, and its left/right names are reversed from AF connections.
+        assertEquals(Map.of("facing", "north", "shape", "right_corner"),
+                StateMappings.evaluate("mcwfurnitures:white_couch", couch,
+                        Map.of("facing", "east", "connection", "inner_right")));
+        Map<String, String> expected = Map.of(
+                "single", "single", "middle", "middle", "left", "right", "right", "left",
+                "inner_left", "left_corner", "inner_right", "right_corner");
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            assertEquals(Map.of("facing", "east", "shape", entry.getValue()),
+                    StateMappings.tryEvaluate("mcwfurnitures:white_couch", couch,
+                            Map.of("facing", "south", "connection", entry.getKey())),
+                    "MCW shape for " + entry.getKey());
+        }
+        assertNull(StateMappings.tryEvaluate("mcwfurnitures:white_couch", couch,
+                        Map.of("facing", "east", "connection", "outer_left")),
+                "an unsupported MCW corner must be distinguishable from a broken mapping");
+        assertThrows(ConfigException.class, () -> StateMappings.evaluate(
+                "mcwfurnitures:white_couch", couch,
+                Map.of("facing", "east", "connection", "outer_left")));
+        assertThrows(ConfigException.class, () -> StateMappings.tryEvaluate(
+                "mcwfurnitures:white_couch", couch, Map.of("facing", "east")),
+                "omitting the required variable is still a configuration error");
         assertNull(mappings.match("minecraft:birch_stairs"),
                 "vanilla blocks keep the default vanilla state");
         StateMappings parsed = ConfigLoader.parseStateMappings(

@@ -826,6 +826,8 @@ class ComponentProfileRendererTest {
         }
         Map<Long, ComponentProfile.BoxShape> shapes = ComponentProfile.resolveBoxShapes(glyphs);
         TokenStateResolver resolver = new TokenStateResolver(context, sofa);
+        String stairId = PALETTE.require(MaterialSlot.of("SOFA")).id();
+        String slabId = PALETTE.require(MaterialSlot.of("SOFA_SLAB")).id();
         ComponentPlacement preferred = new ComponentPlacement(
                 fixture.placement().room(), 0, 0, NORTH, Direction.WEST, NORTH, 5,
                 fixture.placement().storeys(), false);
@@ -833,19 +835,19 @@ class ComponentProfileRendererTest {
         // flips the block facing (plan north → world north here) and connection
         // INNER_RIGHT becomes shape inner_right.
         BlockSpec corner = boxState(resolver, sofa, shapes, grid, 0, 0, preferred);
-        assertStair(corner, "minecraft:oak_stairs", "north", "bottom", "inner_right");
+        assertStair(corner, stairId, "north", "bottom", "inner_right");
         BlockSpec topMiddle = boxState(resolver, sofa, shapes, grid, 0, 2, preferred);
-        assertStair(topMiddle, "minecraft:oak_stairs", "north", "bottom", "straight");
+        assertStair(topMiddle, stairId, "north", "bottom", "straight");
         BlockSpec topEnd = boxState(resolver, sofa, shapes, grid, 0, 4, preferred);
-        assertStair(topEnd, "minecraft:oak_stairs", "north", "bottom", "straight");
+        assertStair(topEnd, stairId, "north", "bottom", "straight");
         // │ on the left column faces ALONG_TANGENT (plan west → world east for
         // the preferred counter-clockwise tangent).
         BlockSpec side = boxState(resolver, sofa, shapes, grid, 1, 0, preferred);
-        assertStair(side, "minecraft:oak_stairs", "east", "bottom", "straight");
+        assertStair(side, stairId, "east", "bottom", "straight");
         BlockSpec bottomEnd = boxState(resolver, sofa, shapes, grid, 2, 0, preferred);
-        assertStair(bottomEnd, "minecraft:oak_stairs", "east", "bottom", "straight");
+        assertStair(bottomEnd, stairId, "east", "bottom", "straight");
         BlockSpec slab = boxState(resolver, sofa, shapes, grid, 2, 2, preferred);
-        assertEquals("minecraft:oak_slab", slab.id());
+        assertEquals(slabId, slab.id());
         assertEquals("bottom", slab.property("type").orElse(""));
 
         // Mirrored (clockwise tangent) frame: the authored inner_right becomes
@@ -854,17 +856,138 @@ class ComponentProfileRendererTest {
                 fixture.placement().room(), 0, 0, NORTH, Direction.EAST, NORTH, 5,
                 fixture.placement().storeys(), false);
         BlockSpec mirroredCorner = boxState(resolver, sofa, shapes, grid, 0, 0, mirrored);
-        assertStair(mirroredCorner, "minecraft:oak_stairs", "north", "bottom", "inner_left");
+        assertStair(mirroredCorner, stairId, "north", "bottom", "inner_left");
         BlockSpec mirroredBottom = boxState(resolver, sofa, shapes, grid, 2, 0, mirrored);
-        assertStair(mirroredBottom, "minecraft:oak_stairs", "west", "bottom", "straight");
+        assertStair(mirroredBottom, stairId, "west", "bottom", "straight");
 
         // Fixed outer corners also swap side under the mirror frame.
         ComponentProfile.TokenAction outer = ComponentProfile.boxAction(
                 '╔', sofa.glyphSlots(), ComponentProfile.isolatedBoxShape('╔'));
         BlockSpec outerPreferred = resolver.state(outer, '╔', preferred);
-        assertStair(outerPreferred, "minecraft:oak_stairs", "north", "bottom", "outer_right");
+        assertStair(outerPreferred, stairId, "north", "bottom", "outer_right");
         BlockSpec outerMirrored = resolver.state(outer, '╔', mirrored);
-        assertStair(outerMirrored, "minecraft:oak_stairs", "north", "bottom", "outer_left");
+        assertStair(outerMirrored, stairId, "north", "bottom", "outer_left");
+    }
+
+    /**
+     * MCW's dynamic couch shapes are renamed and rotated relative to the
+     * semantic token frame. Its six supported shapes stay on the mapped MCW
+     * block; the unsupported outer corners use Another Furniture when that
+     * candidate is present, otherwise the slot's vanilla stair fallback.
+     */
+    @Test
+    void mappedCouchesUseTheirOwnShapesAndUnsupportedCornersUseTheSofaFallback() {
+        Fixture fixture = Fixture.create();
+        MaterialSlot sofaSlot = MaterialSlot.of("SOFA");
+        BlockSpec mcwCouch = BlockSpec.of("mcwfurnitures:white_couch");
+        BlockSpec afSofa = BlockSpec.of("another_furniture:white_sofa");
+        BlockSpec stairs = BlockSpec.of("minecraft:oak_stairs");
+        MaterialPalette base = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
+        MaterialPalette mcwOnly = withSofa(base, sofaSlot, mcwCouch,
+                List.of(mcwCouch), stairs);
+        GenerationRuntime mappedRuntime = new GenerationRuntime(
+                VanillaMaterialTags.DEFAULT, ConfigLoader.loadBundledStateMappings(),
+                ConfigLoader.loadBundledColors());
+        ComponentContext mcwContext = fixture.context(mappedRuntime, mcwOnly);
+        ComponentProfile sofa = ConfigLoader.parseComponentProfile("""
+                {"id":"mcw_sofa_glyph_test","kind":"furniture","placement":{"type":"room"},
+                 "glyphSlots":{"STAIR":"SOFA","SLAB":"SOFA_SLAB"},"tokens":{},
+                 "widths":[{"width":5,"sections":[{"anchors":["STOREY_1"],"offset":1,
+                   "grid":["┌───┐","│....","└.■■■"]}]}]}
+                """);
+        List<String> grid = sofa.widths().get(0).sections().get(0).grid();
+        Map<Long, ComponentProfile.BoxShape> shapes =
+                ComponentProfile.resolveBoxShapes(boxGlyphs(grid));
+        TokenStateResolver resolver = new TokenStateResolver(mcwContext, sofa);
+        ComponentPlacement preferred = new ComponentPlacement(
+                fixture.placement().room(), 0, 0, NORTH, Direction.WEST, NORTH, 5,
+                fixture.placement().storeys(), false);
+        assertCouch(boxState(resolver, sofa, shapes, grid, 0, 0, preferred),
+                "east", "right_corner",
+                "inner corner facing south maps to MCW north-facing geometry, right_corner");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 0, 2, preferred),
+                "east", "middle", "middle run");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 0, 4, preferred),
+                "east", "right", "semantic left end becomes MCW right");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 1, 0, preferred),
+                "south", "middle", "side run faces west semantically");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 2, 0, preferred),
+                "south", "left", "semantic right becomes MCW left");
+
+        ComponentPlacement mirrored = new ComponentPlacement(
+                fixture.placement().room(), 0, 0, NORTH, Direction.EAST, NORTH, 5,
+                fixture.placement().storeys(), false);
+        assertCouch(boxState(resolver, sofa, shapes, grid, 0, 0, mirrored),
+                "east", "left_corner", "mirrored inner corner");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 0, 4, mirrored),
+                "east", "left", "mirrored right end becomes MCW left");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 2, 0, mirrored),
+                "north", "right", "mirrored left end becomes MCW right");
+        assertCouch(boxState(resolver, sofa, shapes, grid, 1, 0, mirrored),
+                "north", "middle", "mirrored side run faces east semantically");
+
+        ComponentProfile.TokenAction outer = ComponentProfile.boxAction(
+                '╔', sofa.glyphSlots(), ComponentProfile.isolatedBoxShape('╔'));
+        BlockSpec stairFallback = resolver.state(outer, '╔', preferred);
+        assertStair(stairFallback, "minecraft:oak_stairs", "north", "bottom", "outer_right");
+        assertTrue(stairFallback.property("shape").isPresent(),
+                "without a compatible mod candidate an outer corner must remain a stair");
+
+        MaterialPalette withAf = withSofa(base, sofaSlot, mcwCouch,
+                List.of(afSofa, mcwCouch), stairs);
+        TokenStateResolver mixed = new TokenStateResolver(
+                fixture.context(mappedRuntime, withAf), sofa);
+        BlockSpec supportedByAf = mixed.state(outer, '╔', preferred);
+        assertEquals(afSofa.id(), supportedByAf.id(),
+                "a same-slot candidate that supports the outer corner is preferred over stairs");
+        assertEquals("south", supportedByAf.property("facing").orElse(""));
+        assertEquals("outer_right", supportedByAf.property("type").orElse(""));
+        assertTrue(supportedByAf.property("shape").isEmpty());
+
+        MaterialPalette afOnly = withSofa(base, sofaSlot, afSofa,
+                List.of(afSofa), stairs);
+        TokenStateResolver afResolver = new TokenStateResolver(
+                fixture.context(mappedRuntime, afOnly), sofa);
+        BlockSpec afCorner = afResolver.state(outer, '╔', preferred);
+        assertEquals(afSofa.id(), afCorner.id(), "AF keeps its existing outer-corner support");
+        assertEquals("outer_right", afCorner.property("type").orElse(""));
+    }
+
+    private static MaterialPalette withSofa(
+            MaterialPalette base, MaterialSlot slot, BlockSpec primary,
+            List<BlockSpec> pool, BlockSpec fallback) {
+        Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>(base.blocks());
+        blocks.put(slot, primary);
+        Map<MaterialSlot, String> sources = new LinkedHashMap<>();
+        for (MaterialSlot present : base.blocks().keySet()) {
+            sources.put(present, base.source(present));
+        }
+        sources.put(slot, "list");
+        return new MaterialPalette(blocks, sources, Map.of(slot, List.copyOf(pool)),
+                Map.of(slot, fallback));
+    }
+
+    private static Map<Long, Character> boxGlyphs(List<String> grid) {
+        Map<Long, Character> glyphs = new LinkedHashMap<>();
+        for (int row = 0; row < grid.size(); row++) {
+            for (int col = 0; col < grid.get(row).length(); col++) {
+                char glyph = grid.get(row).charAt(col);
+                if (ComponentProfile.isBoxGlyph(glyph)) {
+                    glyphs.put(ComponentProfile.boxCellKey(0, row, col), glyph);
+                }
+            }
+        }
+        return glyphs;
+    }
+
+    private static void assertCouch(BlockSpec state, String facing, String shape, String why) {
+        assertEquals("mcwfurnitures:white_couch", state.id(), why);
+        assertEquals(facing, state.property("facing").orElse(""), why);
+        assertEquals(shape, state.property("shape").orElse(""), why);
+        assertTrue(state.property("type").isEmpty(), why + ": AF type must not leak into MCW");
+        assertTrue(state.property("waterlogged").isEmpty(),
+                why + ": AF waterlogged must not leak into MCW");
+        assertTrue(state.property("half").isEmpty(), why + ": stair half must not leak into MCW");
     }
 
     private static BlockSpec boxState(
@@ -952,6 +1075,14 @@ class ComponentProfileRendererTest {
     }
 
     private static final class FurnitureCatalog implements BlockCatalog {
+        private final String wood;
+        private final String color;
+
+        private FurnitureCatalog(String wood, String color) {
+            this.wood = wood;
+            this.color = color;
+        }
+
         @Override
         public boolean available(String blockId) {
             return blockId.startsWith("minecraft:")
@@ -965,12 +1096,15 @@ class ComponentProfileRendererTest {
             }
             return switch (tag) {
                 case "another_furniture:sofas" -> List.of(
-                        "another_furniture:white_sofa", "another_furniture:red_sofa");
-                case "another_furniture:chairs" -> List.of("another_furniture:oak_chair");
+                        "another_furniture:" + color + "_sofa");
+                case "another_furniture:chairs" -> List.of(
+                        "another_furniture:" + wood + "_chair");
                 case "another_furniture:tables" -> List.of(
-                        "another_furniture:oak_table", "another_furniture:spruce_table");
-                case "another_furniture:drawers" -> List.of("another_furniture:oak_drawer");
-                case "another_furniture:curtains" -> List.of("another_furniture:white_curtain");
+                        "another_furniture:" + wood + "_table");
+                case "another_furniture:drawers" -> List.of(
+                        "another_furniture:" + wood + "_drawer");
+                case "another_furniture:curtains" -> List.of(
+                        "another_furniture:" + color + "_curtain");
                 default -> List.of();
             };
         }
@@ -985,7 +1119,11 @@ class ComponentProfileRendererTest {
     @Test
     void shippedTemplatesMapGlyphsToAnotherFurnitureStatesThroughMaterialSlots() {
         Fixture fixture = Fixture.create();
-        FurnitureCatalog catalog = new FurnitureCatalog();
+        String wood = MaterialResolver.chooseWood(
+                0L, new PlainsStyleProfile().woods());
+        String color = MaterialResolver.chooseColor(0L,
+                new PlainsStyleProfile().materials().allowedColors());
+        FurnitureCatalog catalog = new FurnitureCatalog(wood, color);
         GenerationRuntime runtime = new GenerationRuntime(
                 catalog, ConfigLoader.loadBundledStateMappings(),
                 ConfigLoader.loadBundledColors());
@@ -996,17 +1134,15 @@ class ComponentProfileRendererTest {
 
         // List slots pick one Another Furniture block for the whole building.
         String sofaId = palette.require(MaterialSlot.of("SOFA")).id();
-        assertTrue(sofaId.equals("another_furniture:white_sofa")
-                || sofaId.equals("another_furniture:red_sofa"), sofaId);
+        assertEquals("another_furniture:" + color + "_sofa", sofaId);
         assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
         String chairId = palette.require(MaterialSlot.of("CHAIR")).id();
-        assertEquals("another_furniture:oak_chair", chairId);
+        assertEquals("another_furniture:" + wood + "_chair", chairId);
         String tableId = palette.require(MaterialSlot.of("TABLE")).id();
-        assertTrue(tableId.equals("another_furniture:oak_table")
-                || tableId.equals("another_furniture:spruce_table"), tableId);
-        assertEquals("another_furniture:oak_drawer",
+        assertEquals("another_furniture:" + wood + "_table", tableId);
+        assertEquals("another_furniture:" + wood + "_drawer",
                 palette.require(MaterialSlot.of("NIGHTSTAND")).id());
-        assertEquals("another_furniture:white_curtain",
+        assertEquals("another_furniture:" + color + "_curtain",
                 palette.require(MaterialSlot.of("CURTAIN")).id());
         String bedId = palette.require(MaterialSlot.of("BED")).id();
         assertTrue(bedId.startsWith("minecraft:") && bedId.endsWith("_bed"), bedId);
@@ -1040,7 +1176,7 @@ class ComponentProfileRendererTest {
         assertEquals("right", bottomLeft.property("type").orElse(""));
         assertEquals("west", bottomLeft.property("facing").orElse(""));
         BlockSpec sofaSlab = boxState(resolver, sofa, shapes, sofaGrid, 2, 2, preferred);
-        assertEquals("minecraft:oak_slab", sofaSlab.id());
+        assertEquals(PALETTE.require(MaterialSlot.of("SOFA_SLAB")).id(), sofaSlab.id());
         assertEquals("bottom", sofaSlab.property("type").orElse(""));
 
         // Mirror frame swaps left/right types without changing the facing.
@@ -1114,7 +1250,7 @@ class ComponentProfileRendererTest {
                 "both bed halves share the TOWARD_WALL facing");
         assertEquals("false", foot.property("occupied").orElse(""));
         BlockSpec nightstand = bedResolver.state('N', preferred);
-        assertEquals("another_furniture:oak_drawer", nightstand.id());
+        assertEquals("another_furniture:" + wood + "_drawer", nightstand.id());
         assertEquals("south", nightstand.property("facing").orElse(""));
         assertEquals("false", nightstand.property("open").orElse(""));
 
@@ -1128,14 +1264,14 @@ class ComponentProfileRendererTest {
         TokenStateResolver windowResolver = new TokenStateResolver(context, window);
         BlockSpec curtain = windowResolver.state('b', curtainPlacement);
         assertTrue(curtain != null, "AF curtain must resolve");
-        assertEquals("another_furniture:white_curtain", curtain.id());
+        assertEquals("another_furniture:" + color + "_curtain", curtain.id());
         assertEquals("south", curtain.property("facing").orElse(""));
         assertEquals("down", curtain.property("vertical").orElse(""));
         assertEquals("middle", curtain.property("horizontal").orElse(""));
         assertEquals("true", curtain.property("open").orElse(""));
         assertEquals("false", curtain.property("waterlogged").orElse(""));
         BlockSpec topCurtain = windowResolver.state('e', curtainPlacement);
-        assertEquals("another_furniture:white_curtain", topCurtain.id());
+        assertEquals("another_furniture:" + color + "_curtain", topCurtain.id());
         assertEquals("up", topCurtain.property("vertical").orElse(""));
         assertEquals("middle", topCurtain.property("horizontal").orElse(""));
         ComponentContext vanilla = fixture.context(Map.of(), fixture.roofY);

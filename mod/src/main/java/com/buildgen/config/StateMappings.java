@@ -119,16 +119,39 @@ public final class StateMappings {
      */
     public static Map<String, String> evaluate(
             String blockId, Map<String, Value> mapping, Map<String, String> variables) {
+        return evaluate(blockId, mapping, variables, true);
+    }
+
+    /**
+     * Evaluates one mapping like {@link #evaluate}, but returns {@code null}
+     * when the token's variable value has no entry in a value map. That means
+     * the block cannot express the requested semantic state (for example an
+     * outer sofa corner on a block with only inner-corner shapes), so callers
+     * may choose another block. A variable missing from the token itself still
+     * throws: that is a broken mapping, not an unsupported state.
+     */
+    public static Map<String, String> tryEvaluate(
+            String blockId, Map<String, Value> mapping, Map<String, String> variables) {
+        return evaluate(blockId, mapping, variables, false);
+    }
+
+    private static Map<String, String> evaluate(String blockId, Map<String, Value> mapping,
+            Map<String, String> variables, boolean rejectUnknownValue) {
         Map<String, String> out = new LinkedHashMap<>();
         for (Map.Entry<String, Value> entry : mapping.entrySet()) {
-            out.put(entry.getKey(), evaluateValue(blockId, entry.getKey(), entry.getValue(),
-                    variables));
+            String value = evaluateValue(blockId, entry.getKey(), entry.getValue(),
+                    variables, rejectUnknownValue);
+            if (value == null) {
+                return null;
+            }
+            out.put(entry.getKey(), value);
         }
         return out;
     }
 
     private static String evaluateValue(
-            String blockId, String property, Value value, Map<String, String> variables) {
+            String blockId, String property, Value value, Map<String, String> variables,
+            boolean rejectUnknownValue) {
         if (value instanceof Literal literal) {
             return literal.value();
         }
@@ -149,8 +172,11 @@ public final class StateMappings {
         VarMap mapped = (VarMap) value;
         String target = mapped.map().get(resolved);
         if (target == null) {
-            throw new ConfigException("state mapping for '" + blockId + "' property '"
-                    + property + "' has no mapping for $" + name + "='" + resolved + "'");
+            if (rejectUnknownValue) {
+                throw new ConfigException("state mapping for '" + blockId + "' property '"
+                        + property + "' has no mapping for $" + name + "='" + resolved + "'");
+            }
+            return null;
         }
         return target;
     }

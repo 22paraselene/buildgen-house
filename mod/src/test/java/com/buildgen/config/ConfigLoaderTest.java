@@ -48,11 +48,11 @@ class ConfigLoaderTest {
             }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
-        assertEquals(70, material.slots().size(),
-                "bundled plains ships 70 material slots including table lamp and ceiling planks");
+        assertEquals(73, material.slots().size(),
+                "bundled plains ships 73 material slots including couch/bench/stool and lighting slots");
         for (String custom : List.of("WALLA", "WALLB", "STRIPPEDA", "STRIPPEDB",
                 "GLOWSTONE", "LANTERN", "TRAPDOORA", "TRAPDOORB",
-                "SOFA", "CHAIR", "TABLE", "NIGHTSTAND", "BED", "SOFA_SLAB",
+                "SOFA", "CHAIR", "BENCH", "STOOL", "TALLSTOOL", "TABLE", "NIGHTSTAND", "BED", "SOFA_SLAB",
                 "CURTAIN", "CHEST", "CABINET", "WALLCABINET", "CUPBOARD",
                 "CABINET_TABLE", "BOOKSHELF", "KITCHEN_BASE", "KITCHEN_WALL",
                 "STOVE", "CUTTING_BOARD", "BASKET", "COOKING_POT",

@@ -17,6 +17,7 @@ public final class MaterialPalette {
     private final Map<MaterialSlot, BlockSpec> bySlot;
     private final Map<MaterialSlot, String> sources;
     private final Map<MaterialSlot, List<BlockSpec>> pools;
+    private final Map<MaterialSlot, BlockSpec> fallbacks;
 
     public MaterialPalette(
             Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources) {
@@ -26,9 +27,17 @@ public final class MaterialPalette {
     public MaterialPalette(
             Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
             Map<MaterialSlot, List<BlockSpec>> listPools) {
+        this(bySlot, sources, listPools, Map.of());
+    }
+
+    public MaterialPalette(
+            Map<MaterialSlot, BlockSpec> bySlot, Map<MaterialSlot, String> sources,
+            Map<MaterialSlot, List<BlockSpec>> listPools,
+            Map<MaterialSlot, BlockSpec> fallbacks) {
         Objects.requireNonNull(bySlot, "bySlot");
         Objects.requireNonNull(sources, "sources");
         Objects.requireNonNull(listPools, "listPools");
+        Objects.requireNonNull(fallbacks, "fallbacks");
         Map<MaterialSlot, BlockSpec> blocks = new LinkedHashMap<>();
         Map<MaterialSlot, String> provenance = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
@@ -56,14 +65,22 @@ public final class MaterialPalette {
             poolCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
         this.pools = Collections.unmodifiableMap(poolCopy);
+        Map<MaterialSlot, BlockSpec> fallbackCopy = new LinkedHashMap<>();
+        for (Map.Entry<MaterialSlot, BlockSpec> entry : fallbacks.entrySet()) {
+            if (entry.getValue() != null) {
+                fallbackCopy.put(entry.getKey(), entry.getValue());
+            }
+        }
+        this.fallbacks = Collections.unmodifiableMap(fallbackCopy);
     }
 
     /**
-     * Candidate blocks for cabinet per-cell sampling: a {@code list} slot
-     * exposes its whole filtered (wood-aware)
-     * candidate pool; any other slot exposes its single resolved block (empty
-     * when the slot is absent). This differs from {@link #find}, which is the
-     * one-block-per-building unified choice.
+     * The filtered candidates of a slot: a {@code list} slot exposes its whole
+     * wood/color-aware pool; any other slot exposes its single resolved block
+     * (empty when absent). Cabinet rendering samples this pool per cell and
+     * {@code RANDOM} tokens sample it per grid cell; state resolution also
+     * scans it for an alternative that supports a token's requested shape.
+     * Ordinary templates use {@link #find} instead, the unified choice.
      */
     public List<BlockSpec> randomCandidates(MaterialSlot slot) {
         Objects.requireNonNull(slot, "slot");
@@ -79,6 +96,16 @@ public final class MaterialPalette {
     public BlockSpec find(MaterialSlot slot) {
         Objects.requireNonNull(slot, "slot");
         return bySlot.get(slot);
+    }
+
+    /**
+     * The configured fallback of a slot, even when a candidate was available.
+     * State resolution uses it when the selected block cannot express a token's
+     * semantic state. Null when the rule declares no fallback.
+     */
+    public BlockSpec fallback(MaterialSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        return fallbacks.get(slot);
     }
 
     public boolean has(MaterialSlot slot) {

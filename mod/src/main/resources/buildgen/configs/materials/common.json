@@ -236,6 +236,7 @@
         "SOFA": {
             "mode": "list",
             "tags": [
+                "mcwfurnitures:couch",
                 "another_furniture:sofas"
             ],
             "fallback": "minecraft:{wood}_stairs"
@@ -243,13 +244,41 @@
         "CHAIR": {
             "mode": "list",
             "tags": [
+                "mcwfurnitures:chair",
+                "mcwfurnitures:striped_chair",
+                "mcwfurnitures:modern_chair",
                 "another_furniture:chairs"
             ],
             "fallback": "minecraft:{wood}_stairs"
         },
+        "BENCH": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:benches"
+            ],
+            "fallback": "minecraft:{wood}_stairs"
+        },
+        "STOOL": {
+            "mode": "list",
+            "tags": [
+                "mcwfurnitures:stool_chair",
+                "mcwfurnitures:chaise",
+                "another_furniture:stools"
+            ],
+            "fallback": "minecraft:{wood}_slab"
+        },
+        "TALLSTOOL": {
+            "mode": "list",
+            "tags": [
+                "another_furniture:tall_stools"
+            ]
+        },
         "TABLE": {
             "mode": "list",
             "tags": [
+                "mcwfurnitures:table",
+                "mcwfurnitures:end_table",
+                "mcwfurnitures:glass_table",
                 "another_furniture:tables"
             ],
             "fallback": "minecraft:scaffolding"

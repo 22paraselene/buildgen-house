@@ -72,6 +72,7 @@ public final class MaterialResolver {
         Map<MaterialSlot, BlockSpec> resolved = new LinkedHashMap<>();
         Map<MaterialSlot, String> sources = new LinkedHashMap<>();
         Map<MaterialSlot, java.util.List<BlockSpec>> pools = new LinkedHashMap<>();
+        Map<MaterialSlot, BlockSpec> fallbacks = new LinkedHashMap<>();
         // Required slots first, so an omitted region slot can copy an already
         // resolved body slot of the same shape.
         for (MaterialSlot slot : MaterialSlot.values()) {
@@ -80,7 +81,7 @@ public final class MaterialResolver {
             }
             resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
                     chosenColor, resolved, sources,
-                    pools);
+                    pools, fallbacks);
         }
         for (MaterialSlot slot : MaterialSlot.values()) {
             if (!slot.optional()) {
@@ -89,7 +90,7 @@ public final class MaterialResolver {
             if (rules.has(slot)) {
                 resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
                         chosenColor, resolved,
-                        sources, pools);
+                        sources, pools, fallbacks);
                 continue;
             }
             MaterialSlot parent = slot.inheritFrom().orElseThrow();
@@ -107,9 +108,9 @@ public final class MaterialResolver {
             }
             resolveSlot(entry.getKey(), entry.getValue(), rules, tags, seed, chosenWood,
                     chosenColor,
-                    resolved, sources, pools);
+                    resolved, sources, pools, fallbacks);
         }
-        return new MaterialPalette(resolved, sources, pools);
+        return new MaterialPalette(resolved, sources, pools, fallbacks);
     }
 
     /** One wood type for the whole building from the style whitelist. */
@@ -165,7 +166,8 @@ public final class MaterialResolver {
             MaterialSlot slot, SlotRule rule, MaterialRules rules, MaterialTags tags, long seed,
             String chosenWood, String chosenColor, Map<MaterialSlot, BlockSpec> resolved,
             Map<MaterialSlot, String> sources,
-            Map<MaterialSlot, java.util.List<BlockSpec>> pools) {
+            Map<MaterialSlot, java.util.List<BlockSpec>> pools,
+            Map<MaterialSlot, BlockSpec> fallbacks) {
         if (rule.isPinned()) {
             resolved.put(slot, rule.pinned());
             sources.put(slot, "pinned");
@@ -177,6 +179,16 @@ public final class MaterialResolver {
             return;
         }
         BlockSpec pick = null;
+        BlockSpec fallback = null;
+        if (rule.fallbackTemplate() != null) {
+            String slotWood = rules.woodForRole(rules.roleOf(slot), chosenWood, Map.of());
+            fallback = rule.fallbackTemplate().resolve(slotWood, chosenColor);
+        } else if (rule.fallback() != null) {
+            fallback = rule.fallback();
+        }
+        if (fallback != null) {
+            fallbacks.put(slot, fallback);
+        }
         String source = null;
         String slotKey = slot.name().toLowerCase(Locale.ROOT);
         String slotWood = rules.woodForRole(rules.roleOf(slot), chosenWood, Map.of());
@@ -238,13 +250,11 @@ public final class MaterialResolver {
             }
         }
         if (pick == null) {
-            if (rule.fallbackTemplate() != null) {
-                pick = rule.fallbackTemplate().resolve(slotWood, chosenColor);
-                source = "fallback";
-            } else if (rule.fallback() != null) {
-                // A configured literal block id is exact: never rename its
-                // namespace, wood family or dye color.
-                pick = rule.fallback();
+            if (fallback != null) {
+                // Fallback ids were already expanded from their templates (or
+                // kept literal); a literal never changes namespace, wood
+                // family or dye color.
+                pick = fallback;
                 source = "fallback";
             }
         }

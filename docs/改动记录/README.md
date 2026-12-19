@@ -10,18 +10,13 @@
 - 规范入口：动手前读 `AGENTS.md` 顶部“模板写法”“token 默认写法”“旧式模板楼层作用域”“动手写代码前必读”与 `docs/代码底座与复用清单.md`；配置改前读 `docs/配置指南-风格包与建筑.md` 对应小节；住宅未结问题见 `docs/BUG报告-住宅-1F与2F-2026-12-08.md`。
 - 墙、外壳与屋顶唯一生产路径不变：`RoomPlan`/`FloorPlan` → `CsgShellPlan.wallColumns` → `ShellBuilder.wallCells` → `HouseBlockPlanner`；顶层 `RoofCatalog.generate(RoofConfig, RoofRequest)` → `RoofPlan` → `HouseBlockPlanner.addRoofPlan`；下层/平台 `LowerPlatformPlanner.plan` → `PlatformPlan` → `HouseBlockPlanner.twoFloors`；`living_atrium` 仍只在测试显式启用。
 - 模板与柜子：构件、家具、柜子共用 `ComponentProfile`/`ComponentProfileRenderer`/`TokenTable`/`TokenStateResolver`；`RoomTemplatePlanner` 一条路径落位 `placement.type=room|cabinet`，`CabinetProfile`/`CabinetPlanner`/旧 `modules/layouts/rows/front` 已删除。柜子统一为带权完整 `widths`（共享 `_common`、`use`/`mirror`/`fallback`）；全部内置柜配置自 t1041 起改用墙面视角 `view:"wall"`（单层 `anchors`、`layers` 的 `depth`/`grid`），加载期由 `ConfigLoader.normalizeWallView` 展平成既有 `sections`。其余组件/家具的旧式 `sections` 仍可省略 `anchors`，经 `SectionSpec.appliesTo` 默认全部普通楼层；屋顶、确有层差的段与 `room_structures` 必填口径不变。token 自 t1042 起材料槽可写字符串简写，对象省略 `kind` 默认 `MATERIAL`、省略朝向默认 `INTO_ROOM`（显式 `properties.facing` 不被覆盖），其余 `kind` 必填；内置模板只保留非默认部分，解析仍走同一入口。门/床/箱自动状态走 `AutoBlockProperties`，模组方块状态走 `state_mappings.json`。
-- 材料与颜色：`MaterialRules` → `MaterialResolver` → `MaterialPalette`；共 70 槽（common 56 + plains 覆盖与新增 14）。list 槽按 `BlockCatalog` 与风格 `wood` 白名单抽候选并整屋每槽统一，无保底且缺席时跳过/放弃 required；保底字符串可写 `{wood}`（按槽角色取木种：建筑覆盖 → 风格 `materialRoles` → 本栋所选木种）或 `{color}`（风格 `colors` 白名单；空列表从 16 个原版染色按种子统一选一）模板，如 `minecraft:{wood}_stairs`、`minecraft:{color}_bed`。无占位符的保底 id 是字面方块，解析器不改写。`furniture` 角色不在 `plains` 固定为橡木，家具/柜子的木保底随本栋所选木种生成，衣柜门/包边仍用各自角色。`WoodTypes` 木种识别映射不改。`ColorPlan`/`BlockSelector` 保留给自定义 `block` token，木色不随机且不占 16 色预算。
+- 材料与颜色：`MaterialRules` → `MaterialResolver` → `MaterialPalette`；共 73 槽（common 59 + plains 覆盖与新增 14）。list 槽按 `BlockCatalog` 与风格 `wood` 白名单抽候选并整屋每槽统一，无保底且缺席时跳过/放弃 required；保底字符串可写 `{wood}`（按槽角色取木种：建筑覆盖 → 风格 `materialRoles` → 本栋所选木种）或 `{color}`（风格 `colors` 白名单；空列表从 16 个原版染色按种子统一选一）模板，如 `minecraft:{wood}_stairs`、`minecraft:{color}_bed`。无占位符的保底 id 是字面方块，解析器不改写。`furniture` 角色不在 `plains` 固定为橡木，家具/柜子的木保底随本栋所选木种生成，衣柜门/包边仍用各自角色。`ColorPlan`/`BlockSelector` 保留给自定义 `block` token，木色不随机且不占 16 色预算。普通家具每槽全屋只有一个普通模板首选，不按组合或单格随机；MCW/AF 沙发共用 `SOFA` 池但用各自的状态映射；主选不支持某形态时只做确定性兼容替代（同池可取 AF 外转角，否则退槽保底楼梯），不是混搭开关；逐格 list 采样仍仅柜子模板与 `RANDOM`。MCW couch 的映射与形态兼容规则见顶部 t1045。
 - 构件顺序：`AFTER_OPENINGS` 为 `doors → windows → attic_ladder → dormer → living_atrium → exterior_wall_light → terrace_railing_light → ceiling_light → cabinets → 房间家具`；可选 `MATERIAL` token（`chance`）随模板落位，台灯在床/书桌等模板里，餐桌与厨房柜不放灯；`AFTER_FURNITURE` 仅 `wall_light`，用含全部已落位光源的 `LightField` 补光，并按 `wall_light.json` 的 `cabinetClearance:1` 避开全部实际柜体格（不含前景椅）。不再有独立 `table_light` 组件或 `surfaceLightChances`。
 - `house` 是唯一内置建筑；`plains` 保留 `dining_table_set`/`sofa_set`/`bed_set`/`desk_set` 四个参考家具模板，书桌已入书柜变体，`house` 只按现有房间规则引用。配置、照明细节以 `AGENTS.md` 与配置指南为准。
 
 ## 当前批次
 
-## 2026-12-19 · t1044：木种保底改为配置声明式材料族
-
-- 要改什么：`SlotRule`/`FallbackTemplate`/`ConfigLoader` 让保底字符串支持 `{wood}`/`{color}` 占位符；`MaterialResolver` 只替换模板，字面保底不再按木种或颜色改名。`common.json` 的 `SOFA`/`CHAIR` 改 `minecraft:{wood}_stairs`、`SOFA_SLAB` 改 `minecraft:{wood}_slab`、`WARDROBE_DOOR` 改 `minecraft:{wood}_door`、`WARDROBE_PANEL` 改 `minecraft:{wood}_trapdoor`、`BED` 改 `minecraft:{color}_bed`。不改 `WoodTypes` 内部映射及公共 `families.wood`。
-- 影响面：`MaterialResolverTest`、`MaterialListResolverTest`、`ConfigLoaderTest`，补模板/字面/床配色断言；同步配置指南、家具说明与施工账。不跑全量、不部署。
-- 状态：已完成
-- 结果：定向 61/61 通过（`ConfigLoaderTest` 32、`MaterialListResolverTest` 8、`MaterialResolverTest` 21，0 失败/错误/跳过）；`build -x test` 成功（本地 `buildgen-1.0.0.jar` 899,597B）。断言覆盖 `{wood}`/`{color}` 模板展开与角色，固定 id 原样保留，非法模板加载期报错，`randomCandidates`/柜子与统一取样同一保底。`AGENTS.md`、配置指南 2.2/2.3/2.4/2.6/3.10/3.11、家具 README 与施工账已同步；未跑全量、未实机、未部署。
+暂无进行中的批次；本日 t1044、t1045 已收口，继续编辑前另开批次。
 
 ## 未结事项
 
@@ -34,6 +29,8 @@
 
 ## 最近收口摘要（旧批次细节查 git 历史）
 
+- t1045（已完成）：`mcwfurnitures:*_couch` 独立状态映射与 `TokenStateResolver` 形态兼容替代/保底；`SOFA` 池可按木种/染色选到 MCW 或 AF，普通模板仍整栋每槽一首选（不按组合或单格随机），MCW 外转角在有 AF 时改用 AF、否则退本栋木种楼梯。公共材质扩至 73 槽（新增 `BENCH`/`STOOL`/`TALLSTOOL` 并扩充 `CHAIR`/`TABLE` 候选；其他 MCW 类别的专用状态映射未在本批核验）。定向 102/102（`CabinetTokenConfigTest` 4、`ConfigLoaderTest` 32、`FurnitureTemplateConfigTest` 7、`ComponentProfileRendererTest` 29、`MaterialListResolverTest` 8、`MaterialResolverTest` 22；0 失败/错误/跳过），`build -x test` 成功（本地 `buildgen-1.0.0.jar` 901,728B）。配置指南、家具 README、底座清单、`AGENTS.md` 与施工账已同步；未跑全量、未实机、未部署。
+- t1044（已完成）：`SlotRule`/`FallbackTemplate`/`ConfigLoader` 支持 `{wood}`/`{color}` 声明式材料保底，`MaterialResolver` 只展开模板、固定 id 原样使用；`SOFA`/`CHAIR`/`WARDROBE_DOOR`/`WARDROBE_PANEL`/`BED` 等保底随角色/染色，`WoodTypes.remap` 仅保留给旧 `block` 选择器。定向 61/61、`build -x test` 成功。
 - t1043（已由 t1044 接续）：删除 `styles/plains/material.json` 的 `materialRoles.furniture="oak"` 角色覆盖，使家具槽跟随风格所选木种；未改 `WoodTypes` 映射。首版依赖运行时改写字面保底，用户指出公共配置仍写死橡木红床且字面 id 不得被改名，配置表达由 t1044 的模板保底替换。
 - t1042：模板 token 允许材料槽字符串简写、对象省略 `kind` 默认 `MATERIAL`、省略朝向默认语义 `INTO_ROOM`，显式 `properties.facing` 保留；37 份内置配置对象无冗余 `kind:MATERIAL`/默认 `facing:INTO_ROOM`，其余需显式；配置指南、逐行柜子说明、家具 README、窗户烟囱决议文档及 `AGENTS.md` 已同步。定向 75/75（`ConfigLoaderTest` 30、`CabinetTokenConfigTest` 4、`FurnitureTemplateConfigTest` 7、`WallViewConfigTest` 6、`ComponentProfileRendererTest` 28），`build -x test` 成功；未跑全量、未实机、未部署。
 - t1041：统一模板新增 `view:"wall"` 墙面视角并在加载期规范化为既有 `sections`，五份内置柜配置及文档全迁；定向 52/52、`build -x test` 成功。

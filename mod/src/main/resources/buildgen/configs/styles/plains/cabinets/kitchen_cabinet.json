@@ -47,14 +47,10 @@
   },
   "widths": [
     {
-      "id": "prep+stove",
       "width": 4,
       "weight": 6,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -68,35 +64,10 @@
       ]
     },
     {
-      "id": "prep+stove_2f",
-      "width": 4,
-      "weight": 6,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW..",
-            "EE..",
-            "K.PP",
-            "ABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "prep+stove+smoker",
       "width": 5,
       "weight": 4,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -110,35 +81,10 @@
       ]
     },
     {
-      "id": "prep+stove+smoker_2f",
-      "width": 5,
-      "weight": 4,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW...",
-            "EE...",
-            "K.PP.",
-            "ABSSM"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "prep+stove+utility",
       "width": 5,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -152,35 +98,10 @@
       ]
     },
     {
-      "id": "prep+stove+utility_2f",
-      "width": 5,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW...",
-            "EE...",
-            "K.PP.",
-            "ABSSQ"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "prep+stove+smoker+utility",
       "width": 6,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -194,35 +115,10 @@
       ]
     },
     {
-      "id": "prep+stove+smoker+utility_2f",
-      "width": 6,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW....",
-            "EE....",
-            "K.PP..",
-            "ABSSMQ"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_upper+prep+stove",
       "width": 5,
       "weight": 4,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -236,35 +132,10 @@
       ]
     },
     {
-      "id": "base_upper+prep+stove_2f",
-      "width": 5,
-      "weight": 4,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWW..",
-            "EEE..",
-            ".K.PP",
-            "CABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_pair_upper+prep+stove",
       "width": 6,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -278,35 +149,10 @@
       ]
     },
     {
-      "id": "base_pair_upper+prep+stove_2f",
-      "width": 6,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWWW..",
-            "EEEE..",
-            "..K.PP",
-            "CCABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_upper+stove+smoker",
       "width": 4,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -320,35 +166,10 @@
       ]
     },
     {
-      "id": "base_upper+stove+smoker_2f",
-      "width": 4,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "W...",
-            "E...",
-            ".PP.",
-            "CSSM"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "stove+smoker",
       "width": 3,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -360,33 +181,10 @@
       ]
     },
     {
-      "id": "stove+smoker_2f",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP.",
-            "SSM"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_open+stove+base_open",
       "width": 4,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -398,33 +196,10 @@
       ]
     },
     {
-      "id": "base_open+stove+base_open_2f",
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".PP.",
-            "CSSC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_pair_upper+prep+stove+base_upper",
       "width": 7,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -438,56 +213,10 @@
       ]
     },
     {
-      "id": "base_pair_upper+prep+stove+base_upper_2f",
-      "width": 7,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWWW..W",
-            "EEEE..E",
-            "..K.PP.",
-            "CCABSSC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_upper+prep+stove+base_upper",
       "width": 6,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWW..W",
-            "EEE..E",
-            ".K.PP.",
-            "CABSSC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "base_upper+prep+stove+base_upper_2f",
-      "width": 6,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
       "layers": [
         {
           "depth": 0,

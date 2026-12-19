@@ -1,6 +1,5 @@
-﻿{
+{
   "id": "wardrobe",
-  "extends": "_common",
   "placement": {
     "type": "cabinet"
   },
@@ -10,6 +9,28 @@
     ]
   },
   "tokens": {
+    "A": "ATTIC_TRIM",
+    "C": "WARDROBE",
+    "D": "WARDROBE_DRAWER",
+    "T": "TABLE",
+    "S": "SHELVES",
+    "K": "CHAIR",
+    "J": "JUKEBOX",
+    "R": "STORAGE_BARREL",
+    "L": {
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 12
+    },
+    "P": {
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 30
+    },
     "O": {
       "kind": "DOOR",
       "slot": "WARDROBE_DOOR",
@@ -25,595 +46,254 @@
         "waterlogged": "false"
       },
       "required": true
-    },
-    "D": "WARDROBE_DRAWER",
-    "C": "WARDROBE"
+    }
   },
   "widths": [
     {
-      "use": "closed_tower",
-      "id": "closed_tower",
-      "weight": 5
-    },
-    {
-      "use": "closed_tower_2f",
-      "id": "closed_tower_2f",
-      "weight": 5
-    },
-    {
-      "id": "wall",
       "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "C",
-            ".",
-            "."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "wall_2f",
-      "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "C",
-            ".",
-            "."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser",
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "D",
-            "D"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser_2f",
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "D",
-            "D"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity",
-      "width": 2,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP",
-            "SS",
-            "TT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity_2f",
-      "width": 2,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP",
-            "SS",
-            "TT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "single",
-      "width": 3,
       "weight": 5,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "CCC",
-            "F.F",
-            "FOF"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "single_2f",
-      "width": 3,
-      "weight": 5,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "CCC",
-            "F.F",
-            "FOF"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "double",
-      "width": 4,
-      "weight": 5,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".LL.",
-            "CCCC",
-            "F..F",
-            "FOOF"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "double_2f",
-      "width": 4,
-      "weight": 5,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".LL.",
-            "CCCC",
-            "F..F",
-            "FOOF"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "closed+wall",
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "CC",
-            "C.",
-            "C."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "closed+wall_2f",
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "CC",
-            "C.",
-            "C."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+vanity",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "DSS",
-            "DTT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "..K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+vanity_2f",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "DSS",
-            "DTT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "..K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity+closed",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "..L",
-            "PPC",
-            "SSC",
-            "TTC"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity+closed_2f",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "..L",
-            "PPC",
-            "SSC",
-            "TTC"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+closed+dresser",
-      "width": 3,
-      "weight": 2,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "PCP",
-            "DCD",
-            "DCD"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+closed+dresser_2f",
-      "width": 3,
-      "weight": 2,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "PCP",
-            "DCD",
-            "DCD"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "single+closed",
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.L",
-            "CCCC",
-            "F.FC",
-            "FOFC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "single+closed_2f",
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.L",
-            "CCCC",
-            "F.FC",
-            "FOFC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity+dresser",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "SSD",
-            "TTD"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "vanity+dresser_2f",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "SSD",
-            "TTD"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+dresser",
-      "width": 2,
-      "weight": 2,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP",
-            "DD",
-            "DD"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "dresser+dresser_2f",
-      "width": 2,
-      "weight": 2,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP",
-            "DD",
-            "DD"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "fallback_heritage",
-      "width": 1,
-      "weight": 1,
-      "fallback": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
           "grid": [
             "L",
-            "R",
-            "R",
-            "R"
+            "C",
+            "C",
+            "C"
           ]
         }
       ]
     },
     {
-      "id": "fallback_heritage_2f",
+      "width": 1,
+      "weight": 3,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "C",
+            ".",
+            "."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "weight": 4,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "P",
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 4,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "PP",
+            "SS",
+            "TT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "..",
+            "..",
+            ".K"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 5,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".L.",
+            "CCC",
+            "F.F",
+            "FOF"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 4,
+      "weight": 5,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".LL.",
+            "CCCC",
+            "F..F",
+            "FOOF"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "L.",
+            "CC",
+            "C.",
+            "C."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "PPP",
+            "DSS",
+            "DTT"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            "..K"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "..L",
+            "PPC",
+            "SSC",
+            "TTC"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            "...",
+            ".K."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".L.",
+            "PCP",
+            "DCD",
+            "DCD"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 4,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".L.L",
+            "CCCC",
+            "F.FC",
+            "FOFC"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 2,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "PPP",
+            "SSD",
+            "TTD"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...",
+            "...",
+            ".K."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "PP",
+            "DD",
+            "DD"
+          ]
+        }
+      ]
+    },
+    {
       "width": 1,
       "weight": 1,
       "fallback": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
       "layers": [
         {
           "depth": 0,

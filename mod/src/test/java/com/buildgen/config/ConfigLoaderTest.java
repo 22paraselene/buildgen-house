@@ -35,6 +35,43 @@ import org.junit.jupiter.api.Test;
 class ConfigLoaderTest {
 
     @Test
+    void bundledCabinetsAreAnonymousUniqueAndApplyToAllOrdinaryStoreys() {
+        StylePack style = ConfigLoader.loadBundledStylePack("plains");
+        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "wardrobe"),
+                style.cabinetTemplates().keySet());
+        Map<String, Integer> runtimeWidths = Map.of(
+                "bookcase", 18,
+                "kitchen_cabinet", 21,
+                "living_cabinet", 24,
+                "wardrobe", 19);
+        record Geometry(int width, List<ComponentProfile.SectionSpec> sections) {}
+        for (Map.Entry<String, Integer> entry : runtimeWidths.entrySet()) {
+            String id = entry.getKey();
+            ComponentProfile profile = style.cabinetTemplates().get(id);
+            assertTrue(profile != null, "bundled cabinet " + id);
+            assertEquals(entry.getValue(), profile.widths().size(),
+                    "source variants plus mirror-expanded geometry for " + id);
+            Map<Geometry, Integer> geometryCounts = new java.util.LinkedHashMap<>();
+            for (ComponentProfile.WidthProfile width : profile.widths()) {
+                assertFalse(width.sections().isEmpty(), id + " width " + width.width());
+                for (ComponentProfile.SectionSpec section : width.sections()) {
+                    assertTrue(section.defaultsToAllStoreys(),
+                            id + " width " + width.width() + " omits explicit storey copies");
+                    assertTrue(section.appliesTo(ComponentProfile.Anchor.STOREY_1)
+                                    && section.appliesTo(ComponentProfile.Anchor.STOREY_2),
+                            id + " width " + width.width() + " applies to both ordinary storeys");
+                    assertFalse(section.appliesTo(ComponentProfile.Anchor.ROOF)
+                                    || section.appliesTo(ComponentProfile.Anchor.ROOF_PLUS),
+                            id + " cabinet geometry is not a roof layer");
+                }
+                geometryCounts.merge(new Geometry(width.width(), width.sections()), 1, Integer::sum);
+            }
+            assertEquals(profile.widths().size(), geometryCounts.size(),
+                    id + " must not ship duplicate geometry or redundant fallback copies");
+        }
+    }
+
+    @Test
     void bundledDefaultsMatchTheShippedTuning() {
         ConfigLoader.Bundle bundle = ConfigLoader.loadBundledDefaults();
         MaterialConfig material = bundle.material();
@@ -1310,16 +1347,14 @@ class ConfigLoaderTest {
         ComponentProfile living = style.cabinetTemplates().get("living_cabinet");
         assertTrue(living instanceof ComponentProfile);
         assertEquals("cabinet", living.placement());
-        assertTrue(living.widths().stream().allMatch(w -> w.id() != null && w.weight() > 0));
-        assertEquals(5, living.widths().stream().filter(w -> w.id().equals("closed_tower"))
-                .findFirst().orElseThrow().weight());
-        assertTrue(living.widths().stream().anyMatch(w -> w.id().endsWith(".mirror")));
+        assertTrue(living.widths().stream().allMatch(w -> w.weight() > 0));
+        assertTrue(living.widths().stream().anyMatch(w -> w.weight() == 5),
+                "the former closed_tower weight survives as a plain complete variant");
         assertTrue(living.widths().stream().anyMatch(w -> w.width() > 1),
                 "a cabinet is no longer restricted to a one-column run");
         ComponentProfile wardrobe = style.cabinetTemplates().get("wardrobe");
         assertTrue(wardrobe.widths().stream().anyMatch(w -> w.width() == 4));
-        assertTrue(wardrobe.widths().stream().anyMatch(w -> w.fallback()
-                && w.id().equals("fallback_heritage")));
+        assertTrue(wardrobe.widths().stream().anyMatch(w -> w.fallback()));
         assertTrue(wardrobe.tokens().containsKey('O'), "extended tokens are merged");
         ComponentProfile book = style.cabinetTemplates().get("bookcase");
         ComponentProfile.WidthProfile desk = book.widths().stream()
@@ -1334,35 +1369,36 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void cabinetSharedVariantsReferencesAndMirrorAreExpandedAtLoadTime() {
-        String library = """
-                {"tokens": {"A": "ATTIC_TRIM"}, "widths": [
-                  {"id": "desk", "width": 1, "sections": [
-                    {"anchors": ["STOREY_1"], "offset": 1, "grid": ["T", "K"]}]}
-                ]}
-                """;
-        String child = """
-                {"id": "test_cabinet", "extends": "library", "placement": {"type": "cabinet"},
+    void cabinetSharedLibrariesReferencesAndVariantIdsAreRejected() {
+        String template = """
+                {"id": "test_cabinet", "placement": {"type": "cabinet"},
                  "wall": {"distance": [0]},
-                 "tokens": {"T": {"kind": "MATERIAL", "slot": "TABLE", "facing": "INTO_ROOM"},
-                            "K": {"kind": "MATERIAL", "slot": "CHAIR", "facing": "TOWARD_WALL"}},
+                 "tokens": {"T": "TABLE", "K": {"kind": "MATERIAL", "slot": "CHAIR",
+                    "facing": "TOWARD_WALL"}},
                  "widths": [
-                   {"use": "desk", "weight": 3},
-                   {"use": "desk", "id": "desk_turned", "mirror": true},
-                   {"id": "long", "width": 2, "sections": [
-                     {"anchors": ["STOREY_1"], "offset": 1, "grid": ["TT"]}], "mirror": true}
+                   {"width": 2, "mirror": true, "view": "wall",
+                    "layers": [{"depth": 0, "grid": ["KT"]}]},
+                   %s
                  ]}
                 """;
-        ComponentProfile profile = ConfigLoader.parseCabinetProfile(child,
-                id -> id.equals("library")
-                        ? com.google.gson.JsonParser.parseString(library).getAsJsonObject() : null);
-        assertEquals(3, profile.widths().size(), "symmetric mirrored variants are not duplicated");
-        assertEquals(3, profile.widths().get(0).weight());
-        assertEquals("desk_turned", profile.widths().get(1).id());
-        assertEquals(List.of("T", "K"), profile.widths().get(0).sections().get(0).grid());
-        assertEquals(MaterialSlot.of("ATTIC_TRIM"), profile.actionAt('A').slot());
-        assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(child,
-                id -> null));
+        ComponentProfile profile = ConfigLoader.parseCabinetProfile(
+                template.formatted("{\"width\": 1, \"view\": \"wall\", \"layers\": [{\"depth\": 0, \"grid\": [\"T\"]}]}"));
+        assertEquals(3, profile.widths().size(), "forward, mirrored and second width survive without ids");
+        assertEquals(List.of("KT"), profile.widths().get(0).sections().get(0).grid());
+        for (String removed : List.of(
+                "{\"use\": \"desk\", \"weight\": 3}",
+                "{\"id\": \"desk_turned\", \"width\": 1, \"view\": \"wall\", \"layers\": [{\"depth\": 0, \"grid\": [\"T\"]}]}",
+                "{\"id\": \"legacy\", \"width\": 1, \"sections\": [{\"offset\": 1, \"grid\": [\"T\"]}]}")) {
+            assertThrows(ConfigException.class,
+                    () -> ConfigLoader.parseCabinetProfile(template.formatted(removed)),
+                    "removed variant field must be rejected: " + removed);
+        }
+        String withExtends = """
+                {"id": "test_cabinet", "extends": "library", "placement": {"type": "cabinet"},
+                 "wall": {"distance": [0]}, "tokens": {"T": "TABLE"},
+                 "widths": [{"width": 1, "view": "wall", "layers": [{"depth": 0, "grid": ["T"]}]}]}
+                """;
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(withExtends));
     }
 
     @Test
@@ -1370,8 +1406,8 @@ class ConfigLoaderTest {
         String template = """
                 {"id": "legacy", "placement": {"type": "cabinet"}, "wall": {"distance": [0]},
                  "tokens": {"C": {"kind": "MATERIAL", "slot": "WARDROBE"}},
-                 "widths": [{"id": "tower", "width": 1,
-                   "sections": [{"anchors": ["STOREY_1"], "offset": 1, "grid": ["C"]}]}],
+                 "widths": [{"width": 1,
+                   "sections": [{"offset": 1, "grid": ["C"]}]}],
                  %s}
                 """;
         for (String legacy : List.of(
@@ -1389,7 +1425,7 @@ class ConfigLoaderTest {
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(template.formatted(
                 "\"rows\": [\"C\"]")));
         String badWeight = template.formatted("\"note\": 1").replace(
-                "\"id\": \"tower\", \"width\": 1,", "\"id\": \"tower\", \"weight\": 0, \"width\": 1,");
+                "\"width\": 1,", "\"weight\": 0, \"width\": 1,");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(badWeight));
     }
 

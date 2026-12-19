@@ -1,6 +1,5 @@
 {
   "id": "bookcase",
-  "extends": "_common",
   "placement": {
     "type": "cabinet"
   },
@@ -10,28 +9,55 @@
     ]
   },
   "tokens": {
+    "A": "ATTIC_TRIM",
+    "C": "CABINET",
+    "D": "DRAWER",
+    "T": "TABLE",
+    "S": "SHELVES",
+    "K": "CHAIR",
+    "J": "JUKEBOX",
+    "R": "STORAGE_BARREL",
+    "L": {
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 12
+    },
+    "P": {
+      "slot": "TABLE_LAMP",
+      "properties": {
+        "hanging": "false"
+      },
+      "chance": 30
+    },
     "B": "PLAIN_BOOKSHELF",
     "G": "CARTOGRAPHY_TABLE"
   },
   "widths": [
     {
-      "use": "music_corner",
-      "id": "music_corner",
-      "weight": 2
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "J"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "K"
+          ]
+        }
+      ]
     },
     {
-      "use": "music_corner_2f",
-      "id": "music_corner_2f",
-      "weight": 2
-    },
-    {
-      "id": "tall",
       "width": 1,
       "weight": 4,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -45,33 +71,9 @@
       ]
     },
     {
-      "id": "tall_2f",
       "width": 1,
       "weight": 4,
       "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "B",
-            "B",
-            "B"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "study",
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -94,42 +96,9 @@
       ]
     },
     {
-      "id": "study_2f",
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "S",
-            "S",
-            "T"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            ".",
-            ".",
-            ".",
-            "K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "cabinet",
       "width": 1,
       "weight": 3,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -143,33 +112,9 @@
       ]
     },
     {
-      "id": "cabinet_2f",
       "width": 1,
       "weight": 3,
       "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "B",
-            "B",
-            "C"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "drawer",
-      "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -183,33 +128,9 @@
       ]
     },
     {
-      "id": "drawer_2f",
-      "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "B",
-            "B",
-            "D"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "map",
       "width": 1,
       "weight": 2,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -228,39 +149,10 @@
       ]
     },
     {
-      "id": "map_2f",
-      "width": 1,
-      "weight": 2,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "G"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            ".",
-            "K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "tall+study",
       "width": 2,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -283,44 +175,10 @@
       ]
     },
     {
-      "id": "tall+study_2f",
       "width": 2,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LL",
-            "BS",
-            "BS",
-            "BT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "cabinet+study",
-      "width": 2,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -343,44 +201,10 @@
       ]
     },
     {
-      "id": "cabinet+study_2f",
-      "width": 2,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LL",
-            "BS",
-            "BS",
-            "CT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "drawer+tall",
       "width": 2,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -394,35 +218,10 @@
       ]
     },
     {
-      "id": "drawer+tall_2f",
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LL",
-            "BB",
-            "BB",
-            "DB"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "tall+map",
       "width": 2,
       "weight": 3,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -445,44 +244,10 @@
       ]
     },
     {
-      "id": "tall+map_2f",
-      "width": 2,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "B.",
-            "BP",
-            "BG"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "tall+music",
       "width": 2,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -505,44 +270,10 @@
       ]
     },
     {
-      "id": "tall+music_2f",
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "B.",
-            "B.",
-            "BJ"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "tall+study+tall",
       "width": 3,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -565,44 +296,10 @@
       ]
     },
     {
-      "id": "tall+study+tall_2f",
       "width": 3,
       "weight": 2,
       "mirror": true,
       "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LLL",
-            "BSB",
-            "BSB",
-            "BTB"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "cabinet+tall+cabinet",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
       "layers": [
         {
           "depth": 0,
@@ -611,69 +308,6 @@
             "BBB",
             "BBB",
             "CBC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "cabinet+tall+cabinet_2f",
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LLL",
-            "BBB",
-            "BBB",
-            "CBC"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "fallback_tall",
-      "width": 1,
-      "weight": 1,
-      "fallback": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_1"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "B",
-            "B",
-            "B"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "fallback_tall_2f",
-      "width": 1,
-      "weight": 1,
-      "fallback": true,
-      "view": "wall",
-      "anchors": [
-        "STOREY_2"
-      ],
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "B",
-            "B",
-            "B"
           ]
         }
       ]

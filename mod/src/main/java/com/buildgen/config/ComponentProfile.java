@@ -387,7 +387,6 @@ public enum GlyphFamily {
      * overlapping ranges still leave the ordered fallback in place.
      */
     public record WidthProfile(
-            String id,
             int width,
             List<SectionSpec> sections,
             Integer minRoomArea,
@@ -395,12 +394,12 @@ public enum GlyphFamily {
             int weight,
             boolean fallback) {
         public WidthProfile(int width, List<SectionSpec> sections) {
-            this(null, width, sections, null, null, 1, false);
+            this(width, sections, null, null, 1, false);
         }
 
         public WidthProfile(int width, List<SectionSpec> sections,
                 Integer minRoomArea, Integer maxRoomArea) {
-            this(null, width, sections, minRoomArea, maxRoomArea, 1, false);
+            this(width, sections, minRoomArea, maxRoomArea, 1, false);
         }
 
         public WidthProfile {

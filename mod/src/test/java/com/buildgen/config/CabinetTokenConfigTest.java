@@ -18,7 +18,7 @@ class CabinetTokenConfigTest {
              "tokens":{"C":{"kind":"MATERIAL","slot":"CABINET"},
                        "R":{"kind":"RANDOM","facing":"INTO_ROOM","choices":[
                           {"slot":"CABINET","weight":3},{"slot":"DRAWER"}]}},
-             "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["R"]}]}]}
+             "widths":[{"width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["R"]}]}]}
             """;
 
     @Test
@@ -45,7 +45,7 @@ class CabinetTokenConfigTest {
                    "A":{"slot":"SOFA"},
                    "R":{"kind":"RANDOM","scope":"component","choices":[{"slot":"DRAWER"}]},
                    "B":{"kind":"RANDOM","scope":"block","choices":[{"slot":"CABINET"}]}},
-                 "widths":[{"id":"one","width":1,"sections":[{"offset":1,"grid":["R"]}]}]}
+                 "widths":[{"width":1,"sections":[{"offset":1,"grid":["R"]}]}]}
                 """;
         ComponentProfile scoped = ConfigLoader.parseFurnitureTemplate(template);
         assertEquals(MaterialScope.HOUSE, scoped.actionAt('A').scope(),
@@ -75,7 +75,7 @@ class CabinetTokenConfigTest {
                    "R":{"kind":"RANDOM","choices":[{"slot":"DRAWER"}]},
                    "T":{"kind":"STAIR","slot":"STAIRS"},
                    "L":{"kind":"SLAB","slot":"SLAB"}},
-                 "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["O"]}]}]}
+                 "widths":[{"width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["O"]}]}]}
                 """;
         ComponentProfile profile = ConfigLoader.parseCabinetProfile(template);
         ComponentProfile.TokenAction object = profile.actionAt('O');
@@ -126,7 +126,7 @@ class CabinetTokenConfigTest {
     void cabinetVariantsValidateTokensWidthsAndAnchors() {
         String base = """
                 {"id":"bad_cabinet","placement":{"type":"cabinet"},"tokens":{"C":"CABINET"},
-                 "widths":[{"id":"one","width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["C"]}]}]}
+                 "widths":[{"width":1,"sections":[{"anchors":["STOREY_1"],"offset":1,"grid":["C"]}]}]}
                 """;
         assertEquals("bad_cabinet", ConfigLoader.parseCabinetProfile(base).id());
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
@@ -136,7 +136,7 @@ class CabinetTokenConfigTest {
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"width\":1", "\"weight\":-1, \"width\":1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                base.replace("\"id\":\"one\",", "")));
+                base.replace("\"width\":1", "\"id\":\"one\",\"width\":1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"anchors\":[\"STOREY_1\"]", "\"anchors\":[\"ROOF\"]")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
@@ -144,7 +144,7 @@ class CabinetTokenConfigTest {
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"tokens\":{\"C\":\"CABINET\"}", "\"tokens\":{\"CC\":\"CABINET\"}")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
-                base.replace("\"id\":\"one\"", "\"id\":\"one\",\"use\":\"other\"")));
+                base.replace("\"width\":1", "\"use\":\"other\",\"width\":1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
                 base.replace("\"id\":\"bad_cabinet\"", "\"id\":\"bad_cabinet\",\"extends\":\"missing\"")));
     }

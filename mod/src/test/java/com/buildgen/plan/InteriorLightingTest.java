@@ -16,12 +16,14 @@ import com.buildgen.config.MaterialConfig;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.style.BlockCatalog;
+import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,7 +82,7 @@ class InteriorLightingTest {
     }
 
     @Test
-    void pendantsAreOnePlankPlateAndOneTopAnchoredLanternOnlyInLivingAndBedrooms() {
+    void pendantsHangFromAFullBlockCanopyAndStairRosetteOnlyInLivingAndBedrooms() {
         int total = 0;
         for (long seed = 0; seed < 12; seed++) {
             HouseGenerator.HouseAssembly assembly = house(seed);
@@ -88,40 +90,42 @@ class InteriorLightingTest {
             for (BlockIntent intent : assembly.plan().localIntents()) {
                 byPosition.put(intent.pos(), intent);
             }
-            int plates = 0;
             int lanterns = 0;
+            int canopies = 0;
+            int rosetteStairs = 0;
             for (BlockIntent intent : byPosition.values()) {
                 if (!intent.owner().equals("component.ceiling_light")) {
                     continue;
                 }
                 String id = intent.state().id();
-                if (id.equals("minecraft:birch_planks")) {
-                    plates++;
-                    BlockIntent below = byPosition.get(new LocalPos(
-                            intent.pos().right(), intent.pos().y() - 1,
-                            intent.pos().forward()));
-                    assertNotNull(below, "ROOF plate must have a lantern directly below");
-                    assertEquals("component.ceiling_light", below.owner());
-                    assertEquals("minecraft:lantern", below.state().id());
-                    assertEquals("true", below.state().property("hanging").orElse(""));
-                } else if (id.equals("minecraft:lantern")) {
-                    lanterns++;
+                if (id.equals("minecraft:lantern")) {
                     assertEquals("true", intent.state().property("hanging").orElse(""));
                     BlockIntent above = byPosition.get(new LocalPos(
                             intent.pos().right(), intent.pos().y() + 1,
                             intent.pos().forward()));
-                    assertNotNull(above, "lantern must hang below its ceiling plate");
-                    assertEquals("component.ceiling_light", above.owner());
-                    assertEquals("minecraft:birch_planks", above.state().id());
+                    assertNotNull(above, "lantern must hang directly below its canopy");
+                    assertEquals("component.ceiling_light", above.owner(),
+                            "the built-in pendant hangs from its own configured full-block canopy");
+                    assertEquals("minecraft:oak_planks", above.state().id(),
+                            "F=FLOOR resolves to a full block, not a top slab");
+                    assertFalse(above.state().id().endsWith("_slab"));
+                    lanterns++;
+                } else if (id.equals("minecraft:oak_planks")) {
+                    canopies++;
+                } else if (id.equals("minecraft:birch_stairs")) {
+                    assertEquals("top", intent.state().property("half").orElse(""));
+                    rosetteStairs++;
                 } else {
-                    throw new AssertionError("ceiling_light only writes plank plate and lantern: "
-                            + id);
+                    throw new AssertionError("unexpected ceiling_light fixture block: " + id);
                 }
             }
-            assertEquals(plates, lanterns, "each ceiling plate carries exactly one lantern");
-            assertEquals(eligiblePendantRooms(assembly), plates,
+            assertEquals(eligiblePendantRooms(assembly), lanterns,
                     "seed " + seed + " places one pendant per living room/bedroom only");
-            total += plates;
+            assertEquals(lanterns, canopies,
+                    "each pendant has one full-block FLOOR canopy center");
+            assertEquals(lanterns * 4, rosetteStairs,
+                    "each canopy is ringed by four top-stair ornaments");
+            total += lanterns;
         }
         assertTrue(total > 0, "some sampled houses have living rooms or bedrooms");
     }
@@ -230,10 +234,6 @@ class InteriorLightingTest {
                 && id.endsWith("_table")), "table lamps: " + supports);
         assertTrue(supports.stream().anyMatch(id -> id.startsWith("another_furniture:")
                 && id.endsWith("_drawer")), "drawer lamps: " + supports);
-        assertTrue(supports.stream().anyMatch(id -> id.startsWith("farmersdelight:")
-                && id.endsWith("_cabinet")), "closed cabinet tops: " + supports);
-        assertTrue(supports.stream().anyMatch(id -> id.endsWith("shelf")),
-                "shelf-top lamps: " + supports);
     }
 
     @Test
@@ -267,7 +267,8 @@ class InteriorLightingTest {
     void bundledLightingIsSurfaceConfiguredInTheStyleAndOnlyLivingAndBedroomsEnablePendants() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
         assertTrue(style.material().slots().containsKey(MaterialSlot.of("TABLE_LAMP")));
-        assertTrue(style.material().slots().containsKey(MaterialSlot.of("CEILING_LIGHT_PLANKS")));
+        assertFalse(style.material().slots().containsKey(MaterialSlot.of("CEILING_LIGHT_PLANKS")),
+                "the retired floating plank plate slot is no longer part of the style");
 
         for (String id : List.of("bed_set", "desk_set")) {
             ComponentProfile furniture = style.furnitureTemplates().get(id);
@@ -283,11 +284,13 @@ class InteriorLightingTest {
                 .noneMatch(action -> action.slot() == MaterialSlot.of("TABLE_LAMP")),
                 "dining table lamps were explicitly cancelled");
 
-        for (String id : List.of("living_cabinet", "bookcase", "wardrobe")) {
+        Map<String, Character> lampKeys = Map.of(
+                "living_cabinet", 'P', "bookcase", 'L', "wardrobe", 'P');
+        for (Map.Entry<String, Character> entry : lampKeys.entrySet()) {
+            String id = entry.getKey();
             ComponentProfile cabinet = style.cabinetTemplates().get(id);
-            assertTrue(cabinet.tokens().containsKey('L'), id + " needs top-surface lamp token");
-            assertTrue(cabinet.tokens().containsKey('L') || cabinet.tokens().containsKey('B')
-                    || cabinet.tokens().containsKey('P'), id);
+            assertTrue(cabinet.tokens().containsKey(entry.getValue()),
+                    id + " needs its top-surface lamp token " + entry.getValue());
             assertTrue(cabinet.tokens().values().stream().anyMatch(action ->
                             action.slot() == MaterialSlot.of("TABLE_LAMP")
                                     && action.chance() > 0 && action.chance() < 100
@@ -299,36 +302,44 @@ class InteriorLightingTest {
                 .noneMatch(action -> action.slot() == MaterialSlot.of("TABLE_LAMP")));
 
         ComponentProfile ceiling = ConfigLoader.loadBundledComponentProfile("ceiling_light");
-        assertEquals(List.of(5, 3), ceiling.widths().stream()
+        assertEquals(List.of(3), ceiling.widths().stream()
                 .map(ComponentProfile.WidthProfile::width).toList());
-        assertEquals(MaterialSlot.of("CEILING_LIGHT_PLANKS"), ceiling.actionAt('B').slot());
+        assertNotNull(ceiling.lighting(), "pendant policy is declared in ceiling_light.json");
+        assertEquals(ComponentProfile.LightingMode.PENDANT, ceiling.lighting().mode());
+        assertEquals('L', ceiling.lighting().lightToken());
+        assertEquals(MaterialSlot.FLOOR, ceiling.actionAt('F').slot(),
+                "F is the full-block canopy material, not a top slab");
+        assertNull(ceiling.tokens().get('B'), "the old birch plank plate token is gone");
         assertEquals(MaterialSlot.of("LANTERN"), ceiling.actionAt('L').slot());
         assertEquals("true", ceiling.actionAt('L').properties().get("hanging"));
-        assertNull(ceiling.glyphSlots().get(ComponentProfile.GlyphFamily.STAIR),
-                "the old stair medallion is gone");
-        for (ComponentProfile.WidthProfile width : ceiling.widths()) {
-            for (ComponentProfile.SectionSpec section : width.sections()) {
-                if (section.anchors().contains(ComponentProfile.Anchor.ROOF)) {
-                    assertEquals(0, section.offset());
-                    for (String row : section.grid()) {
-                        for (char token : row.toCharArray()) {
-                            assertTrue(token == 'B' || token == '.',
-                                    "ROOF plate is only the center plank");
-                        }
-                    }
-                } else {
-                    assertEquals(0, section.offset());
-                    assertEquals(ComponentProfile.OffsetFrom.TOP, section.from());
-                    for (String row : section.grid()) {
-                        for (char token : row.toCharArray()) {
-                            assertTrue(token == 'L' || token == '.',
-                                    "storey from TOP writes only the center lantern");
-                        }
-                    }
-                }
-            }
+        assertEquals(MaterialSlot.STAIRS,
+                ceiling.glyphSlots().get(ComponentProfile.GlyphFamily.STAIR),
+                "the stair rosette is configured through glyphSlots");
+        List<ComponentProfile.SectionSpec> ceilingSections =
+                ceiling.widths().get(0).sections();
+        assertEquals(2, ceilingSections.size());
+        ComponentProfile.SectionSpec canopy = ceilingSections.get(0);
+        assertEquals(-1, canopy.offset());
+        assertEquals(ComponentProfile.OffsetFrom.TOP, canopy.from());
+        assertEquals(List.of(".⇑.", "⇐F⇒", ".⇓."), canopy.grid());
+        ComponentProfile.SectionSpec hanging = ceilingSections.get(1);
+        assertEquals(0, hanging.offset());
+        assertEquals(ComponentProfile.OffsetFrom.TOP, hanging.from());
+        assertEquals(List.of("...", ".L.", "..."), hanging.grid());
+        for (ComponentProfile.SectionSpec section : ceilingSections) {
+            assertFalse(section.anchors().contains(ComponentProfile.Anchor.ROOF)
+                            || section.anchors().contains(ComponentProfile.Anchor.ROOF_PLUS),
+                    "pendants never use the ROOF renderer; TOP -1 writes the real ceiling row");
         }
         ComponentProfile wall = ConfigLoader.loadBundledComponentProfile("wall_light");
+        assertNotNull(wall.lighting(), "supplement policy is declared in wall_light.json");
+        assertEquals(ComponentProfile.LightingMode.SUPPLEMENT, wall.lighting().mode());
+        assertEquals('L', wall.lighting().lightToken());
+        assertEquals('F', wall.lighting().mountToken());
+        assertEquals(6, wall.lighting().minExistingBrightness());
+        assertEquals(3, wall.lighting().minSpacing());
+        assertEquals(10_000_000, wall.lighting().brightnessWeight());
+        assertEquals(1, wall.lighting().distanceWeight());
         assertEquals(MaterialSlot.FENCE, wall.actionAt('F').slot());
         assertEquals(MaterialSlot.of("LANTERN"), wall.actionAt('L').slot());
         assertEquals(1, wall.cabinetClearance(),
@@ -348,6 +359,144 @@ class InteriorLightingTest {
                  "tokens":{"F":"FENCE",".":"NONE"},"widths":[{"width":3,"sections":[
                    {"anchors":["STOREY_1"],"offset":0,"grid":[".F."]}]}]}
                 """));
+    }
+
+    @Test
+    void lightingStrategiesComeFromComponentJsonAndInvalidPoliciesAreRejected() {
+        ComponentProfile pendant = ConfigLoader.parseComponentProfile("""
+                {"id":"custom_pendant","lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},".":"NONE"},
+                 "widths":[{"width":3,"sections":[
+                   {"anchors":["STOREY_1"],"offset":0,"from":"TOP","grid":["...",".G.","..."]}]}]}
+                """);
+        assertEquals(ComponentProfile.LightingMode.PENDANT, pendant.lighting().mode());
+        assertEquals('G', pendant.lighting().lightToken());
+
+        ComponentProfile wall = ConfigLoader.parseComponentProfile("""
+                {"id":"custom_sconce","lighting":{"mode":"supplement","lightToken":"G",
+                   "mountToken":"M","minExistingBrightness":4,"minSpacing":2,
+                   "brightnessWeight":500,"distanceWeight":7},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},"M":"FENCE"},
+                 "widths":[{"width":3,"sections":[
+                   {"offset":2,"grid":[".G."]},{"offset":3,"grid":[".M."]}]}]}
+                """);
+        assertEquals(ComponentProfile.LightingMode.SUPPLEMENT, wall.lighting().mode());
+        assertEquals('G', wall.lighting().lightToken());
+        assertEquals('M', wall.lighting().mountToken());
+        assertEquals(4, wall.lighting().minExistingBrightness());
+        assertEquals(2, wall.lighting().minSpacing());
+        assertEquals(500, wall.lighting().brightnessWeight());
+        assertEquals(7, wall.lighting().distanceWeight());
+
+        for (String bad : List.of(
+                "\"lighting\":{\"mode\":\"pendant\",\"lightToken\":\"Z\"}",
+                "\"lighting\":{\"mode\":\"pendant\",\"lightToken\":\"L\",\"minSpacing\":3}",
+                "\"lighting\":{\"mode\":\"pendant\",\"lightToken\":\"L\",\"brightnessWeight\":1}",
+                "\"lighting\":{\"mode\":\"supplement\",\"lightToken\":\"L\",\"mountToken\":\"F\"}",
+                "\"lighting\":{\"mode\":\"supplement\",\"lightToken\":\"L\",\"mountToken\":\"L\","
+                        + "\"minExistingBrightness\":6,\"minSpacing\":3,"
+                        + "\"brightnessWeight\":10000000,\"distanceWeight\":1}",
+                "\"lighting\":{\"mode\":\"supplement\",\"lightToken\":\"L\",\"mountToken\":\"F\","
+                        + "\"minExistingBrightness\":16,\"minSpacing\":3,"
+                        + "\"brightnessWeight\":10000000,\"distanceWeight\":1}",
+                "\"lighting\":{\"mode\":\"supplement\",\"lightToken\":\"L\",\"mountToken\":\"F\","
+                        + "\"minExistingBrightness\":6,\"minSpacing\":0,"
+                        + "\"brightnessWeight\":10000000,\"distanceWeight\":1}")) {
+            assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                    {"id":"bad_light","tokens":{"L":{"slot":"LANTERN","properties":{"hanging":"true"}},
+                    "F":"FENCE",".":"NONE"},"widths":[{"width":3,"sections":[
+                      {"anchors":["STOREY_1"],"offset":3,"grid":[".L.","...","..."]},
+                      {"anchors":["STOREY_1"],"offset":4,"grid":[".F.","...","..."]}]}],
+                    %s}
+                    """.formatted(bad)), bad);
+        }
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                {"id":"roof_pendant","lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}}},
+                 "widths":[{"width":1,"sections":[
+                   {"anchors":["ROOF"],"offset":0,"grid":["G"]}]}]}
+                """), "a pendant attaches to the existing ceiling and cannot own ROOF blocks");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate("""
+                {"id":"furniture_light","kind":"furniture","placement":{"type":"room"},
+                 "lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},".":"NONE"},
+                 "widths":[{"width":1,"sections":[{"offset":0,"from":"TOP","grid":["G"]}]}]}
+                """), "lighting policies are component-only");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                {"id":"ordinary_overhead","tokens":{"F":"FLOOR",".":"NONE"},
+                 "widths":[{"width":3,"sections":[
+                   {"offset":-1,"from":"TOP","grid":[".F.","FFF",".F."]}]}]}
+                """), "negative TOP offset -1 is reserved for pendant ceiling canopies");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                {"id":"too_high_pendant","lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},"F":"FLOOR"},
+                 "widths":[{"width":3,"sections":[
+                   {"offset":-2,"from":"TOP","grid":[".G.","GFG",".G."]},
+                   {"offset":0,"from":"TOP","grid":["...",".G.","..."]}]}]}
+                """), "a pendant may write only the real ceiling row above its interior fixture");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                {"id":"floor_negative","lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},"F":"FLOOR"},
+                 "widths":[{"width":3,"sections":[{"offset":-1,"grid":[".G.","GFG",".G."]}]}]}
+                """), "negative offsets are TOP-relative only");
+    }
+
+    @Test
+    void customConfiguredLightGlyphsDriveActualHousePlacement() {
+        StylePack base = ConfigLoader.loadBundledStylePack("plains");
+        ComponentProfile ceiling = ConfigLoader.parseComponentProfile("""
+                {"id":"ceiling_light","lighting":{"mode":"pendant","lightToken":"G"},
+                 "tokens":{"G":{"slot":"LANTERN","properties":{"hanging":"true"}},".":"NONE"},
+                 "widths":[
+                   {"width":5,"sections":[{"offset":0,"from":"TOP","grid":[
+                     ".....",".....","..G..",".....","....."]}]},
+                   {"width":3,"sections":[{"offset":0,"from":"TOP","grid":[
+                     "...",".G.","..."]}]}]}
+                """);
+        ComponentProfile wall = ConfigLoader.parseComponentProfile("""
+                {"id":"wall_light","cabinetClearance":1,
+                 "lighting":{"mode":"supplement","lightToken":"G","mountToken":"M",
+                   "minExistingBrightness":6,"minSpacing":3,
+                   "brightnessWeight":10000000,"distanceWeight":1},
+                 "wall":{"line":0},
+                 "tokens":{"M":"FENCE","G":{"slot":"LANTERN","properties":{"hanging":"true"}},".":"NONE"},
+                 "widths":[{"width":3,"sections":[
+                   {"offset":3,"grid":[".G.","...","..."]},
+                   {"offset":4,"grid":[".M.","...","..."]}]}]}
+                """);
+        Map<String, ComponentProfile> components = new LinkedHashMap<>(base.components());
+        components.put("ceiling_light", ceiling);
+        components.put("wall_light", wall);
+        StylePack style = new LoadedStylePack(base.id(), base.prototype(), Set.of(),
+                base.material(), components, base.roomStructures(), base.specialRooms(),
+                base.furnitureTemplates(), base.cabinetTemplates(), base.colors(), base.maxColors(),
+                base.woods());
+        int lanterns = 0;
+        int sconces = 0;
+        for (long seed = 0; seed < 4; seed++) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
+                    new GenerationContext("residential", "plains", seed,
+                            new GridPos(0, 64, 0), Direction.NORTH, style),
+                    PLANNED_LIGHT, GenerationRuntime.defaults());
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                if (intent.owner().equals("component.ceiling_light")) {
+                    assertEquals("minecraft:lantern", intent.state().id());
+                    assertEquals("true", intent.state().property("hanging").orElse(""));
+                    lanterns++;
+                } else if (intent.owner().equals("component.wall_light")) {
+                    if (intent.state().id().equals("minecraft:lantern")) {
+                        assertEquals("true", intent.state().property("hanging").orElse(""));
+                        sconces++;
+                    } else {
+                        assertTrue(intent.state().id().endsWith("_fence"),
+                                "custom M mountToken renders the configured bracket: "
+                                        + intent.state().id());
+                    }
+                }
+            }
+        }
+        assertTrue(lanterns > 0, "custom G pendant token must render from ceiling_light.json");
+        assertTrue(sconces > 0, "custom G/M sconce tokens must render from wall_light.json");
     }
 
     @Test

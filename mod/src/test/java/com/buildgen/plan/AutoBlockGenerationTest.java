@@ -13,6 +13,7 @@ import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
+import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -304,6 +305,99 @@ class AutoBlockGenerationTest {
                 base.specialRooms(), Map.of("sofa_set", chest), base.colors(),
                 base.maxColors());
         return world(context(3L, style), runtime);
+    }
+
+    /**
+     * A cabinet rule places one bounded row per configured copy. Weighted tiles
+     * tile side by side until blocked or at the configured length cap; at a
+     * room corner the row may continue on the perpendicular wall. The reported
+     * seed exercises straight rows and turned rows.
+     */
+    @Test
+    void modularCabinetsTileIntoContiguousRowsAlongWalls() {
+        long seed = 4755342238513588186L;
+        Map<String, WorldIntent> world = world(
+                context(seed, new PlainsStyleProfile()), runtime(false));
+        Set<String> cabinetOwners = Set.of("component.living_cabinet",
+                "component.kitchen_cabinet", "component.wardrobe", "component.bookcase");
+        Map<String, Set<String>> columnsByOwner = new LinkedHashMap<>();
+        for (WorldIntent in : world.values()) {
+            if (cabinetOwners.contains(in.owner())) {
+                columnsByOwner.computeIfAbsent(in.owner(), ignored -> new LinkedHashSet<>())
+                        .add(in.pos().x() + "," + in.pos().z());
+            }
+        }
+        assertTrue(columnsByOwner.containsKey("component.kitchen_cabinet"));
+        assertTrue(columnsByOwner.containsKey("component.living_cabinet"));
+        assertTrue(columnsByOwner.containsKey("component.wardrobe"));
+        Map<String, Integer> maxLengths = Map.of(
+                "component.kitchen_cabinet", 8,
+                "component.living_cabinet", 6,
+                "component.bookcase", 6,
+                "component.wardrobe", 4);
+        int longestRun = 0;
+        int turnedRows = 0;
+        for (Map.Entry<String, Set<String>> entry : columnsByOwner.entrySet()) {
+            Set<String> unvisited = new LinkedHashSet<>(entry.getValue());
+            while (!unvisited.isEmpty()) {
+                String start = unvisited.iterator().next();
+                unvisited.remove(start);
+                ArrayDeque<int[]> queue = new ArrayDeque<>();
+                String[] origin = start.split(",");
+                queue.add(new int[] {Integer.parseInt(origin[0]), Integer.parseInt(origin[1])});
+                int minX = Integer.MAX_VALUE;
+                int maxX = Integer.MIN_VALUE;
+                int minZ = Integer.MAX_VALUE;
+                int maxZ = Integer.MIN_VALUE;
+                Set<Integer> xs = new LinkedHashSet<>();
+                Set<Integer> zs = new LinkedHashSet<>();
+                while (!queue.isEmpty()) {
+                    int[] cell = queue.removeFirst();
+                    xs.add(cell[0]);
+                    zs.add(cell[1]);
+                    minX = Math.min(minX, cell[0]);
+                    maxX = Math.max(maxX, cell[0]);
+                    minZ = Math.min(minZ, cell[1]);
+                    maxZ = Math.max(maxZ, cell[1]);
+                    for (int[] step : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        String next = (cell[0] + step[0]) + "," + (cell[1] + step[1]);
+                        if (unvisited.remove(next)) {
+                            queue.add(new int[] {cell[0] + step[0], cell[1] + step[1]});
+                        }
+                    }
+                }
+                int spanX = maxX - minX + 1;
+                int spanZ = maxZ - minZ + 1;
+                int cap = maxLengths.get(entry.getKey());
+                // A run of path length <= cap may add one foreground depth
+                // column perpendicular to its wall, so neither bbox span may
+                // exceed cap + 1. A longer span would mean the row ignored
+                // length.max.
+                assertTrue(spanX <= cap + 1 && spanZ <= cap + 1,
+                        entry.getKey() + " run exceeds max length " + cap + ": "
+                                + spanX + "x" + spanZ + " cells=" + entry.getValue().size());
+                if (Math.min(spanX, spanZ) <= 2) {
+                    int major = Math.max(spanX, spanZ);
+                    int distinctMajor = spanX >= spanZ ? xs.size() : zs.size();
+                    assertEquals(major, distinctMajor,
+                            entry.getKey() + " straight run must occupy every column along its wall");
+                    assertTrue(major <= cap,
+                            entry.getKey() + " straight run length " + major + " exceeds cap " + cap);
+                    longestRun = Math.max(longestRun, major);
+                } else {
+                    // Both axes wider than a single wall row plus foreground:
+                    // this connected component wrapped around a room corner.
+                    assertTrue(spanX + spanZ <= cap + 3,
+                            entry.getKey() + " turned run " + spanX + "x" + spanZ
+                                    + " is longer than cap " + cap + " allows");
+                    turnedRows++;
+                }
+            }
+        }
+        assertTrue(longestRun >= 5,
+                "modular components must join into a multi-component row; longest=" + longestRun);
+        assertTrue(turnedRows >= 1,
+                "a cabinet run that reaches an eligible corner before its cap must turn");
     }
 
     private static String chestTemplateJson(int width) {

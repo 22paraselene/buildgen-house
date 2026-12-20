@@ -1,7 +1,11 @@
 {
   "id": "wardrobe",
+  "length": {"min": 1, "max": 4},
+  "cornerTurn": true,
+  "cornerPlaceholder": "A",
+  "cornerFill": true,
   "placement": {
-    "type": "cabinet"
+    "type": "COUNTER"
   },
   "wall": {
     "distance": [
@@ -11,297 +15,79 @@
   "tokens": {
     "A": "ATTIC_TRIM",
     "C": "WARDROBE",
-    "D": "WARDROBE_DRAWER",
-    "T": "TABLE",
-    "S": "SHELVES",
-    "K": "CHAIR",
-    "J": "JUKEBOX",
-    "R": "STORAGE_BARREL",
-    "L": {
-      "slot": "TABLE_LAMP",
-      "properties": {
-        "hanging": "false"
-      },
-      "chance": 12
-    },
+    "W": "WALL_CUPBOARD",
+    "D": "DRAWER",
+    "B": "BOOKSHELF",
+    "S": "LARGE_SHELVES",
     "P": {
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"
       },
       "chance": 30
-    },
-    "O": {
-      "kind": "DOOR",
-      "slot": "WARDROBE_DOOR",
-      "required": true
-    },
-    "F": {
-      "slot": "WARDROBE_PANEL",
-      "properties": {
-        "facing": "INTO_ROOM",
-        "half": "bottom",
-        "open": "true",
-        "powered": "false",
-        "waterlogged": "false"
-      },
-      "required": true
     }
   },
   "widths": [
     {
-      "width": 1,
-      "weight": 5,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "C",
-            "C",
-            "C"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "C",
-            ".",
-            "."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "D",
-            "D"
-          ]
-        }
-      ]
-    },
-    {
       "width": 2,
-      "weight": 4,
+      "weight": 8,
       "view": "wall",
       "layers": [
         {
           "depth": 0,
           "grid": [
-            "PP",
-            "SS",
-            "TT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            "..",
-            ".K"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 5,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "CCC",
-            "F.F",
-            "FOF"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 4,
-      "weight": 5,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".LL.",
-            "CCCC",
-            "F..F",
-            "FOOF"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
+            "WW",
             "CC",
-            "C.",
-            "C."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "DSS",
-            "DTT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "..K"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "..L",
-            "PPC",
-            "SSC",
-            "TTC"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.",
-            "PCP",
-            "DCD",
-            "DCD"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".L.L",
-            "CCCC",
-            "F.FC",
-            "FOFC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PPP",
-            "SSD",
-            "TTD"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            ".K."
+            "CC",
+            "CC"
           ]
         }
       ]
     },
     {
       "width": 2,
-      "weight": 2,
+      "weight": 8,
       "view": "wall",
       "layers": [
         {
           "depth": 0,
           "grid": [
-            "PP",
-            "DD",
+            "CC",
+            "CC",
+            "CC",
             "DD"
           ]
         }
       ]
     },
     {
-      "width": 1,
-      "weight": 1,
-      "fallback": true,
+      "width": 2,
+      "weight": 4,
       "view": "wall",
       "layers": [
         {
           "depth": 0,
           "grid": [
-            "L",
-            "R",
-            "R",
-            "R"
+            "WW",
+            "SS",
+            "..",
+            ".."
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "weight": 6,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "W",
+            "S",
+            "P",
+            "D"
           ]
         }
       ]

@@ -197,35 +197,43 @@ class MaterialListResolverTest {
     void bundledTiersUsePriorityNotFallbackAndKeepIgnoringWoodForStructuralSlots() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
         for (long seed = 0; seed < 24; seed++) {
-            String wood = MaterialResolver.chooseWood(seed, pack.woods());
+            String wood = "oak";
             MaterialPalette vanilla = MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, seed);
             assertEquals("minecraft:" + wood + "_stairs", vanilla.require(MaterialSlot.of("SOFA")).id());
-            assertEquals("minecraft:barrel", vanilla.require(MaterialSlot.of("CABINET")).id());
-            assertEquals(List.of(BlockSpec.of("minecraft:barrel")), vanilla.candidates(MaterialSlot.of("CABINET")));
-            assertEquals("list", vanilla.source(MaterialSlot.of("CABINET")));
-            assertEquals("minecraft:spruce_door", vanilla.require(MaterialSlot.of("WARDROBE_DOOR")).id());
-            assertEquals("list", vanilla.source(MaterialSlot.of("WARDROBE_DOOR")), "wardrobe role template resolves before selection");
+            assertEquals("minecraft:barrel", vanilla.require(MaterialSlot.of("COUNTER")).id());
+            assertEquals(List.of(BlockSpec.of("minecraft:barrel")), vanilla.candidates(MaterialSlot.of("COUNTER")));
+            assertEquals("list", vanilla.source(MaterialSlot.of("COUNTER")));
+            assertEquals("minecraft:" + wood + "_trapdoor",
+                    vanilla.require(MaterialSlot.of("WARDROBE_PANEL")).id());
+            assertEquals("list", vanilla.source(MaterialSlot.of("WARDROBE_PANEL")));
+            assertEquals("minecraft:" + wood + "_slab",
+                    vanilla.require(MaterialSlot.of("TEA_TABLE")).id());
+            assertEquals("list", vanilla.source(MaterialSlot.of("TEA_TABLE")));
+            assertFalse(vanilla.has(MaterialSlot.of("LARGE_SHELVES")),
+                    "the current LARGE_SHELVES tag has no vanilla candidates");
             assertFalse(vanilla.has(MaterialSlot.of("CURTAIN")));
 
             MaterialPalette mixed = MaterialResolver.resolve(pack, new FurnitureCatalog(), seed);
-            assertEquals("farmersdelight:" + wood + "_cabinet",
-                    mixed.require(MaterialSlot.of("CABINET")).id(), "ordinary cabinets keep FD in tier 1");
+            Set<String> counters = Set.of("mcwfurnitures:" + wood + "_cabinet",
+                    "mcwfurnitures:" + wood + "_drawer");
+            assertEquals(counters, mixed.candidates(MaterialSlot.of("COUNTER")).stream()
+                            .map(BlockSpec::id).collect(java.util.stream.Collectors.toSet()),
+                    "MCW counter tags share tier 0 and win before FD or barrel");
+            assertTrue(counters.contains(mixed.require(MaterialSlot.of("COUNTER")).id()));
             assertEquals("mcwfurnitures:" + wood + "_cabinet",
                     mixed.require(MaterialSlot.of("WARDROBE")).id(),
-                    "wardrobes reverse priority and take Macaw first");
+                    "wardrobes lead with MCW in the current common.json");
             assertEquals("mcwfurnitures:" + wood + "_drawer",
-                    mixed.require(MaterialSlot.of("WARDROBE_DRAWER")).id());
-            assertEquals(Set.of("farmersdelight:" + wood + "_cabinet", "another_furniture:" + wood + "_drawer"),
-                    mixed.candidates(MaterialSlot.of("KITCHEN_BASE")).stream().map(BlockSpec::id)
+                    mixed.require(MaterialSlot.of("DRAWER")).id());
+            assertEquals(Set.of("farmersdelight:" + wood + "_cabinet",
+                            "mcwfurnitures:" + wood + "_cabinet",
+                            "minecraft:barrel"),
+                    mixed.candidates(MaterialSlot.of("WALL_CUPBOARD")).stream().map(BlockSpec::id)
                             .collect(java.util.stream.Collectors.toSet()),
-                    "kitchen bases prefer FD and AF together and never mix in lower Macaw tiers");
-            assertEquals("farmersdelight:" + wood + "_cabinet",
-                    mixed.require(MaterialSlot.of("KITCHEN_WALL")).id());
-            String drawer = mixed.require(MaterialSlot.of("DRAWER")).id();
-            assertEquals("another_furniture:" + wood + "_drawer", drawer,
-                    "AF drawers follow the house wood and stay in tier 1");
+                    "the single WALL_CUPBOARD tier combines mod tags and the barrel id");
             String lamp = mixed.require(MaterialSlot.of("TABLE_LAMP")).id();
-            assertTrue(lamp.equals("another_furniture:oak_lamp") || lamp.equals("minecraft:lantern"));
+            assertEquals("another_furniture:oak_lamp", lamp,
+                    "the default oak role keeps the oak lamp candidate");
         }
     }
 }

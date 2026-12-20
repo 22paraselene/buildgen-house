@@ -14,7 +14,9 @@ import java.util.Set;
 
 /**
  * Per-house color budget and per-group (one component placement or one
- * furniture set) color choices.
+ * furniture set) color choices for legacy/custom token-level {@code block}
+ * selectors. Built-in material slots are resolved by {@code MaterialResolver}
+ * with their own color/wood/stone whitelists and counts.
  *
  * <ul>
  *   <li>The style's {@code colors} list (empty = all) and {@code maxColors}
@@ -25,10 +27,11 @@ import java.util.Set;
  *       curtains of one window, all cells of a bed or a table row share the
  *       chosen color. A mixed set (for example a dyed sofa plus a wooden coffee
  *       table) chooses one color for each family it contains.</li>
- *   <li>Wood tones are not randomized and follow the separate style wood
- *       whitelist (default oak): the family takes the first allowed wood option
- *       in candidate order. Extra mod colors are always usable and selected by
- *       seed among the group's options without consuming the budget.</li>
+ *   <li>Wood tones are not randomized here: the family takes the first allowed
+ *       wood option in candidate order from the whitelist passed by the style
+ *       (a loaded style with omitted wood supplies all eleven; the programmatic
+ *       constructor compatibility default remains oak). Extra mod colors are
+ *       always usable and selected by seed without consuming the budget.</li>
  *   <li>House budget: one vanilla slot is reserved per other family that can
  *       carry vanilla colors and has not appeared yet; while the budget allows,
  *       a new group may introduce a fresh vanilla color, otherwise it reuses an

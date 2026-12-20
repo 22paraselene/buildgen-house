@@ -38,7 +38,12 @@ public record ComponentProfile(
         Map<Character, Integer> replaceModes,
         Integer originRow,
         Integer originColumn,
-        int cabinetClearance) implements TokenTable {
+        int cabinetClearance,
+        LengthRange length,
+        boolean cornerTurn,
+        Character cornerPlaceholder,
+        boolean cornerFill,
+        LightingSpec lighting) implements TokenTable {
 
     public enum TemplateKind {
         /** Placed by a registered building component (window, door, chimney, ...). */
@@ -358,14 +363,15 @@ public enum GlyphFamily {
         public SectionSpec {
             anchors = List.copyOf(anchors);
             grid = List.copyOf(grid);
-            if (offset < 0) {
-                throw new ConfigException("section offset must be >= 0");
-            }
             if (roofHeight == null) {
                 throw new ConfigException("section roof height must not be null");
             }
             if (from == null) {
                 throw new ConfigException("section offset origin must not be null");
+            }
+            if (offset < 0 && (from != OffsetFrom.TOP || offset < -1)) {
+                throw new ConfigException("section offset must be >= 0; only a pendant ceiling "
+                        + "canopy may use from TOP with offset -1");
             }
             if (from == OffsetFrom.TOP) {
                 for (Anchor anchor : anchors) {
@@ -374,6 +380,55 @@ public enum GlyphFamily {
                                 "TOP offset origin is only valid for STOREY_1/STOREY_2 anchors");
                     }
                 }
+            }
+        }
+    }
+
+    public enum LightingMode {
+        /** Ceiling-mounted fixture: candidate sites are centres of visible ceiling cuts. */
+        PENDANT,
+        /** Wall-mounted supplement chosen from the remaining light field. */
+        SUPPLEMENT
+    }
+
+    /**
+     * Interior-lighting strategy parameters. The fixture's block/material
+     * choices and shape stay in the ordinary tokens/sections of the same
+     * component JSON; this record only says how candidate sites are judged.
+     */
+    public record LightingSpec(
+            LightingMode mode,
+            char lightToken,
+            Character mountToken,
+            int minExistingBrightness,
+            int minSpacing,
+            int brightnessWeight,
+            int distanceWeight) {
+        public LightingSpec {
+            Objects.requireNonNull(mode, "lighting mode");
+            if (minExistingBrightness < 0 || minExistingBrightness > 15) {
+                throw new ConfigException(
+                        "lighting minExistingBrightness must be within 0..15: "
+                                + minExistingBrightness);
+            }
+            if (minSpacing < 0 || brightnessWeight < 0 || distanceWeight < 0) {
+                throw new ConfigException("lighting spacing and weights must be >= 0");
+            }
+            if (mode == LightingMode.SUPPLEMENT
+                    && (mountToken == null || minSpacing < 1
+                            || brightnessWeight == 0 && distanceWeight == 0)) {
+                throw new ConfigException("supplement lighting needs a mountToken, "
+                        + "minSpacing >= 1 and a positive brightness/distance weight");
+            }
+        }
+    }
+
+    /** Inclusive length range of one modular cabinet run, including a reserved corner column. */
+    public record LengthRange(int min, int max) {
+        public LengthRange {
+            if (min < 1 || max < min) {
+                throw new ConfigException(
+                        "cabinet length must satisfy 1 <= min <= max: " + min + ".." + max);
             }
         }
     }
@@ -444,6 +499,16 @@ public enum GlyphFamily {
                 originRow, originColumn, 0);
     }
 
+    /** Templates without cabinet-run fields stay single-placement. */
+    public ComponentProfile(
+            String id, TemplateKind kind, String placement, WallSpec wall,
+            Map<Character, TokenAction> tokens, Map<GlyphFamily, MaterialSlot> glyphSlots,
+            List<WidthProfile> widths, Map<Character, Integer> replaceModes,
+            Integer originRow, Integer originColumn, int cabinetClearance) {
+        this(id, kind, placement, wall, tokens, glyphSlots, widths, replaceModes,
+                originRow, originColumn, cabinetClearance, null, false, null, false, null);
+    }
+
     public ComponentProfile {
         if (id == null || id.isBlank()) {
             throw new ConfigException("component profile id must not be blank");
@@ -452,8 +517,54 @@ public enum GlyphFamily {
             throw new ConfigException("template " + id
                     + " cabinetClearance must be >= 0: " + cabinetClearance);
         }
+        if (length != null && length.max() < length.min()) {
+            throw new ConfigException("template " + id + " has an invalid cabinet length");
+        }
+        if (cornerPlaceholder != null && tokens != null
+                && tokens.get(cornerPlaceholder) == null) {
+            throw new ConfigException("template " + id + " cornerPlaceholder '"
+                    + cornerPlaceholder + "' is not a declared token");
+        }
         if (kind == null) {
             kind = TemplateKind.COMPONENT;
+        }
+        if (lighting != null) {
+            if (kind != TemplateKind.COMPONENT) {
+                throw new ConfigException("template " + id
+                        + " lighting is only valid for building components");
+            }
+            if (tokens == null || tokens.get(lighting.lightToken()) == null) {
+                throw new ConfigException("template " + id + " lighting lightToken '"
+                        + lighting.lightToken() + "' is not a declared token");
+            }
+            if (lighting.mountToken() != null
+                    && tokens.get(lighting.mountToken()) == null) {
+                throw new ConfigException("template " + id + " lighting mountToken '"
+                        + lighting.mountToken() + "' is not a declared token");
+            }
+            if (lighting.mountToken() != null
+                    && lighting.mountToken() == lighting.lightToken()) {
+                throw new ConfigException("template " + id
+                        + " lighting lightToken and mountToken must differ");
+            }
+            if (lighting.mode() == LightingMode.PENDANT) {
+                boolean roofSection = widths.stream().flatMap(width -> width.sections().stream())
+                        .anyMatch(section -> section.anchors().contains(Anchor.ROOF)
+                                || section.anchors().contains(Anchor.ROOF_PLUS));
+                if (roofSection) {
+                    throw new ConfigException("template " + id
+                            + " pendant lighting attaches below the existing ceiling; "
+                            + "remove ROOF/ROOF_PLUS fixture sections");
+                }
+            }
+        }
+        boolean ceilingCanopyRow = widths != null && widths.stream()
+                .flatMap(width -> width.sections().stream())
+                .anyMatch(section -> section.offset() < 0);
+        if (ceilingCanopyRow && (kind != TemplateKind.COMPONENT || lighting == null
+                || lighting.mode() != LightingMode.PENDANT)) {
+            throw new ConfigException("template " + id + " TOP offset -1 is only valid for "
+                    + "a pendant lighting ceiling canopy");
         }
         if (kind == TemplateKind.FURNITURE) {
             if (placement == null) {

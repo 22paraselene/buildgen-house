@@ -1,7 +1,10 @@
 {
   "id": "kitchen_cabinet",
+  "length": {"min": 3, "max": 8},
+  "cornerTurn": true,
+  "cornerPlaceholder": "A",
   "placement": {
-    "type": "cabinet"
+    "type": "COUNTER"
   },
   "wall": {
     "distance": [
@@ -9,45 +12,111 @@
     ]
   },
   "tokens": {
-    "C": {
-      "slot": "KITCHEN_BASE",
-      "required": true
-    },
-    "W": "KITCHEN_WALL",
-    "E": {
-      "slot": "SHELVES",
-      "required": true
-    },
-    "S": {
-      "slot": "STOVE",
-      "required": true
-    },
+    "A": "ATTIC_TRIM",
+    "C": "COUNTER",
+    "W": "WALL_CUPBOARD",
+    "E": "LARGE_SHELVES",
+    "S": "STOVE",
     "P": "COOKING_POT",
-    "M": {
-      "slot": "SMOKER",
-      "required": true
-    },
-    "K": {
-      "slot": "CUTTING_BOARD",
-      "required": true
-    },
+    "K": "CUTTING_BOARD",
+    "H": "WASHING_SINK",
+    "U": "ASHBIN",
+    "~": "AIR",
     "B": {
       "slot": "BASKET",
       "properties": {
         "facing": "up",
         "enabled": "true"
-      },
-      "required": true
-    },
-    "Q": {
-      "slot": "KITCHEN_UTILITY",
-      "required": true
-    },
-    "A": "ATTIC_TRIM"
+      }
+    }
   },
   "widths": [
     {
-      "width": 4,
+      "width": 2,
+      "weight": 7,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "WW",
+            "EE",
+            "~~",
+            "CC"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 3,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "CC"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "W",
+            "E",
+            "~",
+            "H"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "weight": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "W",
+            "E",
+            "~",
+            "C"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            ".",
+            ".",
+            ".",
+            "U"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 6,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "PP",
+            "SS"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
       "weight": 6,
       "mirror": true,
       "view": "wall",
@@ -55,176 +124,10 @@
         {
           "depth": 0,
           "grid": [
-            "WW..",
-            "EE..",
-            "K.PP",
-            "ABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 5,
-      "weight": 4,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW...",
-            "EE...",
-            "K.PP.",
-            "ABSSM"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 5,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW...",
-            "EE...",
-            "K.PP.",
-            "ABSSQ"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 6,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WW....",
-            "EE....",
-            "K.PP..",
-            "ABSSMQ"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 5,
-      "weight": 4,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWW..",
-            "EEE..",
-            ".K.PP",
-            "CABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 6,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWWW..",
-            "EEEE..",
-            "..K.PP",
-            "CCABSS"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 4,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "W...",
-            "E...",
-            ".PP.",
-            "CSSM"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "PP.",
-            "SSM"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            ".PP.",
-            "CSSC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 7,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWWW..W",
-            "EEEE..E",
-            "..K.PP.",
-            "CCABSSC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 6,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "WWW..W",
-            "EEE..E",
-            ".K.PP.",
-            "CABSSC"
+            "WW",
+            "EE",
+            "K.",
+            "CB"
           ]
         }
       ]

@@ -85,7 +85,7 @@ class FurnitureTemplateConfigTest {
         assertEquals(Map.of(), sofa.tokens(),
                 "the L outline is drawn entirely with box glyphs");
         assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("SOFA"),
-                        ComponentProfile.GlyphFamily.SLAB, MaterialSlot.of("SOFA_SLAB")),
+                        ComponentProfile.GlyphFamily.SLAB, MaterialSlot.of("TEA_TABLE")),
                 sofa.glyphSlots());
         assertEquals(List.of("┌───┐", "│....", "└.■■■"),
                 sofa.widths().get(0).sections().get(0).grid());
@@ -123,13 +123,13 @@ class FurnitureTemplateConfigTest {
                 TokenConnection.OUTER_RIGHT);
         ComponentProfile.TokenAction sofaSlab = sofa.actionAt('■');
         assertEquals(ComponentProfile.TokenKind.SLAB, sofaSlab.kind());
-        assertEquals(MaterialSlot.of("SOFA_SLAB"), sofaSlab.slot());
+        assertEquals(MaterialSlot.of("TEA_TABLE"), sofaSlab.slot());
         assertNull(sofaSlab.block());
         assertFalse(sofaSlab.top());
         assertNull(sofaSlab.connection());
         ComponentProfile.TokenAction sofaTopSlab = sofa.actionAt('□');
         assertEquals(ComponentProfile.TokenKind.SLAB, sofaTopSlab.kind());
-        assertEquals(MaterialSlot.of("SOFA_SLAB"), sofaTopSlab.slot());
+        assertEquals(MaterialSlot.of("TEA_TABLE"), sofaTopSlab.slot());
         assertTrue(sofaTopSlab.top());
         assertEquals(List.of(0), sofa.wall().distance());
         assertEquals(List.of(WallSpec.CornerGap.exact(0), WallSpec.CornerGap.atLeast(2)),
@@ -145,8 +145,8 @@ class FurnitureTemplateConfigTest {
         assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("CHAIR")),
                 dining.glyphSlots());
         assertEquals(3, dining.widths().get(0).width());
-        assertEquals(3, dining.widths().get(0).sections().get(0).grid().size());
-        assertEquals(List.of("↓↓↓", "TTT", "↑↑↑"),
+        assertEquals(4, dining.widths().get(0).sections().get(0).grid().size());
+        assertEquals(List.of("↓↓↓", "TTT", "TTT", "↑↑↑"),
                 dining.widths().get(0).sections().get(0).grid());
         assertEquals(List.of("↓↓", "TT", "↑↑"),
                 dining.widths().get(1).sections().get(0).grid());
@@ -199,7 +199,7 @@ class FurnitureTemplateConfigTest {
         assertFalse(deskChair.top());
         ComponentProfile.TokenAction deskShelf = desk.actionAt('B');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, deskShelf.kind());
-        assertEquals(MaterialSlot.of("SHELVES"), deskShelf.slot());
+        assertEquals(MaterialSlot.of("LARGE_SHELVES"), deskShelf.slot());
         assertNull(deskShelf.block());
         assertEquals(TokenFacing.INTO_ROOM, deskShelf.facing());
         assertTrue(deskShelf.properties().isEmpty());
@@ -552,8 +552,7 @@ class FurnitureTemplateConfigTest {
         assertFalse(mappings.isEmpty());
         Map<String, StateMappings.Value> chair = mappings.match("another_furniture:oak_chair");
         assertNotNull(chair);
-        assertEquals(Map.of("facing", "south", "tucked", "false", "variant", "1",
-                        "waterlogged", "false"),
+        assertEquals(Map.of("facing", "south", "tucked", "false", "variant", "1"),
                 StateMappings.evaluate("another_furniture:oak_chair", chair,
                         Map.of("facing", "south")));
         assertThrows(ConfigException.class, () -> StateMappings.evaluate(
@@ -562,14 +561,14 @@ class FurnitureTemplateConfigTest {
                 mappings.match("another_furniture:white_curtain");
         assertNotNull(curtain);
         assertEquals(Map.of("facing", "south", "vertical", "up", "horizontal", "left",
-                        "open", "true", "waterlogged", "false"),
+                        "open", "true"),
                 StateMappings.evaluate("another_furniture:white_curtain", curtain,
                         Map.of("facing", "south", "half", "top", "connection", "left")));
         Map<String, StateMappings.Value> sofa = mappings.match("another_furniture:white_sofa");
         assertNotNull(sofa);
         // Another Furniture uses the token's semantic facing and connection names
         // verbatim: no inversion like the vanilla stair fallback.
-        assertEquals(Map.of("facing", "east", "type", "inner_right", "waterlogged", "false"),
+        assertEquals(Map.of("facing", "east", "type", "inner_right"),
                 StateMappings.evaluate("another_furniture:white_sofa", sofa,
                         Map.of("facing", "east", "connection", "inner_right")));
         assertEquals("outer_left", StateMappings.tryEvaluate(
@@ -604,6 +603,66 @@ class FurnitureTemplateConfigTest {
         assertThrows(ConfigException.class, () -> StateMappings.tryEvaluate(
                 "mcwfurnitures:white_couch", couch, Map.of("facing", "east")),
                 "omitting the required variable is still a configuration error");
+        // MCW furniture added by the current common slots exposes different
+        // property sets than AF/FD; the bundled mappings follow the installed
+        // 3.4.1 blockstates so planning states validate before world writes.
+        assertEquals(Map.of("facing", "south"), StateMappings.evaluate(
+                "mcwfurnitures:oak_chair",
+                mappings.match("mcwfurnitures:oak_chair"),
+                Map.of("facing", "south")));
+        // Tall/wide MCW furniture is placed with player direction rotated
+        // clockwise, i.e. the blockstate facing is the semantic front rotated
+        // counter-clockwise. Counters use the player direction verbatim, which
+        // is opposite the semantic into-room front. Desks encode only the axis.
+        Map<String, String> rotatedCounterClockwise = Map.of(
+                "north", "west", "east", "north", "south", "east", "west", "south");
+        Map<String, String> opposite = Map.of(
+                "north", "south", "east", "west", "south", "north", "west", "east");
+        Map<String, String> deskAxis = Map.of(
+                "north", "east", "east", "north", "south", "east", "west", "north");
+        for (String id : List.of("mcwfurnitures:oak_wardrobe",
+                "mcwfurnitures:oak_modern_wardrobe", "mcwfurnitures:oak_double_wardrobe",
+                "mcwfurnitures:oak_bookshelf", "mcwfurnitures:oak_bookshelf_cupboard",
+                "mcwfurnitures:oak_drawer")) {
+            for (Map.Entry<String, String> front : rotatedCounterClockwise.entrySet()) {
+                Map<String, String> state = StateMappings.evaluate(id, mappings.match(id),
+                        Map.of("facing", front.getKey(), "connection", "single"));
+                assertEquals(front.getValue(), state.get("facing"), id + " front " + front.getKey());
+            }
+        }
+        for (String id : List.of("mcwfurnitures:oak_counter",
+                "mcwfurnitures:oak_drawer_counter",
+                "mcwfurnitures:oak_double_drawer_counter")) {
+            for (Map.Entry<String, String> front : opposite.entrySet()) {
+                Map<String, String> state = StateMappings.evaluate(id, mappings.match(id),
+                        Map.of("facing", front.getKey()));
+                assertEquals(front.getValue(), state.get("facing"), id + " front " + front.getKey());
+            }
+        }
+        for (Map.Entry<String, String> front : deskAxis.entrySet()) {
+            assertEquals(front.getValue(), StateMappings.evaluate(
+                    "mcwfurnitures:oak_desk", mappings.match("mcwfurnitures:oak_desk"),
+                    Map.of("facing", front.getKey())).get("facing"),
+                    "desk axis for " + front.getKey());
+        }
+        assertEquals(Map.of("facing", "east", "connection", "single"), StateMappings.evaluate(
+                "mcwfurnitures:oak_desk", mappings.match("mcwfurnitures:oak_desk"),
+                Map.of("facing", "south")));
+        assertEquals(Map.of("facing", "north", "connection", "single"), StateMappings.evaluate(
+                "mcwfurnitures:oak_desk", mappings.match("mcwfurnitures:oak_desk"),
+                Map.of("facing", "east")));
+        assertEquals(Map.of("facing", "east", "connection", "single"), StateMappings.evaluate(
+                "mcwfurnitures:stripped_oak_drawer",
+                mappings.match("mcwfurnitures:stripped_oak_drawer"),
+                Map.of("facing", "south", "connection", "single")));
+        assertEquals(Map.of("north", "false", "east", "false", "south", "false", "west", "false"),
+                StateMappings.evaluate("mcwfurnitures:oak_table",
+                        mappings.match("mcwfurnitures:oak_table"), Map.of()));
+        assertEquals(Map.of(), StateMappings.evaluate(
+                "mcwfurnitures:oak_stool_chair",
+                mappings.match("mcwfurnitures:oak_stool_chair"), Map.of()));
+        assertEquals(Map.of(), StateMappings.evaluate(
+                "minecraft:composter", mappings.match("minecraft:composter"), Map.of()));
         assertNull(mappings.match("minecraft:birch_stairs"),
                 "vanilla blocks keep the default vanilla state");
         StateMappings parsed = ConfigLoader.parseStateMappings(

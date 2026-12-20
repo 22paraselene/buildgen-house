@@ -62,9 +62,10 @@ public final class MaterialFamilies {
         }
 
         public Catalog {
-            families = Map.copyOf(families);
-            slots = Map.copyOf(slots);
-            styleColorSlots = java.util.Set.copyOf(styleColorSlots);
+            families = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(families));
+            slots = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(slots));
+            styleColorSlots = java.util.Collections.unmodifiableSet(
+                    new java.util.LinkedHashSet<>(styleColorSlots));
         }
     }
 }

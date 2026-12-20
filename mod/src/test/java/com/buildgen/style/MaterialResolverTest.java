@@ -101,24 +101,28 @@ class MaterialResolverTest {
     }
 
     @Test
-    void bundledPlainsUsesSixtyFiveSlotsWithoutRenamingFurnitureAsFurnitureTypes() {
+    void bundledPlainsUsesTheCurrentSlotSetWithoutRenamingFurnitureAsFurnitureTypes() {
         StylePack plains = new PlainsStyleProfile();
         MaterialRules rules = plains.materials();
-        assertEquals(65, rules.rules().size());
-        for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE", "BOOKSHELF",
+        assertEquals(63, rules.rules().size());
+        for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE",
                 "WARDROBE_FRAME", "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF",
-                "FINE_CHAIR")) {
+                "FINE_CHAIR", "CABINET", "WARDROBE_DRAWER", "KITCHEN_BASE", "KITCHEN_WALL",
+                "SHELVES", "SMOKER", "KITCHEN_UTILITY", "PLAIN_BOOKSHELF", "WARDROBE_DOOR",
+                "SOFA_SLAB", "TALLSTOOL")) {
             assertFalse(rules.rules().containsKey(MaterialSlot.of(removed)), removed);
         }
-        for (String kept : List.of("CABINET", "DRAWER", "WARDROBE", "WARDROBE_DRAWER", "KITCHEN_BASE",
-                "KITCHEN_WALL", "SHELVES", "SOFA", "CHAIR", "BENCH", "STOOL", "TALLSTOOL", "TABLE")) {
+        for (String kept : List.of("COUNTER", "BOOKSHELF", "WALL_CUPBOARD", "LARGE_SHELVES",
+                "DRAWER", "WARDROBE", "SOFA", "TEA_TABLE", "CHAIR", "BENCH", "STOOL",
+                "TALL_STOOL", "TABLE", "DESK", "NIGHTSTAND", "BED")) {
             assertTrue(rules.rules().containsKey(MaterialSlot.of(kept)), kept);
         }
-        assertTrue(rules.rules().get(MaterialSlot.of("CABINET")).isTiered());
+        assertTrue(rules.rules().get(MaterialSlot.of("COUNTER")).isTiered());
         MaterialPalette palette = MaterialResolver.resolve(plains, VanillaMaterialTags.DEFAULT, 0L);
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("CABINET")).id());
+        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("COUNTER")).id());
         assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("DRAWER")).id());
         assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WARDROBE")).id());
+        assertEquals("minecraft:bookshelf", palette.require(MaterialSlot.of("BOOKSHELF")).id());
         assertFalse(palette.has(MaterialSlot.of("CURTAIN")));
     }
 
@@ -200,14 +204,27 @@ class MaterialResolverTest {
         assertEquals("minecraft:dark_oak_planks", original.roof().id());
         assertEquals("minecraft:dark_oak_door", original.door().id());
         String selected = MaterialResolver.chooseWood(5L, plains.woods());
-        assertEquals("minecraft:" + selected + "_stairs", original.require(MaterialSlot.of("SOFA")).id());
-        assertEquals("minecraft:" + selected + "_stairs", original.require(MaterialSlot.of("CHAIR")).id());
-        assertEquals("minecraft:" + selected + "_slab", original.require(MaterialSlot.of("SOFA_SLAB")).id());
+        assertFalse(selected.equals("oak"), "seed 5 selects " + selected + ", not oak");
+        assertEquals("minecraft:oak_stairs", original.require(MaterialSlot.of("SOFA")).id(),
+                "unspecified furniture follows the style default role, not selectedWood");
+        assertEquals("minecraft:oak_stairs", original.require(MaterialSlot.of("CHAIR")).id());
+        assertEquals("minecraft:oak_slab", original.require(MaterialSlot.of("TEA_TABLE")).id(),
+                "a slot with no furniture slotRole also uses the default oak role");
 
         MaterialPalette furnished = MaterialResolver.resolveStyle(plains,
                 VanillaMaterialTags.DEFAULT, 5L, Map.of("furniture", "spruce"));
         assertEquals("minecraft:spruce_stairs", furnished.require(MaterialSlot.of("SOFA")).id());
-        assertEquals("minecraft:spruce_slab", furnished.require(MaterialSlot.of("SOFA_SLAB")).id());
+        assertEquals("minecraft:oak_slab",
+                furnished.require(MaterialSlot.of("TEA_TABLE")).id(),
+                "TEA_TABLE has no slotRole, so the style default oak still applies");
+        MaterialPalette defaultOverridden = MaterialResolver.resolveStyle(plains,
+                VanillaMaterialTags.DEFAULT, 5L, Map.of("default", "spruce"));
+        assertEquals("minecraft:oak_stairs",
+                defaultOverridden.require(MaterialSlot.of("SOFA")).id(),
+                "the explicit furniture:oak role wins over a default-role override");
+        assertEquals("minecraft:spruce_slab",
+                defaultOverridden.require(MaterialSlot.of("TEA_TABLE")).id(),
+                "a building default-role override reaches slots without a specific role");
         assertEquals("minecraft:birch_stairs", furnished.stairs().id());
         assertThrows(ConfigException.class, () -> MaterialResolver.resolveStyle(plains,
                 VanillaMaterialTags.DEFAULT, 5L, Map.of("furniture", "not_a_wood")));
@@ -221,6 +238,103 @@ class MaterialResolverTest {
         assertEquals(Set.copyOf(WoodTypes.VANILLA_WOODS), catalog.families().get("wood").variants().keySet());
         MaterialFamilies.Family stone = catalog.families().get("stone");
         assertEquals("stone_bricks", stone.complete());
+        List<String> woods = MaterialResolver.chooseWoods(5L, WoodTypes.VANILLA_WOODS, 3);
+        assertEquals(3, woods.size());
+        assertEquals(3, Set.copyOf(woods).size());
+        assertEquals(MaterialResolver.chooseWood(5L, WoodTypes.VANILLA_WOODS), woods.get(0),
+                "the first palette wood keeps the single-choice derivation");
+        List<String> colors = MaterialResolver.chooseColors(7L,
+                List.of("red", "blue", "green", "yellow"), 3);
+        assertEquals(3, Set.copyOf(colors).size());
+        assertEquals(MaterialResolver.chooseColor(7L,
+                List.of("red", "blue", "green", "yellow")), colors.get(0));
+        assertEquals(List.of("stone_bricks", "mossy_stone_bricks"),
+                MaterialResolver.chooseStones(3L,
+                        List.of("stone_bricks", "mossy_stone_bricks"), 2));
+    }
+
+    @Test
+    void buildingPalettesFillUnboundWoodAndStoneSlotsAtRequestedCounts() {
+        MaterialFamilies.Catalog catalog = new PlainsStyleProfile().materials().catalog();
+        MaterialRules rules = MaterialRules.merged(
+                new PlainsStyleProfile().materials().explicitSlots(), catalog, Map.of(),
+                List.of("oak", "spruce", "birch"), "oak", List.of(),
+                List.of("stone_bricks", "mossy_stone_bricks"), 3, 3, 2);
+        List<String> woods = MaterialResolver.chooseWoods(
+                5L, rules.allowedWoods(), rules.maxWoods());
+        List<String> stones = MaterialResolver.chooseStones(
+                5L, rules.allowedStones(), rules.maxStones());
+        assertEquals(3, woods.size());
+        assertEquals(2, stones.size());
+        MaterialRules built = rules.forBuilding(woods, stones, Map.of());
+        assertEquals(woods, built.selectedWoods());
+        assertEquals(stones, built.selectedStones());
+        MaterialPalette palette = MaterialResolver.resolve(
+                built, VanillaMaterialTags.DEFAULT, 5L, built.allowedWoods());
+
+        Set<String> usedWoods = java.util.stream.Stream.of(
+                MaterialSlot.FLOOR, MaterialSlot.STAIRS, MaterialSlot.SLAB,
+                MaterialSlot.CORNER_POST, MaterialSlot.DOOR, MaterialSlot.FENCE,
+                MaterialSlot.of("SOFA"), MaterialSlot.of("TEA_TABLE"),
+                MaterialSlot.of("CHAIR"), MaterialSlot.of("TABLE"))
+                .map(slot -> WoodTypes.woodOf(palette.require(slot).id()))
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        assertEquals(Set.copyOf(woods), usedWoods,
+                "unbound wood roles/furniture use every building-selected wood");
+
+        Map<String, String> stoneIdToVariant = new LinkedHashMap<>();
+        catalog.families().get("stone").variants().forEach((variant, shapes) ->
+                shapes.values().forEach(id -> stoneIdToVariant.putIfAbsent(id, variant)));
+        Set<String> usedStones = java.util.stream.Stream.of(
+                MaterialSlot.of("WALLB"), MaterialSlot.of("CHIMNEY_BRICK"),
+                MaterialSlot.of("CHIMNEY_STAIRS"), MaterialSlot.of("CHIMNEY_SLAB"),
+                MaterialSlot.of("STONE_WALL"))
+                .map(slot -> stoneIdToVariant.get(palette.require(slot).id()))
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        assertEquals(Set.copyOf(stones), usedStones,
+                "unbound stone slots use every building-selected stone type");
+    }
+
+    @Test
+    void multiColorMaterialSlotsUseTheSelectedPaletteWithinTheRequestedCount() {
+        List<BlockSpec> sofas = new java.util.ArrayList<>();
+        List<BlockSpec> chairs = new java.util.ArrayList<>();
+        List<BlockSpec> curtains = new java.util.ArrayList<>();
+        for (String color : List.of("red", "blue", "green")) {
+            sofas.add(BlockSpec.of("another_furniture:" + color + "_sofa"));
+            chairs.add(BlockSpec.of("another_furniture:" + color + "_chair"));
+            curtains.add(BlockSpec.of("another_furniture:" + color + "_curtain"));
+        }
+        MaterialTags catalog = tags(Map.of(
+                "another_furniture:sofas", sofas,
+                "another_furniture:chairs", chairs,
+                "another_furniture:curtains", curtains));
+        MaterialFamilies.Catalog common = new PlainsStyleProfile().materials().catalog();
+        List<String> whitelist = List.of("red", "blue", "green");
+        MaterialRules rules = MaterialRules.merged(
+                new PlainsStyleProfile().materials().explicitSlots(), common,
+                Map.of("default", "oak", "furniture", "oak"), List.of("oak"), "oak",
+                whitelist, List.of("stone_bricks"), 3, 1, 1);
+        MaterialRules built = rules.forBuilding(
+                List.of("oak"), List.of("stone_bricks"), Map.of());
+        MaterialPalette palette = MaterialResolver.resolve(
+                built, catalog, 7L, built.allowedWoods());
+        List<String> colors = MaterialResolver.chooseColors(7L, whitelist, 3);
+        assertEquals(3, Set.copyOf(colors).size());
+        assertEquals("another_furniture:" + colors.get(0) + "_sofa",
+                palette.require(MaterialSlot.of("SOFA")).id());
+        assertEquals("another_furniture:" + colors.get(1) + "_chair",
+                palette.require(MaterialSlot.of("CHAIR")).id());
+        assertEquals("another_furniture:" + colors.get(2) + "_curtain",
+                palette.require(MaterialSlot.of("CURTAIN")).id());
+        assertEquals("minecraft:" + colors.get(0) + "_bed",
+                palette.require(MaterialSlot.of("BED")).id(),
+                "four colored slots cycle through three selected colors");
+        assertThrows(ConfigException.class, () -> MaterialRules.merged(
+                new PlainsStyleProfile().materials().explicitSlots(), common, Map.of(),
+                List.of("oak"), "oak", whitelist, List.of("not_a_stone"), 3, 1, 1));
     }
 
     @Test

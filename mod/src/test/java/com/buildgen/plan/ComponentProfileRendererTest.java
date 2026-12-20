@@ -677,7 +677,8 @@ class ComponentProfileRendererTest {
         TokenStateResolver tableResolver = new TokenStateResolver(context, tableToken);
         BlockSpec table = tableResolver.state('T', placement);
         assertEquals("another_furniture:oak_table", table.id());
-        assertEquals("false", table.property("waterlogged").orElse(""));
+        assertTrue(table.property("waterlogged").isEmpty(),
+                "AF 4.0.3 tables have no waterlogged property, so it must not leak");
         assertTrue(table.property("bottom").isEmpty(),
                 "scaffolding bottom must not leak into the mapped mod block");
         assertTrue(table.property("distance").isEmpty(),
@@ -811,7 +812,7 @@ class ComponentProfileRendererTest {
         ComponentContext context = fixture.context(Map.of(), fixture.roofY);
         ComponentProfile sofa = ConfigLoader.parseComponentProfile("""
                 {"id":"sofa_glyph_test","kind":"furniture","placement":{"type":"room"},
-                 "glyphSlots":{"STAIR":"SOFA","SLAB":"SOFA_SLAB"},"tokens":{},
+                 "glyphSlots":{"STAIR":"SOFA","SLAB":"TEA_TABLE"},"tokens":{},
                  "widths":[{"width":5,"sections":[{"anchors":["STOREY_1"],"offset":1,
                    "grid":["┌───┐","│....","└.■■■"]}]}]}
                 """);
@@ -828,7 +829,7 @@ class ComponentProfileRendererTest {
         Map<Long, ComponentProfile.BoxShape> shapes = ComponentProfile.resolveBoxShapes(glyphs);
         TokenStateResolver resolver = new TokenStateResolver(context, sofa);
         String stairId = PALETTE.require(MaterialSlot.of("SOFA")).id();
-        String slabId = PALETTE.require(MaterialSlot.of("SOFA_SLAB")).id();
+        String slabId = PALETTE.require(MaterialSlot.of("TEA_TABLE")).id();
         ComponentPlacement preferred = new ComponentPlacement(
                 fixture.placement().room(), 0, 0, NORTH, Direction.WEST, NORTH, 5,
                 fixture.placement().storeys(), false);
@@ -892,7 +893,7 @@ class ComponentProfileRendererTest {
         ComponentContext mcwContext = fixture.context(mappedRuntime, mcwOnly);
         ComponentProfile sofa = ConfigLoader.parseComponentProfile("""
                 {"id":"mcw_sofa_glyph_test","kind":"furniture","placement":{"type":"room"},
-                 "glyphSlots":{"STAIR":"SOFA","SLAB":"SOFA_SLAB"},"tokens":{},
+                 "glyphSlots":{"STAIR":"SOFA","SLAB":"TEA_TABLE"},"tokens":{},
                  "widths":[{"width":5,"sections":[{"anchors":["STOREY_1"],"offset":1,
                    "grid":["┌───┐","│....","└.■■■"]}]}]}
                 """);
@@ -1174,11 +1175,11 @@ class ComponentProfileRendererTest {
 
     private static final class FurnitureCatalog implements BlockCatalog {
         private final String wood;
-        private final String color;
+        private final List<String> colors;
 
-        private FurnitureCatalog(String wood, String color) {
+        private FurnitureCatalog(String wood, List<String> colors) {
             this.wood = wood;
-            this.color = color;
+            this.colors = List.copyOf(colors);
         }
 
         @Override
@@ -1193,16 +1194,16 @@ class ComponentProfileRendererTest {
                 return VanillaMaterialTags.DEFAULT.tagIds(tag);
             }
             return switch (tag) {
-                case "another_furniture:sofas" -> List.of(
-                        "another_furniture:" + color + "_sofa");
+                case "another_furniture:sofas" -> colors.stream()
+                        .map(color -> "another_furniture:" + color + "_sofa").toList();
                 case "another_furniture:chairs" -> List.of(
                         "another_furniture:" + wood + "_chair");
                 case "another_furniture:tables" -> List.of(
                         "another_furniture:" + wood + "_table");
                 case "another_furniture:drawers" -> List.of(
                         "another_furniture:" + wood + "_drawer");
-                case "another_furniture:curtains" -> List.of(
-                        "another_furniture:" + color + "_curtain");
+                case "another_furniture:curtains" -> colors.stream()
+                        .map(color -> "another_furniture:" + color + "_curtain").toList();
                 default -> List.of();
             };
         }
@@ -1217,11 +1218,14 @@ class ComponentProfileRendererTest {
     @Test
     void shippedTemplatesMapGlyphsToAnotherFurnitureStatesThroughMaterialSlots() {
         Fixture fixture = Fixture.create();
-        String wood = MaterialResolver.chooseWood(
-                0L, new PlainsStyleProfile().woods());
-        String color = MaterialResolver.chooseColor(0L,
-                new PlainsStyleProfile().materials().allowedColors());
-        FurnitureCatalog catalog = new FurnitureCatalog(wood, color);
+        String wood = "oak";
+        StylePack plains = new PlainsStyleProfile();
+        List<String> colors = MaterialResolver.chooseColors(0L,
+                plains.materials().allowedColors(), plains.materials().maxColors());
+        assertEquals(3, colors.size());
+        String color = colors.get(0);
+        String curtainColor = colors.get(2);
+        FurnitureCatalog catalog = new FurnitureCatalog(wood, colors);
         GenerationRuntime runtime = new GenerationRuntime(
                 catalog, ConfigLoader.loadBundledStateMappings(),
                 ConfigLoader.loadBundledColors());
@@ -1230,7 +1234,8 @@ class ComponentProfileRendererTest {
         ComponentContext context = fixture.context(runtime, palette);
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
 
-        // List slots pick one Another Furniture block for the whole building.
+        // Unspecified furniture resolves to the default oak role; list slots
+        // then pick one Another Furniture block for the whole building.
         String sofaId = palette.require(MaterialSlot.of("SOFA")).id();
         assertEquals("another_furniture:" + color + "_sofa", sofaId);
         assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
@@ -1240,7 +1245,7 @@ class ComponentProfileRendererTest {
         assertEquals("another_furniture:" + wood + "_table", tableId);
         assertEquals("another_furniture:" + wood + "_drawer",
                 palette.require(MaterialSlot.of("NIGHTSTAND")).id());
-        assertEquals("another_furniture:" + color + "_curtain",
+        assertEquals("another_furniture:" + curtainColor + "_curtain",
                 palette.require(MaterialSlot.of("CURTAIN")).id());
         String bedId = palette.require(MaterialSlot.of("BED")).id();
         assertTrue(bedId.startsWith("minecraft:") && bedId.endsWith("_bed"), bedId);
@@ -1258,7 +1263,8 @@ class ComponentProfileRendererTest {
         assertEquals("inner_right", corner.property("type").orElse(""));
         assertEquals("south", corner.property("facing").orElse(""),
                 "AF sofa facing is the semantic front direction, not the stair flip");
-        assertEquals("false", corner.property("waterlogged").orElse(""));
+        assertTrue(corner.property("waterlogged").isEmpty(),
+                "AF 4.0.3 sofas do not declare waterlogged");
         assertTrue(corner.property("half").isEmpty(), "stair half must not leak into AF sofas");
         assertTrue(corner.property("shape").isEmpty(), "stair shape must not leak into AF sofas");
         BlockSpec topMiddle = boxState(resolver, sofa, shapes, sofaGrid, 0, 2, preferred);
@@ -1274,7 +1280,7 @@ class ComponentProfileRendererTest {
         assertEquals("right", bottomLeft.property("type").orElse(""));
         assertEquals("west", bottomLeft.property("facing").orElse(""));
         BlockSpec sofaSlab = boxState(resolver, sofa, shapes, sofaGrid, 2, 2, preferred);
-        assertEquals(PALETTE.require(MaterialSlot.of("SOFA_SLAB")).id(), sofaSlab.id());
+        assertEquals(PALETTE.require(MaterialSlot.of("TEA_TABLE")).id(), sofaSlab.id());
         assertEquals("bottom", sofaSlab.property("type").orElse(""));
 
         // Mirror frame swaps left/right types without changing the facing.
@@ -1305,7 +1311,8 @@ class ComponentProfileRendererTest {
         assertEquals("south", table.property("facing").orElse(""));
         assertEquals("true", table.property("leg_1").orElse(""));
         assertEquals("true", table.property("leg_4").orElse(""));
-        assertEquals("false", table.property("waterlogged").orElse(""));
+        assertTrue(table.property("waterlogged").isEmpty(),
+                "AF 4.0.3 tables do not declare waterlogged");
         assertTrue(table.property("bottom").isEmpty(),
                 "scaffolding bottom must not leak into the mapped mod block");
         assertTrue(table.property("distance").isEmpty(),
@@ -1315,7 +1322,8 @@ class ComponentProfileRendererTest {
         assertEquals("south", frontChair.property("facing").orElse(""));
         assertEquals("false", frontChair.property("tucked").orElse(""));
         assertEquals("1", frontChair.property("variant").orElse(""));
-        assertEquals("false", frontChair.property("waterlogged").orElse(""));
+        assertTrue(frontChair.property("waterlogged").isEmpty(),
+                "AF 4.0.3 chairs do not declare waterlogged");
         assertTrue(frontChair.property("half").isEmpty(), "stair half must not leak into chairs");
         BlockSpec backChair = diningResolver.state('↑', diningPlacement);
         assertEquals(chairId, backChair.id());
@@ -1362,14 +1370,15 @@ class ComponentProfileRendererTest {
         TokenStateResolver windowResolver = new TokenStateResolver(context, window);
         BlockSpec curtain = windowResolver.state('b', curtainPlacement);
         assertTrue(curtain != null, "AF curtain must resolve");
-        assertEquals("another_furniture:" + color + "_curtain", curtain.id());
+        assertEquals("another_furniture:" + curtainColor + "_curtain", curtain.id());
         assertEquals("south", curtain.property("facing").orElse(""));
         assertEquals("down", curtain.property("vertical").orElse(""));
         assertEquals("middle", curtain.property("horizontal").orElse(""));
         assertEquals("true", curtain.property("open").orElse(""));
-        assertEquals("false", curtain.property("waterlogged").orElse(""));
+        assertTrue(curtain.property("waterlogged").isEmpty(),
+                "AF 4.0.3 curtains do not declare waterlogged");
         BlockSpec topCurtain = windowResolver.state('e', curtainPlacement);
-        assertEquals("another_furniture:" + color + "_curtain", topCurtain.id());
+        assertEquals("another_furniture:" + curtainColor + "_curtain", topCurtain.id());
         assertEquals("up", topCurtain.property("vertical").orElse(""));
         assertEquals("middle", topCurtain.property("horizontal").orElse(""));
         ComponentContext vanilla = fixture.context(Map.of(), fixture.roofY);
@@ -1701,6 +1710,105 @@ class ComponentProfileRendererTest {
                 fixture.placement().storeys(), false);
     }
 
+    @Test
+    void wallViewArrowGlyphBoundToChairMaterialKeepsGroundBaselineFacing() {
+        Fixture fixture = Fixture.create();
+        BlockCatalog af = new FurnitureCatalog("oak", List.of("white"));
+        GenerationRuntime runtime = new GenerationRuntime(af,
+                ConfigLoader.loadBundledStateMappings(), ConfigLoader.loadBundledColors());
+        MaterialPalette palette = MaterialResolver.resolve(
+                new PlainsStyleProfile(), af, 0L);
+        ComponentContext context = fixture.context(runtime, palette);
+        ComponentProfile viewProfile = ConfigLoader.parseCabinetProfile("""
+                {"id":"wall_chair_test","placement":{"type":"cabinet"},"wall":{"distance":[0]},
+                 "tokens":{"A":"CABINET"},"glyphSlots":{"STAIR":"CHAIR"},
+                 "widths":[{"width":3,"view":"wall","layers":[
+                   {"depth":0,"grid":["..↑"]}]}]}
+                """);
+        TokenStateResolver resolver = new TokenStateResolver(context, viewProfile);
+        ComponentPlacement placement = placementOfWidth(fixture, 3);
+        BlockSpec arrowChair = resolver.state('↑', placement);
+        assertEquals("another_furniture:oak_chair", arrowChair.id(),
+                "↑ with glyphSlots.STAIR=CHAIR uses the configured CHAIR material");
+        assertEquals("false", arrowChair.property("tucked").orElse(""),
+                "chair still goes through the normal state mapping");
+        assertEquals("1", arrowChair.property("variant").orElse(""));
+        ComponentProfile.TokenAction backToWall = new ComponentProfile.TokenAction(
+                ComponentProfile.TokenKind.MATERIAL, MaterialSlot.of("CHAIR"), null,
+                TokenFacing.TOWARD_WALL, null, null, null, Map.of(), false);
+        BlockSpec reference = resolver.resolveState(
+                BlockSpec.of("another_furniture:oak_chair"), backToWall, placement);
+        assertEquals(reference.property("facing").orElse(""),
+                arrowChair.property("facing").orElse(""),
+                "↑ resolves TOWARD_WALL (away from room centre) in a view:wall cabinet exactly "
+                        + "like the legacy floor-baseline template frame");
+    }
+
+    @Test
+    void mcwNightstandUsesItsOwnReversedFacingWithoutChangingOtherCatalogs() {
+        Fixture fixture = Fixture.create();
+        ComponentProfile bed = ConfigLoader.loadBundledStylePack("plains")
+                .furnitureTemplates().get("bed_set");
+        ComponentPlacement placement = fixture.placement();
+
+        ComponentContext vanillaContext = fixture.context(GenerationRuntime.defaults());
+        BlockSpec barrel = new TokenStateResolver(vanillaContext, bed).state('N', placement);
+        assertEquals("minecraft:barrel", barrel.id());
+        String semanticFacing = barrel.property("facing").orElseThrow();
+        String reversed = Direction.byName(semanticFacing).getOpposite().getSerializedName();
+
+        BlockCatalog mcw = new BlockCatalog() {
+            @Override
+            public boolean available(String blockId) {
+                return blockId.startsWith("minecraft:") || blockId.startsWith("mcwfurnitures:");
+            }
+
+            @Override
+            public List<String> tagIds(String tag) {
+                return switch (tag) {
+                    case "mcwfurnitures:drawer_counter" ->
+                            List.of("mcwfurnitures:oak_drawer_counter");
+                    case "mcwfurnitures:double_drawer_counter" ->
+                            List.of("mcwfurnitures:oak_double_drawer_counter");
+                    default -> VanillaMaterialTags.DEFAULT.tagIds(tag);
+                };
+            }
+        };
+        GenerationRuntime mcwRuntime = new GenerationRuntime(mcw,
+                ConfigLoader.loadBundledStateMappings(), ConfigLoader.loadBundledColors());
+        MaterialPalette mcwPalette = MaterialResolver.resolve(
+                new PlainsStyleProfile(), mcw, 0L);
+        ComponentContext mcwContext = fixture.context(mcwRuntime, mcwPalette);
+        BlockSpec mcwNightstand = new TokenStateResolver(mcwContext, bed)
+                .state('N', placement);
+        assertTrue(mcwNightstand.id().equals("mcwfurnitures:oak_drawer_counter")
+                        || mcwNightstand.id().equals("mcwfurnitures:oak_double_drawer_counter"),
+                mcwNightstand.id());
+        assertEquals(reversed, mcwNightstand.property("facing").orElse(""),
+                "MCW counter/drawer-counter facing is opposite the visual front; the pinned "
+                        + "N token facing must not overwrite the mapped direction");
+        assertTrue(mcwNightstand.property("open").isEmpty(),
+                "open=false is for AF/vanilla drawers and must not leak into MCW counters");
+
+        GenerationRuntime afRuntime = new GenerationRuntime(
+                new FurnitureCatalog("oak", List.of("white")),
+                ConfigLoader.loadBundledStateMappings(), ConfigLoader.loadBundledColors());
+        MaterialPalette afPalette = MaterialResolver.resolve(new PlainsStyleProfile(),
+                new FurnitureCatalog("oak", List.of("white")), 0L);
+        BlockSpec afDrawer = new TokenStateResolver(
+                fixture.context(afRuntime, afPalette), bed).state('N', placement);
+        assertEquals("another_furniture:oak_drawer", afDrawer.id());
+        assertEquals(semanticFacing, afDrawer.property("facing").orElse(""),
+                "AF drawers keep facing = semantic INTO_ROOM");
+        assertEquals("false", afDrawer.property("open").orElse(""));
+
+        BlockSpec mcwCounter = new TokenStateResolver(mcwContext, bed).resolveState(
+                BlockSpec.of("mcwfurnitures:oak_double_drawer_counter"),
+                bed.actionAt('N'), placement);
+        assertEquals(reversed, mcwCounter.property("facing").orElse(""),
+                "both single and double drawer counters use the same per-mod mapping");
+    }
+
     private static LocalPos gridPos(
             ComponentPlacement placement, ComponentContext context,
             int depth, int col, int width, int y) {
@@ -1747,7 +1855,7 @@ class ComponentProfileRendererTest {
         assertEquals("minecraft:chiseled_bookshelf", chiseled.id());
         assertEquals(Map.of("facing", "south"), chiseled.properties());
 
-        // AF oak table: facing + four legs + waterlogged from its mapping.
+        // AF oak table: facing + four legs from its mapping.
         BlockSpec table = resolver.resolveState(
                 BlockSpec.of("another_furniture:oak_table"), material, placement);
         assertEquals("another_furniture:oak_table", table.id());
@@ -1755,7 +1863,7 @@ class ComponentProfileRendererTest {
         for (String leg : List.of("leg_1", "leg_2", "leg_3", "leg_4")) {
             assertEquals("true", table.property(leg).orElse(""), leg);
         }
-        assertEquals("false", table.property("waterlogged").orElse(""));
+        assertTrue(table.property("waterlogged").isEmpty());
 
         // AF drawer and shelf mappings.
         BlockSpec drawer = resolver.resolveState(
@@ -1826,14 +1934,15 @@ class ComponentProfileRendererTest {
         BlockSpec board = resolver.resolveState(
                 BlockSpec.of("farmersdelight:cutting_board"), kitchen.actionAt('K'), placement);
         assertEquals("south", board.property("facing").orElse(""));
-        assertEquals("false", board.property("waterlogged").orElse(""));
+        assertTrue(board.property("waterlogged").isEmpty());
 
         BlockSpec basket = resolver.resolveState(
                 BlockSpec.of("farmersdelight:wooden_basket"), kitchen.actionAt('B'), placement);
         assertEquals("up", basket.property("facing").orElse(""),
                 "the floor basket collects the diagonally elevated board output");
-        assertEquals("true", basket.property("enabled").orElse(""));
-        assertEquals("false", basket.property("waterlogged").orElse(""));
+        assertTrue(basket.property("enabled").isEmpty(),
+                "FarmersDelight 1.3.4 baskets have no enabled property");
+        assertTrue(basket.property("waterlogged").isEmpty());
         BlockSpec cauldronFallback = resolver.resolveState(
                 BlockSpec.of("minecraft:cauldron"), kitchen.actionAt('B'), placement);
         assertEquals("minecraft:cauldron", cauldronFallback.id());
@@ -1858,7 +1967,7 @@ class ComponentProfileRendererTest {
         assertEquals(BlockSpec.AIR, resolver.resolveState(
                 BlockSpec.AIR, kitchen.actionAt('P'), placement));
         BlockSpec smoker = resolver.resolveState(
-                BlockSpec.of("minecraft:smoker"), kitchen.actionAt('M'), placement);
+                BlockSpec.of("minecraft:smoker"), kitchen.actionAt('S'), placement);
         assertEquals(Map.of("facing", "south", "lit", "false"), smoker.properties());
         BlockSpec furnace = resolver.resolveState(
                 BlockSpec.of("minecraft:furnace"), kitchen.actionAt('S'), placement);

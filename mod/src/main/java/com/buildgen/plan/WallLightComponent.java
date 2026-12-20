@@ -23,9 +23,6 @@ import net.minecraft.core.Direction;
  */
 public final class WallLightComponent extends ProfiledHouseComponent {
     public static final String ID = "wall_light";
-    private static final int MIN_SPACING = 3;
-    /** Do not add a wall sconce where the existing light field reaches this level. */
-    static final int MIN_EXISTING_BRIGHTNESS = 6;
     private static final List<Direction> INWARD_DIRECTIONS = List.of(
             Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.NORTH);
 
@@ -48,8 +45,14 @@ public final class WallLightComponent extends ProfiledHouseComponent {
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         ComponentProfile profile = profile(context);
+        ComponentProfile.LightingSpec lighting = profile.lighting();
+        if (lighting == null
+                || lighting.mode() != ComponentProfile.LightingMode.SUPPLEMENT) {
+            throw new com.buildgen.config.ConfigException("component 'wall_light' needs "
+                    + "lighting.mode 'supplement' with lightToken/mountToken and supplement weights");
+        }
         LightField lightField = LightField.of(context, world);
-        ComponentProfile.TokenAction lanternAction = profile.actionAt('L');
+        ComponentProfile.TokenAction lanternAction = profile.actionAt(lighting.lightToken());
         MaterialSlot lanternSlot = lanternAction.slot();
         BlockSpec lanternBlock = lanternSlot == null ? null
                 : context.materials().find(lanternSlot);
@@ -88,10 +91,10 @@ public final class WallLightComponent extends ProfiledHouseComponent {
                 }
                 List<Candidate> candidates = candidates(
                         context, world, profile, room, rule, span, cabinetCells,
-                        cabinetClearance);
+                        cabinetClearance, lighting);
                 Set<Long> used = new HashSet<>();
                 for (int i = 0; i < wanted; i++) {
-                    Candidate chosen = choose(candidates, used, random, lightField);
+                    Candidate chosen = choose(candidates, used, random, lightField, lighting);
                     if (chosen == null) {
                         break;
                     }
@@ -110,7 +113,8 @@ public final class WallLightComponent extends ProfiledHouseComponent {
     private static List<Candidate> candidates(
             ComponentContext context, ComponentWorld world, ComponentProfile profile,
             RoomPlan room, ComponentRuleResolver.ResolvedRule rule, StoreySpan span,
-            Set<GridPos> cabinetCells, int cabinetClearance) {
+            Set<GridPos> cabinetCells, int cabinetClearance,
+            ComponentProfile.LightingSpec lighting) {
         List<CellSet.Cell> cells = new ArrayList<>();
         for (CellSet.Cell cell : room.cells()) {
             cells.add(cell);
@@ -134,7 +138,7 @@ public final class WallLightComponent extends ProfiledHouseComponent {
                             ComponentPlacement.DEFAULT_PROFILE, "", profile);
                     Candidate candidate = validate(
                             context, world, profile, variant, placement, room, wallX, wallZ,
-                            cabinetCells, cabinetClearance);
+                            cabinetCells, cabinetClearance, lighting);
                     if (candidate != null) {
                         out.add(candidate);
                         break;
@@ -149,11 +153,11 @@ public final class WallLightComponent extends ProfiledHouseComponent {
             ComponentContext context, ComponentWorld world, ComponentProfile profile,
             ComponentProfile.WidthProfile variant, ComponentPlacement placement,
             RoomPlan room, int wallX, int wallZ, Set<GridPos> cabinetCells,
-            int cabinetClearance) {
+            int cabinetClearance, ComponentProfile.LightingSpec lighting) {
         Target lantern = null;
         List<GridPos> occupied = new ArrayList<>();
         int bracketY = Integer.MIN_VALUE;
-        int count = 0;
+        int supports = 0;
         for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> row
                 : ComponentProfileRenderer.storeyRows(variant, placement.storeys().get(0))
                         .entrySet()) {
@@ -181,17 +185,23 @@ public final class WallLightComponent extends ProfiledHouseComponent {
                             return null;
                         }
                         Target target = new Target(cell[0], y, cell[1], token);
-                        if (lantern == null || y < lantern.y()) {
-                            lantern = target;
+                        if (token == lighting.lightToken()) {
+                            if (lantern == null || y < lantern.y()) {
+                                lantern = target;
+                            }
+                        } else {
+                            supports++;
+                            if (lighting.mountToken() == null
+                                    || token == lighting.mountToken()) {
+                                bracketY = Math.max(bracketY, y);
+                            }
                         }
                         occupied.add(new GridPos(cell[0], y, cell[1]));
-                        bracketY = Math.max(bracketY, y);
-                        count++;
                     }
                 }
             }
         }
-        if (count != 2 || lantern == null) {
+        if (supports == 0 || lantern == null || bracketY == Integer.MIN_VALUE) {
             return null;
         }
         String wallOwner = world.owners().get(new GridPos(wallX, bracketY, wallZ));
@@ -246,7 +256,7 @@ public final class WallLightComponent extends ProfiledHouseComponent {
 
     private static Candidate choose(
             List<Candidate> candidates, Set<Long> used, StableRandom random,
-            LightField lightField) {
+            LightField lightField, ComponentProfile.LightingSpec lighting) {
         long bestScore = Long.MIN_VALUE;
         List<Candidate> farthest = new ArrayList<>();
         for (Candidate candidate : candidates) {
@@ -255,7 +265,7 @@ public final class WallLightComponent extends ProfiledHouseComponent {
                 int ux = (int) (key >> 32);
                 int uz = (int) key;
                 if (Math.max(Math.abs(candidate.lanternX() - ux),
-                        Math.abs(candidate.lanternZ() - uz)) < MIN_SPACING) {
+                        Math.abs(candidate.lanternZ() - uz)) < lighting.minSpacing()) {
                     near = true;
                     break;
                 }
@@ -270,10 +280,11 @@ public final class WallLightComponent extends ProfiledHouseComponent {
             }
             int brightness = lightField.brightnessAt(candidate.lanternX(),
                     candidate.lanternY(), candidate.lanternZ());
-            if (brightness < 0 || brightness >= MIN_EXISTING_BRIGHTNESS) {
+            if (brightness < 0 || brightness >= lighting.minExistingBrightness()) {
                 continue;
             }
-            long score = (long) (15 - brightness) * 10_000_000L + distance;
+            long score = (long) (15 - brightness) * lighting.brightnessWeight()
+                    + (long) distance * lighting.distanceWeight();
             if (score > bestScore) {
                 bestScore = score;
                 farthest.clear();

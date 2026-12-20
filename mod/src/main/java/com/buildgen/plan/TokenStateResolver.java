@@ -446,8 +446,16 @@ final class TokenStateResolver {
             // open=true). Properties meant only for a vanilla fallback (the
             // scaffolding bottom/distance on the table token) are not declared
             // by the mod mapping and are therefore not injected into it.
+            // A dynamic mapped facing already translates the token's semantic
+            // direction (MCW counters reverse it, others keep it). Overwriting
+            // it with the authored relative world facing would undo that
+            // per-mod conversion; literal mapped facings still allow override.
             for (String key : authored.keySet()) {
-                if (state.containsKey(key) && defaults.containsKey(key)) {
+                boolean mappedDirection = key.equals("facing")
+                        && mapping.get(key) != null
+                        && !(mapping.get(key) instanceof StateMappings.Literal);
+                if (state.containsKey(key) && defaults.containsKey(key)
+                        && !mappedDirection) {
                     state.put(key, defaults.get(key));
                 }
             }

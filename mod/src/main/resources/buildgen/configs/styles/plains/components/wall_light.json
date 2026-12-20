@@ -1,5 +1,14 @@
 {
   "id": "wall_light",
+  "lighting": {
+    "mode": "supplement",
+    "lightToken": "L",
+    "mountToken": "F",
+    "minExistingBrightness": 6,
+    "minSpacing": 3,
+    "brightnessWeight": 10000000,
+    "distanceWeight": 1
+  },
   "wall": {"line": 0},
   "cabinetClearance": 1,
   "tokens": {

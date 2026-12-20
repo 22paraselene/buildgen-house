@@ -44,15 +44,10 @@
     "maxColors": 3,
     "wood": [
         "oak",
-        "spruce",
-        "birch",
-        "jungle",
-        "acacia",
         "dark_oak",
-        "mangrove",
-        "cherry",
-        "bamboo",
-        "crimson",
-        "warped"
-    ]
+        "spruce",
+        "birch"
+    ],
+    "maxWoods": 1,
+    "maxStones": 1
 }

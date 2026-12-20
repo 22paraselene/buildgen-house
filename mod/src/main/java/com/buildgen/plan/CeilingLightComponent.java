@@ -1,6 +1,5 @@
 package com.buildgen.plan;
 
-import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -9,19 +8,24 @@ import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
  * Interior ceiling lights. Each room's visible ceiling cells are cut into
- * disjoint rectangles; a rectangle centre receives a medallion (full block and
- * inverted stair arms) with one hanging lantern underneath.
+ * disjoint rectangles; a rectangle centre receives the configured hanging
+ * fixture directly below the existing ceiling. The fixture's tokens and grid
+ * come from {@code components/ceiling_light.json}; this class only selects
+ * candidate sites and verifies that the fixture hangs from real overhead
+ * blocks without replacing or floating below them.
  *
- * <p>A ground-floor ceiling shared with the upper room floor is not replaced:
- * the medallion hangs one cell below it so the upper floor stays intact. The
- * exposed top-storey ceiling and a DOUBLE slabMode lower ceiling are replaced
- * at the ceiling row.</p>
+ * <p>The fixture always occupies the last interior row, one cell below the
+ * real visible ceiling row, and never replaces a ceiling block. That applies
+ * equally to a shared upper-floor slab, an exposed top-storey ceiling and a
+ * DOUBLE-slab lower ceiling.</p>
  */
 public final class CeilingLightComponent extends ProfiledHouseComponent {
     public static final String ID = "ceiling_light";
@@ -42,24 +46,10 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected List<RenderTask> planRenders(
-            ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        List<RenderTask> tasks = new ArrayList<>();
-        for (ComponentPlacement placement : planPlacements(context, setting, world)) {
-            int mountY = placement.storeys().get(0).ceilingY();
-            int lanternY = mountY - 1;
-            tasks.add(new RenderTask(
-                    placement,
-                    context.withRoofY(mountY),
-                    (cell, y, token) -> y == mountY || y == lanternY));
-        }
-        return List.copyOf(tasks);
-    }
-
-    @Override
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
         ComponentProfile profile = profile(context);
+        requirePendant(profile);
         List<ComponentPlacement> out = new ArrayList<>();
         int storeys = context.twoStorey() ? 2 : 1;
         for (int storey = 1; storey <= storeys; storey++) {
@@ -75,11 +65,7 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
             int ceilingY = storey == 1
                     ? (context.twoStorey() ? context.upperY() : context.roofY())
                     : context.roofY();
-            boolean sharedUpperFloor = storey == 1 && context.twoStorey()
-                    && context.config().rules().slabMode()
-                    != BuildingConfig.SlabMode.DOUBLE;
-            int mountY = sharedUpperFloor ? ceilingY - 1 : ceilingY;
-            int lanternY = mountY - 1;
+            int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
             ComponentProfile.Anchor anchor = storey == 1
                     ? ComponentProfile.Anchor.STOREY_1
                     : ComponentProfile.Anchor.STOREY_2;
@@ -110,9 +96,9 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
                     }
                     int cx = cut.x0() + (cut.width() - 1) / 2;
                     int cz = cut.z0() + (cut.height() - 1) / 2;
-                    // TOP anchors count down from ceilingY: offset 0 is the
-                    // hanging lantern directly below the ROOF plate at mountY.
-                    StoreySpan span = new StoreySpan(anchor, mountY - 2, mountY);
+                    // A normal storey span maps TOP offset 0 to ceilingY - 1:
+                    // the last interior row, directly below the real ceiling.
+                    StoreySpan span = new StoreySpan(anchor, storeyFloor, ceilingY);
                     for (int width : profile.orderedWidthsWithFallback(rule.widthPriority())) {
                         ComponentProfile.WidthProfile variant = profile.widthVariant(width);
                         if (variant == null) {
@@ -122,8 +108,7 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
                                 room, cx, cz, Direction.SOUTH, Direction.EAST,
                                 Direction.NORTH, width, List.of(span), false,
                                 ComponentPlacement.DEFAULT_PROFILE, profile.id());
-                        if (!fits(context, world, profile, variant, placement,
-                                cut, mountY, lanternY, sharedUpperFloor)) {
+                        if (!fits(context, world, profile, variant, placement, cut)) {
                             continue;
                         }
                         out.add(placement);
@@ -134,6 +119,15 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
             }
         }
         return List.copyOf(out);
+    }
+
+    private static void requirePendant(ComponentProfile profile) {
+        ComponentProfile.LightingSpec lighting = profile.lighting();
+        if (lighting == null
+                || lighting.mode() != ComponentProfile.LightingMode.PENDANT) {
+            throw new com.buildgen.config.ConfigException("component 'ceiling_light' needs "
+                    + "lighting.mode 'pendant' with a declared lightToken");
+        }
     }
 
     /**
@@ -235,11 +229,24 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
         return result;
     }
 
+    /**
+     * Validates one configured pendant variant at a ceiling cut centre.
+     *
+     * <p>The fixture may replace existing solid ceiling blocks on the real
+     * ceiling row {@code ceilingY} (a full-block canopy or decorative stair
+     * medallion written with {@code from:TOP, offset:-1}). Cells below that row
+     * must still be vacant; they may hold the hanging lantern or a chain. Every
+     * fixture token below the ceiling row must connect upward either to another
+     * fixture token in the same column or to a real non-air ceiling block, so no
+     * lantern or ornament can float independently.</p>
+     */
     private static boolean fits(
             ComponentContext context, ComponentWorld world, ComponentProfile profile,
-            ComponentProfile.WidthProfile variant, ComponentPlacement placement,
-            RectInt cut, int mountY, int lanternY, boolean suspended) {
-        boolean lantern = false;
+            ComponentProfile.WidthProfile variant, ComponentPlacement placement, RectInt cut) {
+        int ceilingY = placement.storeys().get(0).ceilingY();
+        Set<String> fixture = new HashSet<>();
+        List<int[]> cells = new ArrayList<>();
+        boolean any = false;
         for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> row
                 : ComponentProfileRenderer.storeyRows(
                         variant, placement.storeys().get(0)).entrySet()) {
@@ -262,56 +269,44 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
                                 || z < cut.z0() || z >= cut.z1()) {
                             return false;
                         }
-                        if (y != lanternY) {
+                        if (y > ceilingY) {
                             return false;
                         }
                         BlockIntent existing = world.get(context.toLocal(x, y, z));
-                        // Explicit AIR intents reserve a cell (for example a
-                        // cabinet window cutout); hanging here would override
-                        // that reservation with a higher-priority component.
-                        if (existing != null) {
+                        if (y == ceilingY) {
+                            // A ceiling canopy may replace a real top slab,
+                            // inverted stair or beam, but never fill air.
+                            if (existing == null
+                                    || "minecraft:air".equals(existing.state().id())) {
+                                return false;
+                            }
+                        } else if (existing != null) {
+                            // Explicit AIR intents reserve a cell (for example
+                            // a cabinet window cutout); hanging here would
+                            // override that reservation with higher priority.
                             return false;
                         }
-                        lantern = true;
+                        any = true;
+                        fixture.add(x + "," + y + "," + z);
+                        cells.add(new int[] {x, y, z});
                     }
                 }
             }
         }
-        boolean board = false;
-        for (ComponentProfile.SectionSpec section : variant.sections()) {
-            if (!section.appliesTo(ComponentProfile.Anchor.ROOF)
-                    || section.offset() != 0) {
-                continue;
-            }
-            List<String> grid = section.grid();
-            for (int depth = 0; depth < grid.size(); depth++) {
-                String line = grid.get(depth);
-                for (int column = 0; column < line.length(); column++) {
-                    char token = line.charAt(column);
-                    if (profile.actionAt(token).kind() == ComponentProfile.TokenKind.NONE) {
-                        continue;
-                    }
-                    int[] cell = placement.cell(depth, column - (line.length() - 1) / 2);
-                    int x = cell[0];
-                    int z = cell[1];
-                    if (x < cut.x0() || x >= cut.x1()
-                            || z < cut.z0() || z >= cut.z1()) {
-                        return false;
-                    }
-                    BlockIntent existing = world.get(context.toLocal(x, mountY, z));
-                    if (existing == null) {
-                        if (!suspended) {
-                            return false;
-                        }
-                    } else if (suspended
-                            || !existing.owner().startsWith("ceiling.")
-                            || "minecraft:air".equals(existing.state().id())) {
-                        return false;
-                    }
-                    board = true;
+        if (!any) {
+            return false;
+        }
+        for (int[] cell : cells) {
+            int x = cell[0];
+            int y = cell[1];
+            int z = cell[2];
+            if (y < ceilingY && !fixture.contains(x + "," + (y + 1) + "," + z)) {
+                BlockIntent above = world.get(context.toLocal(x, y + 1, z));
+                if (above == null || "minecraft:air".equals(above.state().id())) {
+                    return false;
                 }
             }
         }
-        return lantern && board;
+        return true;
     }
 }

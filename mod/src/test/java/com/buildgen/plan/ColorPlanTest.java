@@ -99,12 +99,13 @@ class ColorPlanTest {
     }
 
     @Test
-    void styleDefaultsAllowEveryColorAndCapAtThree() {
+    void bundledStyleDefaultsAllowEveryDyeAndKeepItsFourWoodWhitelist() {
         PlainsStyleProfile plains = new PlainsStyleProfile();
         assertTrue(plains.colors().isEmpty(), "omitted style colors mean all colors");
         assertEquals(3, plains.maxColors(), "default per-building color cap");
-        assertEquals(List.of("oak"), plains.woods(),
-                "omitted style wood whitelist defaults to oak");
+        assertEquals(List.of("oak", "dark_oak", "spruce", "birch"), plains.woods(),
+                "bundled plains whitelists its four directly specified woods; omitted wood in a "
+                        + "loaded style means all eleven, while legacy ColorPlan keeps its own oak default");
     }
 
     @Test

@@ -3,8 +3,7 @@
     "another_furniture:*_chair": {
       "facing": "$facing",
       "tucked": "false",
-      "variant": "1",
-      "waterlogged": "false"
+      "variant": "1"
     },
     "another_furniture:*_lamp": {
       "facing": "up",
@@ -16,8 +15,7 @@
       "leg_1": "true",
       "leg_2": "true",
       "leg_3": "true",
-      "leg_4": "true",
-      "waterlogged": "false"
+      "leg_4": "true"
     },
     "another_furniture:*_sofa": {
       "facing": "$facing",
@@ -30,8 +28,7 @@
         "inner_right": "inner_right",
         "outer_left": "outer_left",
         "outer_right": "outer_right"
-      }},
-      "waterlogged": "false"
+      }}
     },
     "mcwfurnitures:*_couch": {
       "facing": {"var": "$facing", "map": {
@@ -49,6 +46,92 @@
         "inner_right": "right_corner"
       }}
     },
+    "mcwfurnitures:*_stool_chair": {},
+    "mcwfurnitures:*_chaise": {},
+    "mcwfurnitures:*_chair": {
+      "facing": "$facing"
+    },
+    "mcwfurnitures:*_coffee_table": {
+      "connection": "center"
+    },
+    "mcwfurnitures:*_table": {
+      "north": "false",
+      "east": "false",
+      "south": "false",
+      "west": "false"
+    },
+    "mcwfurnitures:*_desk": {
+      "connection": "single",
+      "facing": {"var": "$facing", "map": {
+        "north": "east",
+        "east": "north",
+        "south": "east",
+        "west": "north"
+      }}
+    },
+    "mcwfurnitures:*_double_wardrobe": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "connection": "base"
+    },
+    "mcwfurnitures:*_wardrobe": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "connection": "base",
+      "hinge": "left"
+    },
+    "mcwfurnitures:*_bookshelf_cupboard": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "connection": "base",
+      "hinge": "left"
+    },
+    "mcwfurnitures:*_bookshelf": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "connection": "base"
+    },
+    "mcwfurnitures:*_drawer": {
+      "facing": {"var": "$facing", "map": {
+        "north": "west",
+        "east": "north",
+        "south": "east",
+        "west": "south"
+      }},
+      "connection": "single"
+    },
+    "mcwfurnitures:*_drawer_counter": {
+      "facing": {"var": "$facing", "map": {
+        "north": "south",
+        "east": "west",
+        "south": "north",
+        "west": "east"
+      }}
+    },
+    "mcwfurnitures:*_counter": {
+      "facing": {"var": "$facing", "map": {
+        "north": "south",
+        "east": "west",
+        "south": "north",
+        "west": "east"
+      }}
+    },
     "another_furniture:*_drawer": {
       "facing": "$facing",
       "open": "false"
@@ -61,8 +144,7 @@
       "waterlogged": "false"
     },
     "another_furniture:*_stool": {
-      "low": "false",
-      "waterlogged": "false"
+      "low": "false"
     },
     "another_furniture:*_shelf": {
       "facing": "$facing",
@@ -79,8 +161,7 @@
       "facing": "$facing",
       "vertical": {"var": "$half", "map": {"top": "up", "bottom": "down"}},
       "horizontal": "$connection",
-      "open": "true",
-      "waterlogged": "false"
+      "open": "true"
     },
     "farmersdelight:*_cabinet": {
       "facing": "$facing",
@@ -91,23 +172,18 @@
       "lit": "false"
     },
     "farmersdelight:cutting_board": {
-      "facing": "$facing",
-      "waterlogged": "false"
+      "facing": "$facing"
     },
     "farmersdelight:*_basket": {
-      "facing": "$facing",
-      "enabled": "true",
-      "waterlogged": "false"
+      "facing": "$facing"
     },
     "farmersdelight:cooking_pot": {
       "facing": "$facing",
-      "support": "none",
-      "waterlogged": "false"
+      "support": "none"
     },
     "farmersdelight:skillet": {
       "facing": "$facingOpposite",
-      "support": "false",
-      "waterlogged": "false"
+      "support": "false"
     },
     "minecraft:furnace": {
       "facing": "$facing",
@@ -118,6 +194,8 @@
       "lit": "false"
     },
     "minecraft:cauldron": {
+    },
+    "minecraft:composter": {
     }
   }
 }

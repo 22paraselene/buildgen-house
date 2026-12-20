@@ -48,7 +48,13 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     }
 
     private record LayoutResult(
-            List<BlockIntent> intents, Set<Long> usedKeys, Set<Long> blockedKeys) {
+            List<BlockIntent> intents, Set<Long> usedKeys, Set<Long> blockedKeys,
+            int startX, int startZ, int width, Direction inward, Direction tangent) {
+    }
+
+    /** One committed cabinet run: module tiles plus an optional corner placeholder. */
+    private record CabinetRow(List<LayoutResult> parts, int length, int corners,
+            boolean turned) {
     }
 
     RoomTemplatePlanner() {
@@ -106,19 +112,48 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         continue;
                     }
                     for (int copy = 0; copy < maxCopies; copy++) {
+                        if (template.length() != null) {
+                            CabinetRow row = planCabinetRow(context, world, room, template,
+                                    view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
+                                    view.wallCells(), view.terminals().get(room),
+                                    usedKeys, blockedXZ);
+                            if (row == null) {
+                                break;
+                            }
+                            for (LayoutResult part : row.parts()) {
+                                commitResult(part, out, world, usedKeys, blockedXZ);
+                            }
+                            continue;
+                        }
                         LayoutResult result = placeTemplate(context, world, room, template,
                                 view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
                                 view.wallCells(), view.terminals().get(room),
-                                usedKeys, blockedXZ);
+                                usedKeys, blockedXZ, null, false, 0, Integer.MAX_VALUE);
                         if (result == null) {
                             break;
                         }
-                        for (BlockIntent intent : result.intents()) {
-                            out.add(intent);
-                            world.put(intent);
+                        commitResult(result, out, world, usedKeys, blockedXZ);
+                        if (tilesCabinetRow(template)) {
+                            LayoutResult previous = result;
+                            for (int step = 1; ; step++) {
+                                int nextX = previous.startX()
+                                        + previous.tangent().getStepX() * previous.width();
+                                int nextZ = previous.startZ()
+                                        + previous.tangent().getStepZ() * previous.width();
+                                Orientation cursor = new Orientation(nextX, nextZ,
+                                        previous.inward(), previous.tangent(), 0);
+                                LayoutResult next = placeTemplate(context, world, room, template,
+                                        view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
+                                        view.wallCells(), view.terminals().get(room),
+                                        usedKeys, blockedXZ, cursor, true, step,
+                                        Integer.MAX_VALUE);
+                                if (next == null) {
+                                    break;
+                                }
+                                commitResult(next, out, world, usedKeys, blockedXZ);
+                                previous = next;
+                            }
                         }
-                        usedKeys.addAll(result.usedKeys());
-                        blockedXZ.addAll(result.blockedKeys());
                     }
                 }
             }
@@ -126,11 +161,392 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         return out;
     }
 
-    private static LayoutResult placeTemplate(
+    private static void commitResult(
+            LayoutResult result, List<BlockIntent> out, ComponentWorld world,
+            Set<Long> used, Set<Long> blockedWalk) {
+        for (BlockIntent intent : result.intents()) {
+            out.add(intent);
+            world.put(intent);
+        }
+        used.addAll(result.usedKeys());
+        blockedWalk.addAll(result.blockedKeys());
+    }
+
+    /**
+     * Current modular cabinets are one-row tiles: distance 0 on a plain wall
+     * without corner predicates. Other cabinet layouts keep single-candidate
+     * placement.
+     */
+    private static boolean tilesCabinetRow(ComponentProfile template) {
+        if (!"cabinet".equals(template.placement())) {
+            return false;
+        }
+        WallSpec wall = template.wall();
+        return wall != null && wall.anchored()
+                && wall.distanceCandidates().equals(List.of(0))
+                && wall.corner().isEmpty();
+    }
+
+    /**
+     * Plans a bounded modular cabinet run. Eligible wall-run starts are tried
+     * as candidates; the chosen row keeps adding tiles until the next tile no
+     * longer fits or {@code length.max} is reached. At a convex room corner
+     * that is still below the cap the run turns onto the next wall, with an
+     * optional reserved placeholder column at the shared corner.
+     */
+    private static CabinetRow planCabinetRow(
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
             Set<Long> used, Set<Long> blockedWalk) {
+        ColorPlan colorPlan = context.colorPlan();
+        ColorPlan.Snapshot base = colorPlan.snapshot();
+        CabinetRow best = null;
+        ColorPlan.Snapshot bestColors = null;
+        for (Orientation start : cabinetStarts(context, world, room, wallCells,
+                storeyFloor, used)) {
+            boolean placeholder = template.cornerTurn()
+                    && template.cornerPlaceholder() != null;
+            boolean[] modes = placeholder ? new boolean[] {false, true}
+                    : new boolean[] {false};
+            for (boolean reserveCorner : modes) {
+                CabinetRow row = buildCabinetRow(context, world, room, template,
+                        storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
+                        used, blockedWalk, start, reserveCorner, base);
+                if (row != null) {
+                    if (betterCabinetRow(row, best)) {
+                        best = row;
+                        bestColors = colorPlan.snapshot();
+                    }
+                    colorPlan.restore(base);
+                }
+            }
+        }
+        if (best == null) {
+            colorPlan.restore(base);
+            return null;
+        }
+        colorPlan.restore(bestColors);
+        return best;
+    }
+
+    private static boolean betterCabinetRow(CabinetRow candidate, CabinetRow current) {
+        if (current == null) {
+            return true;
+        }
+        if (candidate.length() != current.length()) {
+            return candidate.length() > current.length();
+        }
+        if (candidate.corners() != current.corners()) {
+            return candidate.corners() > current.corners();
+        }
+        if (candidate.turned() != current.turned()) {
+            return candidate.turned();
+        }
+        return candidate.parts().size() > current.parts().size();
+    }
+
+    /**
+     * Start candidates are the available beginnings of straight wall runs in
+     * both tangent directions. Starting in the middle would only produce a
+     * shorter suffix, so the previous same-wall column must be unavailable.
+     */
+    private static List<Orientation> cabinetStarts(
+            ComponentContext context, ComponentWorld world, RoomPlan room,
+            CellSet wallCells, int storeyFloor, Set<Long> used) {
+        List<Orientation> starts = new ArrayList<>();
+        for (CellSet.Cell cell : room.cells()) {
+            for (Direction wallDir : HORIZONTAL) {
+                int behindX = cell.x() - wallDir.getStepX();
+                int behindZ = cell.z() - wallDir.getStepZ();
+                if (!wallCells.contains(behindX, behindZ)) {
+                    continue;
+                }
+                for (Direction tangent : new Direction[] {
+                        wallDir.getClockWise(), wallDir.getCounterClockWise()}) {
+                    int px = cell.x() - tangent.getStepX();
+                    int pz = cell.z() - tangent.getStepZ();
+                    boolean previousWall = room.cells().contains(px, pz)
+                            && wallCells.contains(px - wallDir.getStepX(),
+                                    pz - wallDir.getStepZ());
+                    boolean previousFree = previousWall
+                            && world.get(local(context, px, storeyFloor + 1, pz)) == null
+                            && !used.contains(key3(px, storeyFloor + 1, pz));
+                    if (previousFree) {
+                        continue;
+                    }
+                    starts.add(new Orientation(cell.x(), cell.z(), wallDir, tangent, 0));
+                }
+            }
+        }
+        return starts;
+    }
+
+    private static CabinetRow buildCabinetRow(
+            ComponentContext context, ComponentWorld world, RoomPlan room,
+            ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
+            int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
+            Set<Long> used, Set<Long> blockedWalk, Orientation start,
+            boolean reserveCorner, ColorPlan.Snapshot base) {
+        ColorPlan colorPlan = context.colorPlan();
+        int[] corner = wallRunEnd(room, wallCells, start);
+        boolean turnEligible = template.cornerTurn()
+                && canTurn(room, wallCells, start, corner);
+        if (reserveCorner && !turnEligible) {
+            colorPlan.restore(base);
+            return null;
+        }
+        boolean reserve = reserveCorner && turnEligible;
+        int minLength = template.length().min();
+        int maxLength = template.length().max();
+        String owner = "component." + template.id();
+        List<ComponentPlacement.StoreySpan> spans = List.of(
+                new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceiling));
+        Set<Long> usedCum = new HashSet<>(used);
+        Set<Long> blockedCum = new HashSet<>(blockedWalk);
+        if (reserve) {
+            for (int y = storeyFloor + 1; y < ceiling; y++) {
+                usedCum.add(key3(corner[0], y, corner[1]));
+            }
+            // The placeholder always writes at least the standing row.
+            blockedCum.add(key(corner[0], corner[1]));
+        }
+        List<LayoutResult> modules = new ArrayList<>();
+        Direction startInward = start.wallDir();
+        Direction startTangent = start.tangent();
+        Direction frameInward = startInward;
+        Direction frameTangent = startTangent;
+        LayoutResult previous = null;
+        int moduleColumns = 0;
+        int step = 0;
+        boolean turned = false;
+        boolean placeholderWritten = false;
+        boolean immediateTurn = reserve && start.x() == corner[0]
+                && start.z() == corner[1];
+        if (!immediateTurn) {
+            int remaining = maxLength - (reserve ? 1 : 0);
+            LayoutResult first = placeTemplate(context, world, room, template,
+                    storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
+                    usedCum, blockedCum, start, false, 0, remaining);
+            if (first == null) {
+                colorPlan.restore(base);
+                return null;
+            }
+            modules.add(first);
+            usedCum.addAll(first.usedKeys());
+            blockedCum.addAll(first.blockedKeys());
+            previous = first;
+            moduleColumns += first.width();
+            step = 1;
+        }
+        while (true) {
+            int remaining = maxLength - (moduleColumns + (reserve ? 1 : 0));
+            if (remaining <= 0) {
+                break;
+            }
+            if (previous != null) {
+                int cursorX = previous.startX()
+                        + previous.tangent().getStepX() * previous.width();
+                int cursorZ = previous.startZ()
+                        + previous.tangent().getStepZ() * previous.width();
+                Orientation cursor = new Orientation(cursorX, cursorZ,
+                        frameInward, frameTangent, 0);
+                LayoutResult straight = placeTemplate(context, world, room, template,
+                        storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
+                        usedCum, blockedCum, cursor, true, step, remaining);
+                if (straight != null) {
+                    modules.add(straight);
+                    usedCum.addAll(straight.usedKeys());
+                    blockedCum.addAll(straight.blockedKeys());
+                    previous = straight;
+                    moduleColumns += straight.width();
+                    step++;
+                    continue;
+                }
+            }
+            // Straight extension stopped. It may turn only when the row has
+            // reached the wall corner, still has budget and has not turned yet.
+            if (!template.cornerTurn() || turned || !turnEligible) {
+                break;
+            }
+            boolean atCorner;
+            if (reserve) {
+                if (previous == null) {
+                    atCorner = start.x() == corner[0] && start.z() == corner[1];
+                } else {
+                    int nextX = previous.startX()
+                            + startTangent.getStepX() * previous.width();
+                    int nextZ = previous.startZ()
+                            + startTangent.getStepZ() * previous.width();
+                    atCorner = nextX == corner[0] && nextZ == corner[1];
+                }
+            } else {
+                if (previous == null) {
+                    break;
+                }
+                int endX = previous.startX()
+                        + startTangent.getStepX() * (previous.width() - 1);
+                int endZ = previous.startZ()
+                        + startTangent.getStepZ() * (previous.width() - 1);
+                atCorner = endX == corner[0] && endZ == corner[1];
+            }
+            if (!atCorner) {
+                break;
+            }
+            Direction nextInward = startTangent.getOpposite();
+            Direction nextTangent = startInward;
+            if (reserve) {
+                placeholderWritten = true;
+            }
+            int afterX = corner[0] + nextTangent.getStepX();
+            int afterZ = corner[1] + nextTangent.getStepZ();
+            Orientation afterCursor = new Orientation(afterX, afterZ,
+                    nextInward, nextTangent, 0);
+            int afterRemaining = maxLength - (moduleColumns + (reserve ? 1 : 0));
+            LayoutResult after = placeTemplate(context, world, room, template,
+                    storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
+                    usedCum, blockedCum, afterCursor, true, step, afterRemaining);
+            if (after == null) {
+                if (reserve) {
+                    colorPlan.restore(base);
+                    return null;
+                }
+                break;
+            }
+            modules.add(after);
+            usedCum.addAll(after.usedKeys());
+            blockedCum.addAll(after.blockedKeys());
+            previous = after;
+            moduleColumns += after.width();
+            step++;
+            turned = true;
+            frameInward = nextInward;
+            frameTangent = nextTangent;
+        }
+        if (modules.isEmpty()) {
+            colorPlan.restore(base);
+            return null;
+        }
+        int totalLength = moduleColumns + (placeholderWritten ? 1 : 0);
+        if (totalLength < minLength || totalLength > maxLength) {
+            colorPlan.restore(base);
+            return null;
+        }
+        LayoutResult placeholder = null;
+        if (placeholderWritten) {
+            placeholder = cornerPlaceholderResult(context, template, room, corner,
+                    startInward, startTangent, modules, storeyAnchor, storeyFloor,
+                    ceiling, spans, owner);
+            if (placeholder == null) {
+                colorPlan.restore(base);
+                return null;
+            }
+        }
+        int corners = turned ? 1 : 0;
+        if (wallCells.contains(start.x() - startTangent.getStepX(),
+                start.z() - startTangent.getStepZ())) {
+            corners++;
+        }
+        if (previous != null) {
+            int endX = previous.startX()
+                    + previous.tangent().getStepX() * (previous.width() - 1);
+            int endZ = previous.startZ()
+                    + previous.tangent().getStepZ() * (previous.width() - 1);
+            if (wallCells.contains(endX + previous.tangent().getStepX(),
+                    endZ + previous.tangent().getStepZ())) {
+                corners++;
+            }
+        }
+        List<LayoutResult> parts = new ArrayList<>(modules);
+        if (placeholder != null) {
+            parts.add(placeholder);
+        }
+        return new CabinetRow(List.copyOf(parts), totalLength, corners, turned);
+    }
+
+    private static int[] wallRunEnd(
+            RoomPlan room, CellSet wallCells, Orientation start) {
+        int x = start.x();
+        int z = start.z();
+        while (true) {
+            int nx = x + start.tangent().getStepX();
+            int nz = z + start.tangent().getStepZ();
+            if (!room.cells().contains(nx, nz)
+                    || !wallCells.contains(nx - start.wallDir().getStepX(),
+                            nz - start.wallDir().getStepZ())) {
+                return new int[] {x, z};
+            }
+            x = nx;
+            z = nz;
+        }
+    }
+
+    /** A turn needs a convex corner and at least one cell along the next wall. */
+    private static boolean canTurn(
+            RoomPlan room, CellSet wallCells, Orientation start, int[] corner) {
+        Direction nextInward = start.tangent().getOpposite();
+        Direction nextTangent = start.wallDir();
+        int nx = corner[0] + nextTangent.getStepX();
+        int nz = corner[1] + nextTangent.getStepZ();
+        return room.cells().contains(nx, nz)
+                && wallCells.contains(corner[0] - nextInward.getStepX(),
+                        corner[1] - nextInward.getStepZ())
+                && wallCells.contains(nx - nextInward.getStepX(),
+                        nz - nextInward.getStepZ());
+    }
+
+    private static LayoutResult cornerPlaceholderResult(
+            ComponentContext context, ComponentProfile template, RoomPlan room,
+            int[] corner, Direction inward, Direction tangent,
+            List<LayoutResult> modules, ComponentProfile.Anchor storeyAnchor,
+            int storeyFloor, int ceiling, List<ComponentPlacement.StoreySpan> spans,
+            String owner) {
+        java.util.TreeSet<Integer> rows = new java.util.TreeSet<>();
+        rows.add(storeyFloor + 1);
+        if (template.cornerFill()) {
+            for (LayoutResult module : modules) {
+                for (BlockIntent intent : module.intents()) {
+                    if ("minecraft:air".equals(intent.state().id())) {
+                        continue;
+                    }
+                    int y = intent.pos().y() + context.floorY();
+                    if (y >= storeyFloor + 1 && y < ceiling) {
+                        rows.add(y);
+                    }
+                }
+            }
+        }
+        char glyph = template.cornerPlaceholder();
+        ComponentPlacement placement = new ComponentPlacement(room,
+                corner[0], corner[1], inward, tangent, inward.getOpposite(), 1,
+                spans, false, "", owner);
+        TokenStateResolver resolver = new TokenStateResolver(context, template);
+        List<BlockIntent> intents = new ArrayList<>();
+        Set<Long> used = new HashSet<>();
+        Set<Long> blocking = new HashSet<>();
+        for (int y : rows) {
+            BlockSpec state = resolver.state(template.actionAt(glyph), glyph,
+                    placement, Map.of(), "corner." + corner[0] + "." + corner[1] + "." + y);
+            if (state == null || "minecraft:air".equals(state.id())) {
+                return null;
+            }
+            intents.add(new BlockIntent(local(context, corner[0], y, corner[1]),
+                    state, owner, HouseBlockPlanner.COMPONENT_PRIORITY));
+            used.add(key3(corner[0], y, corner[1]));
+            if (y == storeyFloor + STANDING_OFFSET) {
+                blocking.add(key(corner[0], corner[1]));
+            }
+        }
+        return new LayoutResult(intents, used, blocking,
+                corner[0], corner[1], 1, inward, tangent);
+    }
+
+    private static LayoutResult placeTemplate(
+            ComponentContext context, ComponentWorld world, RoomPlan room,
+            ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
+            int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
+            Set<Long> used, Set<Long> blockedWalk, Orientation forcedOrientation,
+            boolean alignToCursor, int variantRoundOffset, int maxWidth) {
         int standingY = storeyFloor + STANDING_OFFSET;
         CellSet doorColumns = world.doorColumns(storeyFloor, ceiling);
         String owner = "component." + template.id();
@@ -138,7 +554,8 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         boolean anchored = wall != null && wall.anchored();
         List<Integer> distances = anchored ? wall.distanceCandidates() : List.of(0);
         List<WallSpec.CornerGap> corners = anchored ? wall.corner() : List.of();
-        List<Orientation> orientations = orientations(room);
+        List<Orientation> orientations = forcedOrientation == null
+                ? orientations(room) : List.of(forcedOrientation);
         List<ComponentPlacement.StoreySpan> stateSpans = List.of(
                 new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceiling));
         int roomArea = room.cells().size();
@@ -147,7 +564,11 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         colorPlan.beginGroup();
         boolean cabinet = "cabinet".equals(template.placement());
         for (ComponentProfile.WidthProfile width : orderedVariants(
-                context, room, template, storeyAnchor, storeyFloor, roomArea, cabinet)) {
+                context, room, template, storeyAnchor, storeyFloor, roomArea, cabinet,
+                variantRoundOffset)) {
+            if (width.width() > maxWidth) {
+                continue;
+            }
             // Area gating turns the ordered width fallback into a size tier:
             // a large layout can be limited to large rooms while a smaller
             // layout stays available as the fallback for the rest.
@@ -237,8 +658,17 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 for (int ci = 0; ci < cornerChoices; ci++) {
                     WallSpec.CornerGap cornerNeed = corners.isEmpty() ? null : corners.get(ci);
                     for (Orientation orientation : orientations) {
+                        Orientation target = orientation;
+                        if (alignToCursor) {
+                            int shift = -tangentRange[0];
+                            target = new Orientation(
+                                    orientation.x() + orientation.tangent().getStepX() * shift,
+                                    orientation.z() + orientation.tangent().getStepZ() * shift,
+                                    orientation.wallDir(), orientation.tangent(),
+                                    orientation.score());
+                        }
                         LayoutResult result = tryCandidate(context, world, room, template,
-                                width, cells, tangentRange, originCol, orientation, gap,
+                                width, cells, tangentRange, originCol, target, gap,
                                 cornerNeed, wall.cornerSide(), anchored, storeyAnchor,
                                 storeyFloor, standingY, wallCells, terminals, used,
                                 blockedWalk, doorColumns, resolver, boxShapes, autoProps,
@@ -263,7 +693,8 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
      */
     private static List<ComponentProfile.WidthProfile> orderedVariants(
             ComponentContext context, RoomPlan room, ComponentProfile template,
-            ComponentProfile.Anchor anchor, int storeyFloor, int roomArea, boolean cabinet) {
+            ComponentProfile.Anchor anchor, int storeyFloor, int roomArea, boolean cabinet,
+            int roundOffset) {
         if (!cabinet) {
             return template.widths();
         }
@@ -287,7 +718,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         List<ComponentProfile.WidthProfile> ordered = new ArrayList<>();
         String prefix = "cabinets.variant." + template.id() + "." + room.id() + "."
                 + storeyFloor + ".";
-        int round = 0;
+        int round = roundOffset;
         while (!remaining.isEmpty()) {
             long total = remaining.stream().mapToLong(ComponentProfile.WidthProfile::weight).sum();
             long roll = Math.floorMod(com.buildgen.seed.SeedResolver.derive(
@@ -445,7 +876,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         }
         Set<Long> usedKeys = new HashSet<>(layoutUsed);
         usedKeys.addAll(gapKeys);
-        return new LayoutResult(intents, usedKeys, blocking);
+        return new LayoutResult(intents, usedKeys, blocking,
+                anchorX + tangent.getStepX() * tangentRange[0],
+                anchorZ + tangent.getStepZ() * tangentRange[0],
+                width.width(), inward, tangent);
     }
 
     /**

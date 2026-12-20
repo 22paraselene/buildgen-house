@@ -161,6 +161,51 @@ class WallViewConfigTest {
     }
 
     @Test
+    void wallViewAcceptsBuiltInDirectionGlyphsThroughGlyphSlots() {
+        ComponentProfile profile = ConfigLoader.parseCabinetProfile("""
+                {"id":"wall_chairs","placement":{"type":"cabinet"},"wall":{"distance":[0]},
+                 "tokens":{"A":"CABINET"},
+                 "glyphSlots":{"STAIR":"CHAIR"},
+                 "widths":[{"width":8,"view":"wall","layers":[
+                   {"depth":0,"grid":["↑↓←→⇑⇓⇒⇐"]}]}]}
+                """);
+        assertEquals(List.of("↑↓←→⇑⇓⇒⇐"),
+                profile.widths().get(0).sections().get(0).grid(),
+                "built-in glyphs survive wall-view normalization verbatim");
+        assertEquals(com.buildgen.style.MaterialSlot.of("CHAIR"),
+                profile.glyphSlots().get(ComponentProfile.GlyphFamily.STAIR));
+        record Expected(char glyph, TokenFacing facing, String half) {
+        }
+        for (Expected expected : List.of(
+                new Expected('↑', TokenFacing.TOWARD_WALL, "BOTTOM"),
+                new Expected('↓', TokenFacing.INTO_ROOM, "BOTTOM"),
+                new Expected('→', TokenFacing.ALONG_TANGENT, "BOTTOM"),
+                new Expected('←', TokenFacing.AGAINST_TANGENT, "BOTTOM"),
+                new Expected('⇑', TokenFacing.INTO_ROOM, "TOP"),
+                new Expected('⇓', TokenFacing.TOWARD_WALL, "TOP"),
+                new Expected('⇒', TokenFacing.AGAINST_TANGENT, "TOP"),
+                new Expected('⇐', TokenFacing.ALONG_TANGENT, "TOP"))) {
+            ComponentProfile.TokenAction action = profile.actionAt(expected.glyph());
+            assertEquals(ComponentProfile.TokenKind.STAIR, action.kind());
+            assertEquals(com.buildgen.style.MaterialSlot.of("CHAIR"), action.slot(),
+                    "glyphSlots.STAIR=CHAIR binds direction glyph " + expected.glyph());
+            assertEquals(expected.facing(), action.facing(),
+                    "floor-baseline facing for " + expected.glyph());
+            assertEquals(expected.half(), action.half());
+        }
+        ComponentProfile legsAndLogs = ConfigLoader.parseCabinetProfile("""
+                {"id":"mixed_glyphs","placement":{"type":"cabinet"},"wall":{"distance":[0]},
+                 "tokens":{"A":"CABINET"},
+                 "glyphSlots":{"LOG":"STRIPPEDA","SLAB":"SLAB"},
+                 "widths":[{"width":3,"view":"wall","layers":[
+                   {"depth":0,"grid":["■━●"]}]}]}
+                """);
+        assertEquals(ComponentProfile.TokenKind.SLAB, legsAndLogs.actionAt('■').kind());
+        assertEquals(ComponentProfile.TokenKind.MATERIAL, legsAndLogs.actionAt('━').kind());
+        assertEquals("y", legsAndLogs.actionAt('●').properties().get("axis"));
+    }
+
+    @Test
     void wallViewRejectsAmbiguousOrMalformedLayersAtLoadTime() {
         assertEquals("view_check", ConfigLoader.parseCabinetProfile(VIEW_BASE).id());
         ComponentProfile defaults = ConfigLoader.parseCabinetProfile(VIEW_BASE);

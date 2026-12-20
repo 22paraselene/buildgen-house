@@ -1,4 +1,4 @@
-﻿{
+{
     "slots": {
         "FOUNDATION": {
             "mode": "fixed",
@@ -58,10 +58,6 @@
                 }
             ]
         },
-        "CEILING_LIGHT_PLANKS": {
-            "mode": "fixed",
-            "id": "minecraft:birch_planks"
-        },
         "CHIMNEY_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:stone"
@@ -69,6 +65,7 @@
     },
     "materialRoles": {
         "default": "oak",
+        "furniture": "oak",
         "stairs": "birch",
         "slab": "birch",
         "roof": "dark_oak",
@@ -76,8 +73,6 @@
         "trim_a": "birch",
         "trim_b": "dark_oak",
         "door": "dark_oak",
-        "wardrobe_door": "spruce",
-        "wardrobe_panel": "spruce",
         "fence": "dark_oak",
         "trapdoor_a": "spruce",
         "trapdoor_b": "oak",

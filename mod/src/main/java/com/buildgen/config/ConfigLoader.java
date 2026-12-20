@@ -229,7 +229,8 @@ public final class ConfigLoader {
                 "style pack '" + name + "'");
         strictKeys(pack, Set.of(
                   "prototype", "biomes", "components", "roomStructures", "specialRooms",
-                  "furniture", "cabinets", "colors", "maxColors", "wood"),
+                  "furniture", "cabinets", "colors", "maxColors", "wood",
+                  "stone", "maxWoods", "maxStones"),
                 "style pack '" + name + "'");
         boolean prototype = optionalBoolean(pack, "prototype", false);
         Set<String> biomes = stringSet(pack, "biomes");
@@ -302,6 +303,20 @@ public final class ConfigLoader {
             throw new ConfigException("style pack '" + name
                     + "' maxColors must be >= 1: " + maxColors);
         }
+        int maxWoods = pack.has("maxWoods")
+                ? intValue(pack.get("maxWoods"), "style pack '" + name + "' maxWoods")
+                : 1;
+        if (maxWoods < 1) {
+            throw new ConfigException("style pack '" + name
+                    + "' maxWoods must be >= 1: " + maxWoods);
+        }
+        int maxStones = pack.has("maxStones")
+                ? intValue(pack.get("maxStones"), "style pack '" + name + "' maxStones")
+                : 1;
+        if (maxStones < 1) {
+            throw new ConfigException("style pack '" + name
+                    + "' maxStones must be >= 1: " + maxStones);
+        }
         List<String> woods = new ArrayList<>();
         if (pack.has("wood")) {
             JsonElement woodJson = pack.get("wood");
@@ -332,10 +347,39 @@ public final class ConfigLoader {
             }
         }
         if (woods.isEmpty()) {
-            woods = new ArrayList<>(WoodTypes.DEFAULT_WOODS);
+            // An omitted/empty style wood whitelist selects every vanilla wood.
+            woods = new ArrayList<>(WoodTypes.VANILLA_WOODS);
+        }
+        List<String> stones = new ArrayList<>();
+        if (pack.has("stone")) {
+            JsonElement stoneJson = pack.get("stone");
+            List<String> names = new ArrayList<>();
+            if (stoneJson.isJsonPrimitive() && stoneJson.getAsJsonPrimitive().isString()) {
+                names.add(stoneJson.getAsString());
+            } else if (stoneJson.isJsonArray()) {
+                names.addAll(stringList(requiredArray(pack, "stone",
+                        "style pack '" + name + "'")));
+            } else {
+                throw new ConfigException("style pack '" + name
+                        + "' stone must be a stone type or a list of stone types");
+            }
+            Set<String> seenStones = new java.util.LinkedHashSet<>();
+            for (String stone : names) {
+                String key = stone == null ? ""
+                        : stone.trim().toLowerCase(java.util.Locale.ROOT);
+                if (key.isEmpty()) {
+                    throw new ConfigException("style pack '" + name
+                            + "' stone entries must not be blank");
+                }
+                if (!seenStones.add(key)) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists stone '" + stone + "' twice");
+                }
+                stones.add(key);
+            }
         }
         MaterialConfig material = parseStyleMaterialWithCommon(styleMaterialJson,
-                name, prototype, biomes, woods, colors);
+                name, prototype, biomes, woods, colors, stones, maxColors, maxWoods, maxStones);
         return new LoadedStylePack(
                 name, prototype, biomes, material, components, roomStructures, specialRooms,
                 furniture, cabinets, List.copyOf(colors), maxColors, List.copyOf(woods));
@@ -645,7 +689,8 @@ public final class ConfigLoader {
 
     private static MaterialConfig parseStyleMaterialWithCommon(String json,
             String id, boolean prototype, Set<String> biomes,
-            List<String> woods, List<String> colors) {
+            List<String> woods, List<String> colors, List<String> stones,
+            int maxColors, int maxWoods, int maxStones) {
         JsonObject root = object(json, "style material");
         strictKeys(root, Set.of("slots", "materialRoles"), "style material");
         Map<MaterialSlot, SlotRule> slots = parseSlots(root, "style material");
@@ -666,7 +711,7 @@ public final class ConfigLoader {
         MaterialFamilies.Catalog catalog = parseCommonMaterial(
                 readResource(ROOT + "materials/common.json"));
         MaterialRules rules = MaterialRules.merged(slots, catalog, roles, woods,
-                woods.get(0), colors);
+                woods.get(0), colors, stones, maxColors, maxWoods, maxStones);
         return new MaterialConfig(id, prototype, rules.rules(), biomes, rules);
     }
 
@@ -886,12 +931,23 @@ public final class ConfigLoader {
         return parseTemplate(json, directoryKind, false);
     }
 
+    private static char singleChar(String value, String what) {
+        if (value == null || value.length() != 1) {
+            throw new ConfigException(what + " must be one character: " + value);
+        }
+        return value.charAt(0);
+    }
+
     private static ComponentProfile parseTemplate(
             String json, ComponentProfile.TemplateKind directoryKind,
             boolean cabinet) {
         JsonObject root = object(json, cabinet ? "cabinet template" : "template");
         Set<String> rootKeys = new LinkedHashSet<>(Set.of("id", "kind", "placement", "wall",
-                "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance"));
+                "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance",
+                "lighting"));
+        if (cabinet) {
+            rootKeys.addAll(Set.of("length", "cornerTurn", "cornerPlaceholder", "cornerFill"));
+        }
         strictKeys(root, rootKeys, cabinet ? "cabinet template" : "template");
         String id = requiredString(root, "id", cabinet ? "cabinet template" : "template");
         ComponentProfile.TemplateKind kind = directoryKind == null
@@ -916,9 +972,15 @@ public final class ConfigLoader {
             strictKeys(value, Set.of("type"), "template '" + id + "' placement");
             placement = requiredString(value, "type", "template '" + id + "' placement");
         }
-        if (cabinet && !"cabinet".equals(placement)) {
-            throw new ConfigException("cabinet template '" + id
-                    + "' must declare placement.type 'cabinet'");
+        if (cabinet) {
+            // COUNTER is the authored value for cabinet templates; keep the
+            // historical canonical id internally so every planner/registry
+            // lookup still has one cabinet placement key.
+            if (!"COUNTER".equals(placement) && !"cabinet".equals(placement)) {
+                throw new ConfigException("cabinet template '" + id
+                        + "' must declare placement.type 'COUNTER' (or legacy 'cabinet')");
+            }
+            placement = "cabinet";
         }
         WallSpec wall = root.has("wall")
                 ? parseWall(requiredObject(root, "wall", "template '" + id + "'"), id) : null;
@@ -1035,8 +1097,81 @@ public final class ConfigLoader {
             throw new ConfigException("template '" + id
                     + "' cabinetClearance must be >= 0: " + cabinetClearance);
         }
+        ComponentProfile.LengthRange length = null;
+        boolean cornerTurn = false;
+        Character cornerPlaceholder = null;
+        boolean cornerFill = false;
+        if (cabinet) {
+            if (root.has("length")) {
+                JsonObject value = requiredObject(root, "length", "template '" + id + "'");
+                strictKeys(value, Set.of("min", "max"), "template '" + id + "' length");
+                if (!value.has("min") || !value.has("max")) {
+                    throw new ConfigException("template '" + id
+                            + "' length needs both min and max");
+                }
+                length = new ComponentProfile.LengthRange(
+                        intValue(value.get("min"), "template '" + id + "' length.min"),
+                        intValue(value.get("max"), "template '" + id + "' length.max"));
+            }
+            cornerTurn = optionalBoolean(root, "cornerTurn", false);
+            if (root.has("cornerPlaceholder")) {
+                String glyph = requiredString(root, "cornerPlaceholder",
+                        "template '" + id + "'");
+                if (glyph.length() != 1 || tokens.get(glyph.charAt(0)) == null) {
+                    throw new ConfigException("template '" + id
+                            + "' cornerPlaceholder must be one declared token: " + glyph);
+                }
+                cornerPlaceholder = glyph.charAt(0);
+            }
+            cornerFill = optionalBoolean(root, "cornerFill", false);
+            if (cornerFill && cornerPlaceholder == null) {
+                throw new ConfigException("template '" + id
+                        + "' cornerFill needs cornerPlaceholder");
+            }
+            if (length == null && (cornerTurn || cornerPlaceholder != null || cornerFill)) {
+                throw new ConfigException("template '" + id
+                        + "' corner fields need a length range");
+            }
+        }
+        ComponentProfile.LightingSpec lighting = null;
+        if (root.has("lighting")) {
+            String where = "template '" + id + "' lighting";
+            JsonObject value = requiredObject(root, "lighting", "template '" + id + "'");
+            String modeName = requiredString(value, "mode", where).trim()
+                    .toUpperCase(java.util.Locale.ROOT);
+            ComponentProfile.LightingMode mode;
+            try {
+                mode = ComponentProfile.LightingMode.valueOf(modeName);
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException("unknown lighting mode '" + modeName
+                        + "' in template '" + id + "'");
+            }
+            if (mode == ComponentProfile.LightingMode.PENDANT) {
+                strictKeys(value, Set.of("mode", "lightToken"), where);
+                lighting = new ComponentProfile.LightingSpec(mode,
+                        singleChar(requiredString(value, "lightToken", where), where + " lightToken"),
+                        null, 0, 0, 0, 0);
+            } else {
+                Set<String> keys = Set.of("mode", "lightToken", "mountToken",
+                        "minExistingBrightness", "minSpacing", "brightnessWeight", "distanceWeight");
+                strictKeys(value, keys, where);
+                for (String key : keys) {
+                    if (!value.has(key)) {
+                        throw new ConfigException(where + " is missing required field '" + key + "'");
+                    }
+                }
+                lighting = new ComponentProfile.LightingSpec(mode,
+                        singleChar(requiredString(value, "lightToken", where), where + " lightToken"),
+                        singleChar(requiredString(value, "mountToken", where), where + " mountToken"),
+                        intValue(value.get("minExistingBrightness"), where + " minExistingBrightness"),
+                        intValue(value.get("minSpacing"), where + " minSpacing"),
+                        intValue(value.get("brightnessWeight"), where + " brightnessWeight"),
+                        intValue(value.get("distanceWeight"), where + " distanceWeight"));
+            }
+        }
         ComponentProfile profile = new ComponentProfile(id, kind, placement, wall, tokens,
-                glyphSlots, widths, replaceModes, originRow, originColumn, cabinetClearance);
+                glyphSlots, widths, replaceModes, originRow, originColumn, cabinetClearance,
+                length, cornerTurn, cornerPlaceholder, cornerFill, lighting);
         if (profile.kind() == ComponentProfile.TemplateKind.FURNITURE
                 && !TemplatePlacements.supports(profile.placement())) {
             throw new ConfigException("unknown placement type '" + profile.placement()
@@ -1063,9 +1198,6 @@ public final class ConfigLoader {
             strictKeys(section, Set.of("anchors", "offset", "height", "from", "grid"), "section");
             List<ComponentProfile.Anchor> anchors = parseTemplateAnchors(section, templateId);
             int offset = section.has("offset") ? intValue(section.get("offset"), "offset") : 0;
-            if (offset < 0) {
-                throw new ConfigException("section offset must be >= 0");
-            }
             ComponentProfile.RoofHeightMode roofHeight = ComponentProfile.RoofHeightMode.PER_COLUMN;
             if (section.has("height")) {
                 String height = requiredString(section, "height", "section");
@@ -1085,6 +1217,10 @@ public final class ConfigLoader {
                     throw new ConfigException("unknown section offset origin '" + origin
                             + "' in template '" + templateId + "'");
                 }
+            }
+            if (offset < 0 && (from != ComponentProfile.OffsetFrom.TOP || offset < -1)) {
+                throw new ConfigException("section offset must be >= 0; only a pendant ceiling "
+                        + "canopy may use from TOP with offset -1");
             }
             List<String> grid = grid(requiredArray(section, "grid", "section"));
             sections.add(new ComponentProfile.SectionSpec(anchors, offset, roofHeight, from, grid));
@@ -1269,7 +1405,8 @@ public final class ConfigLoader {
                 }
                 for (int column = 0; column < row.length(); column++) {
                     char glyph = row.charAt(column);
-                    if (glyph != '.' && !tokens.contains(glyph)) {
+                    if (glyph != '.' && !tokens.contains(glyph)
+                            && ComponentProfile.glyphAction(glyph, java.util.Map.of()) == null) {
                         throw new ConfigException("wall-view grid of '" + templateId
                                 + "' uses undeclared token '" + glyph + "' at depth "
                                 + depth + ", column " + column);
@@ -1750,10 +1887,13 @@ public final class ConfigLoader {
                     List<String> tags = new ArrayList<>();
                     if (tier.has("tags")) {
                         for (String tag : stringList(requiredArray(tier, "tags", where))) {
-                            if (!tag.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                            // Block tags are lowercase ResourceLocations; accept
+                            // uppercase spelling from the user-maintained file.
+                            String normalizedTag = tag.trim().toLowerCase(java.util.Locale.ROOT);
+                            if (!normalizedTag.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
                                 throw new ConfigException(where + " has invalid block tag '" + tag + "'");
                             }
-                            tags.add(tag);
+                            tags.add(normalizedTag);
                         }
                     }
                     List<MaterialTemplate> templates = new ArrayList<>();

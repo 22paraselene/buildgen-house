@@ -87,7 +87,11 @@ final class ComponentProfileRenderer {
         }
         return false;
     }
-    /** Absolute plan-Y rows; missing rows copy only inside this actual storey. */
+    /**
+     * Absolute plan-Y rows; missing rows copy only inside this actual storey.
+     * Explicit rows above {@code ceilingY} are kept as-is for pendant ceiling
+     * canopies ({@code from:TOP, offset:-1}); no fill/copy happens upward.
+     */
     static Map<Integer, List<ComponentProfile.SectionSpec>> storeyRows(
             ComponentProfile.WidthProfile variant, ComponentPlacement.StoreySpan span) {
         TreeMap<Integer, List<ComponentProfile.SectionSpec>> explicit = new TreeMap<>();
@@ -113,6 +117,11 @@ final class ComponentProfileRenderer {
             }
             if (at != null) {
                 rows.put(y, at);
+            }
+        }
+        for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> entry : explicit.entrySet()) {
+            if (entry.getKey() >= span.ceilingY()) {
+                rows.put(entry.getKey(), entry.getValue());
             }
         }
         return rows;

@@ -1,7 +1,11 @@
 {
   "id": "living_cabinet",
+  "length": {"min": 2, "max": 6},
+  "cornerTurn": true,
+  "cornerPlaceholder": "A",
+  "cornerFill": true,
   "placement": {
-    "type": "cabinet"
+    "type": "COUNTER"
   },
   "wall": {
     "distance": [
@@ -10,286 +14,23 @@
   },
   "tokens": {
     "A": "ATTIC_TRIM",
-    "C": "CABINET",
-    "D": "DRAWER",
-    "T": "TABLE",
-    "S": "SHELVES",
-    "K": "CHAIR",
+    "C": "COUNTER",
+    "T": "DESK",
     "J": "JUKEBOX",
-    "R": "STORAGE_BARREL",
-    "L": {
-      "slot": "TABLE_LAMP",
-      "properties": {
-        "hanging": "false"
-      },
-      "chance": 12
-    },
+    "S": "LARGE_SHELVES",
+    "B": "BOOKSHELF",
     "P": {
       "slot": "TABLE_LAMP",
       "properties": {
         "hanging": "false"
       },
-      "chance": 30
-    },
-    "H": "CHISELED_BOOKSHELF"
+      "chance": 10
+    }
   },
   "widths": [
     {
-      "width": 1,
-      "weight": 5,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "C",
-            "C",
-            "C"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 3,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "J"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "K"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 4,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L",
-            "S",
-            "S",
-            "C"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 2,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "T"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 1,
-      "weight": 2,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P",
-            "D"
-          ]
-        }
-      ]
-    },
-    {
       "width": 2,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "C.",
-            "CP",
-            "CT"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "S.",
-            "SP",
-            "CT"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L..",
-            "C..",
-            "C.P",
-            "CJT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            "...",
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 3,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "P.P",
-            "TJT"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...",
-            ".K."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 3,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LL",
-            "CC",
-            "CC",
-            "CC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 2,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LL",
-            "SS",
-            "SS",
-            "CC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L.",
-            "S.",
-            "SP",
-            "CD"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 3,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "LLL",
-            "CSC",
-            "CSC",
-            "CCC"
-          ]
-        }
-      ]
-    },
-    {
-      "width": 4,
-      "weight": 2,
-      "mirror": true,
-      "view": "wall",
-      "layers": [
-        {
-          "depth": 0,
-          "grid": [
-            "L..L",
-            "C..C",
-            "CP.C",
-            "CTJC"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "....",
-            "....",
-            "....",
-            "..K."
-          ]
-        }
-      ]
-    },
-    {
-      "width": 2,
-      "weight": 2,
+      "weight": 6,
       "mirror": true,
       "view": "wall",
       "layers": [
@@ -297,48 +38,83 @@
           "depth": 0,
           "grid": [
             "P.",
-            "DJ"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "..",
-            ".K"
+            "TT"
           ]
         }
       ]
     },
     {
-      "width": 2,
-      "weight": 2,
+      "width": 3,
+      "weight": 6,
       "mirror": true,
       "view": "wall",
       "layers": [
         {
           "depth": 0,
           "grid": [
-            "LL",
-            "CS",
-            "CS",
-            "CC"
+            "P..",
+            "CCC"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 6,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "SS",
+            "P.",
+            "TT"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 6,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "..P",
+            "SSS",
+            "P..",
+            "CCC"
           ]
         }
       ]
     },
     {
       "width": 1,
-      "weight": 1,
-      "fallback": true,
+      "weight": 2,
       "view": "wall",
       "layers": [
         {
           "depth": 0,
           "grid": [
-            "L",
-            "H",
-            "H",
-            "R"
+            "J"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "weight": 3,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "B",
+            "B",
+            "B"
           ]
         }
       ]

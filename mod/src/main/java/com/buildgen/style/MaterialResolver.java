@@ -48,9 +48,13 @@ public final class MaterialResolver {
     public static MaterialPalette resolveStyle(StyleProfile style, MaterialTags tags,
             long seed, Map<String, String> roleOverrides) {
         MaterialRules base = style.materials();
-        String selected = chooseWood(seed, base.catalog().families().isEmpty()
-                ? style.woods() : base.allowedWoods());
-        MaterialRules effective = base.forWood(selected, roleOverrides);
+        List<String> allowedWoods = base.catalog().families().isEmpty()
+                ? style.woods() : base.allowedWoods();
+        List<String> selectedWoods = chooseWoods(seed, allowedWoods, base.maxWoods());
+        List<String> selectedStones = chooseStones(
+                seed, base.allowedStones(), base.maxStones());
+        MaterialRules effective = base.forBuilding(
+                selectedWoods, selectedStones, roleOverrides);
         return resolve(effective, tags, seed, effective.allowedWoods());
     }
 
@@ -59,16 +63,19 @@ public final class MaterialResolver {
     }
 
     /**
-     * Resolves every slot for one house attempt. {@code woods} is the style's
-     * wood whitelist (empty/omitted means oak): one wood type is chosen for the
-     * building and tier candidates of other wood types are filtered out.
+     * Resolves every slot for one house attempt. Wood candidates are filtered
+     * per slot by the role binding from the building's selected wood palette;
+     * colored slots cycle through the selected dye palette so the requested
+     * count is not collapsed into one global color.
      */
     public static MaterialPalette resolve(
             MaterialRules rules, MaterialTags tags, long seed, List<String> woods) {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(tags, "tags");
         String chosenWood = chooseWood(seed, woods);
-        String chosenColor = chooseColor(seed, rules.allowedColors());
+        List<String> chosenColors = chooseColors(
+                seed, rules.allowedColors(), rules.maxColors());
+        List<MaterialSlot> colorSlots = new ArrayList<>(rules.catalog().styleColorSlots());
         Map<MaterialSlot, BlockSpec> resolved = new LinkedHashMap<>();
         Map<MaterialSlot, String> sources = new LinkedHashMap<>();
         Map<MaterialSlot, MaterialPalette.SlotPlan> plans = new LinkedHashMap<>();
@@ -79,7 +86,7 @@ public final class MaterialResolver {
                 continue;
             }
             resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
-                    chosenColor, resolved, sources, plans);
+                    colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans);
         }
         for (MaterialSlot slot : MaterialSlot.values()) {
             if (!slot.optional()) {
@@ -87,7 +94,7 @@ public final class MaterialResolver {
             }
             if (rules.has(slot)) {
                 resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
-                        chosenColor, resolved, sources, plans);
+                        colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans);
                 continue;
             }
             MaterialSlot parent = slot.inheritFrom().orElseThrow();
@@ -104,7 +111,8 @@ public final class MaterialResolver {
                 continue;
             }
             resolveSlot(entry.getKey(), entry.getValue(), rules, tags, seed, chosenWood,
-                    chosenColor, resolved, sources, plans);
+                    colorForSlot(entry.getKey(), colorSlots, chosenColors),
+                    resolved, sources, plans);
         }
         return new MaterialPalette(resolved, sources, plans);
     }
@@ -134,11 +142,55 @@ public final class MaterialResolver {
         return allowed.get((int) Math.floorMod(derived, allowed.size()));
     }
 
+    /** Distinct wood palette of the requested size (capped by the whitelist). */
+    public static List<String> chooseWoods(long seed, List<String> woods, int count) {
+        List<String> allowed = normalizeWoods(woods);
+        int size = Math.min(Math.max(1, count), allowed.size());
+        if (size == 1) {
+            return List.of(chooseWood(seed, allowed));
+        }
+        List<String> remaining = new ArrayList<>(allowed);
+        List<String> selected = new ArrayList<>();
+        selected.add(chooseWood(seed, allowed));
+        remaining.remove(selected.get(0));
+        for (int i = 1; i < size; i++) {
+            long derived = SeedResolver.derive(seed, "materials.wood." + i);
+            String pick = remaining.remove((int) Math.floorMod(derived, remaining.size()));
+            selected.add(pick);
+        }
+        return List.copyOf(selected);
+    }
+
+    private static List<String> normalizeWoods(List<String> woods) {
+        List<String> allowed = new ArrayList<>();
+        if (woods != null) {
+            for (String wood : woods) {
+                if (wood == null) {
+                    continue;
+                }
+                String key = wood.trim().toLowerCase(Locale.ROOT);
+                if (com.buildgen.config.WoodTypes.isVanillaWood(key)
+                        && !allowed.contains(key)) {
+                    allowed.add(key);
+                }
+            }
+        }
+        if (allowed.isEmpty()) {
+            allowed.add("oak");
+        }
+        return allowed;
+    }
+
     /**
      * One dye color for the whole building. An empty style whitelist means all
      * sixteen vanilla dye colors are eligible.
      */
     public static String chooseColor(long seed, List<String> colors) {
+        return chooseColors(seed, colors, 1).get(0);
+    }
+
+    /** Distinct dye palette of the requested size; empty whitelist means all 16. */
+    public static List<String> chooseColors(long seed, List<String> colors, int count) {
         List<String> allowed = new ArrayList<>();
         if (colors != null) {
             for (String color : colors) {
@@ -154,8 +206,52 @@ public final class MaterialResolver {
         if (allowed.isEmpty()) {
             allowed.addAll(com.buildgen.config.ColorTable.DYE_COLORS);
         }
-        long derived = SeedResolver.derive(seed, "materials.color");
-        return allowed.get((int) Math.floorMod(derived, allowed.size()));
+        return chooseFrom(seed, "materials.color", allowed, count);
+    }
+
+    /** Distinct stone palette of the requested size; an empty whitelist selects none. */
+    public static List<String> chooseStones(long seed, List<String> stones, int count) {
+        List<String> allowed = new ArrayList<>();
+        if (stones != null) {
+            for (String stone : stones) {
+                if (stone == null) {
+                    continue;
+                }
+                String key = stone.trim().toLowerCase(Locale.ROOT);
+                if (!key.isEmpty() && !allowed.contains(key)) {
+                    allowed.add(key);
+                }
+            }
+        }
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
+        return chooseFrom(seed, "materials.stone", allowed, count);
+    }
+
+    private static List<String> chooseFrom(long seed, String prefix,
+            List<String> allowed, int count) {
+        int size = Math.min(Math.max(1, count), allowed.size());
+        List<String> remaining = new ArrayList<>(allowed);
+        List<String> selected = new ArrayList<>();
+        for (int i = 0; i < size; i++) {
+            String key = i == 0 ? prefix : prefix + "." + i;
+            long derived = SeedResolver.derive(seed, key);
+            selected.add(remaining.remove((int) Math.floorMod(derived, remaining.size())));
+        }
+        return List.copyOf(selected);
+    }
+
+    private static String colorForSlot(MaterialSlot slot, List<MaterialSlot> colorSlots,
+            List<String> chosenColors) {
+        if (chosenColors.isEmpty()) {
+            return null;
+        }
+        int index = colorSlots.indexOf(slot);
+        if (index < 0) {
+            return chosenColors.get(0);
+        }
+        return chosenColors.get(index % chosenColors.size());
     }
 
     private static void resolveSlot(
@@ -169,7 +265,7 @@ public final class MaterialResolver {
             return;
         }
         String slotKey = slot.name().toLowerCase(Locale.ROOT);
-        String slotWood = rules.woodForRole(rules.roleOf(slot), chosenWood, Map.of());
+        String slotWood = rules.woodForSlot(slot, chosenWood);
         List<List<BlockSpec>> tierPools = new ArrayList<>();
         List<BlockSpec> winner = null;
         for (SlotRule.ListRuleTier tier : rule.tiers()) {

@@ -23,7 +23,7 @@ public final class WoodTypes {
             "oak", "spruce", "birch", "jungle", "acacia", "dark_oak",
             "mangrove", "cherry", "bamboo", "crimson", "warped");
 
-    /** When the style does not name a wood type, everything uses oak. */
+    /** Compatibility default for legacy rules without a style whitelist; loaded style packs use all vanilla woods when wood is omitted. */
     public static final List<String> DEFAULT_WOODS = List.of("oak");
 
     /** Wood names that contain another wood name; check longer names first. */

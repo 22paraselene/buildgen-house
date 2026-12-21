@@ -26,10 +26,7 @@
     },
     "V": {
       "block": {
-        "id": "minecraft:lava"
-      },
-      "properties": {
-        "level": "0"
+        "id": "minecraft:magma_block"
       }
     },
     "~": "AIR"

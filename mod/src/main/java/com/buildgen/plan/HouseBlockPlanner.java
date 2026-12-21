@@ -485,14 +485,20 @@ public final class HouseBlockPlanner {
         upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperStairOpen.contains(intent.pos().right(),
                         intent.pos().forward() - FORWARD_OFFSET));
-        CellSet upperFloorColumns = upperFloorColumns(upper);
-        CellSet upperOverlapColumns = upperFloorColumns.difference(
+        // Overhang columns outside the ground rooms yield their low-priority
+        // structural wall/post intents so the upper floor/structure can own the
+        // new footprint. The 1F ceiling skin at the shared row (ceiling.* including
+        // the 9-slice ceiling.post corner log, priority ROOF_PRIORITY-1) is NOT
+        // part of that clearance: where 1F has a ceiling it stays and wins over
+        // the upper floor plank/wall (lower priority); only columns with no 1F
+        // ceiling get the exposed upper floor pattern.
+        CellSet upperOverlapColumns = upperFloorColumns(upper).difference(
                 ground.floor().floorCells());
         out.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperOverlapColumns.contains(intent.pos().right(),
                         intent.pos().forward() - FORWARD_OFFSET)
+                && intent.priority() < ROOF_PRIORITY - 2
                 && (intent.owner().equals("wall")
-                        || intent.owner().startsWith("ceiling.")
                         || intent.owner().startsWith("corner.post")));
         out.addAll(upperStructure);
         addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),

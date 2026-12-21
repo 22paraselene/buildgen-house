@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，954,178B，SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`，`GENERATOR_VERSION 121`（2026-12-21 23:17 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-231743`，954,636B，旧 SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，954,145B，SHA256 `2376EFE04F993F9B002FCC0678059C1D23C200E1A9E5507B7E3E58C5F1439E76`，`GENERATOR_VERSION 122`（2026-12-21 23:52 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-235249`，954,178B，旧 SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`；注释清理后复部署另生成 `bak-20261221-235347`，内容与当前同哈希）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -17,6 +17,20 @@
 - 构件顺序与唯一路径：`AFTER_OPENINGS` `doors→windows→attic_ladder→dormer→living_atrium→exterior_wall_light→terrace_railing_light→ceiling_light→cabinets→房间家具`，`AFTER_FURNITURE` 仅 `wall_light`。墙/外壳、屋顶、平台、楼梯、门等唯一生产路径未变；`living_atrium` 住宅默认不启用。
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
+
+## 当前批次：2026-12-21 2F悬出抹掉1F天花梁/挂边/角柱实机修复（种子 1896005419575819629）
+
+- 实机种子 `1896005419575819629`（house plains，目标2F，原点1291,-61,-774）：`ground.floor()` 7房252净格（living/kitchen/bedroom_1/dining/study/bathroom/stair_room）；`upper` 7房208净格，`upperFloorColumns`（各上层 room.projectionCube 并集）340列，`upperProj - ground.floor().floorCells()` 悬出重叠146列（其中66列落在1F wallCells）。原 `HouseBlockPlanner.twoFloors` 的 `out.removeIf(y==upperY && upperOverlapColumns && owner wall/ceiling.*/corner.post*)` 不仅清墙/结构柱，也把1F天花板皮肤删掉。
+- 根因证据（重建修复前 groundStructure）：upperY（floorY+5）处地面结构原始应有 ceiling.beam71、ceiling.fill112、ceiling.trim140、天花板皮肤原木角柱60；其中悬出重叠列上有 **ceiling.beam41 + 天花板角柱29** 被原 removeIf 全部删除。之后 `upperStructure` 以低优先级写出 floor.upper/wall/corner.post.upper 填进这些列，最终编译在重叠列只剩 0 根 ceiling.beam、0 根 ceiling 角柱，改为 floor.upper28（浅色木板底面）及上层墙/柱；1F室内 clear 格虽仍有 ceiling token，但外圈/屋檐投影环上的深色原木梁与角木在悬出边界整段消失，正是截图现象。楼梯/灯具等更高优先级覆盖只影响少量室内格，非本bug。
+- 修复（现有唯一路径/优先级，不做种子特判）：`twoFloors` 的悬出清理只删除低优先级（`priority < ROOF_PRIORITY-2`，即<48）的宿主结构 `wall`/`corner.post`（结构柱21/墙20），**保留所有 `ceiling.*` 与天花板皮肤角柱（优先级 ROOF_PRIORITY-1=49）**。共享行上 1F 天花板49仍高于2F floor.upper10/wall20/corner.post.upper21（FLOOR模式抬升后48也仍低于49）；没有1F天花板的悬出列照旧由 upperStructure 写2F木板/边梁/悬挑柱；DOUBLE模式1F天花板在upperY-1不占共享行，逻辑不变。
+- 语义区分：`RoomStructureRenderer.ownerFor` 在 `y==ceilingY` 的天花板皮肤角柱 owner 由 `corner.post` 改名为 **`ceiling.post`**（结构承重柱仍 `corner.post`/`corner.post.upper`）；`isAboveRoofSkin` 用 `ceiling.` 前缀覆盖该 owner，屋顶皮规则不变；外墙壁灯等只认结构 `corner.post*`，不受影响；`RoomStructureRendererTest.ceilingCornerPostStaysBelowRoofPriority` 同步断言新owner。
+- 修复后实测（同种子）：重叠列编译后有 **ceiling.beam39、ceiling.post27、floor.upper20**，其余为真实超悬出墙/门/支撑；被较高优先级合法覆盖的仅 2 beam（upper doors）与 2 ceiling.post（upper doors）；7个1F房间全部 clear 格在upperY仍为 CEILING/ceiling_light/stair_rooms/door；2F 所有 clear 格在upperY均实心，超出1F天花板部分保留 floor.upper20 + wall/corner.post.upper，未开洞。9个2F悬出种子（1896005419575819629、3、4、6、11、12、29、104、109）：重叠列原始 ceiling.beam 38~66、ceiling.post 28~48；编译后 ceiling.beam 34~60、ceiling.post 26~44，其余均为合法高优先级覆盖，无任何一列被 upper floor/wall/corner.post.upper 抢走。
+- 新增回归：`UpperOverhangCeilingTest.overhangKeepsGroundCeilingLogsAndStillBuildsUpperFloorBeyondThem` 覆盖上述9个2F悬出种子：断言重叠列仍有 ground ceiling.beam/post、每个 ground ceiling intent编译后只能为自身或合法更高优先级（roof/door/ceiling_light/stair/chimney/support/shack/windows），不得变为 floor.upper/wall/corner.post.upper；1F每房clear格均有天花板皮肤或灯/楼梯/门；2F所有clear格编译后非空且超悬出部分仍有 upper-owned floor/wall/corner；目标种子 beam/post/floor 低阈值。
+- 改动文件：`HouseBlockPlanner.java`、`RoomStructureRenderer.java`、`HouseGenerator.java`（121→122）、`RoomStructureRendererTest.java`、新增 `UpperOverhangCeilingTest.java`、`AGENTS.md`、配置指南、本账。用户手改的 `smelting_furnace.json`（V=lava→magma_block并去掉properties）原样保留，未修改/未回退。
+- 测试：新增/受影响通过 15套 **153项 / 0失败**：UpperOverhangCeilingTest 1、HouseGeneratorTest 10、UpperFloorPlannerTest 6、ComponentProfileRendererTest 32、RoomStructureRendererTest 10、ShackBlacksmithTest 9、LogGlyphGenerationTest 1、LightingComponentTest 3、AutoBlockGenerationTest 3、InteriorLightingTest 10、LightFieldTest 5、ConfigLoaderTest 37、FurnitureTemplateConfigTest 7、WallViewConfigTest 7、CabinetTokenConfigTest 5（其中部分套件为本轮并行/重复执行，最终同一构建均通过；未跑全量）。**既有基线失败（非本批引入，已在 HEAD aff6693 复测确认同套件同失败数）**：`HouseBlockPlannerTest` 33项/11失败（1F/2F posts owner、旧屋顶/window/doors断言等基线即失败；本批修复前后同为该11项，未新增）；`HouseBlockPlannerWindowAuditTest` 1项/1失败（基线同）；`TopRoofCoverageTest` 3项/2失败（基线同）；`ChimneyTest` 4项失败为已删除 `house_chimney` 蓝图旧测试（unknown building blueprint，与本批无关）。
+- 状态：已完成；`build -x test` 成功并部署。
+- 结果：JAR **954,145B**，SHA256 `2376EFE04F993F9B002FCC0678059C1D23C200E1A9E5507B7E3E58C5F1439E76`，版本 **122**；本地/部署同哈希。前版本备份 `mods/buildgen-1.0.0.jar.bak-20261221-235249`（954,178B，旧 SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`）。临时探针/日志已删除，`mod/build/tmp` 无本轮文件。未实机目视。
+- 遗留：① 1F天花板外圈梁在无上层悬出时仍按既有屋顶/下层檐优先级被屋檐/门/灯合法覆盖（例如本种子部分 beam 被 roof.lower/terrace.eave 取代），属原屋顶规则，非上层地板导致；② HouseBlockPlannerTest 等基线失败属既有技术债，未在本批处理；③ 未实机复测，建议用目标种子重新生成目视1F顶棚悬出边界。
 
 ## 当前批次：2026-12-21 纠正模板基准口径：撤回额外基准字段，smelt 改无 view 的旧式 sections 墙面基准
 

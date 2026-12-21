@@ -391,7 +391,8 @@ class RoomStructureRendererTest {
                 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, true);
         BlockIntent corner = at(out, 0, 5, 0);
         assertTrue(corner != null);
-        assertEquals("corner.post", corner.owner());
+        assertEquals("ceiling.post", corner.owner(),
+                "ceiling skin corner log is distinct from structural corner.post columns");
         assertTrue(corner.priority() < HouseBlockPlanner.ROOF_PRIORITY,
                 "a roof must be able to replace the 9-slice ceiling corner");
     }

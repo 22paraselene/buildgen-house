@@ -672,7 +672,10 @@ final class RoomStructureRenderer {
             if (role == Role.CORNER
                     && action.kind() == ComponentProfile.TokenKind.MATERIAL
                     && action.slot() == MaterialSlot.CORNER_POST) {
-                return "corner.post";
+                // Ceiling-skin corner log: distinct from the structural
+                // corner.post columns raised by HouseBlockPlanner, so keeping
+                // the 1F ceiling skin never masquerades as a wall/footprint post.
+                return "ceiling.post";
             }
             if (action.kind() == ComponentProfile.TokenKind.STAIR) {
                 return "ceiling.trim";

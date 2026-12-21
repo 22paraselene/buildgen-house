@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，953,840B，SHA256 `3BD390E283AD6C61D9FCFB899AC608E6FBF89095B92D628D3E66CD2384C200D2`，`GENERATOR_VERSION 119`（2026-12-21 21:40 部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261221-214058`，旧 952,077B / `ADD69212…537D97`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同哈希。本轮修复炉子不靠墙/堵路与2F柱替换棚顶问题，未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，954,636B，SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`，`GENERATOR_VERSION 120`（2026-12-21 22:29 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-222909`，953,840B，旧 SHA256 `3BD390E283AD6C61D9FCFB899AC608E6FBF89095B92D628D3E66CD2384C200D2`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -18,13 +18,27 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-21 铁匠棚屋背墙/通行/2F柱根因修复（版本119）
+## 当前批次：2026-12-21 实机新bug：柜子转角占位撞烟囱AIR、1F棚顶覆盖主屋、smelt烟囱加长与JSON自描述GROUND
 
-- 家具靠墙：`ShackFurniturePacker` 取消大炉室内自由回退；两件大炉（forge/smelt）必须逐保留列背靠真实 `wallCells` 或最终矩形边界外虚拟墙线，候选矩形无合法墙位就换矩形/尺寸或跳过。小件仍可落内部/2F下。
-- 通行复用与强化：将通用4邻洪泛抽到 `RoomInteriorSupport.flood4`；`RoomTemplatePlanner.terminalsReachable` 与 shack 共用该入口（不另写第二套BFS）。棚屋在共享洪泛上要求：真实 landing 经留距通道可达全部净空；内部可走 `usable`（扣除家具body、柱、硬障碍）形成单一连通域；每条未被完全咬掉的开放墙线/前沿至少一个可走边格并落在同域，三面非建筑墙两两互通。`terminalsReachable` 绑定 RoomPlan 且只查终结点，不能直接承担棚屋开放边/全域校验，故共用更底层 flood4。
-- 2F柱/屋顶：根因是旧逻辑把 `component.support_posts`、`corner.post@y5`(1F山墙顶)等整列当成屋顶缺口；实际上棚顶应铺到2F支撑柱列下方，支撑柱y+6上部/上层corner posts等自然在屋顶之上穿透；1F山墙顶角柱与屋檐由棚顶优先级覆盖，未被占仍保留；烟囱仍为真实贯穿保留洞。更新结构穿透白名单仅真正贯穿列（上层floor.upper、wall@y>=6、corner.post.upper、stair_rooms、component.chimney等），不再扣support_posts。`replaceModes`2继续保留（`support_posts STAIR/$/h/v`、`exterior_wall_light F/L`、`terrace_railing_light L`、本批补 `wall_light F/L=2`）；用户`support_posts`结构基础F/G/●仍mode1可替换，屋顶+20最终编译保留，支柱上部/lights仍完整。测试在真实2F种子最终 `BlockIntentCompiler` 输出验证屋顶格/柱位置/灯数。
-- 修改：`ShackFurniturePacker`、`RoomInteriorSupport`、`RoomTemplatePlanner`、`wall_light.json`、`ShackBlacksmithTest`（8项）、`HouseGenerator`版本119、AGENTS/指南/账。定向10套 **124项全过**（Shack8、ConfigLoader37、Furniture7、WallView7、Cabinet5、HouseGenerator10、AutoBlock3、ComponentRenderer32、InteriorLighting10、LightField5）；未跑全量。已 `build -x test`、部署953,840B/SHA `3BD390E2…C200D2`/版本119，备份 `mods/buildgen-1.0.0.jar.bak-20261221-214058`；未实机目视。仍为独立矩形差集组件，尚未并入正式annex九宫格。
-- 状态：已完成。
+- A 随机生成失败 `component.chimney air vs component.living_cabinet stripped_oak_log`：
+  - 复现：8线程并行扫 1200 个伪随机长种子，命中 **5 例**（2922888740691765078、64435589732603273、4943985395278562861、-7644784895247527029、-8418752208640172221），全部同点 `LocalPos[right=0,y=1,forward=15]`。堆栈：`RoomTemplatePlanner.commitResult → ComponentWorld.put → BlockIntentMerger`。
+  - 根因：`RoomTemplatePlanner.cornerPlaceholderResult` 写柜子转角占位 token（living_cabinet `A=ATTIC_TRIM`，材料即 stripped_oak_log）时只生成 intents，未复核共享世界；烟囱 AIR 内腔已在该格且优先级同为 60，提交时撞等优先级冲突。与棚屋/优先级/窗延迟无关，`RoomInteriorSupport.flood4` 抽取的 `terminalsReachable` 语义与原 BFS 相同；是既有柜子转角占位漏洞。
+  - 修复：`cornerPlaceholderResult` 接收共享 `ComponentWorld`，对每个占位行复核 `room.cells().contains(corner)` 与 `world.get(local(...)) == null`；已有烟囱/其它构件则淘汰该柜子候选并尝试后续路径。回归 `randomConflictSeedsAndExplicitNegativeSeedCompileWithoutFailures` 覆盖5个复现种子+指定/包裹种子完整 assemble+compile 不抛错；其他套件不回退。
+- B 指定种子 `-25793973023635057701`（1F、降层、慢、棚顶切主屋）：
+  - 解析说明：报告十进制数 `-25793973023635057701` 超出 signed long 范围；按 2^64 包裹得 `-7347228949925506085`，而删末位 `-2579397302363505770` 才复现“1F + 二层未能生成降一层”。两者都纳入回归。
+  - 证据（修复前）：`-2579397302363505770` 组装 3.0s、floors=1、notes=[二层未能生成，已生成一层]；2F 尝试正是在 cabinets 阶段撞上述烟囱AIR/柜子占位异常而回退 1F。修复柜子占位后同种子恢复 **floors=2、notes=[]、约1.2s**，不再降层。
+  - 1F 根因：`upperProjection` 仅覆盖2F/真贯穿列；1F 主屋 roof/corner/ceiling 在 canopy 行 y+5 不在其中，`protectedRoof` 当时尚不存在，棚顶（priority+20）直接覆盖 1F `corner.post@y+5` 与主屋 `roof@y+5`（如 `-...770` 旧1F候选：roof y+5 10格、y+6 1格、corner.post y+5 1格被覆盖）；主屋 roof/天花板/角柱被切。
+  - 修复：`ShackFurniturePacker` 从原始 rawOut 计算 `protectedRoof`（宿主在 y+5 的非 support_posts 列，排除 upperProjection）与 `protectedEave`（宿主/支撑柱在 y+4 的非 upperProjection 列）；`roofMain` 额外扣除 `protectedRoof`、`eaveLip` 扣除 `protectedEave`，棚顶永不写入/覆盖主屋 roof/ceiling/corner/eave；支撑柱仍只允许主屋面 y+5 覆盖、y+6 穿透；大炉 `bigAvail` 也排除 `protectedRoof`，避免加长烟道撞主屋屋顶。1F/2F 正常生成棚屋，位置/家具/窗/灯顺序保持；12 测试种子均生成，1F 棚顶沿主屋檐留空由宿主占据，2F 继续 roomProjection+真贯穿列。
+- C smelt 模板真正地面基准与烟囱加长：
+  - `ConfigLoader` 根键新增 `floorBaseline`（仅 furniture wall-view；仅 `GROUND`/`FLOOR+1`）：显式 GROUND 直接按底行=world floorY 展平，普通 room/cabinet 未写仍 FLOOR+1；旧 shack 未写字段保留兼容回退。四件 `furniture/*.json` 均显式写 `"floorBaseline":"GROUND"`，底行即旧 NBT y0 地面垫层（全空/净空行），家具从 y1 起。
+  - `smelting_furnace.json` 地基层行数 5→7、高度 3×3×6、真实 token 26→35：保留 y1..y4 原炉体；y+5 新增烟道圈（depth0 `.D.`、depth1 `DDD`、depth2 `.D.`，共5个真实 D，含中心格，能真实替换 y+5 棚顶）；y+6 顶部楼梯圈（`.↑.`/`←.→`/`.↓.`）长出屋顶；AIR `~` 净空两列仍 7 行全 `~`。模板字形仍全箭头、无显式楼梯 token；固定槽/优先级不变。
+- D 不改回上一轮靠墙/连通/2F柱穿透/窗灯顺序；`support_posts.json`/`common.json`/`house.json` 未改。
+- 改动文件：`RoomTemplatePlanner.java`、`ShackFurniturePacker.java`、`ConfigLoader.java`、`HouseGenerator.java`（119→120）、`styles/plains/furniture/{forging_furnace,smelting_furnace,anvil,smithing_table}.json`、`ShackBlacksmithTest.java`（9项）、`AGENTS.md`、配置指南、本账。
+- 测试：受影响10套 **125项全过**（Shack9、ConfigLoader37、Furniture7、WallView7、Cabinet5、HouseGenerator10、AutoBlock3、ComponentRenderer32、InteriorLighting10、LightField5），未跑全量。新增/加强：1F/2F全部12种子最终编译断言 roofMain=矩形\1F结构\upper/penetration\protectedRoof，eave同口径，主屋 roof/ceiling/corner 永不被棚顶覆盖；smelt y+5 5个真实token被编译保留并实际替换棚顶（compiled roof=local roof−5），y+6 长出；smelt模板原始JSON含 `"floorBaseline":"GROUND"`、offset0全空、offset5/6有真实token、parsed as room接地仍GROUND/删字段回FLOOR+1；5个冲突种子+指定负数种子 assemble+compile不抛错、<30s；模板原始JSON直读断言。
+- 状态：已完成；`build -x test` 成功并部署。
+- 结果：JAR **954,636B**，SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`，版本 **120**；本地/部署同哈希。前版本备份 `mods/buildgen-1.0.0.jar.bak-20261221-222909`（953,840B / `3BD390E2…7A9DA` 前半 `3BD390E2…`）。临时探针已删除，`mod/build/tmp` 无本轮文件。未实机目视。
+- 遗留：① 仍是 AFTER_FURNITURE 独立矩形差集组件，未并入 GroundFloorPlanner/FloorPlan/RoomStructureRenderer 正式 annex 九宫格。② 1F 棚顶会在主屋屋檐/corner 列留空（由宿主占据而不被覆盖），视觉上靠墙一侧可能非完整矩形檐；若需完全矩形檐且无缺口，应进一步只选主屋顶投影外矩形或跳过（当前为保留1F棚屋与家具位置采用 host-roof 留空）。③ 未实机复测。
+- 说明：上一批次“熔炉靠墙/内部连通 + 2F柱缺口与replaceModes根因”已由 root 收口进提交 `4671780`；其关键成果保留：无墙回退已删、walkable 单连通/开放边校验、flood4共享、support_posts y+5覆盖/y+6穿透、smelt/窗/灯配置沿用。
 
 ## 上一批次：2026-12-21 棚屋细节修正：精确2F投影、四角柱、窗户延迟、外墙装饰mode2
 

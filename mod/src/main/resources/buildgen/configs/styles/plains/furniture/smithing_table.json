@@ -4,6 +4,7 @@
   "placement": {
     "type": "shack"
   },
+  "floorBaseline": "GROUND",
   "wall": {
     "distance": [
       0

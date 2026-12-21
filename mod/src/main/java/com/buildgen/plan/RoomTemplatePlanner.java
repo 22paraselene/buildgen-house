@@ -434,7 +434,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         }
         LayoutResult placeholder = null;
         if (placeholderWritten) {
-            placeholder = cornerPlaceholderResult(context, template, room, corner,
+            placeholder = cornerPlaceholderResult(context, world, template, room, corner,
                     startInward, startTangent, modules, storeyAnchor, storeyFloor,
                     ceiling, spans, owner);
             if (placeholder == null) {
@@ -496,7 +496,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     }
 
     private static LayoutResult cornerPlaceholderResult(
-            ComponentContext context, ComponentProfile template, RoomPlan room,
+            ComponentContext context, ComponentWorld world, ComponentProfile template, RoomPlan room,
             int[] corner, Direction inward, Direction tangent,
             List<LayoutResult> modules, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceiling, List<ComponentPlacement.StoreySpan> spans,
@@ -524,7 +524,17 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         List<BlockIntent> intents = new ArrayList<>();
         Set<Long> used = new HashSet<>();
         Set<Long> blocking = new HashSet<>();
+        if (!room.cells().contains(corner[0], corner[1])) {
+            return null;
+        }
         for (int y : rows) {
+            // The placeholder is written after module validation, so it must
+            // re-check the shared world: an earlier component (e.g. chimney AIR
+            // shafts) already owning this corner column makes the whole row
+            // candidate invalid instead of writing an equal-priority conflict.
+            if (world.get(local(context, corner[0], y, corner[1])) != null) {
+                return null;
+            }
             BlockSpec state = resolver.state(template.actionAt(glyph), glyph,
                     placement, Map.of(), "corner." + corner[0] + "." + corner[1] + "." + y);
             if (state == null || "minecraft:air".equals(state.id())) {

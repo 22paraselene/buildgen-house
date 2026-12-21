@@ -118,6 +118,49 @@ class ShackBlacksmithTest {
         return out;
     }
 
+    /**
+     * Host main-roof/ceiling/corner/eave columns at the exact canopy row that
+     * are not allowed 2F/penetration holes: the shack roof must leave them to
+     * the host instead of overwriting them. support_posts y+5 is the one
+     * allowed cover/pierce case.
+     */
+    private static Set<Long> protectedRoofCols(Built built) {
+        Set<Long> out = new HashSet<>();
+        Set<Long> upper = roofBite(built);
+        for (Placed p : built.all()) {
+            if (shackOwner(p.owner()) || p.y() != built.floorY() + 5
+                    || p.owner().startsWith("component.support_posts")) {
+                continue;
+            }
+            long k = key(p.x(), p.z());
+            if (!upper.contains(k)) {
+                out.add(k);
+            }
+        }
+        return out;
+    }
+
+    private static Set<Long> roofOpen(Built built) {
+        Set<Long> out = new HashSet<>(roofBite(built));
+        out.addAll(protectedRoofCols(built));
+        return out;
+    }
+
+    private static Set<Long> eaveBlocked(Built built) {
+        Set<Long> out = doorAbove4(built);
+        Set<Long> upper = roofBite(built);
+        for (Placed p : built.all()) {
+            if (shackOwner(p.owner()) || p.y() != built.floorY() + 4) {
+                continue;
+            }
+            long k = key(p.x(), p.z());
+            if (!upper.contains(k)) {
+                out.add(k);
+            }
+        }
+        return out;
+    }
+
     private static Set<Long> doorAbove4(Built built) {
         Set<Long> out = new HashSet<>();
         for (Placed p : built.all()) {
@@ -166,7 +209,7 @@ class ShackBlacksmithTest {
         Map<String, int[]> expected = Map.of(
                 "anvil", new int[]{4, 3, 1, 5},
                 "forging_furnace", new int[]{4, 4, 3, 6},
-                "smelting_furnace", new int[]{3, 3, 4, 5},
+                "smelting_furnace", new int[]{3, 3, 6, 5},
                 "smithing_table", new int[]{2, 1, 1, 3});
         List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(pack);
         assertEquals(Set.copyOf(FIXTURES), pieces.stream().map(ShackComponent.FurniturePiece::id)
@@ -200,6 +243,12 @@ class ShackBlacksmithTest {
             }
             assertTrue(variant.sections().stream().flatMap(s -> s.grid().stream())
                     .anyMatch(row -> row.indexOf('~') >= 0), piece.id() + " authors ~ rows");
+            // Self-describing JSON (not only the legacy shack fallback): every
+            // shack template declares GROUND right in the furniture file.
+            String raw = resourceText("/buildgen/configs/styles/plains/furniture/"
+                    + piece.id() + ".json").replace(" ", "");
+            assertTrue(raw.contains("\"floorBaseline\":\"GROUND\""),
+                    piece.id() + ".json declares floorBaseline GROUND explicitly");
         }
         ComponentProfile forging = pack.furnitureTemplates().get("forging_furnace");
         ComponentProfile smelting = pack.furnitureTemplates().get("smelting_furnace");
@@ -221,10 +270,58 @@ class ShackBlacksmithTest {
                 "smelting furnace stairs are entirely glyphs");
         assertTrue(arrowGlyphCount(smelting) >= 8);
         assertTrue(arrowGlyphCount(forging) >= 10);
+        // Extended smelting chimney: the body stays at y1..y4, new flue walls
+        // occupy ground-baseline rows y+5 and the stair rim rises to y+6, so
+        // the +40 furnace can replace the shack canopy at y+5.
+        ComponentProfile.WidthProfile smeltVariant = smelting.widths().get(0);
+        for (int offset : new int[]{5, 6}) {
+            final int rowOffset = offset;
+            ComponentProfile.SectionSpec layer = smeltVariant.sections().stream()
+                    .filter(s -> s.offset() == rowOffset).findFirst().orElseThrow();
+            long solid = layer.grid().stream().flatMap(r -> r.chars().boxed()).filter(ch -> {
+                ComponentProfile.TokenKind kind = smelting.actionAt((char) (int) ch).kind();
+                return kind != ComponentProfile.TokenKind.NONE
+                        && kind != ComponentProfile.TokenKind.AIR;
+            }).count();
+            assertTrue(solid > 0, "smelting flue has real tokens at ground-baseline offset +" + offset);
+        }
+        assertEquals(0, smeltVariant.sections().stream().filter(s -> s.offset() == 0)
+                .flatMap(s -> s.grid().stream()).flatMapToInt(String::chars)
+                .filter(ch -> {
+                    ComponentProfile.TokenKind kind = smelting.actionAt((char) ch).kind();
+                    return kind != ComponentProfile.TokenKind.NONE
+                            && kind != ComponentProfile.TokenKind.AIR;
+                }).count(), "smelting ground row offset 0 is the NBT y0 pad row only");
+        // floorBaseline is the parser's explicit contract, not a shack-type
+        // side effect: the same wall-view furniture file parsed as an ordinary
+        // "room" template stays GROUND when the field is present and returns to
+        // the historical FLOOR+1 baseline when the field is removed.
+        String forgingRaw = resourceText(
+                "/buildgen/configs/styles/plains/furniture/forging_furnace.json");
+        ComponentProfile roomGround = ConfigLoader.parseFurnitureTemplate(
+                forgingRaw.replace("\"shack\"", "\"room\""));
+        assertEquals(0, roomGround.widths().get(0).sections().stream()
+                .mapToInt(ComponentProfile.SectionSpec::offset).min().orElseThrow(),
+                "explicit floorBaseline GROUND works independently of placement.type");
+        ComponentProfile roomLegacy = ConfigLoader.parseFurnitureTemplate(
+                forgingRaw.replace("\"shack\"", "\"room\"")
+                        .replace("\"floorBaseline\": \"GROUND\",", ""));
+        assertEquals(1, roomLegacy.widths().get(0).sections().stream()
+                .mapToInt(ComponentProfile.SectionSpec::offset).min().orElseThrow(),
+                "ordinary room furniture without the field keeps FLOOR+1");
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
         assertEquals(1, bed.widths().get(0).sections().stream().mapToInt(
                 ComponentProfile.SectionSpec::offset).min().orElseThrow(),
                 "ordinary room furniture keeps FLOOR+1");
+    }
+
+    private static String resourceText(String path) {
+        try (java.io.InputStream in = ShackBlacksmithTest.class.getResourceAsStream(path)) {
+            assertNotNull(in, "resource " + path);
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Test
@@ -313,15 +410,19 @@ class ShackBlacksmithTest {
                         && rect.z0() <= cell.z() && cell.z() < rect.z1());
             }
 
-            // 3. Roof bite = exact 2F room projection union plus vertical non-roof
-            // upper columns. 1F roof eaves outside that projection never bite.
+            // 3. Roof open columns = exact 2F room projection + true penetrations
+            // + host main-roof/ceiling/corner/eave columns at the same canopy row
+            // (which the shack must never overwrite). Support-post main columns
+            // are covered; upper y+6 support pieces pierce above the roof.
             Set<Long> upperBite = roofBite(built);
             Set<Long> doorBite = doorAbove4(built);
+            Set<Long> open = roofOpen(built);
+            Set<Long> eaveKeep = eaveBlocked(built);
             Set<Long> expectedRoof = new HashSet<>();
             for (int x = rect.x0(); x < rect.x1(); x++) {
                 for (int z = rect.z0(); z < rect.z1(); z++) {
                     long k = key(x, z);
-                    if (!structural.contains(x, z) && !upperBite.contains(k)) {
+                    if (!structural.contains(x, z) && !open.contains(k)) {
                         expectedRoof.add(k);
                     }
                 }
@@ -337,7 +438,7 @@ class ShackBlacksmithTest {
                     long k = key(x, z);
                     if (ring && site.contains(x, z) && !structural.contains(x, z)
                             && !landing.contains(x, z) && !upperBite.contains(k)
-                            && !doorBite.contains(k)) {
+                            && !doorBite.contains(k) && !eaveKeep.contains(k)) {
                         expectedLip.add(k);
                     }
                 }
@@ -540,7 +641,7 @@ class ShackBlacksmithTest {
                     .collect(java.util.stream.Collectors.toSet()), "seed " + seed);
             assertEquals(3, owner(built, "anvil").size());
             assertEquals(32, owner(built, "forging_furnace").size());
-            assertEquals(26, owner(built, "smelting_furnace").size());
+            assertEquals(35, owner(built, "smelting_furnace").size());
             assertEquals(2, owner(built, "smithing_table").size());
             for (Placed p : built.placed()) {
                 assertFalse(p.state().id().equals("minecraft:air"),
@@ -793,7 +894,7 @@ class ShackBlacksmithTest {
 
         boolean anySupportAboveRoof = false;
         boolean anyGable = false;
-        for (long seed : new long[]{0, 3, 4, 6, 11, 12, 29, 104, 109}) {
+        for (long seed : new long[]{0, 2, 5, 100, 3, 4, 6, 11, 12, 29, 104, 109}) {
             Built built = build(seed);
             ShackPlan plan = built.plan();
             assertNotNull(plan);
@@ -803,6 +904,17 @@ class ShackBlacksmithTest {
                     context(seed));
             Set<Long> roofMain = keys(plan.roofMain());
             Set<Long> eaveLip = keys(plan.eaveLip());
+            Set<Long> smeltY5 = new HashSet<>();
+            for (Placed p : owner(built, "smelting_furnace")) {
+                if (p.y() == fy + 5) {
+                    smeltY5.add(key(p.x(), p.z()));
+                }
+            }
+            assertEquals(5, smeltY5.size(), "seed " + seed + " extended smelt flue has 5 real tokens at y+5");
+            for (long k : smeltY5) {
+                assertTrue(roofMain.contains(k),
+                        "seed " + seed + " smelting flue y+5 cell is on the shack roof footprint");
+            }
             Set<Long> compRoofBottom = new HashSet<>();
             Set<Long> compRoofTop = new HashSet<>();
             long compRoofCount = 0;
@@ -823,35 +935,56 @@ class ShackBlacksmithTest {
             }
             long localRoofCount = built.all().stream()
                     .filter(p -> p.owner().equals(ShackRoofPlanner.OWNER)).count();
-            assertEquals(localRoofCount, compRoofCount,
-                    "seed " + seed + " BlockIntentCompiler retains every shack roof intent");
-            assertEquals(roofMain, compRoofBottom,
+            assertEquals(localRoofCount - smeltY5.size(), compRoofCount,
+                    "seed " + seed + " BlockIntentCompiler keeps every roof intent except the "
+                            + "cells pierced by the higher-priority smelting flue at y+5");
+            Set<Long> expectedBottom = new HashSet<>(roofMain);
+            expectedBottom.removeAll(smeltY5);
+            assertEquals(expectedBottom, compRoofBottom,
                     "seed " + seed + " final compiled main roof covers every roofMain column "
-                            + "(including 2F support-post columns), except true penetrations");
+                            + "(including 2F support-post columns), except smelt piercing/true penetrations");
             assertEquals(eaveLip, compRoofTop, "seed " + seed + " compiled eave survives completely");
             // Compiled roof absence inside the rectangle == only true host bites /
             // penetrations, never ground gable corner posts or support braces alone.
-            Set<Long> compiledRoofColumns = new HashSet<>(compRoofBottom);
-            compiledRoofColumns.addAll(compRoofTop);
-            Set<Long> expectedOpen = roofBite(built);
+            Set<Long> expectedOpen = roofOpen(built);
             for (int x = rect.x0(); x < rect.x1(); x++) {
                 for (int z = rect.z0(); z < rect.z1(); z++) {
                     long k = key(x, z);
                     boolean groundStructure = built.assembly().groundShell()
                             .structuralCells().contains(x, z);
-                    boolean shouldHaveRoof = !groundStructure && !expectedOpen.contains(k);
+                    boolean roofPlanned = !groundStructure && !expectedOpen.contains(k);
+                    boolean shouldHaveRoof = roofPlanned && !smeltY5.contains(k);
                     assertEquals(shouldHaveRoof, compRoofBottom.contains(k),
                             "seed " + seed + " compiled roof at " + x + "," + z
-                                    + " follows real 1F structure + true 2F/chimney penetrations only");
-                    if (shouldHaveRoof) {
+                                    + " follows real 1F structure + 2F/chimney/host-roof bites, "
+                                    + "minus smelt piercing");
+                    if (roofPlanned) {
                         WorldIntent at = compiled.stream().filter(wi -> wi.pos().y() == fy + 5
                                         && compiledPlanKey(wi) == k).findFirst().orElse(null);
                         assertNotNull(at, "compiled roof cell must exist");
-                        assertEquals(ShackRoofPlanner.OWNER, at.owner(),
-                                "seed " + seed + " roof wins over earlier mode-2 support tokens at "
-                                        + x + "," + z);
+                        if (smeltY5.contains(k)) {
+                            assertEquals(ShackComponent.FURNITURE_OWNER + "smelting_furnace",
+                                    at.owner(), "seed " + seed + " smelt +40 pierces the roof at "
+                                            + x + "," + z);
+                            assertEquals(ShackComponent.SMELTING_PRIORITY, at.priority());
+                        } else {
+                            assertEquals(ShackRoofPlanner.OWNER, at.owner(),
+                                    "seed " + seed + " roof wins over earlier mode-2 support tokens at "
+                                            + x + "," + z);
+                        }
                     }
                 }
+            }
+            // Host main roof / ceiling / gable corner columns at the canopy row
+            // are never overwritten by the shack roof: they stay host-owned (or
+            // untouched), and none is in the compiled shack roof set.
+            for (long k : protectedRoofCols(built)) {
+                WorldIntent at = compiled.stream().filter(wi -> wi.pos().y() == fy + 5
+                        && compiledPlanKey(wi) == k).findFirst().orElse(null);
+                assertNotNull(at, "seed " + seed + " protected host roof column remains present at y+5");
+                assertFalse(at.owner().startsWith(ShackComponent.OWNER),
+                        "seed " + seed + " shack roof cannot overwrite host roof/corner/ceiling at "
+                                + xOf(k) + "," + zOf(k));
             }
             // Support posts: tokens on a roof cell at y+5 are skipped/replaced by
             // the higher-priority canopy; upper y+6 tokens above the roof survive
@@ -1003,7 +1136,7 @@ class ShackBlacksmithTest {
         for (long seed : new long[]{0, 3, 4}) {
             Built built = build(seed);
             List<Placed> smelt = owner(built, "smelting_furnace");
-            assertEquals(26, smelt.size());
+            assertEquals(35, smelt.size());
             for (Placed p : smelt) {
                 assertEquals(ShackComponent.SMELTING_PRIORITY, p.priority(),
                         "every real smelting-furnace token outranks roof and ordinary components");
@@ -1031,6 +1164,69 @@ class ShackBlacksmithTest {
                     "BlockIntentCompiler keeps every smelting-furnace token (no conflict loss)");
             assertTrue(compiled.stream().filter(i -> shackOwner(i.owner()))
                     .noneMatch(i -> i.state().id().equals("minecraft:air")));
+        }
+    }
+
+    /**
+     * Regression for the two real-game reports:
+     * (1) random seeds hit an equal-priority cabinet corner-placeholder vs
+     *     chimney AIR conflict. The planner now re-checks the shared world before
+     *     writing a corner placeholder; whole-plan compile must never throw.
+     * (2) the reported giant negative seed exceeds signed long; the 19-digit
+     *     value below is the one that reproduced the 1F-downgrade build on the
+     *     previous HEAD (2F attempt failed and fell back to 1F). It now builds
+     *     normally; all seeds compile with no conflicts.
+     */
+    @Test
+    void randomConflictSeedsAndExplicitNegativeSeedCompileWithoutFailures() {
+        long[] seeds = {
+                2922888740691765078L,
+                64435589732603273L,
+                4943985395278562861L,
+                -7644784895247527029L,
+                -8418752208640172221L,
+                -2579397302363505770L,
+                -7347228949925506085L
+        };
+        for (long seed : seeds) {
+            long start = System.currentTimeMillis();
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context(seed));
+            assertNotNull(assembly.plan(), "seed " + seed + " plans");
+            List<WorldIntent> compiled = BlockIntentCompiler.compile(assembly.plan(),
+                    context(seed));
+            assertFalse(compiled.isEmpty(), "seed " + seed + " compiles");
+            assertTrue(compiled.stream().noneMatch(i -> i.state().id().equals("minecraft:air")
+                            && i.owner().equals(ShackRoofPlanner.OWNER)),
+                    "seed " + seed + " compiles without AIR/roof conflicts");
+            long elapsed = System.currentTimeMillis() - start;
+            assertTrue(elapsed < 30_000, "seed " + seed + " must not stall the command: " + elapsed + "ms");
+        }
+        HouseGenerator.HouseAssembly explicit = HouseGenerator.assemble(
+                context(-2579397302363505770L));
+        assertTrue(explicit.plan().floors() >= 1);
+        assertNotNull(ShackComponent.lastPlanned().orElse(null),
+                "explicit seed still hosts a shack after switching to a roof-safe rectangle");
+        ShackPlan plan = ShackComponent.lastPlanned().orElseThrow();
+        int fy = explicit.ground().floor().floorY();
+        // 1F/2F host roofs, ceilings, gable corner posts and chimney must stay
+        // intact: the selected rectangle never puts shack roof on their y+5 rows.
+        Set<Long> hostRoofRows = new HashSet<>();
+        for (BlockIntent intent : explicit.plan().localIntents()) {
+            if (intent.owner().startsWith(ShackComponent.OWNER)
+                    || intent.owner().startsWith("component.support_posts")) {
+                continue;
+            }
+            int y = intent.pos().y() + fy;
+            if (y == fy + 5) {
+                hostRoofRows.add(key(intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET));
+            }
+        }
+        Set<Long> shackRoof = keys(plan.roofMain());
+        for (long k : shackRoof) {
+            assertFalse(hostRoofRows.contains(k),
+                    "explicit seed shack roof never overwrites host y+5 roof/corner at "
+                            + xOf(k) + "," + zOf(k));
         }
     }
 }

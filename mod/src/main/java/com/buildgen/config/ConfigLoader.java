@@ -944,7 +944,7 @@ public final class ConfigLoader {
         JsonObject root = object(json, cabinet ? "cabinet template" : "template");
         Set<String> rootKeys = new LinkedHashSet<>(Set.of("id", "kind", "placement", "wall",
                 "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance",
-                "lighting"));
+                "lighting", "floorBaseline"));
         if (cabinet) {
             rootKeys.addAll(Set.of("length", "cornerTurn", "cornerPlaceholder", "cornerFill"));
         }
@@ -981,6 +981,23 @@ public final class ConfigLoader {
                         + "' must declare placement.type 'COUNTER' (or legacy 'cabinet')");
             }
             placement = "cabinet";
+        }
+        // Furniture wall-view templates may declare their vertical baseline
+        // explicitly. GROUND means the bottom grid row is the world floorY
+        // layer (including the old NBT y0 pad); omitted/FLOOR+1 keeps the
+        // historical room/cabinet baseline. Legacy shack-only fallback stays
+        // below for templates that predate this field.
+        String floorBaseline = null;
+        if (root.has("floorBaseline")) {
+            floorBaseline = requiredString(root, "floorBaseline", "template '" + id + "'");
+            if (!"GROUND".equals(floorBaseline) && !"FLOOR+1".equals(floorBaseline)) {
+                throw new ConfigException("template '" + id + "' floorBaseline must be "
+                        + "'GROUND' or 'FLOOR+1'; found '" + floorBaseline + "'");
+            }
+            if (kind != ComponentProfile.TemplateKind.FURNITURE || cabinet) {
+                throw new ConfigException("template '" + id + "' floorBaseline is only valid "
+                        + "for furniture wall-view templates");
+            }
         }
         WallSpec wall = root.has("wall")
                 ? parseWall(requiredObject(root, "wall", "template '" + id + "'"), id) : null;
@@ -1059,6 +1076,10 @@ public final class ConfigLoader {
                 }
             }
         } else {
+            if ("GROUND".equals(floorBaseline) && !wallView) {
+                throw new ConfigException("template '" + id + "' floorBaseline GROUND needs "
+                        + "view:'wall' widths");
+            }
             for (JsonElement element : rootWidths) {
                 JsonObject variant = object(element, "width variant");
                 ComponentProfile.WidthProfile base;
@@ -1067,8 +1088,10 @@ public final class ConfigLoader {
                     throw new ConfigException("template '" + id
                             + "' cannot reference shared width variants");
                 }
+                boolean groundBaseline = "GROUND".equals(floorBaseline)
+                        || (floorBaseline == null && "shack".equals(placement));
                 base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet(),
-                        "shack".equals(placement))
+                        groundBaseline)
                         : parseLegacyCompleteWidth(variant, id);
                 mirror = optionalBoolean(variant, "mirror", false);
                 widths.add(base);

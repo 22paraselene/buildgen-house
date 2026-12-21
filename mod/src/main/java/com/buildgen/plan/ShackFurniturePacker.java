@@ -155,6 +155,47 @@ final class ShackFurniturePacker {
             }
         }
         CellSet upperProjection = upperColumns.build();
+        // Host roof/ceiling/corner columns outside the allowed 2F bite or true
+        // penetrations must never be overwritten by the shack canopy. Candidate
+        // rectangles overlapping them are rejected (fall through to another
+        // rectangle/size or skip) instead of cutting holes into the main house.
+        // support_posts main canopy is allowed to cover the y+5 support column
+        // (upper y+6 tokens pierce); the eave lip at y+4 still keeps clear of
+        // support tokens, so no structural post/brace is overwritten there.
+        CellSet.Builder protectedRoofBuilder = CellSet.builder();
+        CellSet.Builder protectedEaveBuilder = CellSet.builder();
+        for (BlockIntent intent : rawOut) {
+            if (intent.owner().startsWith("component.shack")) {
+                continue;
+            }
+            int planY = intent.pos().y() + floorY;
+            if (planY < floorY + 4 || planY > floorY + 5) {
+                continue;
+            }
+            int x = intent.pos().right();
+            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            long k = CellSet.columnKey(x, z);
+            if (upperProjection.contains(x, z)) {
+                continue;
+            }
+            if (intent.owner().startsWith("component.support_posts")) {
+                if (planY == floorY + 4) {
+                    add(protectedEaveBuilder, x, z);
+                }
+                continue;
+            }
+            // Only the exact rows the shack writes can collide: main slabs at
+            // floorY+5 and the eave lip at floorY+4. Upper-storey structure
+            // above those rows (e.g. a 2F roof at y+10) is not overwritten.
+            if (planY == floorY + 5) {
+                add(protectedRoofBuilder, x, z);
+            }
+            if (planY == floorY + 4) {
+                add(protectedEaveBuilder, x, z);
+            }
+        }
+        CellSet protectedRoof = protectedRoofBuilder.build();
+        CellSet protectedEave = protectedEaveBuilder.build();
         Set<Long> doorAbove4 = new HashSet<>();
         for (BlockIntent intent : existing.values()) {
             int y = intent.pos().y() + floorY;
@@ -166,7 +207,7 @@ final class ShackFurniturePacker {
         }
 
         List<RawRect> rawRects = collectRectangles(context, existing, site, structural, landing,
-                wallCells, entrance, along, outward, floorY, upperProjection);
+                wallCells, entrance, along, outward, floorY, upperProjection, protectedRoof);
         rawRects.sort(Comparator.comparingInt(RawRect::score)
                 .thenComparingInt(r -> r.rect().x0())
                 .thenComparingInt(r -> r.rect().z0())
@@ -175,7 +216,7 @@ final class ShackFurniturePacker {
         for (RawRect raw : rawRects) {
             Optional<Prepared> prepared = prepare(raw.rect(), context, existing, site, structural,
                     landing, wallCells, entrance, along, outward, floorY, upperProjection,
-                    doorAbove4);
+                    doorAbove4, protectedRoof, protectedEave);
             if (prepared.isEmpty()) {
                 continue;
             }
@@ -207,7 +248,7 @@ final class ShackFurniturePacker {
     private static List<RawRect> collectRectangles(ComponentContext context,
             ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY, CellSet upperProjection) {
+            int floorY, CellSet upperProjection, CellSet protectedRoof) {
         List<RawRect> out = new ArrayList<>();
         RectInt building = structural.bounds().orElseThrow();
         int ex = entrance.x();
@@ -286,7 +327,8 @@ final class ShackFurniturePacker {
     private static Optional<Prepared> prepare(RectInt rect, ComponentContext context,
             ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY, CellSet upperProjection, Set<Long> doorAbove4) {
+            int floorY, CellSet upperProjection, Set<Long> doorAbove4, CellSet protectedRoof,
+            CellSet protectedEave) {
         CellSet.Builder usableBuilder = CellSet.builder();
         CellSet.Builder roofBuilder = CellSet.builder();
         for (int x = rect.x0(); x < rect.x1(); x++) {
@@ -297,7 +339,7 @@ final class ShackFurniturePacker {
                 if (groundClear(context, existing, x, z, floorY)) {
                     add(usableBuilder, x, z);
                 }
-                if (!upperProjection.contains(x, z)) {
+                if (!upperProjection.contains(x, z) && !protectedRoof.contains(x, z)) {
                     add(roofBuilder, x, z);
                 }
             }
@@ -316,7 +358,10 @@ final class ShackFurniturePacker {
             add(postBuilder, post.x(), post.z());
         }
         CellSet postSet = postBuilder.build();
-        CellSet bigAvail = usable.difference(postSet).difference(upperProjection);
+        // Big furnaces also keep off host main-roof/ceiling columns so a tall
+        // smelting flue (now reaching y+5/y+6) can never replace the main roof.
+        CellSet bigAvail = usable.difference(postSet).difference(upperProjection)
+                .difference(protectedRoof);
         CellSet smallAvail = usable.difference(postSet);
         if (bigAvail.size() < 42) {
             return Optional.empty();
@@ -328,13 +373,15 @@ final class ShackFurniturePacker {
                         || z == rect.z0() - 1 || z == rect.z1();
                 if (!ring || !site.contains(x, z) || structural.contains(x, z)
                         || landing.contains(x, z) || upperProjection.contains(x, z)
-                        || doorAbove4.contains(CellSet.columnKey(x, z))) {
+                        || doorAbove4.contains(CellSet.columnKey(x, z))
+                        || protectedEave.contains(x, z)) {
                     continue;
                 }
                 add(lip, x, z);
             }
         }
-        return Optional.of(new Prepared(rect, usable, roofMain, lip.build(), posts, postSet,
+        CellSet lipSet = lip.build();
+        return Optional.of(new Prepared(rect, usable, roofMain, lipSet, posts, postSet,
                 upperProjection, bigAvail, smallAvail));
     }
 

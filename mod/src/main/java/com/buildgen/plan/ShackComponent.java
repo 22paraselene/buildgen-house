@@ -6,42 +6,45 @@ import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
- * Open-front blacksmith shack attached to real exterior wall faces beside the
- * entrance. It is planned after the ordinary house is complete: the host keeps
- * all of its own walls and roof, and the shack adds only the L-shaped outdoor
- * extension described by {@link ShackPlan}.
+ * Open-front blacksmith annex expressed as a rectangular shed candidate bitten
+ * by the host footprint. It is planned after the ordinary house (and any 2F)
+ * is complete: host floors, walls, roof and upper-storey columns already own
+ * their cells, so the shed floor/roof/eave simply omit those columns. The
+ * dedicated {@link ShackRoofPlanner} keeps the full rectangular perimeter.
  *
- * <p>There are no physical shack walls: four sides are virtual; the entrance
- * side stays open for the entry passage. Cobblestone covers the actual floor
- * outline, two CORNER_POST logs stand on the entry boundary, and the dedicated
- * roof follows that outline column by column. Furniture tokens bypass the old
- * FLOOR+1 baseline: templates with {@code placement.type="shack"} are parsed
- * ground-baseline, so the bottom grid row is the world floor (the NBT y0
- * cobblestone pad) and the fixtures render at their NBT heights.</p>
+ * <p>Furniture templates with {@code placement.type="shack"} are parsed
+ * ground-baseline: the bottom grid row is the world floor (the old NBT y0
+ * cobblestone pad) and fixtures render at their NBT heights. Every template's
+ * two trailing all-AIR {@code ~} layers reserve two front clearance rows; AIR
+ * is never written or replaced.</p>
  */
 public final class ShackComponent implements HouseComponent {
     public static final String ID = "shack";
     public static final String OWNER = "component." + ID;
     public static final String STRUCTURE_OWNER = OWNER + ".structure";
     public static final String FURNITURE_OWNER = OWNER + ".furniture.";
-    /** Floor/posts sit above ordinary components so the entry lane owns its cells. */
+    /** Floor/posts sit above ordinary components so the usable rectangle owns its cells. */
     public static final int STRUCTURE_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 25;
     /** Ordinary shack furniture may replace a soft house eave at the same cell. */
     public static final int FURNITURE_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 30;
     /**
-     * The smelter is allowed to pierce the shed roof or any ordinary component,
-     * like the chimney: its real tokens outrank everything below this value.
+     * The smelter may pierce the shed roof or any ordinary component, like the
+     * chimney: its real tokens outrank everything below this value.
      */
     public static final int SMELTING_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 40;
     private static final BlockSpec COBBLESTONE = BlockSpec.of("minecraft:cobblestone");
+    /** Diagnostic/test view of the most recent plan on this thread; never read by generation. */
+    private static final ThreadLocal<ShackPlan> LAST_PLAN = new ThreadLocal<>();
 
     @Override
     public String id() {
@@ -55,6 +58,7 @@ public final class ShackComponent implements HouseComponent {
 
     @Override
     public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
+        LAST_PLAN.remove();
         ComponentRuleResolver.ResolvedRule rule = context.rule(ID, 1);
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
             return;
@@ -74,10 +78,15 @@ public final class ShackComponent implements HouseComponent {
             return;
         }
         ShackPlan shack = selected.get();
+        LAST_PLAN.set(shack);
         MaterialPalette palette = context.materials();
         out.addAll(structure(context, shack, palette));
         out.addAll(ShackRoofPlanner.plan(context, shack, palette));
         out.addAll(furniture(context, shack));
+    }
+
+    static Optional<ShackPlan> lastPlanned() {
+        return Optional.ofNullable(LAST_PLAN.get());
     }
 
     /**
@@ -137,8 +146,6 @@ public final class ShackComponent implements HouseComponent {
             if (depth < 1 || height < 1) {
                 continue;
             }
-            // The packer always reserves two full clearance rows; a template with
-            // extra trailing AIR layers reserves those too.
             int reserved = Math.max(depth + 2, reservedDepth);
             pieces.add(new FurniturePiece(id, profile, variant.width(), depth, height,
                     reserved));
@@ -155,11 +162,12 @@ public final class ShackComponent implements HouseComponent {
         logProps.put("axis", "y");
         BlockSpec log = BlockSpec.with(logBase.id(), logProps);
         int floorY = shack.floorY();
-        java.util.Set<Long> postKeys = new java.util.HashSet<>();
+        Set<Long> postKeys = new HashSet<>();
         for (var post : shack.posts()) {
             postKeys.add(com.buildgen.geom.CellSet.columnKey(post.x(), post.z()));
         }
-        // Cobblestone floor: the old NBT y0 pads of the four fixtures are supplied here.
+        // Cobblestone covers the usable rectangle difference only; bitten cells
+        // keep the host's own floors/walls.
         for (var cell : shack.floor()) {
             if (postKeys.contains(com.buildgen.geom.CellSet.columnKey(cell.x(), cell.z()))) {
                 continue;

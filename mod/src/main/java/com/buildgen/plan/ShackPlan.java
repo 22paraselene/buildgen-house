@@ -5,22 +5,20 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import net.minecraft.core.Direction;
 
 /**
- * Geometry of the L-shaped open blacksmith shack. The annex hugs real exterior
- * wall faces near the entrance: tall furnaces are backed by the host wall, and
- * the two low fixtures form the return edge far from the entrance. The floor
- * and roof are the union of the reserved footprints (body plus two clearance
- * rows each) and the entry passage, never a fixed square.
+ * Rectangular annex whose usable part is {@code rectangle \ host structure}:
+ * the host bites into one full rectangle instead of the shed inventing a
+ * stepped footprint. Roof and eave follow the rectangle perimeter; columns
+ * already occupied by the host / 2F projection are simply left out.
  */
 record ShackPlan(
         Side entranceSide,
         Direction outward,
         Direction along,
-        int sideSign,
         int floorY,
+        RectInt rectangle,
         List<ShackFurniturePacker.Placement> placements,
         CellSet floor,
         CellSet bodies,
@@ -34,6 +32,7 @@ record ShackPlan(
         Objects.requireNonNull(entranceSide, "entranceSide");
         Objects.requireNonNull(outward, "outward");
         Objects.requireNonNull(along, "along");
+        Objects.requireNonNull(rectangle, "rectangle");
         Objects.requireNonNull(placements, "placements");
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(bodies, "bodies");
@@ -44,21 +43,14 @@ record ShackPlan(
         Objects.requireNonNull(eaveLip, "eaveLip");
         placements = List.copyOf(placements);
         posts = List.copyOf(posts);
-        if (sideSign != 1 && sideSign != -1) {
-            throw new IllegalArgumentException("sideSign must be +1 or -1");
-        }
     }
 
-    Optional<ShackFurniturePacker.Placement> placement(String id) {
+    java.util.Optional<ShackFurniturePacker.Placement> placement(String id) {
         return placements.stream().filter(p -> p.piece().id().equals(id)).findFirst();
     }
 
-    /** Inclusive cell rectangle of the actual floor outline. */
+    /** Inclusive cell rectangle of the full candidate, including bitten cells. */
     RectInt interior() {
-        return floor.bounds().orElseThrow();
-    }
-
-    int sideAlong() {
-        return sideSign;
+        return rectangle;
     }
 }

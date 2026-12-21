@@ -3,14 +3,12 @@ package com.buildgen.plan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
-import com.buildgen.geom.Side;
 import com.buildgen.plan.ShackComponent.FurniturePiece;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,33 +16,33 @@ import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
- * Plans the L-shaped blacksmith shack against the host's real exterior wall
- * contour near the entrance.
+ * Plans the blacksmith annex as one full rectangle whose usable part is a set
+ * difference: {@code rectangle \ host structure}. The host rooms and upper
+ * storey bite into the rectangle; the shed never invents a stepped outline.
  *
- * <p>Tall fixtures (height &gt;= 2) are wall-backed candidates: their back row
- * must sit outside real wall cells. The two low fixtures form the return edge
- * far from the entrance, facing back toward it; their widths along the outward
- * axis determine how far the shack reaches. A constrained search places the
- * wall leg and the return leg, then the floor/passage is exactly the union of
- * each template's reserved footprint (body + two clearance rows, including
- * {@code ~} AIR depth) and the entry passage. No fixed square is assumed.</p>
+ * <p>Candidate rectangles start at least {@link #MIN_ENTRY_GAP} cells away
+ * from the entrance anchor, may hug any entrance-side, corner or side wall, and
+ * are scored for closeness/compactness. Each low fixture reserve their actual
+ * body rectangle plus two authored clearance rows ({@code ~} AIR layers).
+ * Furnaces are preferably backed by a real host wall and always avoid the 2F
+ * projection; the roof pass drops any column already owned by the host at or
+ * above the canopy row, so 2F floors, walls and columns naturally pierce it.</p>
  */
 final class ShackFurniturePacker {
-    enum Role {
-        WALL_BACKED,
-        RETURN_EDGE
-    }
-
-    private static final int MAX_WALL_NEAR = 12;
-    /** Keeps the annex attached: oversized entry detours mean the wall pair was too far apart. */
-    private static final int MAX_PASSAGE = 24;
-    private static final int MIN_SIDE_REL = 2;
+    /** Minimum cell distance between the entrance anchor and any shed rectangle cell. */
+    static final int MIN_ENTRY_GAP = 3;
+    private static final int MIN_RECT_SIDE = 9;
+    private static final int MAX_RECT_SIDE = 13;
+    private static final int MIN_USABLE = 78;
+    private static final int MAX_SMALL_CANDIDATES = 180;
+    private static final int MAX_BIG_CANDIDATES = 180;
+    private static final int[] MAX_SEARCH_NODES = {200000};
     private static final int VOLUME_TOP = 5;
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
     };
 
-    record Placement(FurniturePiece piece, Role role, Direction inward,
+    record Placement(FurniturePiece piece, boolean wallBacked, Direction inward,
             Direction tangent, int originX, int originZ) {
         int x(int depth, int col) {
             return originX + inward.getStepX() * depth + tangent.getStepX() * col;
@@ -83,12 +81,16 @@ final class ShackFurniturePacker {
         }
     }
 
-    private record WallCandidate(Placement placement, CellSet reserved, CellSet body,
-            CellSet clear, int minRel, int dirPenalty) {
+    private record RawRect(RectInt rect, int score) {
     }
 
-    private record Passage(CellSet floor, CellSet passage, List<CellSet.Cell> posts,
-            CellSet eaveLip) {
+    private record Prepared(RectInt rect, CellSet usable, CellSet roofMain, CellSet eaveLip,
+            List<CellSet.Cell> posts, CellSet postSet, CellSet upperProjection,
+            CellSet bigAvail, CellSet smallAvail) {
+    }
+
+    private record Candidate(Placement placement, CellSet reserved, CellSet body,
+            CellSet clear, Set<Long> keys, int score) {
     }
 
     private ShackFurniturePacker() {
@@ -105,8 +107,10 @@ final class ShackFurniturePacker {
                         (FurniturePiece p) -> p.width() * p.depth()).reversed())
                 .thenComparing(FurniturePiece::id));
         List<FurniturePiece> wallPieces = ordered.subList(0, 2);
-        List<FurniturePiece> returnPieces = new ArrayList<>(ordered.subList(2, ordered.size()));
-        returnPieces.sort(Comparator.comparing(FurniturePiece::id));
+        List<FurniturePiece> smallPieces = new ArrayList<>(ordered.subList(2, ordered.size()));
+        smallPieces.sort(Comparator.comparing(FurniturePiece::id));
+        List<FurniturePiece> furnitureOrder = new ArrayList<>(wallPieces);
+        furnitureOrder.addAll(smallPieces);
 
         RectInt site = HouseGenerator.SITE.bounds().orElseThrow();
         BuildingShell shell = context.groundShell();
@@ -115,281 +119,560 @@ final class ShackFurniturePacker {
         CellSet landing = context.ground().entryLanding();
         BoundaryEdge entrance = context.ground().entranceAnchor();
         Direction outward = Orientation.directionOf(entrance.side());
+        Direction along = outward.getClockWise();
         int floorY = context.floorY();
+        int ex = entrance.x();
+        int ez = entrance.z();
 
-        ShackPlan best = null;
-        long bestScore = Long.MAX_VALUE;
-        for (int sideSign : new int[]{1, -1}) {
-            Direction along = sideSign > 0 ? outward.getClockWise()
-                    : outward.getCounterClockWise();
-            int s0 = dot(entrance.x(), entrance.z(), along);
-            int e0 = dot(entrance.x(), entrance.z(), outward);
+        Set<Long> above4 = new HashSet<>();
+        Set<Long> above5 = new HashSet<>();
+        Set<Long> nonRoofAbove5 = new HashSet<>();
+        for (BlockIntent intent : existing.values()) {
+            int y = intent.pos().y() + floorY;
+            int x = intent.pos().right();
+            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+            long k = CellSet.columnKey(x, z);
+            if (y >= floorY + 4) {
+                above4.add(k);
+            }
+            if (y >= floorY + 5) {
+                above5.add(k);
+                if (!intent.owner().startsWith("roof")) {
+                    nonRoofAbove5.add(k);
+                }
+            }
+        }
+        boolean hasUpper = context.upperShell().isPresent();
+        CellSet upperProjection = CellSet.of();
+        if (hasUpper) {
+            CellSet.Builder up = CellSet.builder();
+            for (CellSet.Cell cell : context.upperShell().orElseThrow().structuralCells()) {
+                add(up, cell.x(), cell.z());
+            }
+            for (long k : nonRoofAbove5) {
+                add(up, (int) (k >> 32), (int) k);
+            }
+            upperProjection = up.build();
+        }
 
-            List<WallCandidate> first = wallCandidates(wallPieces.get(0), context, existing,
-                    site, structural, wallCells, landing, entrance, along, outward, sideSign,
-                    floorY);
-            List<WallCandidate> second = wallCandidates(wallPieces.get(1), context, existing,
-                    site, structural, wallCells, landing, entrance, along, outward, sideSign,
-                    floorY);
-            if (first.isEmpty() || second.isEmpty()) {
+        List<RawRect> rawRects = collectRectangles(context, existing, site, structural, landing,
+                wallCells, entrance, along, outward, floorY, upperProjection, above4, above5);
+        rawRects.sort(Comparator.comparingInt(RawRect::score)
+                .thenComparingInt(r -> r.rect().x0())
+                .thenComparingInt(r -> r.rect().z0())
+                .thenComparingInt(r -> r.rect().x1() - r.rect().x0())
+                .thenComparingInt(r -> r.rect().z1() - r.rect().z0()));
+        for (RawRect raw : rawRects) {
+            Optional<Prepared> prepared = prepare(raw.rect(), context, existing, site, structural,
+                    landing, wallCells, entrance, along, outward, floorY, upperProjection, above4,
+                    above5);
+            if (prepared.isEmpty()) {
                 continue;
             }
-            int pairs = 0;
-            int passageOk = 0;
-            int reservedValid = 0;
-            int maxReturnReserved = returnPieces.stream()
-                    .mapToInt(FurniturePiece::reservedDepth).max().orElse(1);
-            List<List<FurniturePiece>> orders = permutations(returnPieces);
-            for (WallCandidate a : first) {
-                for (WallCandidate b : second) {
-                    if (!a.reserved.intersection(b.reserved).isEmpty()) {
+            Prepared prep = prepared.get();
+            Optional<List<Placement>> chosen = pack(prep, furnitureOrder, wallPieces.size(),
+                    context, existing, site, structural, landing, wallCells, entrance, along,
+                    outward, floorY);
+            if (chosen.isEmpty()) {
+                continue;
+            }
+            List<Placement> placements = chosen.get();
+            CellSet reserved = CellSet.of();
+            CellSet bodies = CellSet.of();
+            CellSet clear = CellSet.of();
+            for (Placement placement : placements) {
+                reserved = reserved.union(placement.reservedCells());
+                bodies = bodies.union(placement.bodyCells());
+                clear = clear.union(placement.clearanceCells());
+            }
+            return Optional.of(new ShackPlan(entrance.side(), outward, along, floorY,
+                    raw.rect(), placements, prep.usable(), bodies, clear, reserved,
+                    prep.posts(), prep.roofMain(), prep.eaveLip()));
+        }
+        return Optional.empty();
+    }
+
+    // ---------------------------------------------------------- rectangle survey
+
+    private static List<RawRect> collectRectangles(ComponentContext context,
+            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
+            int floorY, CellSet upperProjection, Set<Long> above4, Set<Long> above5) {
+        List<RawRect> out = new ArrayList<>();
+        RectInt building = structural.bounds().orElseThrow();
+        int ex = entrance.x();
+        int ez = entrance.z();
+        for (int width = MIN_RECT_SIDE; width <= MAX_RECT_SIDE; width++) {
+            for (int depth = MIN_RECT_SIDE; depth <= MAX_RECT_SIDE; depth++) {
+                int xMin = building.x0() - width + 1;
+                int xMax = building.x1() - 1;
+                int zMin = building.z0() - depth + 1;
+                int zMax = building.z1() - 1;
+                for (int x0 = xMin; x0 <= xMax; x0++) {
+                    int x1 = x0 + width;
+                    if (x0 - 1 < site.x0() || x1 > site.x1()) {
                         continue;
                     }
-                    pairs++;
-                    CellSet wallReserved = a.reserved.union(b.reserved);
-                    int farS = Integer.MIN_VALUE;
-                    int outerWall = Integer.MIN_VALUE;
-                    int baseE = Integer.MAX_VALUE;
-                    for (CellSet.Cell cell : wallReserved) {
-                        farS = Math.max(farS, dot(cell.x(), cell.z(), along));
-                        outerWall = Math.max(outerWall, dot(cell.x(), cell.z(), outward));
-                        baseE = Math.min(baseE, dot(cell.x(), cell.z(), outward));
-                    }
-                    int wallScore = (a.minRel() + b.minRel()) * 20
-                            + a.dirPenalty() + b.dirPenalty();
-                    for (List<FurniturePiece> order : orders) {
-                        for (int startOffset = 0; startOffset <= 2; startOffset++) {
-                            for (int delta = 0; delta <= 1; delta++) {
-                            List<Placement> placements = new ArrayList<>();
-                            placements.add(a.placement());
-                            placements.add(b.placement());
-                            // The return leg sits entirely beyond the wall leg
-                            // along the side axis; its widths stack outward from
-                            // the wall line, so the low fixtures decide its length.
-                            int cursorE = baseE + startOffset;
-                            int backS = farS + maxReturnReserved + delta;
-                            boolean valid = true;
-                            for (FurniturePiece piece : order) {
-                                int originE = sideSign > 0 ? cursorE + piece.width() - 1 : cursorE;
-                                cursorE += piece.width();
-                                int[] origin = fromSE(entrance, along, outward, backS, originE);
-                                Direction inward = along.getOpposite();
-                                Direction tangent = inward.getCounterClockWise();
-                                Placement placement = new Placement(piece, Role.RETURN_EDGE,
-                                        inward, tangent, origin[0], origin[1]);
-                                if (!validateReserved(placement, context, existing, site,
-                                        structural, landing, floorY)) {
-                                    valid = false;
+                    for (int z0 = zMin; z0 <= zMax; z0++) {
+                        int z1 = z0 + depth;
+                        if (z0 - 1 < site.z0() || z1 > site.z1()) {
+                            continue;
+                        }
+                        RectInt rect = new RectInt(x0, x1, z0, z1);
+                        int bite = 0;
+                        int usable = 0;
+                        int minDist = Integer.MAX_VALUE;
+                        boolean gapOk = true;
+                        for (int x = x0; x < x1 && gapOk; x++) {
+                            for (int z = z0; z < z1; z++) {
+                                int cheb = Math.max(Math.abs(x - ex), Math.abs(z - ez));
+                                if (cheb < MIN_ENTRY_GAP) {
+                                    gapOk = false;
                                     break;
                                 }
-                                placements.add(placement);
-                            }
-                            if (!valid) {
-                                continue;
-                            }
-                            reservedValid++;
-                            CellSet reserved = CellSet.of();
-                            CellSet bodies = CellSet.of();
-                            CellSet clear = CellSet.of();
-                            boolean disjoint = true;
-                            for (Placement placement : placements) {
-                                CellSet r = placement.reservedCells();
-                                if (!reserved.intersection(r).isEmpty()) {
-                                    disjoint = false;
+                                if (structural.contains(x, z)) {
+                                    bite++;
+                                    continue;
+                                }
+                                if (landing.contains(x, z)) {
+                                    gapOk = false;
                                     break;
                                 }
-                                reserved = reserved.union(r);
-                                bodies = bodies.union(placement.bodyCells());
-                                clear = clear.union(placement.clearanceCells());
-                            }
-                            if (!disjoint || reserved.size() != bodies.size() + clear.size()) {
-                                continue;
-                            }
-                            Optional<Passage> passage = buildPassage(placements, reserved, bodies,
-                                    clear, context, existing, site, structural, landing,
-                                    along, outward, sideSign, floorY);
-                            if (passage.isEmpty()) {
-                                continue;
-                            }
-                            passageOk++;
-                            Passage pass = passage.get();
-                            if (pass.floor().size() - reserved.size() > MAX_PASSAGE) {
-                                continue;
-                            }
-                            int orderPenalty = returnOrderPenalty(order);
-                            long score = wallScore + (long) (farS - s0) * 4
-                                    + (long) (outerWall - e0) * 2 + delta * 3
-                                    + startOffset * 6 + orderPenalty
-                                    + pass.floor().size();
-                            if (score < bestScore) {
-                                bestScore = score;
-                                best = new ShackPlan(entrance.side(), outward, along,
-                                        sideSign, floorY, placements, pass.floor(), bodies,
-                                        clear, reserved, pass.posts(), pass.floor(),
-                                        pass.eaveLip());
-                            }
+                                minDist = Math.min(minDist, cheb);
+                                if (groundClear(context, existing, x, z, floorY)) {
+                                    usable++;
+                                }
                             }
                         }
+                        if (!gapOk || bite == 0 || usable < MIN_USABLE
+                                || minDist == Integer.MAX_VALUE) {
+                            continue;
+                        }
+                        int bigRoom = 0;
+                        for (int x = x0; x < x1; x++) {
+                            for (int z = z0; z < z1; z++) {
+                                if (!structural.contains(x, z) && !landing.contains(x, z)
+                                        && groundClear(context, existing, x, z, floorY)
+                                        && !upperProjection.contains(x, z)) {
+                                    bigRoom++;
+                                }
+                            }
+                        }
+                        if (bigRoom < 44) {
+                            continue;
+                        }
+                        // Prefer near-entrance compact rectangles with a meaningful bite;
+                        // corner/side rectangles stay eligible when closer ones cannot fit.
+                        int score = minDist * 24 + width * depth - Math.min(bite, 24) * 3
+                                + Math.abs(usable - 96) / 2 - Math.min(bigRoom, 90) / 3;
+                        out.add(new RawRect(rect, score));
                     }
                 }
             }
         }
-        return Optional.ofNullable(best);
-    }
-
-    private static int returnOrderPenalty(List<FurniturePiece> order) {
-        // Prefer the compact anvil first (smaller id in the built-in set), then the table.
-        int penalty = 0;
-        for (int i = 1; i < order.size(); i++) {
-            if (order.get(i - 1).id().compareTo(order.get(i).id()) > 0) {
-                penalty += 2;
-            }
-        }
-        return penalty;
-    }
-
-    private static List<List<FurniturePiece>> permutations(List<FurniturePiece> pieces) {
-        List<List<FurniturePiece>> out = new ArrayList<>();
-        permute(new ArrayList<>(pieces), 0, out);
         return out;
     }
 
-    private static void permute(List<FurniturePiece> current, int index,
-            List<List<FurniturePiece>> out) {
-        if (index == current.size()) {
-            out.add(List.copyOf(current));
-            return;
+    private static Optional<Prepared> prepare(RectInt rect, ComponentContext context,
+            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
+            int floorY, CellSet upperProjection, Set<Long> above4, Set<Long> above5) {
+        CellSet.Builder usableBuilder = CellSet.builder();
+        CellSet.Builder roofBuilder = CellSet.builder();
+        for (int x = rect.x0(); x < rect.x1(); x++) {
+            for (int z = rect.z0(); z < rect.z1(); z++) {
+                if (structural.contains(x, z) || landing.contains(x, z)) {
+                    continue;
+                }
+                if (groundClear(context, existing, x, z, floorY)) {
+                    add(usableBuilder, x, z);
+                }
+                long k = CellSet.columnKey(x, z);
+                if (!above5.contains(k)) {
+                    add(roofBuilder, x, z);
+                }
+            }
         }
-        for (int i = index; i < current.size(); i++) {
-            java.util.Collections.swap(current, index, i);
-            permute(current, index + 1, out);
-            java.util.Collections.swap(current, index, i);
+        CellSet usable = usableBuilder.build();
+        CellSet roofMain = roofBuilder.build();
+        if (usable.size() < MIN_USABLE || roofMain.size() < 30 || !roofMain.isConnected()) {
+            return Optional.empty();
         }
+        Optional<List<CellSet.Cell>> postChoice = choosePosts(rect, usable, entrance);
+        if (postChoice.isEmpty()) {
+            return Optional.empty();
+        }
+        List<CellSet.Cell> posts = postChoice.get();
+        CellSet.Builder postBuilder = CellSet.builder();
+        for (CellSet.Cell post : posts) {
+            add(postBuilder, post.x(), post.z());
+        }
+        CellSet postSet = postBuilder.build();
+        CellSet bigAvail = usable.difference(postSet).difference(upperProjection);
+        CellSet smallAvail = usable.difference(postSet);
+        if (bigAvail.size() < 42) {
+            return Optional.empty();
+        }
+        CellSet.Builder lip = CellSet.builder();
+        for (int x = rect.x0() - 1; x <= rect.x1(); x++) {
+            for (int z = rect.z0() - 1; z <= rect.z1(); z++) {
+                boolean ring = x == rect.x0() - 1 || x == rect.x1()
+                        || z == rect.z0() - 1 || z == rect.z1();
+                if (!ring || !site.contains(x, z) || structural.contains(x, z)
+                        || landing.contains(x, z)) {
+                    continue;
+                }
+                long k = CellSet.columnKey(x, z);
+                if (!above4.contains(k)) {
+                    add(lip, x, z);
+                }
+            }
+        }
+        return Optional.of(new Prepared(rect, usable, roofMain, lip.build(), posts, postSet,
+                upperProjection, bigAvail, smallAvail));
     }
 
-    private static List<WallCandidate> wallCandidates(FurniturePiece piece,
-            ComponentContext context, ComponentWorld existing, RectInt site,
-            CellSet structural, CellSet wallCells, CellSet landing, BoundaryEdge entrance,
-            Direction along, Direction outward, int sideSign, int floorY) {
-        int ex = entrance.x();
-        int ez = entrance.z();
-        int radius = MAX_WALL_NEAR + piece.width() + 2;
-        List<WallCandidate> result = new ArrayList<>();
-        for (int x = ex - radius; x <= ex + radius; x++) {
-            for (int z = ez - radius; z <= ez + radius; z++) {
-                for (Direction d : HORIZONTAL) {
-                    if (!validBack(x, z, d, site, structural, wallCells, landing)) {
-                        continue;
+    private static Optional<List<CellSet.Cell>> choosePosts(RectInt rect, CellSet usable,
+            BoundaryEdge entrance) {
+        int x0 = rect.x0();
+        int x1 = rect.x1() - 1;
+        int z0 = rect.z0();
+        int z1 = rect.z1() - 1;
+        double cx = (x0 + x1) / 2.0;
+        double cz = (z0 + z1) / 2.0;
+        double dx = entrance.x() - cx;
+        double dz = entrance.z() - cz;
+        List<CellSet.Cell> posts = new ArrayList<>();
+        if (Math.abs(dx) >= Math.abs(dz)) {
+            boolean westSide = dx < 0;
+            int x = westSide ? x0 : x1;
+            int span = rect.z1() - rect.z0();
+            for (int end = 0; end < 2 && posts.size() < 2; end++) {
+                for (int k = 0; k < span; k++) {
+                    int z = end == 0 ? z0 + k : z1 - k;
+                    CellSet.Cell cell = new CellSet.Cell(x, z);
+                    if (usable.contains(x, z) && !posts.contains(cell)) {
+                        posts.add(cell);
+                        break;
                     }
-                    Direction tangent = d.getCounterClockWise();
-                    if (validBack(x - tangent.getStepX(), z - tangent.getStepZ(), d, site,
-                            structural, wallCells, landing)) {
-                        continue;
-                    }
-                    int length = 0;
-                    while (validBack(x + tangent.getStepX() * length,
-                            z + tangent.getStepZ() * length, d, site, structural, wallCells,
-                            landing)) {
-                        length++;
-                    }
-                    for (int start = 0; start + piece.width() <= length; start++) {
-                        int ax = x + tangent.getStepX() * start;
-                        int az = z + tangent.getStepZ() * start;
-                        boolean near = true;
-                        boolean side = true;
-                        int minRel = Integer.MAX_VALUE;
-                        for (int col = 0; col < piece.width(); col++) {
-                            int bx = ax + tangent.getStepX() * col;
-                            int bz = az + tangent.getStepZ() * col;
-                            int rel = dot(bx - ex, bz - ez, along);
-                            int outRel = dot(bx - ex, bz - ez, outward);
-                            minRel = Math.min(minRel, rel);
-                            if (rel < MIN_SIDE_REL || rel > MAX_WALL_NEAR) {
-                                side = false;
-                            }
-                            if (outRel < -4) {
-                                near = false;
-                            }
-                        }
-                        if (!side || !near) {
-                            continue;
-                        }
-                        Placement placement = new Placement(piece, Role.WALL_BACKED, d,
-                                tangent, ax, az);
-                        if (!validateReserved(placement, context, existing, site, structural,
-                                landing, floorY)) {
-                            continue;
-                        }
-                        int dirPenalty = d == outward ? 0 : d == outward.getOpposite() ? 14 : 6;
-                        result.add(new WallCandidate(placement, placement.reservedCells(),
-                                placement.bodyCells(), placement.clearanceCells(), minRel,
-                                dirPenalty));
+                }
+            }
+        } else {
+            boolean northSide = dz < 0;
+            int z = northSide ? z0 : z1;
+            int span = rect.x1() - rect.x0();
+            for (int end = 0; end < 2 && posts.size() < 2; end++) {
+                for (int k = 0; k < span; k++) {
+                    int x = end == 0 ? x0 + k : x1 - k;
+                    CellSet.Cell cell = new CellSet.Cell(x, z);
+                    if (usable.contains(x, z) && !posts.contains(cell)) {
+                        posts.add(cell);
+                        break;
                     }
                 }
             }
         }
-        result.sort(Comparator.comparingInt(WallCandidate::dirPenalty)
-                .thenComparingInt(WallCandidate::minRel)
-                .thenComparingInt(c -> c.placement().originX())
-                .thenComparingInt(c -> c.placement().originZ())
-                .thenComparing(c -> c.placement().inward()));
-        return result;
+        if (posts.size() < 2) {
+            // Bitten side: continue around the usable perimeter nearest the entrance.
+            List<CellSet.Cell> perimeter = new ArrayList<>();
+            for (CellSet.Cell cell : usable) {
+                if (cell.x() == x0 || cell.x() == x1 || cell.z() == z0 || cell.z() == z1) {
+                    perimeter.add(cell);
+                }
+            }
+            perimeter.sort(Comparator.comparingInt((CellSet.Cell c) ->
+                            Math.max(Math.abs(c.x() - entrance.x()), Math.abs(c.z() - entrance.z())))
+                    .thenComparingInt(CellSet.Cell::x).thenComparingInt(CellSet.Cell::z));
+            for (CellSet.Cell cell : perimeter) {
+                if (posts.size() >= 2) {
+                    break;
+                }
+                if (!posts.contains(cell)) {
+                    posts.add(cell);
+                }
+            }
+        }
+        return posts.size() < 2 ? Optional.empty() : Optional.of(List.copyOf(posts));
     }
 
-    private static boolean validBack(int x, int z, Direction d, RectInt site,
-            CellSet structural, CellSet wallCells, CellSet landing) {
-        if (!site.contains(x, z) || structural.contains(x, z) || landing.contains(x, z)) {
+    // ------------------------------------------------------------ furniture fit
+
+    private static Optional<List<Placement>> pack(Prepared prep,
+            List<FurniturePiece> pieces, int wallCount, ComponentContext context,
+            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
+            int floorY) {
+        List<List<Candidate>> lists = new ArrayList<>();
+        for (int i = 0; i < pieces.size(); i++) {
+            FurniturePiece piece = pieces.get(i);
+            boolean big = i < wallCount;
+            CellSet allowed = big ? prep.bigAvail() : prep.smallAvail();
+            List<Candidate> candidates = new ArrayList<>();
+            if (big) {
+                candidates.addAll(generate(piece, allowed, prep, context, existing, site,
+                        structural, landing, wallCells, entrance, floorY, true));
+                if (candidates.isEmpty()) {
+                    candidates.addAll(generate(piece, allowed, prep, context, existing, site,
+                            structural, landing, wallCells, entrance, floorY, false));
+                }
+            } else {
+                candidates.addAll(generate(piece, allowed, prep, context, existing, site,
+                        structural, landing, wallCells, entrance, floorY, false));
+            }
+            if (candidates.isEmpty()) {
+                return Optional.empty();
+            }
+            candidates.sort(Comparator.comparingInt(Candidate::score)
+                    .thenComparingInt(c -> c.placement().originX())
+                    .thenComparingInt(c -> c.placement().originZ())
+                    .thenComparingInt(c -> c.placement().inward().ordinal()));
+            int cap = big ? MAX_BIG_CANDIDATES : MAX_SMALL_CANDIDATES;
+            if (candidates.size() > cap) {
+                candidates = new ArrayList<>(candidates.subList(0, cap));
+            }
+            lists.add(candidates);
+        }
+        MAX_SEARCH_NODES[0] = 200000;
+        List<Candidate> chosen = new ArrayList<>();
+        Set<Long> occupied = new HashSet<>();
+        if (dfs(0, lists, chosen, occupied, prep, context, existing, site, structural, landing,
+                floorY)) {
+            List<Placement> out = new ArrayList<>();
+            for (Candidate c : chosen) {
+                out.add(c.placement());
+            }
+            return Optional.of(out);
+        }
+        return Optional.empty();
+    }
+
+    private static List<Candidate> generate(FurniturePiece piece, CellSet allowed,
+            Prepared prep, ComponentContext context, ComponentWorld existing, RectInt site,
+            CellSet structural, CellSet landing, CellSet wallCells, BoundaryEdge entrance,
+            int floorY, boolean requireBacked) {
+        List<Candidate> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int ex = entrance.x();
+        int ez = entrance.z();
+        for (Direction inward : HORIZONTAL) {
+            Direction tangent = inward.getCounterClockWise();
+            for (CellSet.Cell origin : allowed) {
+                int ox = origin.x();
+                int oz = origin.z();
+                boolean backed = true;
+                if (requireBacked) {
+                    for (int col = 0; col < piece.width(); col++) {
+                        int bx = ox + tangent.getStepX() * col;
+                        int bz = oz + tangent.getStepZ() * col;
+                        if (!wallCells.contains(bx - inward.getStepX(), bz - inward.getStepZ())) {
+                            backed = false;
+                            break;
+                        }
+                    }
+                    if (!backed) {
+                        continue;
+                    }
+                }
+                CellSet.Builder reserved = CellSet.builder();
+                boolean fits = true;
+                for (int depth = 0; depth < piece.reservedDepth() && fits; depth++) {
+                    for (int col = 0; col < piece.width(); col++) {
+                        int x = ox + inward.getStepX() * depth + tangent.getStepX() * col;
+                        int z = oz + inward.getStepZ() * depth + tangent.getStepZ() * col;
+                        if (!allowed.contains(x, z)) {
+                            fits = false;
+                            break;
+                        }
+                        add(reserved, x, z);
+                    }
+                }
+                if (!fits) {
+                    continue;
+                }
+                // Backing check used the back row at origin; wall cells are not in allowed.
+                if (requireBacked && !backed) {
+                    continue;
+                }
+                Placement placement = new Placement(piece, requireBacked, inward, tangent, ox, oz);
+                CellSet reservedSet = reserved.build();
+                StringBuilder key = new StringBuilder();
+                for (CellSet.Cell cell : reservedSet) {
+                    key.append(cell.x()).append(',').append(cell.z()).append(';');
+                }
+                if (!seen.add(inward.ordinal() + "|" + key)) {
+                    continue;
+                }
+                CellSet body = placement.bodyCells();
+                CellSet clear = placement.clearanceCells();
+                int score = candidateScore(piece, placement, prep, ex, ez, requireBacked,
+                        reservedSet, context, existing, floorY);
+                Set<Long> keys = new HashSet<>();
+                for (CellSet.Cell cell : reservedSet) {
+                    keys.add(CellSet.columnKey(cell.x(), cell.z()));
+                }
+                out.add(new Candidate(placement, reservedSet, body, clear, keys, score));
+            }
+        }
+        return out;
+    }
+
+    private static int candidateScore(FurniturePiece piece, Placement placement, Prepared prep,
+            int ex, int ez, boolean requireBacked, CellSet reserved, ComponentContext context,
+            ComponentWorld existing, int floorY) {
+        int minDist = Integer.MAX_VALUE;
+        for (CellSet.Cell cell : reserved) {
+            minDist = Math.min(minDist,
+                    Math.max(Math.abs(cell.x() - ex), Math.abs(cell.z() - ez)));
+        }
+        boolean prefersFar = piece.height() <= 1;
+        int upperPenalty = 0;
+        for (CellSet.Cell cell : reserved) {
+            if (prep.upperProjection().contains(cell.x(), cell.z())) {
+                upperPenalty += 40;
+            }
+        }
+        int score = minDist + upperPenalty + (requireBacked ? 0 : 100);
+        if (prefersFar) {
+            score = -minDist * 2 + upperPenalty;
+        }
+        return score;
+    }
+
+    private static boolean dfs(int index, List<List<Candidate>> lists, List<Candidate> chosen,
+            Set<Long> occupied, Prepared prep, ComponentContext context, ComponentWorld existing,
+            RectInt site, CellSet structural, CellSet landing, int floorY) {
+        if (MAX_SEARCH_NODES[0]-- <= 0) {
             return false;
         }
-        return wallCells.contains(x - d.getStepX(), z - d.getStepZ());
+        if (index == lists.size()) {
+            return reachable(chosen, prep, context, existing, site, structural, landing, floorY);
+        }
+        for (Candidate candidate : lists.get(index)) {
+            List<Long> added = new ArrayList<>();
+            boolean conflict = false;
+            for (long key : candidate.keys()) {
+                if (!occupied.add(key)) {
+                    conflict = true;
+                    break;
+                }
+                added.add(key);
+            }
+            if (conflict) {
+                for (long key : added) {
+                    occupied.remove(key);
+                }
+                continue;
+            }
+            chosen.add(candidate);
+            if (dfs(index + 1, lists, chosen, occupied, prep, context, existing, site,
+                    structural, landing, floorY)) {
+                return true;
+            }
+            chosen.remove(chosen.size() - 1);
+            for (long key : added) {
+                occupied.remove(key);
+            }
+        }
+        return false;
     }
 
-    private static boolean validateReserved(Placement placement, ComponentContext context,
-            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
-            int floorY) {
-        for (int depth = 0; depth < placement.piece().reservedDepth(); depth++) {
-            for (int col = 0; col < placement.piece().width(); col++) {
-                int x = placement.x(depth, col);
-                int z = placement.z(depth, col);
-                if (!site.contains(x, z) || structural.contains(x, z)
-                        || landing.contains(x, z)) {
-                    return false;
+    private static boolean reachable(List<Candidate> chosen, Prepared prep,
+            ComponentContext context, ComponentWorld existing, RectInt site, CellSet structural,
+            CellSet landing, int floorY) {
+        Set<Long> bodies = new HashSet<>();
+        Set<Long> clearances = new HashSet<>();
+        for (Candidate c : chosen) {
+            for (CellSet.Cell cell : c.body()) {
+                bodies.add(CellSet.columnKey(cell.x(), cell.z()));
+            }
+            for (CellSet.Cell cell : c.clear()) {
+                clearances.add(CellSet.columnKey(cell.x(), cell.z()));
+            }
+        }
+        Set<Long> postKeys = new HashSet<>();
+        for (CellSet.Cell post : prep.posts()) {
+            postKeys.add(CellSet.columnKey(post.x(), post.z()));
+        }
+        Set<Long> floorKeys = new HashSet<>();
+        for (CellSet.Cell cell : prep.usable()) {
+            floorKeys.add(CellSet.columnKey(cell.x(), cell.z()));
+        }
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<Long> queue = new ArrayDeque<>();
+        for (CellSet.Cell cell : landing) {
+            long k = CellSet.columnKey(cell.x(), cell.z());
+            if (seen.add(k)) {
+                queue.add(k);
+            }
+        }
+        while (!queue.isEmpty()) {
+            long at = queue.removeFirst();
+            int x = (int) (at >> 32);
+            int z = (int) at;
+            for (Direction d : HORIZONTAL) {
+                int nx = x + d.getStepX();
+                int nz = z + d.getStepZ();
+                long nk = CellSet.columnKey(nx, nz);
+                if (seen.contains(nk)) {
+                    continue;
                 }
-                if (!volumeClear(context, existing, x, z, floorY)) {
-                    return false;
+                boolean passable;
+                if (landing.contains(nx, nz)) {
+                    passable = true;
+                } else if (site.contains(nx, nz) && !structural.contains(nx, nz)
+                        && !bodies.contains(nk) && !postKeys.contains(nk)) {
+                    // Walk along the gap/outdoor ground and the shed floor; a ground-level
+                    // solid intent (e.g. door frame) blocks the walking layer.
+                    passable = !hardExisting(existing.get(context.toLocal(nx, floorY + 1, nz)));
+                } else {
+                    passable = false;
                 }
+                if (passable && seen.add(nk)) {
+                    queue.addLast(nk);
+                }
+            }
+        }
+        for (long clear : clearances) {
+            if (!seen.contains(clear)) {
+                return false;
+            }
+        }
+        for (long floor : floorKeys) {
+            if (bodies.contains(floor) || postKeys.contains(floor)) {
+                continue;
+            }
+            int fx = (int) (floor >> 32);
+            int fz = (int) floor;
+            if (hardExisting(existing.get(context.toLocal(fx, floorY + 1, fz)))) {
+                continue;
+            }
+            if (!seen.contains(floor)) {
+                return false;
             }
         }
         return true;
     }
 
-    private static boolean volumeClear(ComponentContext context, ComponentWorld existing,
+    private static boolean groundClear(ComponentContext context, ComponentWorld existing,
             int x, int z, int floorY) {
         for (int dy = 0; dy < VOLUME_TOP; dy++) {
-            if (hardExisting(existing.get(context.toLocal(x, floorY + dy, z)))) {
+            BlockIntent intent = existing.get(context.toLocal(x, floorY + dy, z));
+            if (intent != null && hardGround(intent)) {
                 return false;
             }
         }
-        // The canopy row at floorY+5 may replace soft roof/gable trim (stairs,
-        // slabs, upper corner posts) of the host; real upper-floor structure is hard.
-        return !hardTop(existing.get(context.toLocal(x, floorY + VOLUME_TOP, z)));
+        return true;
     }
 
-    private static boolean hardTop(BlockIntent intent) {
+    private static boolean hardGround(BlockIntent intent) {
         if (intent == null) {
             return false;
         }
         String owner = intent.owner();
-        String id = intent.state().id();
-        if (owner.startsWith("roof") || owner.equals("porch")
+        return !(owner.startsWith("roof") || owner.equals("porch")
                 || owner.equals("component.exterior_wall_light")
-                || owner.startsWith("component.shack")) {
-            return false;
-        }
-        if (owner.equals("corner.post.upper")) {
-            return false;
-        }
-        return !(owner.equals("wall") && (id.endsWith("_stairs") || id.endsWith("_slab")));
+                || owner.startsWith("component.shack")
+                || (owner.equals("wall") && intent.state().id().endsWith("_stairs")));
     }
 
     private static boolean hardExisting(BlockIntent intent) {
@@ -400,210 +683,6 @@ final class ShackFurniturePacker {
         return !(owner.startsWith("roof") || owner.equals("porch")
                 || owner.equals("component.exterior_wall_light")
                 || owner.startsWith("component.shack"));
-    }
-
-    private static Optional<Passage> buildPassage(List<Placement> placements, CellSet reserved,
-            CellSet bodies, CellSet clear, ComponentContext context, ComponentWorld existing,
-            RectInt site, CellSet structural, CellSet landing, Direction along,
-            Direction outward, int sideSign, int floorY) {
-        Direction entryDir = along.getOpposite();
-        CellSet passage = CellSet.of();
-        for (int iteration = 0; iteration < 64; iteration++) {
-            Set<Long> reachable = reachFromLanding(landing, clear, passage, bodies);
-            long target = -1;
-            for (CellSet.Cell cell : clear) {
-                if (!reachable.contains(CellSet.columnKey(cell.x(), cell.z()))) {
-                    target = CellSet.columnKey(cell.x(), cell.z());
-                    break;
-                }
-            }
-            if (target == -1) {
-                break;
-            }
-            Set<Long> visited = new HashSet<>(reachable);
-            Map<Long, Long> parent = new HashMap<>();
-            ArrayDeque<Long> queue = new ArrayDeque<>(reachable);
-            long found = -1;
-            while (!queue.isEmpty() && found == -1) {
-                long at = queue.removeFirst();
-                int ax = (int) (at >> 32);
-                int az = (int) at;
-                for (Direction d : HORIZONTAL) {
-                    int nx = ax + d.getStepX();
-                    int nz = az + d.getStepZ();
-                    long next = CellSet.columnKey(nx, nz);
-                    if (visited.contains(next) || !passable(nx, nz, landing, clear, reserved,
-                            passage, site, structural, context, existing, floorY)) {
-                        continue;
-                    }
-                    visited.add(next);
-                    parent.put(next, at);
-                    if (clear.contains(nx, nz)) {
-                        found = next;
-                        break;
-                    }
-                    queue.addLast(next);
-                }
-            }
-            if (found == -1) {
-                return Optional.empty();
-            }
-            CellSet.Builder added = CellSet.builder();
-            long cur = found;
-            while (!reachable.contains(cur)) {
-                int x = (int) (cur >> 32);
-                int z = (int) cur;
-                if (!clear.contains(x, z)) {
-                    add(added, x, z);
-                }
-                Long prev = parent.get(cur);
-                if (prev == null) {
-                    return Optional.empty();
-                }
-                cur = prev;
-            }
-            passage = passage.union(added.build());
-        }
-        // Entry lane is at least two cells wide so the outer edge posts never
-        // cut the only way from the landing into the clearances.
-        CellSet.Builder widened = CellSet.builder();
-        boolean widenedAny = false;
-        for (CellSet.Cell cell : passage) {
-            int qx = cell.x() + entryDir.getStepX();
-            int qz = cell.z() + entryDir.getStepZ();
-            if (reserved.contains(qx, qz) || landing.contains(qx, qz)) {
-                continue;
-            }
-            if (passable(qx, qz, landing, clear, reserved, passage, site, structural,
-                    context, existing, floorY)) {
-                add(widened, qx, qz);
-                widenedAny = true;
-            }
-        }
-        if (widenedAny) {
-            passage = passage.union(widened.build());
-        }
-        CellSet floor = reserved.union(passage);
-        List<CellSet.Cell> boundary = new ArrayList<>();
-        for (CellSet.Cell cell : passage) {
-            int qx = cell.x() + entryDir.getStepX();
-            int qz = cell.z() + entryDir.getStepZ();
-            if (!floor.contains(qx, qz) && !landing.contains(cell.x(), cell.z())) {
-                boundary.add(cell);
-            }
-        }
-        if (boundary.size() < 2) {
-            return Optional.empty();
-        }
-        boundary.sort(Comparator.comparingInt((CellSet.Cell c) -> dot(c.x(), c.z(), outward))
-                .thenComparingInt(CellSet.Cell::x)
-                .thenComparingInt(CellSet.Cell::z));
-        CellSet.Cell firstPost = boundary.get(0);
-        CellSet.Cell lastPost = boundary.get(boundary.size() - 1);
-        if (firstPost.equals(lastPost)) {
-            return Optional.empty();
-        }
-        List<CellSet.Cell> posts = List.of(firstPost, lastPost);
-        CellSet blocked = bodies.union(cellSetOf(posts));
-        CellSet walkable = landing.union(floor).difference(blocked);
-        Set<Long> finalReach = floodFromLanding(landing, walkable);
-        for (CellSet.Cell cell : clear) {
-            if (!finalReach.contains(CellSet.columnKey(cell.x(), cell.z()))) {
-                return Optional.empty();
-            }
-        }
-        for (CellSet.Cell cell : floor) {
-            if (!blocked.contains(cell.x(), cell.z())
-                    && !finalReach.contains(CellSet.columnKey(cell.x(), cell.z()))) {
-                return Optional.empty();
-            }
-        }
-        CellSet.Builder lip = CellSet.builder();
-        for (CellSet.Cell cell : floor) {
-            int qx = cell.x() + entryDir.getStepX();
-            int qz = cell.z() + entryDir.getStepZ();
-            if (floor.contains(qx, qz) || landing.contains(qx, qz) || !site.contains(qx, qz)
-                    || structural.contains(qx, qz)) {
-                continue;
-            }
-            if (hardExisting(existing.get(context.toLocal(qx, floorY + 4, qz)))
-                    || hardExisting(existing.get(context.toLocal(qx, floorY + 5, qz)))) {
-                continue;
-            }
-            add(lip, qx, qz);
-        }
-        return Optional.of(new Passage(floor, passage, posts, lip.build()));
-    }
-
-    private static boolean passable(int x, int z, CellSet landing, CellSet clear,
-            CellSet reserved, CellSet passage, RectInt site, CellSet structural,
-            ComponentContext context, ComponentWorld existing, int floorY) {
-        if (landing.contains(x, z) || passage.contains(x, z) || clear.contains(x, z)) {
-            return true;
-        }
-        if (reserved.contains(x, z) || !site.contains(x, z) || structural.contains(x, z)) {
-            return false;
-        }
-        return volumeClear(context, existing, x, z, floorY);
-    }
-
-    private static Set<Long> reachFromLanding(CellSet landing, CellSet clear,
-            CellSet passage, CellSet bodies) {
-        CellSet walkable = landing.union(clear).union(passage).difference(bodies);
-        return floodFromLanding(landing, walkable);
-    }
-
-    private static Set<Long> floodFromLanding(CellSet landing, CellSet walkable) {
-        Set<Long> seen = new HashSet<>();
-        ArrayDeque<Long> queue = new ArrayDeque<>();
-        for (CellSet.Cell cell : landing) {
-            if (walkable.contains(cell.x(), cell.z())) {
-                long key = CellSet.columnKey(cell.x(), cell.z());
-                if (seen.add(key)) {
-                    queue.add(key);
-                }
-            }
-        }
-        while (!queue.isEmpty()) {
-            long at = queue.removeFirst();
-            int x = (int) (at >> 32);
-            int z = (int) at;
-            for (Direction d : HORIZONTAL) {
-                int nx = x + d.getStepX();
-                int nz = z + d.getStepZ();
-                if (!walkable.contains(nx, nz)) {
-                    continue;
-                }
-                long key = CellSet.columnKey(nx, nz);
-                if (seen.add(key)) {
-                    queue.addLast(key);
-                }
-            }
-        }
-        return seen;
-    }
-
-    private static CellSet cellSetOf(List<CellSet.Cell> cells) {
-        CellSet.Builder out = CellSet.builder();
-        for (CellSet.Cell cell : cells) {
-            add(out, cell.x(), cell.z());
-        }
-        return out.build();
-    }
-
-    private static int[] fromSE(BoundaryEdge entrance, Direction along, Direction outward,
-            int s, int e) {
-        int ex = entrance.x();
-        int ez = entrance.z();
-        int s0 = dot(ex, ez, along);
-        int e0 = dot(ex, ez, outward);
-        return new int[]{
-                ex + (s - s0) * along.getStepX() + (e - e0) * outward.getStepX(),
-                ez + (s - s0) * along.getStepZ() + (e - e0) * outward.getStepZ()};
-    }
-
-    private static int dot(int x, int z, Direction d) {
-        return x * d.getStepX() + z * d.getStepZ();
     }
 
     private static void add(CellSet.Builder builder, int x, int z) {

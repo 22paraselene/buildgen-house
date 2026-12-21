@@ -21,9 +21,9 @@ class WindowPolicyTest {
     @Test
     void aRoomRuleActivatesWindowsWhenTheHouseRuleIsDisabled() {
         BuildingConfig config = config("""
-                "components":{"windows":{"enabled":false,"chance":0,"count":1}},
+                "components":{"windows":{"enabled":false,"chance":0,"count":1,"widthPriority":[2,1]}},
                 "rooms":{"required":[{"id":"living","type":"LIVING","components":{
-                  "windows":{"storeys":{"1":{"chance":100,"count":1}}}}}]}
+                  "windows":{"widthPriority":[2,1],"storeys":{"1":{"chance":100,"count":1}}}}}]}
                 """);
         assertTrue(wallPanes(config) > 0,
                 "the room-level rule must activate the component");
@@ -32,7 +32,7 @@ class WindowPolicyTest {
     @Test
     void aHouseDefaultAppliesToEveryActualRoom() {
         BuildingConfig config = config("""
-                "components":{"windows":{"enabled":true,"chance":100,"count":1,
+                "components":{"windows":{"enabled":true,"chance":100,"count":1,"widthPriority":[2,1],
                   "storeys":{"1":{"chance":100,"count":1}}}},
                 "rooms":{"required":[{"id":"living","type":"LIVING"}]}
                 """);
@@ -43,7 +43,7 @@ class WindowPolicyTest {
     @Test
     void aStoreyTwoOnlyRuleIsIgnoredOnASingleStoreyHouse() {
         BuildingConfig config = config("""
-                "components":{"windows":{"enabled":false,"chance":0,"count":1}},
+                "components":{"windows":{"enabled":false,"chance":0,"count":1,"widthPriority":[2,1]}},
                 "rooms":{"required":[{"id":"living","type":"LIVING","components":{
                   "windows":{"storeys":{"2":{"chance":100,"count":3}}}}}]}
                 """);

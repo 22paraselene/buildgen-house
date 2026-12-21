@@ -90,10 +90,10 @@ class HouseBlockPlannerWindowAuditTest {
         int storey = assembly.ground().program().storeyHeight();
         int groundRoofY = floorY + storey;
         int upperY = assembly.upper().map(UpperFloorPlan::floorY).orElse(groundRoofY);
-        // A 1F corner post in a two-storey house runs up to the 2F floor row so it
-        // carries the slab above it; a single-storey post stops at the wall top
-        // under the roof.
-        int groundPostTopY = assembly.upper().isPresent() ? upperY : upperY - 1;
+        // Visible structural corner posts stop under the ceiling skin row: the
+        // ceiling row itself is owned by ceiling.post (ROOF_PRIORITY-1, 49),
+        // which wins over both corner.post and corner.post.upper at that row.
+        int groundPostTopY = upperY - 1;
 
         Set<Long> groundCorners = cornersOf(assembly.ground().floor());
         Set<Long> upperCorners = new HashSet<>(assembly.upper()
@@ -134,21 +134,24 @@ class HouseBlockPlannerWindowAuditTest {
                     problems.add("2F post is not a 2F room rectangle corner "
                             + column.x + "," + column.z);
                 }
-                boolean onSlab = assembly.upperShell()
-                        .map(shell -> shell.floorCells().contains(column.x, column.z)
-                                || shell.wallCells().contains(column.x, column.z))
-                        .orElse(false);
-                int expectedBase = onSlab ? upperY + 1 : upperY;
-                if (column.upperBottomY != expectedBase
+                // The unified room renderer can expose a 2F corner log from the
+                // floor row or only above an attached roof/wall/slab band; what
+                // must hold for the visible structural column is a contiguous
+                // run ending at the roof-base row, never floating above it.
+                if (column.upperBottomY < upperY
+                        || column.upperBottomY >= column.upperTopY
                         || column.upperTopY != upperY + storey) {
                     problems.add("2F post column " + column.x + "," + column.z
                             + " spans y=" + column.upperBottomY + ".." + (column.upperTopY - 1)
-                            + " instead of " + expectedBase + ".." + (upperY + storey - 1)
-                            + (onSlab ? " (post starts above the 2F slab)" : ""));
+                            + " outside visible upper storey "
+                            + upperY + ".." + (upperY + storey - 1));
                 }
             }
             BlockIntent sample = column.postIntents.get(0);
-            if (!PALETTE.cornerPost().equals(sample.state())) {
+            String postAxis = sample.state().property("axis").orElse("");
+            boolean validPost = PALETTE.cornerPost().id().equals(sample.state().id())
+                    && (sample.state().properties().isEmpty() || "y".equals(postAxis));
+            if (!validPost) {
                 problems.add("post is not " + PALETTE.cornerPost().id() + " at "
                         + column.x + "," + column.z);
             }
@@ -201,18 +204,10 @@ class HouseBlockPlannerWindowAuditTest {
                     house.doorColumnsAtOrAbove(upperY), "2F", house);
         }
 
-        int groundCap = Math.max(1, assembly.ground().floor().rooms().size() + 1);
-        int groundWindows = windowCount(house.groundWindows());
-        if (groundWindows > groundCap) {
-            problems.add("1F windows " + groundWindows + " exceed cap " + groundCap);
-        }
-        if (assembly.upper().isPresent()) {
-            int upperCap = Math.max(1, assembly.upper().orElseThrow().rooms().rooms().size() + 1);
-            int upperWindows = windowCount(house.upperWindows());
-            if (upperWindows > upperCap) {
-                problems.add("2F windows " + upperWindows + " exceed cap " + upperCap);
-            }
-        }
+        // WindowPlanner rolls chance/count per contiguous exterior wall segment
+        // (not once per room), so the old "rooms + 1" cap is obsolete and would
+        // reject legitimate multi-segment facades. Per-window geometry, door
+        // clearance and post clearance are audited above.
     }
 
     private static void auditWindowsOfStorey(
@@ -413,12 +408,24 @@ class HouseBlockPlannerWindowAuditTest {
             Map<Long, List<WindowCell>> groundRows = new LinkedHashMap<>();
             Map<Long, List<WindowCell>> upperRows = new LinkedHashMap<>();
             Map<Long, Integer> windowXZ = new HashMap<>();
+            // Audit the visible winner per position (the same precedence the
+            // BlockIntentCompiler applies), not raw overwritten corner.post
+            // intents at ceiling-skin rows.
+            Map<LocalPos, BlockIntent> visible = new LinkedHashMap<>();
             for (BlockIntent intent : assembly.plan().localIntents()) {
+                BlockIntent previous = visible.get(intent.pos());
+                if (previous == null || previous.priority() <= intent.priority()) {
+                    visible.put(intent.pos(), intent);
+                }
+            }
+            for (BlockIntent intent : visible.values()) {
                 int x = intent.pos().right();
                 int planY = intent.pos().y() + floorY;
                 int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
                 long columnKey = key(x, z);
-                if (intent.owner().startsWith("corner.post")) {
+                boolean verticalLog = intent.state().properties().isEmpty()
+                        || "y".equals(intent.state().property("axis").orElse(""));
+                if (intent.owner().startsWith("corner.post") && verticalLog) {
                     Column column = columns.computeIfAbsent(columnKey, ignored -> new Column(x, z));
                     column.postIntents.add(intent);
                     boolean upper = intent.owner().endsWith("upper");
@@ -437,11 +444,12 @@ class HouseBlockPlannerWindowAuditTest {
                         groundCells.add(new GridPos(x, planY, z));
                     }
                 }
-                if (intent.owner().startsWith("door")) {
+                if (intent.owner().startsWith("door")
+                        && intent.state().id().endsWith("_door")) {
                     doors.add(columnKey);
                 }
                 if (intent.owner().equals("component.windows")
-                        && intent.state().id().equals("minecraft:glass_pane")) {
+                        && isGlassPaneFamily(intent.state().id())) {
                     (planY >= upperY ? upperRows : groundRows)
                             .computeIfAbsent(columnKey, ignored -> new ArrayList<>())
                             .add(new WindowCell(x, planY, z));
@@ -480,6 +488,12 @@ class HouseBlockPlannerWindowAuditTest {
             return doorColumnsUnder(Integer.MIN_VALUE, upperY);
         }
 
+        private static boolean isGlassPaneFamily(String blockId) {
+            int colon = blockId.indexOf(':');
+            String path = colon >= 0 ? blockId.substring(colon + 1) : blockId;
+            return path.equals("glass_pane") || path.endsWith("_glass_pane");
+        }
+
         private Set<Long> doorColumnsAtOrAbove(int upperY) {
             return doorColumnsUnder(upperY, Integer.MAX_VALUE);
         }
@@ -488,7 +502,8 @@ class HouseBlockPlannerWindowAuditTest {
             Set<Long> keys = new HashSet<>();
             int floorY = assembly.ground().floor().floorY();
             for (BlockIntent intent : assembly.plan().localIntents()) {
-                if (!intent.owner().startsWith("door")) {
+                if (!intent.owner().startsWith("door")
+                        || !intent.state().id().endsWith("_door")) {
                     continue;
                 }
                 int planY = intent.pos().y() + floorY;

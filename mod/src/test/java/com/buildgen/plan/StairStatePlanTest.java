@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.geom.CellSet;
+import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
+import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StyleProfile;
 import java.util.HashMap;
@@ -26,6 +28,7 @@ class StairStatePlanTest {
     private static final int FLOOR_Y = 64;
     private static final Orientation NORTH = Orientation.of(Direction.NORTH);
     private static final StyleProfile STYLE = new PlainsStyleProfile();
+    private static final MaterialPalette PALETTE = MaterialResolver.resolve(STYLE, 0L);
 
     private static GenerationContext context(long seed) {
         return new GenerationContext(
@@ -48,7 +51,7 @@ class StairStatePlanTest {
     private static long treadCount(List<BlockIntent> intents) {
         return intents.stream()
                 .filter(intent -> intent.owner().equals("component.stair_rooms"))
-                .filter(intent -> intent.state().id().equals("minecraft:oak_stairs"))
+                .filter(intent -> intent.state().id().equals(PALETTE.stairs().id()))
                 .filter(intent -> intent.state().property("half").orElse("").equals("bottom"))
                 .count();
     }
@@ -77,7 +80,8 @@ class StairStatePlanTest {
                     assertNotNull(intent, "missing stair tread block at " + pos);
                     assertEquals("component.stair_rooms", intent.owner());
                     BlockSpec state = intent.state();
-                    assertEquals("minecraft:oak_stairs", state.id());
+                    assertEquals(PALETTE.stairs().id(), state.id(),
+                            "straight tread material comes from the style STAIRS slot");
                     assertEquals(NORTH.toWorldDirection(tread.facing().facing()).getSerializedName(),
                             state.property("facing").orElseThrow(), "facing at " + pos);
                     assertEquals("bottom", state.property("half").orElseThrow(), "half at " + pos);
@@ -110,7 +114,8 @@ class StairStatePlanTest {
                     assertNotNull(fill, "missing inverted tread block at " + pos);
                     assertEquals("component.stair_rooms", fill.owner());
                     BlockSpec state = fill.state();
-                    assertEquals("minecraft:oak_stairs", state.id());
+                    assertEquals(PALETTE.stairs().id(), state.id(),
+                            "inverted fill uses the same style STAIRS material");
                     assertEquals("top", state.property("half").orElseThrow(), "half at " + pos);
                     // The fill faces back the other way so the pair closes the
                     // ◢◤ edge; the same facing would stack ◢◥ and leave the
@@ -142,12 +147,12 @@ class StairStatePlanTest {
         assertEquals(10, flight.treads().size(), "ten half treads");
         assertTrue(intents.stream().noneMatch(intent ->
                         intent.owner().equals("component.stair_rooms")
-                                && intent.state().id().equals("minecraft:oak_stairs")
+                                && intent.state().id().equals(PALETTE.stairs().id())
                                 && intent.state().property("half").orElse("").equals("top")),
                 "a spiral winds around the newel; mirrored fill blocks land on the wrong cell");
         assertEquals(10, intents.stream()
                         .filter(intent -> intent.owner().equals("component.stair_rooms"))
-                        .filter(intent -> intent.state().id().equals("minecraft:oak_slab"))
+                        .filter(intent -> intent.state().id().equals(PALETTE.slab().id()))
                         .count(),
                 "each spiral half tread is one block");
     }
@@ -172,7 +177,7 @@ class StairStatePlanTest {
         Map<LocalPos, BlockIntent> byPosition = byPosition(intents);
         assertEquals(flight.treads().size(), intents.stream()
                 .filter(intent -> intent.owner().equals("component.stair_rooms"))
-                .filter(intent -> intent.state().id().equals("minecraft:oak_slab"))
+                .filter(intent -> intent.state().id().equals(PALETTE.slab().id()))
                 .count());
         for (StairTread tread : flight.treads()) {
             CellSet.Cell cell = tread.cells().iterator().next();
@@ -180,24 +185,34 @@ class StairStatePlanTest {
             BlockIntent intent = byPosition.get(pos);
             assertNotNull(intent, "missing spiral tread block at " + pos);
             BlockSpec state = intent.state();
-            assertEquals("minecraft:oak_slab", state.id());
+            assertEquals(PALETTE.slab().id(), state.id(),
+                    "spiral half-tread material comes from the style SLAB slot");
             assertEquals(tread.half() == TreadHalf.TOP ? "top" : "bottom",
                     state.property("type").orElseThrow(), "type at " + pos);
             assertTrue(state.property("facing").isEmpty(), "slab must not carry a stair facing");
         }
 
         int columnBlocks = 0;
+        int columnGlowstone = 0;
         for (CellSet.Cell cell : flight.centerColumn()) {
             for (int y = FLOOR_Y + 1; y <= flight.upperY(); y++) {
                 BlockIntent intent = byPosition.get(new LocalPos(
                         cell.x(), y - FLOOR_Y, cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
                 assertNotNull(intent, "missing spiral column block at " + cell.x() + "," + y + "," + cell.z());
                 assertEquals("component.stair_rooms", intent.owner());
-                assertEquals("minecraft:oak_planks", intent.state().id());
+                if (intent.state().id().equals(PALETTE.cornerPost().id())) {
+                    assertEquals("y", intent.state().property("axis").orElse(""),
+                            "center newel log is a Y-axis CORNER_POST log at " + y);
+                } else {
+                    assertEquals(PALETTE.require(MaterialSlot.of("GLOWSTONE")).id(),
+                            intent.state().id(), "center column accepts only log or glowstone");
+                    columnGlowstone++;
+                }
                 columnBlocks++;
             }
         }
         assertTrue(columnBlocks > 0);
+        assertTrue(columnGlowstone > 0, "the spiral center column keeps its embedded glowstone light");
     }
 
     @Test

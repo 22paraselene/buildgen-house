@@ -38,24 +38,45 @@ class WindowComponentTest {
             for (RoofPlan.GableWindow window : roof.windows()) {
                 assertTrue(window.height() >= 3,
                         "the gable component needs its two placeholder rows");
+                java.util.Set<Long> windowColumns = new java.util.HashSet<>();
                 for (RoofPlan.Column column : window.cells()) {
-                    int y = window.fromY();
-                    LocalPos expected = new LocalPos(column.x(), y - floorY,
-                            column.z() + HouseBlockPlanner.FORWARD_OFFSET);
-                    List<BlockIntent> at = assembly.plan().localIntents().stream()
-                            .filter(intent -> intent.pos().equals(expected)).toList();
-                    assertFalse(at.isEmpty(),
-                            "no block at gable window cell " + column + "@" + y);
-                    assertTrue(at.stream().anyMatch(intent ->
-                                    intent.owner().startsWith("component.windows")
-                                            && intent.state().id().equals("minecraft:glass_pane")),
-                            "gable window cell is not a component pane: " + at);
+                    windowColumns.add(CellSet.columnKey(column.x(), column.z()));
+                }
+                List<BlockIntent> panes = assembly.plan().localIntents().stream()
+                        .filter(intent -> intent.owner().equals("component.windows.gable"))
+                        .filter(intent -> isGlassPaneFamily(intent.state().id()))
+                        .filter(intent -> intent.state().property("waterlogged").isPresent())
+                        .filter(intent -> {
+                            int x = intent.pos().right();
+                            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                            int y = intent.pos().y() + floorY;
+                            return windowColumns.contains(CellSet.columnKey(x, z))
+                                    && y >= window.fromY()
+                                    && y < window.fromY() + window.height();
+                        })
+                        .toList();
+                assertFalse(panes.isEmpty(),
+                        "no gable component pane in the window span seed=" + seed
+                                + " window=" + window);
+                for (RoofPlan.Column column : window.cells()) {
+                    assertTrue(panes.stream().anyMatch(intent ->
+                                    intent.pos().right() == column.x()
+                                            && intent.pos().forward()
+                                                    - HouseBlockPlanner.FORWARD_OFFSET == column.z()),
+                            "gable window column " + column + " has no component pane seed=" + seed);
                 }
                 gables++;
             }
             seed++;
         }
         assertTrue(gables > 0, "no top-roof gable window was generated in the sampled seeds");
+    }
+
+    /** Plain or coloured (stained) glass pane family; never other window-like blocks. */
+    private static boolean isGlassPaneFamily(String blockId) {
+        int colon = blockId.indexOf(':');
+        String path = colon >= 0 ? blockId.substring(colon + 1) : blockId;
+        return path.equals("glass_pane") || path.endsWith("_glass_pane");
     }
 
     @Test

@@ -87,7 +87,13 @@ class ShackBlacksmithTest {
         return built.byOwner().getOrDefault(ShackComponent.FURNITURE_OWNER + id, List.of());
     }
 
-    /** Roof bite: exact upper-room projection only (same value as the 1F roof pass). */
+    /**
+     * Roof open columns: exact upper-room projection plus genuine 2F structure
+     * columns (upper walls/slab/corner posts, chimneys). Ground-floor gable
+     * corner posts ("corner.post" at y+5), overhang support_posts braces, roof
+     * eaves and exterior lights are deliberately NOT footprint: the canopy
+     * covers them, while upper support tokens above y+5 pierce it.
+     */
     private static Set<Long> roofBite(Built built) {
         Set<Long> out = new HashSet<>();
         built.assembly().upper().ifPresent(upper -> {
@@ -96,14 +102,16 @@ class ShackBlacksmithTest {
             }
         });
         for (Placed p : built.all()) {
-            boolean structuralOwner = p.owner().startsWith("corner.post")
-                    || p.owner().startsWith("component.support_posts")
-                    || p.owner().equals("wall")
-                    || p.owner().startsWith("floor.upper")
-                    || p.owner().startsWith("ceiling.")
-                    || p.owner().startsWith("component.stair_rooms")
-                    || p.owner().startsWith("component.chimney");
-            if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 5 && structuralOwner) {
+            if (shackOwner(p.owner()) || p.y() < built.floorY() + 5) {
+                continue;
+            }
+            String o = p.owner();
+            boolean pierces = o.startsWith("component.chimney")
+                    || o.startsWith("corner.post.upper")
+                    || o.startsWith("floor.upper")
+                    || (o.equals("wall") && p.y() >= built.floorY() + 6)
+                    || o.startsWith("component.stair_rooms");
+            if (pierces) {
                 out.add(key(p.x(), p.z()));
             }
         }
@@ -480,51 +488,39 @@ class ShackBlacksmithTest {
                 assertFalse(upperBite.contains(k),
                         "seed " + seed + " eave omits exact 2F projection/columns");
             }
-            Set<Long> upperNonRoof = new HashSet<>();
-            for (Placed p : built.all()) {
-                if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 5
-                        && (p.owner().startsWith("corner.post")
-                                || p.owner().startsWith("component.support_posts")
-                                || p.owner().equals("wall")
-                                || p.owner().startsWith("floor.upper")
-                                || p.owner().startsWith("ceiling."))) {
-                    upperNonRoof.add(key(p.x(), p.z()));
-                }
-            }
+            Set<Long> upperNonRoof = roofBite(built);
             int pierced = 0;
             for (long k : upperNonRoof) {
                 if (xOf(k) >= plan.rectangle().x0() && xOf(k) < plan.rectangle().x1()
                         && zOf(k) >= plan.rectangle().z0() && zOf(k) < plan.rectangle().z1()) {
                     pierced++;
                     assertFalse(keys(plan.roofMain()).contains(k),
-                            "seed " + seed + " 2F column/floor column pierces roof at " + xOf(k) + "," + zOf(k));
+                            "seed " + seed + " true 2F structure penetrates roof at " + xOf(k) + "," + zOf(k));
                     assertFalse(keys(plan.eaveLip()).contains(k));
+                    assertTrue(built.all().stream().anyMatch(p -> !shackOwner(p.owner())
+                                    && p.x() == xOf(k) && p.z() == zOf(k)
+                                    && p.y() >= built.floorY() + 5),
+                            "seed " + seed + " roof open column is backed by real host structure at "
+                                    + xOf(k) + "," + zOf(k));
                 }
             }
-            assertTrue(pierced > 0, "seed " + seed + " has 2F columns/floors inside the rectangle");
-            // Big furnaces avoid 2F projection; small fixtures may stay under 2F.
-            Set<Long> upperProj = upperNonRoof;
-            for (CellSet.Cell cell : upperStructural) {
-                upperProj.add(key(cell.x(), cell.z()));
-            }
+            assertTrue(pierced > 0, "seed " + seed + " has true 2F structure inside the rectangle");
+            // Big furnaces avoid the same exact penetration/projection columns; small
+            // fixtures may stay under the 2F rooms/roof.
             for (String big : List.of("forging_furnace", "smelting_furnace")) {
                 var placement = plan.placement(big).orElseThrow();
                 for (CellSet.Cell cell : placement.reservedCells()) {
-                    assertFalse(upperStructural.contains(cell.x(), cell.z()),
-                            "seed " + seed + " " + big + " body/clearance avoids 2F structural projection");
                     assertFalse(upperNonRoof.contains(key(cell.x(), cell.z())),
-                            "seed " + seed + " " + big + " avoids 2F column projection");
+                            "seed " + seed + " " + big + " avoids 2F projection/penetration");
                 }
             }
-            // Existing 2F tokens survive next to the shed roof (compiled plan).
+            // Existing true 2F tokens survive next to the shed roof (compiled plan).
             List<WorldIntent> compiled = BlockIntentCompiler.compile(built.assembly().plan(),
                     context(seed));
             long piercedColumns = compiled.stream()
-                    .filter(i -> i.owner().equals("wall") || i.owner().equals("floor.upper")
-                            || i.owner().startsWith("corner.post.upper")
-                            || i.owner().startsWith("component.support_posts"))
+                    .filter(i -> !shackOwner(i.owner()))
                     .filter(i -> i.pos().y() >= built.floorY() + 5)
-                    .map(i -> key(i.pos().x(), i.pos().z()))
+                    .map(i -> key(i.pos().x(), -i.pos().z() - HouseBlockPlanner.FORWARD_OFFSET))
                     .filter(k -> xOf(k) >= plan.rectangle().x0() && xOf(k) < plan.rectangle().x1()
                             && zOf(k) >= plan.rectangle().z0() && zOf(k) < plan.rectangle().z1())
                     .distinct().count();
@@ -583,6 +579,27 @@ class ShackBlacksmithTest {
             }
             assertTrue(allReserved.containsAll(keys(plan.reserved())));
             assertEquals(keys(plan.reserved()), allReserved);
+            // Both furnace-line pieces must back onto a real host wall cell OR
+            // the shed's own rectangle boundary (virtual wall line); never a
+            // free-standing interior placement.
+            CellSet wallCells = built.assembly().groundShell().wallCells();
+            for (String big : List.of("forging_furnace", "smelting_furnace")) {
+                ShackFurniturePacker.Placement p = placements.get(big);
+                assertTrue(p.wallBacked(), "seed " + seed + " " + big
+                        + " is flagged as backed by a real wall or shed boundary line");
+                for (int col = 0; col < p.piece().width(); col++) {
+                    int backX = p.x(0, col);
+                    int backZ = p.z(0, col);
+                    int behindX = backX - p.inward().getStepX();
+                    int behindZ = backZ - p.inward().getStepZ();
+                    boolean realWall = wallCells.contains(behindX, behindZ);
+                    boolean shedBoundary = !plan.rectangle().contains(behindX, behindZ);
+                    assertTrue(realWall || shedBoundary, "seed " + seed + " " + big
+                            + " back column " + backX + "," + backZ
+                            + " floats: behind " + behindX + "," + behindZ
+                            + " is neither real wallCells nor outside the shed rectangle");
+                }
+            }
             // Big units avoid 2F projection; small units may occupy under-2F floor.
             if (built.assembly().upperShell().isPresent()) {
                 Set<Long> upper = roofBite(built);
@@ -664,12 +681,276 @@ class ShackBlacksmithTest {
             assertEquals(requiredFloor, reachableFloor,
                     "seed " + seed + " every non-body, non-post, walkable floor/passage cell "
                             + "is reachable from the landing");
+            // Interior connectivity: walkable shed floor (bodies/posts removed)
+            // is ONE component from the entrance, so furniture never walls off a
+            // pocket behind itself.
+            CellSet.Builder walkableBuilder = CellSet.builder();
+            for (long k : floorKeys) {
+                if (!bodyKeys.contains(k) && !postKeys.contains(k)) {
+                    walkableBuilder.add(new RectInt(xOf(k), xOf(k) + 1, zOf(k), zOf(k) + 1));
+                }
+            }
+            CellSet walkable = walkableBuilder.build();
+            assertFalse(walkable.isEmpty(), "seed " + seed + " has walkable shed floor");
+            Set<Long> interior = RoomInteriorSupport.flood4(walkable,
+                    List.of(walkable.iterator().next()));
+            assertEquals(walkable.size(), interior.size(), "seed " + seed
+                    + " interior walkable floor must be one connected component; "
+                    + "a furniture cluster walled off " + (walkable.size() - interior.size()) + " cells");
+            // Three (or four) non-building open sides: every rectangle side that
+            // is not fully bitten by the host has at least one walkable perimeter
+            // cell in that same interior component. All walkable cells already
+            // form one component, so the open fronts are pairwise connected.
+            RectInt rect = plan.rectangle();
+            int openSides = 0;
+            for (int side = 0; side < 4; side++) {
+                int usableOnSide = 0;
+                int walkableOnSide = 0;
+                for (int x = rect.x0(); x < rect.x1(); x++) {
+                    for (int z = rect.z0(); z < rect.z1(); z++) {
+                        boolean onSide = switch (side) {
+                            case 0 -> z == rect.z0();
+                            case 1 -> z == rect.z1() - 1;
+                            case 2 -> x == rect.x0();
+                            default -> x == rect.x1() - 1;
+                        };
+                        if (!onSide || !floorKeys.contains(key(x, z))) {
+                            continue;
+                        }
+                        usableOnSide++;
+                        if (walkable.contains(x, z)) {
+                            walkableOnSide++;
+                        }
+                    }
+                }
+                if (usableOnSide == 0) {
+                    continue;
+                }
+                openSides++;
+                assertTrue(walkableOnSide > 0, "seed " + seed + " side " + side
+                        + " is not fully bitten but has no walkable open-front cell");
+            }
+            assertTrue(openSides >= 3, "seed " + seed + " keeps at least three non-building wall sides open: "
+                    + openSides);
         }
     }
 
     private static boolean hardWalk(String owner) {
         return !(owner.startsWith("roof") || owner.equals("porch")
                 || owner.equals("component.exterior_wall_light"));
+    }
+
+    private static long compiledPlanKey(WorldIntent intent) {
+        // Test contexts all face NORTH: world x = plan x, world z = -(plan z + 4).
+        return key(intent.pos().x(), -intent.pos().z() - HouseBlockPlanner.FORWARD_OFFSET);
+    }
+
+    @Test
+    void compiledRoofCoversSupportColumnsWhileMode2FittingsAndDelayedWindowsStayEffective() {
+        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
+        ComponentProfile support = pack.component("support_posts");
+        for (String must : List.of("STAIR", "$", "h", "v")) {
+            assertNotNull(support.replaceModes(), "support_posts keeps authored replaceModes");
+        }
+        for (char authored : new char[]{'$', 'h', 'v'}) {
+            assertEquals(2, support.replaceMode(authored),
+                    "support_posts token '" + authored + "' is non-replacing mode 2");
+        }
+        for (char arrow : "↑↓←→⇑⇓⇒⇐┌┐└┘─│╔╗╚╝".toCharArray()) {
+            assertEquals(2, support.replaceMode(arrow),
+                    "support_posts STAIR family glyph '" + arrow + "' expands to mode 2");
+        }
+        for (String row : support.widths().get(0).sections().stream()
+                .flatMap(s -> s.grid().stream()).toList()) {
+            for (char glyph : row.toCharArray()) {
+                // F (foundation), G (glowstone) and ● (corner-post log) stay
+                // replaceable structural tokens; every stair/brace/trapdoor token
+                // is authored mode 2.
+                if (glyph != '.' && glyph != 'F' && glyph != 'G' && glyph != '●') {
+                    assertEquals(2, support.replaceMode(glyph),
+                            "support_posts token '" + glyph + "' is non-replacing mode 2");
+                }
+            }
+        }
+        for (String id : List.of("exterior_wall_light", "terrace_railing_light", "wall_light")) {
+            ComponentProfile profile = pack.component(id);
+            for (String row : profile.widths().get(0).sections().stream()
+                    .flatMap(s -> s.grid().stream()).toList()) {
+                for (char glyph : row.toCharArray()) {
+                    if (glyph != '.') {
+                        assertEquals(2, profile.replaceMode(glyph),
+                                id + " fitting token '" + glyph + "' is mode 2");
+                    }
+                }
+            }
+        }
+        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+                HouseComponents.find(WindowComponent.ID).orElseThrow().phase());
+        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+                HouseComponents.find(ExteriorWallLightComponent.ID).orElseThrow().phase());
+        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+                HouseComponents.find(WallLightComponent.ID).orElseThrow().phase());
+
+        boolean anySupportAboveRoof = false;
+        boolean anyGable = false;
+        for (long seed : new long[]{0, 3, 4, 6, 11, 12, 29, 104, 109}) {
+            Built built = build(seed);
+            ShackPlan plan = built.plan();
+            assertNotNull(plan);
+            int fy = built.floorY();
+            RectInt rect = plan.rectangle();
+            List<WorldIntent> compiled = BlockIntentCompiler.compile(built.assembly().plan(),
+                    context(seed));
+            Set<Long> roofMain = keys(plan.roofMain());
+            Set<Long> eaveLip = keys(plan.eaveLip());
+            Set<Long> compRoofBottom = new HashSet<>();
+            Set<Long> compRoofTop = new HashSet<>();
+            long compRoofCount = 0;
+            for (WorldIntent wi : compiled) {
+                if (!wi.owner().equals(ShackRoofPlanner.OWNER)) {
+                    continue;
+                }
+                compRoofCount++;
+                long k = compiledPlanKey(wi);
+                if ("bottom".equals(wi.state().properties().get("type"))) {
+                    assertEquals(fy + 5, wi.pos().y());
+                    compRoofBottom.add(k);
+                } else {
+                    assertEquals("top", wi.state().properties().get("type"));
+                    assertEquals(fy + 4, wi.pos().y());
+                    compRoofTop.add(k);
+                }
+            }
+            long localRoofCount = built.all().stream()
+                    .filter(p -> p.owner().equals(ShackRoofPlanner.OWNER)).count();
+            assertEquals(localRoofCount, compRoofCount,
+                    "seed " + seed + " BlockIntentCompiler retains every shack roof intent");
+            assertEquals(roofMain, compRoofBottom,
+                    "seed " + seed + " final compiled main roof covers every roofMain column "
+                            + "(including 2F support-post columns), except true penetrations");
+            assertEquals(eaveLip, compRoofTop, "seed " + seed + " compiled eave survives completely");
+            // Compiled roof absence inside the rectangle == only true host bites /
+            // penetrations, never ground gable corner posts or support braces alone.
+            Set<Long> compiledRoofColumns = new HashSet<>(compRoofBottom);
+            compiledRoofColumns.addAll(compRoofTop);
+            Set<Long> expectedOpen = roofBite(built);
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                for (int z = rect.z0(); z < rect.z1(); z++) {
+                    long k = key(x, z);
+                    boolean groundStructure = built.assembly().groundShell()
+                            .structuralCells().contains(x, z);
+                    boolean shouldHaveRoof = !groundStructure && !expectedOpen.contains(k);
+                    assertEquals(shouldHaveRoof, compRoofBottom.contains(k),
+                            "seed " + seed + " compiled roof at " + x + "," + z
+                                    + " follows real 1F structure + true 2F/chimney penetrations only");
+                    if (shouldHaveRoof) {
+                        WorldIntent at = compiled.stream().filter(wi -> wi.pos().y() == fy + 5
+                                        && compiledPlanKey(wi) == k).findFirst().orElse(null);
+                        assertNotNull(at, "compiled roof cell must exist");
+                        assertEquals(ShackRoofPlanner.OWNER, at.owner(),
+                                "seed " + seed + " roof wins over earlier mode-2 support tokens at "
+                                        + x + "," + z);
+                    }
+                }
+            }
+            // Support posts: tokens on a roof cell at y+5 are skipped/replaced by
+            // the higher-priority canopy; upper y+6 tokens above the roof survive
+            // and pierce it. All support tokens outside the roof footprint survive.
+            List<Placed> localSupport = built.all().stream()
+                    .filter(p -> p.owner().startsWith("component.support_posts")).toList();
+            Set<String> compiledSupport = new HashSet<>();
+            for (WorldIntent wi : compiled) {
+                if (wi.owner().startsWith("component.support_posts")) {
+                    compiledSupport.add(wi.pos().x() + "," + wi.pos().y() + ","
+                            + (-wi.pos().z() - HouseBlockPlanner.FORWARD_OFFSET));
+                }
+            }
+            if (!localSupport.isEmpty()) {
+                assertFalse(compiledSupport.isEmpty(),
+                        "seed " + seed + " support posts still write their fillable positions");
+                int lostAtRoof = 0;
+                int upperAboveRoofLocal = 0;
+                int upperAboveRoofCompiled = 0;
+                for (Placed p : localSupport) {
+                    long xz = key(p.x(), p.z());
+                    boolean onMain = roofMain.contains(xz);
+                    boolean onLip = eaveLip.contains(xz);
+                    if ((onMain && p.y() == fy + 5) || (onLip && p.y() == fy + 4)) {
+                        lostAtRoof++;
+                        assertFalse(compiledSupport.contains(p.x() + "," + p.y() + "," + p.z()),
+                                "mode-2 support token must not beat the roof at y"
+                                        + (p.y() - fy));
+                    } else if (onMain && p.y() >= fy + 6) {
+                        upperAboveRoofLocal++;
+                        if (compiledSupport.contains(p.x() + "," + p.y() + "," + p.z())) {
+                            upperAboveRoofCompiled++;
+                        }
+                        assertTrue(compiledSupport.contains(p.x() + "," + p.y() + "," + p.z()),
+                                "seed " + seed + " support post above roof pierces at y"
+                                        + (p.y() - fy));
+                    } else {
+                        assertTrue(compiledSupport.contains(p.x() + "," + p.y() + "," + p.z()),
+                                "seed " + seed + " support token outside roof survives at "
+                                        + p.x() + "," + (p.y() - fy) + "," + p.z());
+                    }
+                }
+                assertEquals(localSupport.size() - lostAtRoof, compiledSupport.size(),
+                        "seed " + seed + " only support tokens overlapped by main roof (y+5) or "
+                                + "eave lip (y+4) are replaced");
+                assertEquals(upperAboveRoofLocal, upperAboveRoofCompiled);
+                if (upperAboveRoofLocal > 0) {
+                    anySupportAboveRoof = true;
+                }
+            }
+            // Lights (exterior/terrace/wall) are all mode 2 and survive after the
+            // shack; no light token replaces roof or is lost in final compilation.
+            for (String prefix : List.of("component.exterior_wall_light",
+                    "component.terrace_railing_light", "component.wall_light")) {
+                long local = built.all().stream()
+                        .filter(p -> p.owner().startsWith(prefix)).count();
+                long comp = compiled.stream()
+                        .filter(i -> i.owner().startsWith(prefix)).count();
+                assertEquals(local, comp, "seed " + seed + " " + prefix + " tokens survive");
+            }
+            // Delayed wall windows: compiled wall windows survive and stay at
+            // least one cell away from every shack roof/post/furniture component
+            // column (componentRing), so shack pieces cannot cover a window.
+            List<Placed> localWallWindows = built.all().stream()
+                    .filter(p -> p.owner().equals("component.windows")).toList();
+            long compiledWallWindows = compiled.stream()
+                    .filter(i -> i.owner().equals("component.windows")).count();
+            assertEquals(localWallWindows.size(), compiledWallWindows,
+                    "seed " + seed + " wall window tokens survive compilation");
+            assertFalse(localWallWindows.isEmpty(), "seed " + seed + " still has wall windows");
+            Set<Long> shackColumns = new HashSet<>();
+            for (Placed p : built.placed()) {
+                if (p.owner().startsWith(ShackComponent.OWNER)) {
+                    shackColumns.add(key(p.x(), p.z()));
+                }
+            }
+            for (Placed w : localWallWindows) {
+                for (long sk : shackColumns) {
+                    int dx = Math.abs(w.x() - xOf(sk));
+                    int dz = Math.abs(w.z() - zOf(sk));
+                    assertTrue(Math.max(dx, dz) > 1, "seed " + seed + " wall window at "
+                            + w.x() + "," + w.z() + " overlaps the shack component ring at "
+                            + xOf(sk) + "," + zOf(sk));
+                }
+            }
+            // Gable windows are still selected by the same component and survive
+            // compilation (unaffected by shack occupancy).
+            long localGable = built.all().stream()
+                    .filter(p -> p.owner().equals("component.windows.gable")).count();
+            long compGable = compiled.stream()
+                    .filter(i -> i.owner().equals("component.windows.gable")).count();
+            assertEquals(localGable, compGable, "seed " + seed + " gable windows unchanged");
+            if (localGable > 0) {
+                anyGable = true;
+            }
+        }
+        assertTrue(anySupportAboveRoof,
+                "real 2F seeds keep support-post pieces above the canopy so columns pierce the roof");
+        assertTrue(anyGable, "some seeds still carry gable windows");
     }
 
     @Test

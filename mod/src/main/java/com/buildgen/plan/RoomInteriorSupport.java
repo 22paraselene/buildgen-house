@@ -4,6 +4,7 @@ import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ComponentRule;
 import com.buildgen.geom.CellSet;
 import com.buildgen.seed.SeedResolver;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import net.minecraft.core.Direction;
 
 /**
  * Shared storey/room iteration, rule ordering, standing-row occupancy and
@@ -129,5 +131,36 @@ final class RoomInteriorSupport {
         StableRandom random = new StableRandom(
                 SeedResolver.derive(context.seed(), "tokens." + seedSuffix));
         return random.nextInt(100) < chance;
+    }
+
+    /**
+     * 4-neighbour flood over one walkable cell set, seeded from one or more
+     * cells that must themselves be walkable. Shared by room-template terminal
+     * reachability and the blacksmith annex interior/open-edge connectivity.
+     */
+    static Set<Long> flood4(CellSet walkable, Iterable<CellSet.Cell> starts) {
+        Set<Long> visited = new HashSet<>();
+        ArrayDeque<CellSet.Cell> queue = new ArrayDeque<>();
+        for (CellSet.Cell start : starts) {
+            if (walkable.contains(start.x(), start.z())
+                    && visited.add(CellSet.columnKey(start.x(), start.z()))) {
+                queue.add(start);
+            }
+        }
+        Direction[] horizontal = {
+                Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
+        };
+        while (!queue.isEmpty()) {
+            CellSet.Cell current = queue.poll();
+            for (Direction side : horizontal) {
+                int nx = current.x() + side.getStepX();
+                int nz = current.z() + side.getStepZ();
+                if (walkable.contains(nx, nz)
+                        && visited.add(CellSet.columnKey(nx, nz))) {
+                    queue.add(new CellSet.Cell(nx, nz));
+                }
+            }
+        }
+        return visited;
     }
 }

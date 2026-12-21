@@ -1213,21 +1213,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         if (!remaining.contains(start.x(), start.z())) {
             return false;
         }
-        Set<Long> visited = new HashSet<>();
-        ArrayDeque<CellSet.Cell> queue = new ArrayDeque<>();
-        visited.add(key(start.x(), start.z()));
-        queue.add(start);
-        while (!queue.isEmpty()) {
-            CellSet.Cell current = queue.poll();
-            for (Direction side : HORIZONTAL) {
-                int nx = current.x() + side.getStepX();
-                int nz = current.z() + side.getStepZ();
-                long key = key(nx, nz);
-                if (remaining.contains(nx, nz) && visited.add(key)) {
-                    queue.add(new CellSet.Cell(nx, nz));
-                }
-            }
-        }
+        Set<Long> visited = RoomInteriorSupport.flood4(remaining, List.of(start));
         for (CellSet.Cell target : targets) {
             if (!visited.contains(key(target.x(), target.z()))) {
                 return false;

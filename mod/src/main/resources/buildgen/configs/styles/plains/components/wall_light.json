@@ -21,6 +21,10 @@
     },
     ".": "NONE"
   },
+  "replaceModes": {
+    "F": 2,
+    "L": 2
+  },
   "widths": [
     {
       "width": 3,

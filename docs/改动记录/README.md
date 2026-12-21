@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，952,077B，SHA256 `ADD6921229D3BBE306EA8D48F8CA9CC4AC2FF0F64DADC2DD7A5C8AF4C7537D97`，`GENERATOR_VERSION 118`（2026-12-21 20:43 部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261221-204332`，旧 950,462B / `31B8D9FE…A6501BA`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同哈希。本轮为棚屋细节修正，未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，953,840B，SHA256 `3BD390E283AD6C61D9FCFB899AC608E6FBF89095B92D628D3E66CD2384C200D2`，`GENERATOR_VERSION 119`（2026-12-21 21:40 部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261221-214058`，旧 952,077B / `ADD69212…537D97`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同哈希。本轮修复炉子不靠墙/堵路与2F柱替换棚顶问题，未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -18,7 +18,15 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-21 棚屋细节修正：精确2F投影、四角柱、窗户延迟、外墙装饰mode2
+## 当前批次：2026-12-21 铁匠棚屋背墙/通行/2F柱根因修复（版本119）
+
+- 家具靠墙：`ShackFurniturePacker` 取消大炉室内自由回退；两件大炉（forge/smelt）必须逐保留列背靠真实 `wallCells` 或最终矩形边界外虚拟墙线，候选矩形无合法墙位就换矩形/尺寸或跳过。小件仍可落内部/2F下。
+- 通行复用与强化：将通用4邻洪泛抽到 `RoomInteriorSupport.flood4`；`RoomTemplatePlanner.terminalsReachable` 与 shack 共用该入口（不另写第二套BFS）。棚屋在共享洪泛上要求：真实 landing 经留距通道可达全部净空；内部可走 `usable`（扣除家具body、柱、硬障碍）形成单一连通域；每条未被完全咬掉的开放墙线/前沿至少一个可走边格并落在同域，三面非建筑墙两两互通。`terminalsReachable` 绑定 RoomPlan 且只查终结点，不能直接承担棚屋开放边/全域校验，故共用更底层 flood4。
+- 2F柱/屋顶：根因是旧逻辑把 `component.support_posts`、`corner.post@y5`(1F山墙顶)等整列当成屋顶缺口；实际上棚顶应铺到2F支撑柱列下方，支撑柱y+6上部/上层corner posts等自然在屋顶之上穿透；1F山墙顶角柱与屋檐由棚顶优先级覆盖，未被占仍保留；烟囱仍为真实贯穿保留洞。更新结构穿透白名单仅真正贯穿列（上层floor.upper、wall@y>=6、corner.post.upper、stair_rooms、component.chimney等），不再扣support_posts。`replaceModes`2继续保留（`support_posts STAIR/$/h/v`、`exterior_wall_light F/L`、`terrace_railing_light L`、本批补 `wall_light F/L=2`）；用户`support_posts`结构基础F/G/●仍mode1可替换，屋顶+20最终编译保留，支柱上部/lights仍完整。测试在真实2F种子最终 `BlockIntentCompiler` 输出验证屋顶格/柱位置/灯数。
+- 修改：`ShackFurniturePacker`、`RoomInteriorSupport`、`RoomTemplatePlanner`、`wall_light.json`、`ShackBlacksmithTest`（8项）、`HouseGenerator`版本119、AGENTS/指南/账。定向10套 **124项全过**（Shack8、ConfigLoader37、Furniture7、WallView7、Cabinet5、HouseGenerator10、AutoBlock3、ComponentRenderer32、InteriorLighting10、LightField5）；未跑全量。已 `build -x test`、部署953,840B/SHA `3BD390E2…C200D2`/版本119，备份 `mods/buildgen-1.0.0.jar.bak-20261221-214058`；未实机目视。仍为独立矩形差集组件，尚未并入正式annex九宫格。
+- 状态：已完成。
+
+## 上一批次：2026-12-21 棚屋细节修正：精确2F投影、四角柱、窗户延迟、外墙装饰mode2
 
 - 屋顶多咬一格修正：新增 `HouseBlockPlanner.upperFloorColumns(UpperFloorPlan)`，与 `twoFloors` 原1F屋顶口径一致，取上层各 `RoomPlan.projectionCube()` 并集。`ShackFurniturePacker` 屋顶主面与檐口的扣除/大件避让改用该精确2F房间投影，并叠加真实上层竖向结构列（从原始 `out` 读取 corner/support posts、wall、floor.upper、ceiling.*、stair_rooms、chimney，避免被 `roof.lower` 胜出覆盖后漏判）。`roof.upper/roof.lower` 屋檐、外墙壁灯/吊灯等非结构装饰不再咬屋顶；1F结构仍按差集咬入。
 - 四角柱配置化：新增 `components/shack_corner_posts.json`（`LOG:CORNER_POST`、墙线0、宽3、depth0..2 居中 `●` 5层）并登记 `pack.json.components`；`ShackComponent.cornerPostIntents` 按完整棚屋矩形四角应用该模板，`baseOffset` 对齐 world `floorY` 起5格。被建筑咬掉的角格不在 usable，天然不写；其余写 `spruce_log[axis=y]`。当前种子2~4根随咬入自然变化，不再只写2根入口柱。

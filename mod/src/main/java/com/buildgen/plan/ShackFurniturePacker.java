@@ -34,9 +34,9 @@ final class ShackFurniturePacker {
     private static final int MIN_RECT_SIDE = 9;
     private static final int MAX_RECT_SIDE = 13;
     private static final int MIN_USABLE = 78;
-    private static final int MAX_SMALL_CANDIDATES = 180;
-    private static final int MAX_BIG_CANDIDATES = 180;
-    private static final int[] MAX_SEARCH_NODES = {200000};
+    private static final int MAX_SMALL_CANDIDATES = 120;
+    private static final int MAX_BIG_CANDIDATES = 120;
+    private static final int[] MAX_SEARCH_NODES = {30000};
     private static final int VOLUME_TOP = 5;
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -129,23 +129,27 @@ final class ShackFurniturePacker {
         // above the canopy: 1F roof eaves outside the 2F rooms are not 2F footprint.
         CellSet roomProjection = context.upper()
                 .map(HouseBlockPlanner::upperFloorColumns).orElse(CellSet.of());
-        // The upper-room projection bites, plus real vertical structural columns
-        // (upper corner/support posts, walls, upper slab/ceiling pieces) that may
-        // sit just outside that projection and must pierce the canopy. Roof eaves
-        // and hanging lights/decorations above the canopy are NOT footprint.
+        // The roof bite is the exact upper-room projection. Outside it only
+        // genuine 2F structural columns / roof-piercing chimneys stay open:
+        //   * upper walls / upper slab / upper corner posts,
+        //   * chimneys (they physically pass through any roof),
+        //   * NOT ground-floor gable corner posts ("corner.post" at y+5) and
+        //     NOT overhang support_posts braces: those are later covered by the
+        //     shack canopy; their y+6 tokens above the roof still pierce it.
+        //     Ground-floor roof eaves / lights are never footprint either.
         CellSet.Builder upperColumns = CellSet.builder();
         for (CellSet.Cell cell : roomProjection) {
             add(upperColumns, cell.x(), cell.z());
         }
         for (BlockIntent intent : rawOut) {
-            boolean structuralOwner = intent.owner().startsWith("corner.post")
-                    || intent.owner().startsWith("component.support_posts")
-                    || intent.owner().equals("wall")
-                    || intent.owner().startsWith("floor.upper")
-                    || intent.owner().startsWith("ceiling.")
-                    || intent.owner().startsWith("component.stair_rooms")
-                    || intent.owner().startsWith("component.chimney");
-            if (intent.pos().y() + floorY >= floorY + 5 && structuralOwner) {
+            int planY = intent.pos().y() + floorY;
+            String owner = intent.owner();
+            boolean pierces = owner.startsWith("component.chimney")
+                    || owner.startsWith("corner.post.upper")
+                    || owner.startsWith("floor.upper")
+                    || (owner.equals("wall") && planY >= floorY + 6)
+                    || (owner.startsWith("component.stair_rooms") && planY >= floorY + 5);
+            if (planY >= floorY + 5 && pierces) {
                 add(upperColumns, intent.pos().right(),
                         intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
             }
@@ -300,7 +304,8 @@ final class ShackFurniturePacker {
         }
         CellSet usable = usableBuilder.build();
         CellSet roofMain = roofBuilder.build();
-        if (usable.size() < MIN_USABLE || roofMain.size() < 30 || !roofMain.isConnected()) {
+        if (usable.size() < MIN_USABLE || !usable.isConnected()
+                || roofMain.size() < 30 || !roofMain.isConnected()) {
             return Optional.empty();
         }
         // Four-corner posts follow the full shed rectangle; a corner bitten by
@@ -364,10 +369,10 @@ final class ShackFurniturePacker {
             if (big) {
                 candidates.addAll(generate(piece, allowed, prep, context, existing, site,
                         structural, landing, wallCells, entrance, floorY, true));
-                if (candidates.isEmpty()) {
-                    candidates.addAll(generate(piece, allowed, prep, context, existing, site,
-                            structural, landing, wallCells, entrance, floorY, false));
-                }
+                // Both furnace-line pieces must back onto a real host wall or
+                // the shed's own rectangle boundary line. No free-standing
+                // interior fallback: an infeasible rectangle is skipped and the
+                // outer search tries another position/size.
             } else {
                 candidates.addAll(generate(piece, allowed, prep, context, existing, site,
                         structural, landing, wallCells, entrance, floorY, false));
@@ -385,7 +390,7 @@ final class ShackFurniturePacker {
             }
             lists.add(candidates);
         }
-        MAX_SEARCH_NODES[0] = 200000;
+        MAX_SEARCH_NODES[0] = 30000;
         List<Candidate> chosen = new ArrayList<>();
         Set<Long> occupied = new HashSet<>();
         if (dfs(0, lists, chosen, occupied, prep, context, existing, site, structural, landing,
@@ -417,7 +422,9 @@ final class ShackFurniturePacker {
                     for (int col = 0; col < piece.width(); col++) {
                         int bx = ox + tangent.getStepX() * col;
                         int bz = oz + tangent.getStepZ() * col;
-                        if (!wallCells.contains(bx - inward.getStepX(), bz - inward.getStepZ())) {
+                        int hx = bx - inward.getStepX();
+                        int hz = bz - inward.getStepZ();
+                        if (!wallCells.contains(hx, hz) && prep.rect().contains(hx, hz)) {
                             backed = false;
                             break;
                         }
@@ -517,7 +524,11 @@ final class ShackFurniturePacker {
                 continue;
             }
             chosen.add(candidate);
-            if (dfs(index + 1, lists, chosen, occupied, prep, context, existing, site,
+            // Bodies only remove walkable cells, so interior disconnection / a
+            // blocked open side can never recover after more pieces are added.
+            // Prune such prefixes immediately instead of exploding the leaf search.
+            if (interiorConnectivityOk(chosen, prep)
+                    && dfs(index + 1, lists, chosen, occupied, prep, context, existing, site,
                     structural, landing, floorY)) {
                 return true;
             }
@@ -527,6 +538,61 @@ final class ShackFurniturePacker {
             }
         }
         return false;
+    }
+
+    private static boolean interiorConnectivityOk(List<Candidate> chosen, Prepared prep) {
+        Set<Long> postKeys = new HashSet<>();
+        for (CellSet.Cell post : prep.posts()) {
+            postKeys.add(CellSet.columnKey(post.x(), post.z()));
+        }
+        Set<Long> bodies = new HashSet<>();
+        for (Candidate c : chosen) {
+            for (CellSet.Cell cell : c.body()) {
+                bodies.add(CellSet.columnKey(cell.x(), cell.z()));
+            }
+        }
+        CellSet.Builder walkableBuilder = CellSet.builder();
+        for (CellSet.Cell cell : prep.usable()) {
+            long k = CellSet.columnKey(cell.x(), cell.z());
+            if (!bodies.contains(k) && !postKeys.contains(k)) {
+                add(walkableBuilder, cell.x(), cell.z());
+            }
+        }
+        CellSet walkable = walkableBuilder.build();
+        if (walkable.isEmpty()) {
+            return false;
+        }
+        Set<Long> interior = RoomInteriorSupport.flood4(walkable,
+                List.of(walkable.iterator().next()));
+        if (interior.size() != walkable.size()) {
+            return false;
+        }
+        RectInt rect = prep.rect();
+        for (int side = 0; side < 4; side++) {
+            int usableOnSide = 0;
+            int walkableOnSide = 0;
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                for (int z = rect.z0(); z < rect.z1(); z++) {
+                    boolean onSide = switch (side) {
+                        case 0 -> z == rect.z0();
+                        case 1 -> z == rect.z1() - 1;
+                        case 2 -> x == rect.x0();
+                        default -> x == rect.x1() - 1;
+                    };
+                    if (!onSide || !prep.usable().contains(x, z)) {
+                        continue;
+                    }
+                    usableOnSide++;
+                    if (walkable.contains(x, z)) {
+                        walkableOnSide++;
+                    }
+                }
+            }
+            if (usableOnSide > 0 && walkableOnSide == 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean reachable(List<Candidate> chosen, Prepared prep,
@@ -600,6 +666,63 @@ final class ShackFurniturePacker {
                 continue;
             }
             if (!seen.contains(floor)) {
+                return false;
+            }
+        }
+        // Interior walking connectivity: the walkable usable floor (body/post
+        // cells removed) must be one connected component reachable from the
+        // landing, so furniture cannot wall off an interior pocket or separate
+        // the open sides from each other.
+        CellSet.Builder walkableBuilder = CellSet.builder();
+        for (CellSet.Cell cell : prep.usable()) {
+            long k = CellSet.columnKey(cell.x(), cell.z());
+            if (!bodies.contains(k) && !postKeys.contains(k)) {
+                add(walkableBuilder, cell.x(), cell.z());
+            }
+        }
+        CellSet walkable = walkableBuilder.build();
+        if (walkable.isEmpty()) {
+            return false;
+        }
+        CellSet.Cell firstWalkable = walkable.iterator().next();
+        Set<Long> interior = RoomInteriorSupport.flood4(walkable,
+                List.of(firstWalkable));
+        if (interior.size() != walkable.size()) {
+            return false;
+        }
+        for (CellSet.Cell cell : walkable) {
+            if (!seen.contains(CellSet.columnKey(cell.x(), cell.z()))) {
+                return false;
+            }
+        }
+        // Every rectangle side that is not fully bitten by the host is an open
+        // wall line/front: it needs at least one walkable perimeter cell in
+        // that same connected interior domain. (All walkable cells are already
+        // in one component above, so these edges are pairwise connected.)
+        RectInt rect = prep.rect();
+        for (int side = 0; side < 4; side++) {
+            int usableOnSide = 0;
+            int walkableOnSide = 0;
+            for (int x = rect.x0(); x < rect.x1(); x++) {
+                for (int z = rect.z0(); z < rect.z1(); z++) {
+                    boolean onSide = switch (side) {
+                        case 0 -> z == rect.z0();
+                        case 1 -> z == rect.z1() - 1;
+                        case 2 -> x == rect.x0();
+                        default -> x == rect.x1() - 1;
+                    };
+                    if (!onSide) {
+                        continue;
+                    }
+                    if (prep.usable().contains(x, z)) {
+                        usableOnSide++;
+                        if (walkable.contains(x, z)) {
+                            walkableOnSide++;
+                        }
+                    }
+                }
+            }
+            if (usableOnSide > 0 && walkableOnSide == 0) {
                 return false;
             }
         }

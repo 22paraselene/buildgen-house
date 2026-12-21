@@ -23,7 +23,8 @@
       "block": {
         "id": "minecraft:smithing_table"
       }
-    }
+    },
+    "~": "AIR"
   },
   "widths": [
     {
@@ -33,7 +34,22 @@
         {
           "depth": 0,
           "grid": [
-            "GS"
+            "GS",
+            ".."
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "~~",
+            "~~"
+          ]
+        },
+        {
+          "depth": 2,
+          "grid": [
+            "~~",
+            "~~"
           ]
         }
       ]

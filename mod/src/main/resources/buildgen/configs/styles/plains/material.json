@@ -61,6 +61,14 @@
         "CHIMNEY_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:stone"
+        },
+        "COBBLED_DEEPSLATE_STAIRS": {
+            "mode": "fixed",
+            "id": "minecraft:cobbled_deepslate_stairs"
+        },
+        "DEEPSLATE_TILE_STAIRS": {
+            "mode": "fixed",
+            "id": "minecraft:deepslate_tile_stairs"
         }
     },
     "materialRoles": {

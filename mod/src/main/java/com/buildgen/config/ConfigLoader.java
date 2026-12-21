@@ -1067,7 +1067,8 @@ public final class ConfigLoader {
                     throw new ConfigException("template '" + id
                             + "' cannot reference shared width variants");
                 }
-                base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet())
+                base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet(),
+                        "shack".equals(placement))
                         : parseLegacyCompleteWidth(variant, id);
                 mirror = optionalBoolean(variant, "mirror", false);
                 widths.add(base);
@@ -1249,17 +1250,17 @@ public final class ConfigLoader {
      * from floor + 1. No renderer or room planner branch is needed.
      */
     private static ComponentProfile.WidthProfile parseFurnitureWidth(
-            JsonObject variant, String templateId, Set<Character> tokens) {
+            JsonObject variant, String templateId, Set<Character> tokens, boolean groundBaseline) {
         if (!variant.has("view")) {
             return parseLegacyCompleteWidth(variant, templateId);
         }
-        return normalizeWallView(variant, templateId, true, null, tokens).profile();
+        return normalizeWallView(variant, templateId, true, null, tokens, groundBaseline).profile();
     }
 
     private static ParsedComponentWidth parseComponentWallWidth(
             JsonObject variant, String templateId, Integer originRow, Set<Character> tokens) {
         WallViewWidth normalized =
-                normalizeWallView(variant, templateId, false, originRow, tokens);
+                normalizeWallView(variant, templateId, false, originRow, tokens, false);
         return new ParsedComponentWidth(normalized.profile(), normalized.usedWallLine(),
                 optionalBoolean(variant, "mirror", false));
     }
@@ -1273,7 +1274,7 @@ public final class ConfigLoader {
      */
     private static WallViewWidth normalizeWallView(
             JsonObject variant, String templateId, boolean furniture, Integer originRow,
-            Set<Character> tokens) {
+            Set<Character> tokens, boolean groundBaseline) {
         strictKeys(variant, Set.of("width", "weight", "mirror", "fallback",
                 "roomArea", "view", "anchors", "layers"), "wall-view width variant");
         String view = requiredString(variant, "view", "width variant of '" + templateId + "'");
@@ -1338,8 +1339,12 @@ public final class ConfigLoader {
                 rows.add(new String(row));
             }
             // Every height is explicit, including an all-NONE layer: otherwise
-            // the renderer would copy the previous height into it.
-            sections.add(new ComponentProfile.SectionSpec(anchors, height,
+            // the renderer would copy the previous height into it. Shack
+            // furniture is authored ground-baseline: its bottom grid row is the
+            // world floorY layer (the old NBT y0 cobblestone pad), while ordinary
+            // room/cabinet templates keep their historical FLOOR+1 baseline.
+            int offset = groundBaseline ? height - 1 : height;
+            sections.add(new ComponentProfile.SectionSpec(anchors, offset,
                     ComponentProfile.RoofHeightMode.PER_COLUMN,
                     ComponentProfile.OffsetFrom.FLOOR, rows));
         }

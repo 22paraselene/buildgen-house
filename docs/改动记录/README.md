@@ -5,27 +5,37 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，944,170B，SHA256 `F147D1FDDA3D9C1271DC3D22DEDA658B266718E681823A33ED54483CCDB26954`，`GENERATOR_VERSION 116`（2026-12-21 17:16 部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-171623`，更早 `171559` 为同内容版本115临时包）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同哈希。本轮新增铁匠四家具模板与开发用 shack 组件/自动排布/专用棚顶，未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，948,719B，SHA256 `C3FE2684A137EB36167B1EF6DB1570D4A4599AF4E68371786B61BF5DBB6C84FF`，`GENERATOR_VERSION 117`（2026-12-21 19:22 部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-192227`，944,170B，旧 SHA256 `F147D1FDDA3D9C1271DC3D22DEDA658B266718E681823A33ED54483CCDB26954`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。本轮为贴真实外墙的 L 形棚屋改版，未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
-- 示例风格 `plains`：`pack.json` 显式 `wood:[oak,dark_oak,spruce,birch]`、`maxWoods:1`、`maxStones:1`、`colors:[]`、`maxColors:3`、`stone` 省略=全选；`material.json` 直接角色 `stairs/slab/trim_a=birch`、`roof/trim_b/door/fence=dark_oak`、`post/trapdoor_a=spruce`，`default:oak`、`furniture:oak`；所有未指定家具/柜子落橡木。旧吊盘材料槽 `CEILING_LIGHT_PLANKS` 已移除，风格材料 62 槽。
+- 示例风格 `plains`：`pack.json` 显式 `wood:[oak,dark_oak,spruce,birch]`、`maxWoods:1`、`maxStones:1`、`colors:[]`、`maxColors:3`、`stone` 省略=全选；`material.json` 直接角色 `stairs/slab/trim_a=birch`、`roof/trim_b/door/fence=dark_oak`、`post/trapdoor_a=spruce`，`default:oak`、`furniture:oak`；所有未指定家具/柜子落橡木。旧吊盘材料槽 `CEILING_LIGHT_PLANKS` 已移除；当前公共+风格有效槽共 64 个，其中本批在风格侧新增固定槽 `COBBLED_DEEPSLATE_STAIRS`/`DEEPSLATE_TILE_STAIRS`（`common.json` 未改）。
 - 柜子：唯一规划路径 `RoomTemplatePlanner`，`ComponentProfile` 统一模板；四柜自包含匿名 `view:"wall"` 宽表，无 `_common`/`extends`/`use`/变体 id。恢复可选 `length:{min,max}`、`cornerTurn`、`cornerPlaceholder`、`cornerFill`：沿墙追加模块到放不下或上限，未满上限到凸角可转相邻墙一次；路径总长含角格占位并在区间内，占位不跨方向覆盖。现行四柜 `kitchen 3..8`、`bookcase 2..6`、`living 2..6`、`wardrobe 1..4`，均 `cornerTurn:true`、`cornerPlaceholder:"A"`，厨房仅站立行占位、其余 `cornerFill:true`。旧独立 `CabinetProfile/CabinetPlanner` 类与 `modules/layouts/fill/sequence/rows/front/windowPolicy` 不恢复。
-- 字形：柜子/家具 `view:"wall"` 的 `layers[].grid` 与旧 `sections[].grid` 共用显式 token、内置方向/半砖/原木/轮廓字形；`glyphSlots` 绑定材料槽（如 `STAIR:CHAIR` 时 `↑` 为椅子、语义 `TOWARD_WALL`=背向房间中心）。显式同名 token 优先，未知字符报 undeclared token。墙层行仍顶行高、底行 `FLOOR+1`、列沿切向。
+- 字形：柜子/家具 `view:"wall"` 的 `layers[].grid` 与旧 `sections[].grid` 共用显式 token、内置方向/半砖/原木/轮廓字形；`glyphSlots` 绑定材料槽（如 `STAIR:CHAIR` 时 `↑` 为椅子、语义 `TOWARD_WALL`=背向房间中心）。显式同名 token 优先，未知字符报 undeclared token。墙层行仍顶行高、列沿切向；普通 room/cabinet 底行 `FLOOR+1`，唯一例外 `placement.type:"shack"` 地面基准（底行 `floorY`）。
 - 室内照明：`ceiling_light.json`/`wall_light.json` 配置驱动（`lighting.mode=pendant/supplement`），Java 只保留通用选位/光场算法，不写死方块、阈值、权重或 `'L'/'F'`。吊灯配置 `F:FLOOR` 完整方块灯盘 + `⇑⇐⇒⇓` top 倒梯饰圈 + `L:LANTERN(hanging=true)`；`TOP offset:-1` 仅 pendant 可写真实顶棚行（原位置须非空气顶棚方块，可替换 top 半砖/倒梯/横梁），`offset:0` 灯体占 `ceilingY-1` 原空位，每个灯体 token 正上方须有同列 fixture token 或真实非空气顶棚。壁灯 `minExistingBrightness:6`、`minSpacing:3`、`brightnessWeight:10_000_000`、`distanceWeight:1`、`lightToken:L`、`mountToken:F` 全在 JSON；LightField 补光与 `cabinetClearance:1` 不变。
 - 状态映射：模组方块经 `state_mappings.json` 按所选方块 id 改写；`TokenStateResolver` 中动态 `facing` 映射（`$facing/$facingOpposite`/VarMap）不再被显式相对 `properties.facing` 覆盖，literal facing 仍可覆盖。MCW Counter/drawer-counter 反向 facing 映射保留；AF drawer、vanilla barrel 等保持各自语义。
 - 构件顺序与唯一路径：`AFTER_OPENINGS` `doors→windows→attic_ladder→dormer→living_atrium→exterior_wall_light→terrace_railing_light→ceiling_light→cabinets→房间家具`，`AFTER_FURNITURE` 仅 `wall_light`。墙/外壳、屋顶、平台、楼梯、门等唯一生产路径未变；`living_atrium` 住宅默认不启用。
 
-## 当前批次：2026-12-21 铁匠铺：NBT 转家具模板 + shack 棚屋与专用屋顶
+## 当前批次：2026-12-21 铁匠铺改版：贴真实外墙的 L 形棚屋、2 格净空与字形家具
 
-- 要改什么/用户最终口径：读取 `saves/新的世界 (2)/generated/minecraft/structures/{shack,anvil,forging_furnace,smelting_furnace,smithing_table}.nbt`。红色羊毛=虚拟墙线标记不生成；`shack` 不再按家具动态定尺寸，固定为**净9×9近方形**（地面+0..+5共6层，棚顶/外包11×11）；棚屋本身**完全不建物理墙**，四面只是摆家具/通行的虚拟墙线；家具沿三面虚拟墙线自动推算，靠入户门一侧留空通行。`oak_log`/`oak_slab` 走风格木材角色，其余方块固定；岩浆保留并用深板岩/圆石围封；屋顶单独新增棚屋算法。
-  - 新增 `furniture/{anvil,forging_furnace,smelting_furnace,smithing_table}.json`：NBT 离线转换；家具本体 `y>=1`，`y0` 圆石垫层由棚屋地面承担；`view:"wall"` 的 depth=离墙距离、列沿 preferred tangent；固定功能块/深板岩/岩浆按方块状态保留，楼梯朝向/半砖/形状及铁砧/砂轮/高炉 facing 转语义随虚拟墙旋转；`oak_slab` 用 `SLAB` 风格槽。四模板 `placement.type:"shack"` 并登记 `plains/pack.json`；新增棚屋家具只需声明该类型，无需改位置表或 id 白名单。
-  - 新增 `ShackFurniturePacker`：按`放置类型=shack`自动收集模板；以实际占地矩形（含稀疏铁砧台/全深锻造炉）搜索 BACK/LEFT/RIGHT 三条虚拟墙线的贴墙位置，禁占入口侧边两行；要求家具互不重叠、从入口底行起可4邻行走到每件家具操作面，取可达空间最大方案。四件自动分布在三面墙线上；扩大为10×10/11×11/12×10/13×13或新增合成2×2家具时重新求解仍全部贴墙且有连通通道。
-  - `ShackComponent` 注册到 `HouseComponents`，`house.json` 根规则 `shack` 启用。选址仍按整体结构外沿最外圈/靠入口最近/不压陆地区外既有硬结构；固定9×9，只有新模板在9×9排不下才向外尝试放大（10×10…，只增不减，上限额外8）；渲染固定圆石地面79格、前角两根风格原木柱各5高（共10）、棚顶；不输出任何墙方块。家具渲染复用统一 `ComponentProfile`/`TokenStateResolver`，按墙位旋转全部语义状态，每模板一件。
-  - 新增 `ShackRoofPlanner`：前侧两风格原木柱到`floorY+4`；主屋面`floorY+5`风格屋顶下半砖，宽=室内宽+2、深=室内深（9×9→11×9=99）；前檐`floorY+4`上半砖，最外再出挑一行（11）；总110 slabs。`tripwire`仅檐口参考不输出；不改普通住宅`RoofCatalog.default`。
-  - 测试：重写 `ShackBlacksmithTest` 为“自动推算”口径——模板属性/占地、packer在名义与放大/新增家具时的贴墙/不重叠/入口两行留空/全可达/每件有操作面、实际生成固定9×9无墙/状态计数/棚顶110、11个种子稳定。
-- 影响面：只增铁匠家具模板、shack组件/packer/棚顶；不改 `common.json`、普通住宅主屋顶或现有房间规则。定向 `ShackBlacksmithTest`+`HouseGeneratorTest`+`AutoBlockGenerationTest`+`ComponentProfileRendererTest`+`ConfigLoaderTest`+`FurnitureTemplateConfigTest`+`WallViewConfigTest`+`CabinetTokenConfigTest`=105项通过；最终版再跑`InteriorLightingTest`10+`LightFieldTest`5通过，共120项。未跑全量；临时转换脚本/探针/日志已清理。
-- 状态：已完成（遗留：棚屋仍是独立组件选址，尚未接入 `GroundFloorPlanner.cornerAlignment` 的通用角点候选/外扩；当前“只外扩不收缩”体现为固定9×9下限与新增家具排不下才向外尝试更大方形。后续接入正式对齐时需把棚屋候选并入楼面规划并保持本测试的≥9、只外扩约束。）
+- 要改什么/用户最终口径：
+  - 选址不再固定 9×9：棚屋贴入户门左/右侧真实建筑外墙，沿实际凹凸墙段生成；两件大炉 (`forging_furnace` 4×4×3、`smelting_furnace` 3×3×4) 背靠真实外墙（可各贴同一侧不同深度/方向墙段），由两件墙边占位决定一条腿；远离入户门的回折边放 `anvil`(4×3×1) 与 `smithing_table`(2×1×1)，由它们的宽度/位置决定伸出长度，整体 L 形；近入口一侧留空通行。无可依附墙/放不下时本次不生成，不丢远处。
+  - 地面/外轮廓由实际 L 形家具占位、前方 2 格净空与入口通道的并集/外包决定，允许正交阶梯形；不铺无关大矩形。室内圆石地面、入口边柱用风格 `CORNER_POST` 原木；`ShackRoofPlanner` 按实际轮廓逐列铺主屋面 (`ROOF_SLAB` bottom，`floorY+5`) 与入口边界外沿低檐 (`top`，`floorY+4`)，不超出占用轮廓。
+  - 四模板 `view:"wall"` `layers` 前方各补两行全 `~`（AIR）；渲染跳过，`ShackFurniturePacker` 按深度+2 预留且其他家具/入口通道不可占。普通 room/cabinet 语义不变。
+  - `smelting_furnace` 非占位 token 写出优先级高于棚顶/普通构件，可穿其他结构；`~` 不输出不替换；用 `BlockIntentCompiler` 验证无冲突。
+  - `forging_furnace`/`smelting_furnace` 改用 `ComponentProfile` 内置箭头/半砖/轮廓字形 + `glyphSlots`；`plains/material.json` 增加固定深板岩楼梯槽（`COBBLED_DEEPSLATE_STAIRS`/`DEEPSLATE_TILE_STAIRS`），不改 `common.json`；锻造炉混用两种楼梯可保留少量瓦梯显式 token，熔炼炉基本全字形。棚屋四模板以世界 `floorY` 为底行（旧 NBT y0 圆石垫层由地面承担，家具 y1 起），仅 `placement.type="shack"` 显式地面基准解析/渲染，不改普通家具 `FLOOR+1`。
+  - 重写 `ShackBlacksmithTest` 覆盖 L 形四件、大件靠真实外墙、小件在远门回折边、凹凸/扩大轮廓适应、每件前方两格 `~` 保留且不输出、可达、烟道穿顶优先级、house 默认启用、多种子不 detached、无墙跳过；受影响既有套件按新口径更新。
+- 影响面：`Shack*`、`ConfigLoader`/renderer 的 shack 地面基准、`HouseComponents`/版本、`plains/furniture/{anvil,forging_furnace,smelting_furnace,smithing_table}.json`、`plains/material.json`、`house.json`、`AGENTS.md`、配置指南、改动记录；不跑全量。
+- 实际改动文件：
+  - `ShackComponent`/`ShackFurniturePacker`/`ShackPlan`/`ShackRoofPlanner` 重写：真实外墙候选（入口左/右、沿边 12 格内、外法向/凹凸墙段、背墙须为真实 `wallCells`）；大件按高度取前两件（锻造/熔炼）背墙，小件（铁砧/砂轮台）在沿边最远离入口的回折边朝入口排列，按宽度 4+2 沿外法向展开、背边紧接墙腿最远端之后，整体 L 形；保留占地=大件+小件实际矩形（深度含两行 `~`），地板/屋顶=保留占地 ∪ 入口通道（最小连接+入口侧加宽到两列，柱子取入口侧最外两端）；全部保留格校验不压真实结构、不压 landing、不占既有硬构件（棚顶 y+5 可覆盖屋檐/山墙软梯、半砖与上层角柱，2F 真实结构仍拒绝）；超 24 格入口绕行或找不到紧凑墙对即跳过。屋顶主 bottom 在 `floorY+5` 精确覆盖 floor，入口边界外沿 top 在 `floorY+4` 一圈 lip，无侧出挑。
+  - `ConfigLoader.normalizeWallView` 只对 `placement.type:"shack"` 的 furniture wall-view 用地面基准（sections offset=height-1，底行 offset=0）；普通 room/cabinet/组件保持旧基线。`ShackComponent.pieces` 从模板解析 `depth`/`reservedDepth`（`max(depth+2, 最远非 NONE 行)`）与 `height`；手动统一 `TokenStateResolver` 渲染跳过 NONE/AIR，AIR 不输出不替换。优先级 `STRUCTURE +25`、`ROOF +20`、普通家具 `+30`、`smelting_furnace +40`（均相对 `COMPONENT_PRIORITY`）；`BlockIntentCompiler` 编译通过且保留全部 smelt token。
+  - `forging_furnace.json`/`smelting_furnace.json`/`anvil.json`/`smithing_table.json`：全改地面基准（补 y0 空行），正面后加两层 `~`（`~:AIR`）；熔炼炉楼梯全部箭头，锻造炉 14 个深板岩圆石楼梯全部箭头（原 outer_left/right 简化为同朝向/半砖直梯）、仅 6 个深板岩瓦楼梯显式状态 token l..q（`slot:DEEPSLATE_TILE_STAIRS`）。`material.json` 加固定槽；`GENERATOR_VERSION 116→117`；`HouseGenerator` 只需版本。
+  - 测试：重写 `ShackBlacksmithTest` 6 项；`ConfigLoaderTest` 槽数断言 62→64。
+- 影响面：未改 `common.json`、普通住宅主屋顶/房间规则、`house.json`（默认启用沿用）。受影响 10 套：`ShackBlacksmithTest` 6、`ConfigLoaderTest` 37、`FurnitureTemplateConfigTest` 7、`WallViewConfigTest` 7、`CabinetTokenConfigTest` 5、`HouseGeneratorTest` 10、`AutoBlockGenerationTest` 3、`ComponentProfileRendererTest` 32、`InteriorLightingTest` 10、`LightFieldTest` 5，合计 **122 项全部通过**；未跑全量。
+- 状态：已完成（实机未目视）。
+- 结果：`mod\gradlew.bat --offline build -x test` 成功；`scripts\deploy.ps1 -NoBuild` 已部署 948,719B、SHA256 `C3FE2684A137EB36167B1EF6DB1570D4A4599AF4E68371786B61BF5DBB6C84FF`、版本 117、备份 `mods/buildgen-1.0.0.jar.bak-20261221-192227`。当前种子实测：生成 0/1/2/5/100/101（floor 面积含柱/主屋面 77/87/72/74/87/89，均为非满矩形阶梯轮廓，入口及全部净空/通道可达）；种子 3/4/11 因无紧凑可依附墙对跳过且不输出任何棚屋/家具。遗留：为满足固定规划场地（北侧 z≥-10）与“不远离入口”，只选紧凑可依附墙对，覆盖种子有限；外转角地形简化为直梯（不再保留 NBT outer_left/right）；未实机目视，建议进游戏 `/buildgen generate house plains 0` 与换种子检查观感/碰撞。
+
+- 2026-12-21 19:22 上一版铁匠铺（固定9×9棚屋/三虚拟墙 packer/NBT四家具，版本116）已被本批 L 形改版取代；细节查 git `41d96df`。
 
 ## 上一收口：2026-12-21 日志/文档口径清理与过时断言删除
 

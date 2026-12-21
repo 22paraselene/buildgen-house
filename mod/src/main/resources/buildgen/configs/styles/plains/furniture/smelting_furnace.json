@@ -32,42 +32,10 @@
         "level": "0"
       }
     },
-    "a": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "AGAINST_TANGENT",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "b": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "ALONG_TANGENT",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "c": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "INTO_ROOM",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "d": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "TOWARD_WALL",
-      "half": "BOTTOM",
-      "shape": "straight"
-    }
+    "~": "AIR"
+  },
+  "glyphSlots": {
+    "STAIR": "COBBLED_DEEPSLATE_STAIRS"
   },
   "widths": [
     {
@@ -77,28 +45,51 @@
         {
           "depth": 0,
           "grid": [
-            ".d.",
+            ".↑.",
             ".D.",
-            "aDb",
-            "DDD"
+            "←D→",
+            "DDD",
+            "..."
           ]
         },
         {
           "depth": 1,
           "grid": [
-            "a.b",
+            "←.→",
             "D.D",
             "DVD",
-            "DDD"
+            "DDD",
+            "..."
           ]
         },
         {
           "depth": 2,
           "grid": [
-            ".c.",
+            ".↓.",
             ".D.",
-            "aFb",
-            "DDD"
+            "←F→",
+            "DDD",
+            "..."
+          ]
+        },
+        {
+          "depth": 3,
+          "grid": [
+            "~~~",
+            "~~~",
+            "~~~",
+            "~~~",
+            "~~~"
+          ]
+        },
+        {
+          "depth": 4,
+          "grid": [
+            "~~~",
+            "~~~",
+            "~~~",
+            "~~~",
+            "~~~"
           ]
         }
       ]

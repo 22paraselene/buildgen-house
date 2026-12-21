@@ -25,159 +25,52 @@
         "id": "minecraft:deepslate_tiles"
       }
     },
-    "a": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "AGAINST_TANGENT",
-      "half": "BOTTOM",
-      "shape": "outer_left"
-    },
-    "b": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "AGAINST_TANGENT",
-      "half": "BOTTOM",
-      "shape": "outer_right"
-    },
-    "c": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "AGAINST_TANGENT",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "d": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "AGAINST_TANGENT",
-      "half": "TOP",
-      "shape": "outer_left"
-    },
-    "e": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "ALONG_TANGENT",
-      "half": "BOTTOM",
-      "shape": "outer_left"
-    },
-    "f": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "ALONG_TANGENT",
-      "half": "BOTTOM",
-      "shape": "outer_right"
-    },
-    "g": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "ALONG_TANGENT",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "h": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "ALONG_TANGENT",
-      "half": "TOP",
-      "shape": "outer_right"
-    },
-    "i": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "INTO_ROOM",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
-    "j": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "INTO_ROOM",
-      "half": "TOP",
-      "shape": "straight"
-    },
-    "k": {
-      "kind": "STAIR",
-      "block": {
-        "id": "minecraft:cobbled_deepslate_stairs"
-      },
-      "facing": "TOWARD_WALL",
-      "half": "BOTTOM",
-      "shape": "straight"
-    },
     "l": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "AGAINST_TANGENT",
       "half": "BOTTOM",
       "shape": "outer_right"
     },
     "m": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "AGAINST_TANGENT",
       "half": "BOTTOM",
       "shape": "straight"
     },
     "n": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "ALONG_TANGENT",
       "half": "BOTTOM",
       "shape": "outer_left"
     },
     "o": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "ALONG_TANGENT",
       "half": "BOTTOM",
       "shape": "straight"
     },
     "p": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "INTO_ROOM",
       "half": "BOTTOM",
       "shape": "straight"
     },
     "q": {
       "kind": "STAIR",
-      "block": {
-        "id": "minecraft:deepslate_tile_stairs"
-      },
+      "slot": "DEEPSLATE_TILE_STAIRS",
       "facing": "TOWARD_WALL",
       "half": "BOTTOM",
       "shape": "straight"
-    }
+    },
+    "~": "AIR"
+  },
+  "glyphSlots": {
+    "STAIR": "COBBLED_DEEPSLATE_STAIRS"
   },
   "widths": [
     {
@@ -188,8 +81,9 @@
           "depth": 0,
           "grid": [
             "lqqn",
-            "hjjd",
-            "bkke"
+            "⇐⇑⇑⇒",
+            "←↑↑→",
+            "...."
           ]
         },
         {
@@ -197,7 +91,8 @@
           "grid": [
             "mTTo",
             "D..D",
-            "DMMD"
+            "DMMD",
+            "...."
           ]
         },
         {
@@ -205,7 +100,8 @@
           "grid": [
             ".pp.",
             "....",
-            "cMMg"
+            "←MM→",
+            "...."
           ]
         },
         {
@@ -213,7 +109,26 @@
           "grid": [
             "....",
             "....",
-            "aiif"
+            "←↓↓→",
+            "...."
+          ]
+        },
+        {
+          "depth": 4,
+          "grid": [
+            "~~~~",
+            "~~~~",
+            "~~~~",
+            "~~~~"
+          ]
+        },
+        {
+          "depth": 5,
+          "grid": [
+            "~~~~",
+            "~~~~",
+            "~~~~",
+            "~~~~"
           ]
         }
       ]

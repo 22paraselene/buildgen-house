@@ -1,37 +1,28 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
-import com.buildgen.config.RoomStructureProfile;
-import com.buildgen.geom.CellSet;
-import com.buildgen.seed.SeedResolver;
-import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
- * Open-front blacksmith annex expressed as a rectangular shed candidate bitten
- * by the host footprint. It is planned after the ordinary house (and any 2F)
- * is complete: host floors, walls, roof and upper-storey columns already own
- * their cells, so the shed floor/roof/eave simply omit those columns. Structure
- * intents come from the formal {@code room_structures/shack.json} profile via
- * {@link RoomStructureRenderer#renderAnnex}; this class only selects the site
- * masks and places the dedicated shack furniture templates.
+ * Shared constants and template-derived furniture rendering for the blacksmith
+ * shack annex. Structure is no longer attached here: the annex is a formal
+ * SHACK {@link RoomPlan} committed to {@link FloorPlan#annexes()} and rendered
+ * by the main {@link RoomStructureRenderer} floor pass from
+ * {@code room_structures/shack.json}. {@link ShackFurnitureComponent} runs this
+ * class's furniture pass after doors and before windows.
  *
- * <p>Furniture templates with {@code placement.type="shack"} use the same
- * wall-face baseline as ordinary furniture: the bottom row maps to FLOOR+1
- * (world floorY+1) and fixtures render upward from there. Template AIR
+ * <p>Furniture templates with {@code placement.type="shack"} use the wall-face
+ * baseline: the bottom row maps to FLOOR+1 (world floorY+1). Template AIR
  * clearance rows reserve depth; AIR is never written or replaced.</p>
  */
-public final class ShackComponent implements HouseComponent {
+public final class ShackComponent {
     public static final String ID = "shack";
     public static final String OWNER = "component." + ID;
     public static final String STRUCTURE_OWNER = OWNER + ".structure";
@@ -49,57 +40,28 @@ public final class ShackComponent implements HouseComponent {
      * chimney: its real tokens outrank everything below this value.
      */
     public static final int SMELTING_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 40;
-    /** Diagnostic/test view of the most recent plan on this thread; never read by generation. */
+    /** Diagnostic/test view of the most recent successful annex pre-plan; never read by generation. */
     private static final ThreadLocal<ShackPlan> LAST_PLAN = new ThreadLocal<>();
-    /** Diagnostic/test view of the formal annex RoomPlan rendered by RoomStructureRenderer. */
     private static final ThreadLocal<RoomPlan> LAST_ROOM = new ThreadLocal<>();
 
-    @Override
-    public String id() {
-        return ID;
+    private ShackComponent() {
     }
 
-    @Override
-    public Phase phase() {
-        // Shack and its dedicated furniture land first, before windows and
-        // before ordinary cabinets/room furniture, so facade windows can keep
-        // clear of the shed while wardrobes/furniture can avoid those windows.
-        return Phase.AFTER_OPENINGS;
+    /** Records the annex plan selected before the main house block pass. */
+    static void remember(ShackPlan plan, RoomPlan room) {
+        LAST_PLAN.set(plan);
+        LAST_ROOM.set(room);
     }
 
-    @Override
-    public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
+    static void clearRemembered() {
         LAST_PLAN.remove();
         LAST_ROOM.remove();
-        ComponentRuleResolver.ResolvedRule rule = context.rule(ID, 1);
-        if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
-            return;
-        }
-        StableRandom random = new StableRandom(SeedResolver.derive(context.seed(),
-                "components." + ID));
-        if (!ComponentRuleResolver.roll(rule.chance(), random)) {
-            return;
-        }
-        List<FurniturePiece> pieces = pieces(context);
-        if (pieces.isEmpty()) {
-            return;
-        }
-        ComponentWorld world = ComponentWorld.of(out, context.floorY());
-        Optional<ShackPlan> selected = ShackFurniturePacker.plan(context, world, out, pieces);
-        if (selected.isEmpty()) {
-            return;
-        }
-        ShackPlan shack = selected.get();
-        LAST_PLAN.set(shack);
-        out.addAll(annexStructure(context, shack));
-        out.addAll(furniture(context, shack));
     }
 
     static Optional<ShackPlan> lastPlanned() {
         return Optional.ofNullable(LAST_PLAN.get());
     }
 
-    /** Diagnostic/test view of the annex RoomPlan rendered through the room-structure path. */
     static Optional<RoomPlan> lastAnnexRoom() {
         return Optional.ofNullable(LAST_ROOM.get());
     }
@@ -126,7 +88,6 @@ public final class ShackComponent implements HouseComponent {
         return pieces(context.style());
     }
 
-    /** Every furniture template opted into shack placement, independent of a house instance. */
     static List<FurniturePiece> pieces(StylePack style) {
         List<FurniturePiece> pieces = new ArrayList<>();
         for (Map.Entry<String, ComponentProfile> entry
@@ -169,38 +130,8 @@ public final class ShackComponent implements HouseComponent {
         return List.copyOf(pieces);
     }
 
-    /**
-     * Structure output for the shack annex: floor cobblestone, five-high
-     * rectangle-corner log posts, bottom-slab main canopy and top-slab eave lip
-     * all come from the configured {@code room_structures/shack.json} profile
-     * through {@link RoomStructureRenderer#renderAnnex}. Java only supplies the
-     * rectangle/usable/post/roof/eave masks selected for this site; no block id,
-     * slab state or log geometry is hardcoded here.
-     */
-    private static List<BlockIntent> annexStructure(ComponentContext context, ShackPlan shack) {
-        RoomStructureProfile profile = context.style().roomStructure(ROOF_PROFILE);
-        int canopyOffset = profile.slices().stream()
-                .filter(slice -> slice.region() == RoomStructureProfile.Region.ROOF_MAIN)
-                .mapToInt(RoomStructureProfile.Slice::offset).max().orElse(5);
-        CellSet posts = CellSet.of();
-        for (CellSet.Cell post : shack.posts()) {
-            posts = posts.union(CellSet.of(new com.buildgen.geom.RectInt(
-                    post.x(), post.x() + 1, post.z(), post.z() + 1)));
-        }
-        RoomPlan annexRoom = new RoomPlan("shack",
-                new RoomSpec(RoomType.LIVING, shack.rectangle().width(), shack.rectangle().height()),
-                false, shack.floor(), CellSet.of(), Set.of(), posts, Set.of(),
-                RoomCeilingPlan.of(shack.floor()), "shack", 0,
-                new com.buildgen.config.RoomStructureRef("rectangle", ROOF_PROFILE));
-        LAST_ROOM.set(annexRoom);
-        return RoomStructureRenderer.renderAnnex(
-                context.style(), context.materials(), context.orientation(),
-                ROOF_PROFILE, annexRoom, shack.rectangle(), posts,
-                shack.roofMain(), shack.eaveLip(),
-                shack.floorY(), shack.floorY() + canopyOffset,
-                STRUCTURE_OWNER, STRUCTURE_PRIORITY, ROOF_OWNER, ROOF_PRIORITY);
-    }
-    private static List<BlockIntent> furniture(ComponentContext context, ShackPlan shack) {
+    /** Only the furniture pass: structure is already in the main FloorPlan/renderer output. */
+    static List<BlockIntent> renderFurniture(ComponentContext context, ShackPlan shack) {
         List<BlockIntent> out = new ArrayList<>();
         int floorY = shack.floorY();
         for (ShackFurniturePacker.Placement placed : shack.placements()) {

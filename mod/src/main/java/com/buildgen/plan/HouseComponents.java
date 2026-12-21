@@ -35,7 +35,7 @@ public final class HouseComponents {
         register(components, new TerraceRailingLightComponent());
         register(components, new CeilingLightComponent());
         register(components, new WallLightComponent());
-        register(components, new ShackComponent());
+        register(components, new ShackFurnitureComponent());
         return Map.copyOf(components);
     }
 
@@ -75,12 +75,13 @@ public final class HouseComponents {
             }
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
-            // Doors first (shack roof/eave keeps clear of door heads, and upper
-            // ladders/windows read the opening layout), then the shack and its
-            // dedicated furniture, then windows so the facade sees the finished
-            // shed. Attic ladder, dormer, terrace lights and ceiling lights keep
-            // their relative order after windows. Ordinary cabinets and room
-            // furniture are planned after this registered-component pass.
+            // Doors first (shack furniture keeps clear of door heads and upper
+            // ladders/windows read the opening layout), then the furniture-only
+            // shack pass (annex structure already came from the main FloorPlan
+            // renderer), then windows so the facade sees the finished shed.
+            // Attic ladder, dormer, terrace lights and ceiling lights keep their
+            // relative order after windows. Ordinary cabinets and room furniture
+            // are planned after this registered-component pass.
             ordered.sort(Comparator.comparingInt(setting -> {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(

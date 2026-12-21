@@ -33,6 +33,7 @@ public final class FloorPlan {
     private final int floorY;
     private final CellSet allowedFootprint;
     private final List<RoomPlan> rooms;
+    private final List<AnnexPlan> annexes;
     private final CellSet protectedCells;
 
     public FloorPlan(
@@ -41,6 +42,16 @@ public final class FloorPlan {
             CellSet allowedFootprint,
             List<RoomPlan> rooms,
             CellSet protectedCells) {
+        this(level, floorY, allowedFootprint, rooms, protectedCells, List.of());
+    }
+
+    FloorPlan(
+            int level,
+            int floorY,
+            CellSet allowedFootprint,
+            List<RoomPlan> rooms,
+            CellSet protectedCells,
+            List<AnnexPlan> annexes) {
         if (level < 0) {
             throw new IllegalArgumentException("level must be >= 0: " + level);
         }
@@ -50,6 +61,7 @@ public final class FloorPlan {
         }
         Objects.requireNonNull(rooms, "rooms");
         Objects.requireNonNull(protectedCells, "protectedCells");
+        Objects.requireNonNull(annexes, "annexes");
 
         List<RoomPlan> roomList = List.copyOf(rooms);
         Set<String> ids = new HashSet<>();
@@ -142,11 +154,18 @@ public final class FloorPlan {
                         "protectedCells intersect room " + room.id());
             }
         }
+        List<AnnexPlan> annexList = List.copyOf(annexes);
+        for (AnnexPlan annex : annexList) {
+            if (!ids.add(annex.room().id())) {
+                throw new IllegalArgumentException("duplicate floor id: " + annex.room().id());
+            }
+        }
 
         this.level = level;
         this.floorY = floorY;
         this.allowedFootprint = allowedFootprint;
         this.rooms = roomList;
+        this.annexes = annexList;
         this.protectedCells = protectedCells;
     }
 
@@ -204,6 +223,27 @@ public final class FloorPlan {
         return rooms;
     }
 
+    /**
+     * Annex rooms belonging to this same floor and using the same
+     * {@link RoomPlan} model, kept outside the clear-room set so they never
+     * enter the host door graph, room statistics or ordinary roof envelope.
+     */
+    public List<RoomPlan> annexes() {
+        return annexes.stream().map(AnnexPlan::room).toList();
+    }
+
+    List<AnnexPlan> annexPlans() {
+        return annexes;
+    }
+
+    /** Returns a new floor with one annex appended; this instance is unchanged. */
+    FloorPlan addAnnex(AnnexPlan annex) {
+        Objects.requireNonNull(annex, "annex");
+        List<AnnexPlan> next = new ArrayList<>(annexes);
+        next.add(annex);
+        return new FloorPlan(level, floorY, allowedFootprint, rooms, protectedCells, next);
+    }
+
     public CellSet protectedCells() {
         return protectedCells;
     }
@@ -246,7 +286,7 @@ public final class FloorPlan {
         Objects.requireNonNull(room, "room");
         List<RoomPlan> next = new ArrayList<>(rooms);
         next.add(room);
-        return new FloorPlan(level, floorY, allowedFootprint, next, protectedCells);
+        return new FloorPlan(level, floorY, allowedFootprint, next, protectedCells, annexes);
     }
 
     /** Returns a new floor with the same-id room replaced; this instance is unchanged. */
@@ -256,7 +296,7 @@ public final class FloorPlan {
         for (int i = 0; i < next.size(); i++) {
             if (next.get(i).id().equals(room.id())) {
                 next.set(i, room);
-                return new FloorPlan(level, floorY, allowedFootprint, next, protectedCells);
+                return new FloorPlan(level, floorY, allowedFootprint, next, protectedCells, annexes);
             }
         }
         throw new IllegalArgumentException("room not found: " + room.id());
@@ -274,12 +314,13 @@ public final class FloorPlan {
                 && floorY == other.floorY
                 && allowedFootprint.equals(other.allowedFootprint)
                 && rooms.equals(other.rooms)
-                && protectedCells.equals(other.protectedCells);
+                && protectedCells.equals(other.protectedCells)
+                && annexes.equals(other.annexes);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(level, floorY, allowedFootprint, rooms, protectedCells);
+        return Objects.hash(level, floorY, allowedFootprint, rooms, protectedCells, annexes);
     }
 
     @Override
@@ -287,6 +328,7 @@ public final class FloorPlan {
         return "FloorPlan{level=" + level
                 + ", floorY=" + floorY
                 + ", rooms=" + rooms.size()
+                + ", annexes=" + annexes.size()
                 + '}';
     }
 }

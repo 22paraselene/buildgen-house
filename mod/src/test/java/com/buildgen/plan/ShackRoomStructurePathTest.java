@@ -68,6 +68,14 @@ class ShackRoomStructurePathTest {
         assertThrows(ClassNotFoundException.class,
                 () -> Class.forName("com.buildgen.plan.ShackRoofPlanner"),
                 "independent ShackRoofPlanner production class is gone");
+        assertFalse(HouseComponent.class.isAssignableFrom(ShackComponent.class),
+                "ShackComponent no longer attaches structure or furniture");
+        assertEquals(ShackFurnitureComponent.class,
+                HouseComponents.find(ShackComponent.ID).orElseThrow().getClass(),
+                "registered shack pass is furniture-only");
+        assertTrue(java.util.Arrays.stream(RoomStructureRenderer.class.getDeclaredMethods())
+                        .noneMatch(method -> method.getName().equals("renderAnnex")),
+                "no parallel RoomStructureRenderer.renderAnnex entry remains");
     }
 
     @Test
@@ -115,13 +123,19 @@ class ShackRoomStructurePathTest {
         CellSet eave = CellSet.of(new RectInt(-1, 4, -1, 4)).difference(
                 CellSet.of(rectangle));
         RoomPlan annex = new RoomPlan("shack",
-                new RoomSpec(RoomType.LIVING, 3, 3), false, cells, CellSet.of(), Set.of(),
+                new RoomSpec(RoomType.SHACK, 3, 3), false, cells, CellSet.of(), Set.of(),
                 posts, Set.of(), RoomCeilingPlan.of(cells), "shack", 0,
                 new com.buildgen.config.RoomStructureRef("rectangle", "shack_test"));
-        List<BlockIntent> out = RoomStructureRenderer.renderAnnex(
-                style, palette, Orientation.of(Direction.NORTH), "shack_test", annex,
-                rectangle, posts, cells, eave, 64, 69,
-                "component.test.structure", 85, "component.test.roof", 80);
+        ShackPlan dummy = new ShackPlan(com.buildgen.geom.Side.NORTH, Direction.NORTH,
+                Direction.EAST, 64, rectangle, List.of(), cells, CellSet.of(), CellSet.of(),
+                CellSet.of(), List.of(), cells, eave);
+        FloorPlan floor = new FloorPlan(0, 64, CellSet.of(new RectInt(-2, 6, -2, 6)),
+                List.of(), CellSet.of(),
+                List.of(new AnnexPlan(annex, rectangle, cells, eave, dummy)));
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                ConfigLoader.loadBundledBuilding("house"), style, palette,
+                Orientation.of(Direction.NORTH), floor, 1, 64, 69, 64,
+                com.buildgen.config.BuildingConfig.SlabMode.CEILING, false);
         long stoneFloor = 0;
         long postsLog = 0;
         long roofBottom = 0;
@@ -133,15 +147,15 @@ class ShackRoomStructurePathTest {
             String id = intent.state().id();
             assertFalse(id.equals("minecraft:cobblestone"),
                     "custom F token must be used instead of hardcoded cobblestone at " + x + "," + y + "," + z);
-            if (intent.owner().equals("component.test.structure")
+            if (intent.owner().equals("component.shack_test.structure")
                     && id.equals("minecraft:stone") && y == 64) {
                 stoneFloor++;
-            } else if (intent.owner().equals("component.test.structure")
+            } else if (intent.owner().equals("component.shack_test.structure")
                     && id.equals("minecraft:spruce_log") && y >= 64 && y <= 68) {
                 assertEquals("y", intent.state().property("axis").orElse(""));
-                assertEquals("component.test.structure", intent.owner());
+                assertEquals("component.shack_test.structure", intent.owner());
                 postsLog++;
-            } else if (intent.owner().equals("component.test.roof")
+            } else if (intent.owner().equals("component.shack_test.roof")
                     && id.equals("minecraft:dark_oak_slab")) {
                 assertEquals("false", intent.state().property("waterlogged").orElse(""));
                 if ("bottom".equals(intent.state().property("type").orElse(""))) {
@@ -170,6 +184,13 @@ class ShackRoomStructurePathTest {
             ShackPlan plan = ShackComponent.lastPlanned().orElseThrow();
             RoomPlan room = ShackComponent.lastAnnexRoom().orElseThrow();
             assertEquals("shack", room.id());
+            assertEquals(RoomType.SHACK, room.spec().type(),
+                    "annex uses its own formal room type, never LIVING");
+            assertEquals(List.of(room), assembly.ground().floor().annexes(),
+                    "ground FloorPlan.annexes() carries the rendered annex RoomPlan");
+            assertTrue(assembly.ground().floor().rooms().stream()
+                            .noneMatch(candidate -> candidate.id().equals("shack")),
+                    "annex stays outside host clear-room list/door/statistics");
             assertNotNull(room.roomStructure(), "annex carries a formal RoomStructureRef");
             assertEquals("rectangle", room.roomStructure().kind());
             assertEquals(ShackComponent.ROOF_PROFILE, room.roomStructure().profile());

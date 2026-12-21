@@ -42,6 +42,14 @@ final class ShackFurniturePacker {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
     };
 
+    /** Minimal committed-site view needed by the annex survey and furniture fit. */
+    record Site(GroundFloorPlan ground, BuildingShell groundShell, Optional<UpperFloorPlan> upper,
+                int floorY) {
+        LocalPos toLocal(int x, int y, int z) {
+            return new LocalPos(x, y - floorY, z + HouseBlockPlanner.FORWARD_OFFSET);
+        }
+    }
+
     record Placement(FurniturePiece piece, boolean wallBacked, Direction inward,
             Direction tangent, int originX, int originZ) {
         int x(int depth, int col) {
@@ -96,7 +104,7 @@ final class ShackFurniturePacker {
     private ShackFurniturePacker() {
     }
 
-    static Optional<ShackPlan> plan(ComponentContext context, ComponentWorld existing,
+    static Optional<ShackPlan> plan(Site site, ComponentWorld existing,
             List<BlockIntent> rawOut, List<FurniturePiece> pieces) {
         if (pieces.size() < 3) {
             return Optional.empty();
@@ -112,22 +120,22 @@ final class ShackFurniturePacker {
         List<FurniturePiece> furnitureOrder = new ArrayList<>(wallPieces);
         furnitureOrder.addAll(smallPieces);
 
-        RectInt site = HouseGenerator.SITE.bounds().orElseThrow();
-        BuildingShell shell = context.groundShell();
+        RectInt siteRect = HouseGenerator.SITE.bounds().orElseThrow();
+        BuildingShell shell = site.groundShell();
         CellSet structural = shell.structuralCells();
         CellSet wallCells = shell.wallCells();
-        CellSet landing = context.ground().entryLanding();
-        BoundaryEdge entrance = context.ground().entranceAnchor();
+        CellSet landing = site.ground().entryLanding();
+        BoundaryEdge entrance = site.ground().entranceAnchor();
         Direction outward = Orientation.directionOf(entrance.side());
         Direction along = outward.getClockWise();
-        int floorY = context.floorY();
+        int floorY = site.floorY();
         int ex = entrance.x();
         int ez = entrance.z();
 
         // Roof/furniture 2F bite uses the exact upper-room projection union
         // (same source as HouseBlockPlanner.twoFloors), never every host block
         // above the canopy: 1F roof eaves outside the 2F rooms are not 2F footprint.
-        CellSet roomProjection = context.upper()
+        CellSet roomProjection = site.upper()
                 .map(HouseBlockPlanner::upperFloorColumns).orElse(CellSet.of());
         // The roof bite is the exact upper-room projection. Outside it only
         // genuine 2F structural columns / roof-piercing chimneys stay open:
@@ -206,7 +214,7 @@ final class ShackFurniturePacker {
             }
         }
 
-        List<RawRect> rawRects = collectRectangles(context, existing, site, structural, landing,
+        List<RawRect> rawRects = collectRectangles(site, existing, siteRect, structural, landing,
                 wallCells, entrance, along, outward, floorY, upperProjection, protectedRoof);
         rawRects.sort(Comparator.comparingInt(RawRect::score)
                 .thenComparingInt(r -> r.rect().x0())
@@ -214,7 +222,7 @@ final class ShackFurniturePacker {
                 .thenComparingInt(r -> r.rect().x1() - r.rect().x0())
                 .thenComparingInt(r -> r.rect().z1() - r.rect().z0()));
         for (RawRect raw : rawRects) {
-            Optional<Prepared> prepared = prepare(raw.rect(), context, existing, site, structural,
+            Optional<Prepared> prepared = prepare(raw.rect(), site, existing, siteRect, structural,
                     landing, wallCells, entrance, along, outward, floorY, upperProjection,
                     doorAbove4, protectedRoof, protectedEave);
             if (prepared.isEmpty()) {
@@ -222,7 +230,7 @@ final class ShackFurniturePacker {
             }
             Prepared prep = prepared.get();
             Optional<List<Placement>> chosen = pack(prep, furnitureOrder, wallPieces.size(),
-                    context, existing, site, structural, landing, wallCells, entrance, along,
+                    site, existing, siteRect, structural, landing, wallCells, entrance, along,
                     outward, floorY);
             if (chosen.isEmpty()) {
                 continue;
@@ -245,8 +253,8 @@ final class ShackFurniturePacker {
 
     // ---------------------------------------------------------- rectangle survey
 
-    private static List<RawRect> collectRectangles(ComponentContext context,
-            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+    private static List<RawRect> collectRectangles(Site site,
+            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
             int floorY, CellSet upperProjection, CellSet protectedRoof) {
         List<RawRect> out = new ArrayList<>();
@@ -261,12 +269,12 @@ final class ShackFurniturePacker {
                 int zMax = building.z1() - 1;
                 for (int x0 = xMin; x0 <= xMax; x0++) {
                     int x1 = x0 + width;
-                    if (x0 - 1 < site.x0() || x1 > site.x1()) {
+                    if (x0 - 1 < siteRect.x0() || x1 > siteRect.x1()) {
                         continue;
                     }
                     for (int z0 = zMin; z0 <= zMax; z0++) {
                         int z1 = z0 + depth;
-                        if (z0 - 1 < site.z0() || z1 > site.z1()) {
+                        if (z0 - 1 < siteRect.z0() || z1 > siteRect.z1()) {
                             continue;
                         }
                         RectInt rect = new RectInt(x0, x1, z0, z1);
@@ -290,7 +298,7 @@ final class ShackFurniturePacker {
                                     break;
                                 }
                                 minDist = Math.min(minDist, cheb);
-                                if (groundClear(context, existing, x, z, floorY)) {
+                                if (groundClear(site, existing, x, z, floorY)) {
                                     usable++;
                                 }
                             }
@@ -303,7 +311,7 @@ final class ShackFurniturePacker {
                         for (int x = x0; x < x1; x++) {
                             for (int z = z0; z < z1; z++) {
                                 if (!structural.contains(x, z) && !landing.contains(x, z)
-                                        && groundClear(context, existing, x, z, floorY)
+                                        && groundClear(site, existing, x, z, floorY)
                                         && !upperProjection.contains(x, z)) {
                                     bigRoom++;
                                 }
@@ -324,8 +332,8 @@ final class ShackFurniturePacker {
         return out;
     }
 
-    private static Optional<Prepared> prepare(RectInt rect, ComponentContext context,
-            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+    private static Optional<Prepared> prepare(RectInt rect, Site site,
+            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
             int floorY, CellSet upperProjection, Set<Long> doorAbove4, CellSet protectedRoof,
             CellSet protectedEave) {
@@ -336,7 +344,7 @@ final class ShackFurniturePacker {
                 if (structural.contains(x, z) || landing.contains(x, z)) {
                     continue;
                 }
-                if (groundClear(context, existing, x, z, floorY)) {
+                if (groundClear(site, existing, x, z, floorY)) {
                     add(usableBuilder, x, z);
                 }
                 if (!upperProjection.contains(x, z) && !protectedRoof.contains(x, z)) {
@@ -371,7 +379,7 @@ final class ShackFurniturePacker {
             for (int z = rect.z0() - 1; z <= rect.z1(); z++) {
                 boolean ring = x == rect.x0() - 1 || x == rect.x1()
                         || z == rect.z0() - 1 || z == rect.z1();
-                if (!ring || !site.contains(x, z) || structural.contains(x, z)
+                if (!ring || !siteRect.contains(x, z) || structural.contains(x, z)
                         || landing.contains(x, z) || upperProjection.contains(x, z)
                         || doorAbove4.contains(CellSet.columnKey(x, z))
                         || protectedEave.contains(x, z)) {
@@ -403,8 +411,8 @@ final class ShackFurniturePacker {
     // ------------------------------------------------------------ furniture fit
 
     private static Optional<List<Placement>> pack(Prepared prep,
-            List<FurniturePiece> pieces, int wallCount, ComponentContext context,
-            ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
+            List<FurniturePiece> pieces, int wallCount, Site site,
+            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
             int floorY) {
         List<List<Candidate>> lists = new ArrayList<>();
@@ -414,14 +422,14 @@ final class ShackFurniturePacker {
             CellSet allowed = big ? prep.bigAvail() : prep.smallAvail();
             List<Candidate> candidates = new ArrayList<>();
             if (big) {
-                candidates.addAll(generate(piece, allowed, prep, context, existing, site,
+                candidates.addAll(generate(piece, allowed, prep, site, existing, siteRect,
                         structural, landing, wallCells, entrance, floorY, true));
                 // Both furnace-line pieces must back onto a real host wall or
                 // the shed's own rectangle boundary line. No free-standing
                 // interior fallback: an infeasible rectangle is skipped and the
                 // outer search tries another position/size.
             } else {
-                candidates.addAll(generate(piece, allowed, prep, context, existing, site,
+                candidates.addAll(generate(piece, allowed, prep, site, existing, siteRect,
                         structural, landing, wallCells, entrance, floorY, false));
             }
             if (candidates.isEmpty()) {
@@ -440,7 +448,7 @@ final class ShackFurniturePacker {
         MAX_SEARCH_NODES[0] = 30000;
         List<Candidate> chosen = new ArrayList<>();
         Set<Long> occupied = new HashSet<>();
-        if (dfs(0, lists, chosen, occupied, prep, context, existing, site, structural, landing,
+        if (dfs(0, lists, chosen, occupied, prep, site, existing, siteRect, structural, landing,
                 floorY)) {
             List<Placement> out = new ArrayList<>();
             for (Candidate c : chosen) {
@@ -452,7 +460,7 @@ final class ShackFurniturePacker {
     }
 
     private static List<Candidate> generate(FurniturePiece piece, CellSet allowed,
-            Prepared prep, ComponentContext context, ComponentWorld existing, RectInt site,
+            Prepared prep, Site site, ComponentWorld existing, RectInt siteRect,
             CellSet structural, CellSet landing, CellSet wallCells, BoundaryEdge entrance,
             int floorY, boolean requireBacked) {
         List<Candidate> out = new ArrayList<>();
@@ -512,7 +520,7 @@ final class ShackFurniturePacker {
                 CellSet body = placement.bodyCells();
                 CellSet clear = placement.clearanceCells();
                 int score = candidateScore(piece, placement, prep, ex, ez, requireBacked,
-                        reservedSet, context, existing, floorY);
+                        reservedSet, siteRect, existing, floorY);
                 Set<Long> keys = new HashSet<>();
                 for (CellSet.Cell cell : reservedSet) {
                     keys.add(CellSet.columnKey(cell.x(), cell.z()));
@@ -524,7 +532,7 @@ final class ShackFurniturePacker {
     }
 
     private static int candidateScore(FurniturePiece piece, Placement placement, Prepared prep,
-            int ex, int ez, boolean requireBacked, CellSet reserved, ComponentContext context,
+            int ex, int ez, boolean requireBacked, CellSet reserved, RectInt siteRect,
             ComponentWorld existing, int floorY) {
         int minDist = Integer.MAX_VALUE;
         for (CellSet.Cell cell : reserved) {
@@ -546,13 +554,13 @@ final class ShackFurniturePacker {
     }
 
     private static boolean dfs(int index, List<List<Candidate>> lists, List<Candidate> chosen,
-            Set<Long> occupied, Prepared prep, ComponentContext context, ComponentWorld existing,
-            RectInt site, CellSet structural, CellSet landing, int floorY) {
+            Set<Long> occupied, Prepared prep, Site site, ComponentWorld existing,
+            RectInt siteRect, CellSet structural, CellSet landing, int floorY) {
         if (MAX_SEARCH_NODES[0]-- <= 0) {
             return false;
         }
         if (index == lists.size()) {
-            return reachable(chosen, prep, context, existing, site, structural, landing, floorY);
+            return reachable(chosen, prep, site, existing, siteRect, structural, landing, floorY);
         }
         for (Candidate candidate : lists.get(index)) {
             List<Long> added = new ArrayList<>();
@@ -575,7 +583,7 @@ final class ShackFurniturePacker {
             // blocked open side can never recover after more pieces are added.
             // Prune such prefixes immediately instead of exploding the leaf search.
             if (interiorConnectivityOk(chosen, prep)
-                    && dfs(index + 1, lists, chosen, occupied, prep, context, existing, site,
+                    && dfs(index + 1, lists, chosen, occupied, prep, site, existing, siteRect,
                     structural, landing, floorY)) {
                 return true;
             }
@@ -643,7 +651,7 @@ final class ShackFurniturePacker {
     }
 
     private static boolean reachable(List<Candidate> chosen, Prepared prep,
-            ComponentContext context, ComponentWorld existing, RectInt site, CellSet structural,
+            Site site, ComponentWorld existing, RectInt siteRect, CellSet structural,
             CellSet landing, int floorY) {
         Set<Long> bodies = new HashSet<>();
         Set<Long> clearances = new HashSet<>();
@@ -685,11 +693,11 @@ final class ShackFurniturePacker {
                 boolean passable;
                 if (landing.contains(nx, nz)) {
                     passable = true;
-                } else if (site.contains(nx, nz) && !structural.contains(nx, nz)
+                } else if (siteRect.contains(nx, nz) && !structural.contains(nx, nz)
                         && !bodies.contains(nk) && !postKeys.contains(nk)) {
                     // Walk along the gap/outdoor ground and the shed floor; a ground-level
                     // solid intent (e.g. door frame) blocks the walking layer.
-                    passable = !hardExisting(existing.get(context.toLocal(nx, floorY + 1, nz)));
+                    passable = !hardExisting(existing.get(site.toLocal(nx, floorY + 1, nz)));
                 } else {
                     passable = false;
                 }
@@ -709,7 +717,7 @@ final class ShackFurniturePacker {
             }
             int fx = (int) (floor >> 32);
             int fz = (int) floor;
-            if (hardExisting(existing.get(context.toLocal(fx, floorY + 1, fz)))) {
+            if (hardExisting(existing.get(site.toLocal(fx, floorY + 1, fz)))) {
                 continue;
             }
             if (!seen.contains(floor)) {
@@ -776,10 +784,10 @@ final class ShackFurniturePacker {
         return true;
     }
 
-    private static boolean groundClear(ComponentContext context, ComponentWorld existing,
+    private static boolean groundClear(Site site, ComponentWorld existing,
             int x, int z, int floorY) {
         for (int dy = 0; dy < VOLUME_TOP; dy++) {
-            BlockIntent intent = existing.get(context.toLocal(x, floorY + dy, z));
+            BlockIntent intent = existing.get(site.toLocal(x, floorY + dy, z));
             if (intent != null && hardGround(intent)) {
                 return false;
             }

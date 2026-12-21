@@ -34,7 +34,7 @@ import net.minecraft.core.Direction;
  */
 public final class HouseGenerator {
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 126;
+    public static final int GENERATOR_VERSION = 127;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -206,6 +206,7 @@ public final class HouseGenerator {
         DoorPlan groundDoors = DoorPlanner.plan(ground);
         MaterialPalette palette = MaterialResolver.resolveStyle(
                 context.style(), runtime.blocks(), seed, config.materialRoles());
+        StylePack stylePack = resolveStylePack(context);
 
         List<BlockIntent> intents;
         UpperFloorPlan upper = null;
@@ -217,6 +218,13 @@ public final class HouseGenerator {
             upperShell = ShellBuilder.buildUpper(upper);
             // Validates the cross-floor assembly before any block is planned.
             new MultiFloorPlan(ground, upper, flight);
+        }
+        ground = AnnexPlanner.plan(
+                ground, groundShell, groundDoors,
+                Optional.ofNullable(upper), Optional.ofNullable(upperShell),
+                Optional.ofNullable(flight), palette, context.orientation(), seed,
+                stylePack, config, components, lightEmission, runtime);
+        if (upper != null) {
             intents = HouseBlockPlanner.twoFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
                     context.orientation(), components, config, context.style(),

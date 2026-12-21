@@ -193,7 +193,7 @@ public final class HouseBlockPlanner {
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
-                ground.floor().rooms(), 1, floorY, roofY, floorY,
+                ground.floor(), 1, floorY, roofY, floorY,
                 config.rules().slabMode(), false));
         CellSet doorColumns = doors.doorWallCells().union(doors.doorHeadCells());
         groundStructure = replaceDoorCornerPosts(groundStructure, doorColumns, palette);
@@ -390,7 +390,7 @@ public final class HouseBlockPlanner {
                 floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
-                ground.floor().rooms(), 1, floorY, upperY, floorY,
+                ground.floor(), 1, floorY, upperY, floorY,
                 config.rules().slabMode(),
                 config.rules().slabMode() == BuildingConfig.SlabMode.DOUBLE
                         ? false : true));

@@ -1915,7 +1915,8 @@ public final class GroundFloorPlanner {
                 floor.floorY(),
                 floor.allowedFootprint(),
                 floor.rooms(),
-                floor.protectedCells().union(extra));
+                floor.protectedCells().union(extra),
+                floor.annexPlans());
     }
 
     private static String roomId(FloorPlan floor, RoomType type) {
@@ -1932,6 +1933,7 @@ public final class GroundFloorPlanner {
             case STAIR_ROOM -> "stair_room";
             case SPIRAL_STAIR_ROOM -> "spiral_stair_room";
             case PORCH, BALCONY -> type.name().toLowerCase(java.util.Locale.ROOT);
+            case SHACK -> "shack";
         };
     }
 

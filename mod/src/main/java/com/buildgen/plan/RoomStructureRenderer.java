@@ -60,8 +60,36 @@ final class RoomStructureRenderer {
             int houseFloorY,
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling) {
-        return renderFloor(config, style, palette, orientation, rooms, storeyNumber,
-                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of());
+        return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of(), Map.of());
+    }
+
+    /**
+     * Main floor entry: regular rooms plus the floor's committed annexes, all
+     * rendered in one pass. Annex rooms use the same profile/slices/token state
+     * resolver with their region masks; they never draw the hollow base cube.
+     */
+    static List<BlockIntent> renderFloor(
+            BuildingConfig config,
+            StylePack style,
+            MaterialPalette palette,
+            Orientation orientation,
+            FloorPlan floor,
+            int storeyNumber,
+            int floorY,
+            int ceilingY,
+            int houseFloorY,
+            BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling) {
+        Map<String, AnnexPlan> annexById = new HashMap<>();
+        List<RoomPlan> all = new ArrayList<>(floor.rooms());
+        for (AnnexPlan annex : floor.annexPlans()) {
+            annexById.put(annex.room().id(), annex);
+            all.add(annex.room());
+        }
+        return renderFloorInternal(config, style, palette, orientation, all, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
+                Map.of(), annexById);
     }
 
     static List<BlockIntent> renderFloor(
@@ -77,12 +105,34 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling,
             Map<String, RectInt> cubeOverrides) {
+        return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
+                cubeOverrides, Map.of());
+    }
+
+    private static List<BlockIntent> renderFloorInternal(
+            BuildingConfig config,
+            StylePack style,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<RoomPlan> rooms,
+            int storeyNumber,
+            int floorY,
+            int ceilingY,
+            int houseFloorY,
+            BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling,
+            Map<String, RectInt> cubeOverrides,
+            Map<String, AnnexPlan> annexById) {
         // Preserve placement order: a later room that bites into an earlier room
         // must own the overlapping ceiling/wall-band cells.
         List<RoomPlan> ordered = new ArrayList<>(rooms);
         Map<Key, Candidate> winners = new LinkedHashMap<>();
         Map<Long, String> clearOwners = new HashMap<>();
         for (RoomPlan room : ordered) {
+            if (room.spec().type().isAnnex()) {
+                continue;
+            }
             for (com.buildgen.geom.CellSet.Cell cell : room.cells()) {
                 clearOwners.put(CellSet.columnKey(cell.x(), cell.z()), room.id());
             }
@@ -90,6 +140,16 @@ final class RoomStructureRenderer {
         for (int order = 0; order < ordered.size(); order++) {
             RoomPlan room = ordered.get(order);
             RoomStructureProfile profile = profile(config, style, room);
+            if (room.spec().type().isAnnex()) {
+                AnnexPlan annex = annexById.get(room.id());
+                if (annex == null) {
+                    throw new IllegalArgumentException("annex room is not in FloorPlan.annexes(): "
+                            + room.id());
+                }
+                renderAnnexRoom(profile, palette, orientation, room, annex,
+                        floorY, ceilingY, winners, order);
+                continue;
+            }
             int effectiveCeiling = ceilingY;
             if (slabMode == BuildingConfig.SlabMode.DOUBLE
                     && storeyNumber == 1) {
@@ -125,24 +185,26 @@ final class RoomStructureRenderer {
      * rectangle corner columns, ROOF_MAIN = rectangle minus host/structure
      * bites at the canopy row, EAVE_LIP = outer ring top slabs below it.
      */
-    static List<BlockIntent> renderAnnex(
-            StylePack style,
+    private static void renderAnnexRoom(
+            RoomStructureProfile profile,
             MaterialPalette palette,
             Orientation orientation,
-            String profileId,
             RoomPlan room,
-            RectInt rectangle,
-            CellSet posts,
-            CellSet roofMain,
-            CellSet eaveLip,
+            AnnexPlan annex,
             int floorY,
             int ceilingY,
-            String structureOwner,
-            int structurePriority,
-            String roofOwner,
-            int roofPriority) {
-        RoomStructureProfile profile = style.roomStructure(profileId);
-        Map<Key, Candidate> winners = new LinkedHashMap<>();
+            Map<Key, Candidate> winners,
+            int order) {
+        CellSet posts = room.cornerPostCells();
+        CellSet roofMain = annex.roofMain();
+        CellSet eaveLip = annex.eaveLip();
+        RectInt rectangle = annex.rectangle();
+        // Annex owners are profile-derived; the canonical shack profile id
+        // "shack" therefore yields component.shack.structure/.roof.
+        String structureOwner = "component." + profile.id() + ".structure";
+        String roofOwner = "component." + profile.id() + ".roof";
+        int structurePriority = HouseBlockPlanner.COMPONENT_PRIORITY + 25;
+        int roofPriority = HouseBlockPlanner.COMPONENT_PRIORITY + 20;
         List<RoomStructureProfile.Slice> slices = profile.slices();
         for (int index = 0; index < slices.size(); index++) {
             RoomStructureProfile.Slice slice = slices.get(index);
@@ -172,22 +234,12 @@ final class RoomStructureRenderer {
             List<Key> rowClaimed = new ArrayList<>();
             renderSlice(profile, palette, orientation, room, cube,
                     cube.width(), cube.height(), y, floorY, ceilingY, 1,
-                    BuildingConfig.SlabMode.CEILING, 1, index, slice,
+                    BuildingConfig.SlabMode.CEILING, 1, order * 1000 + index, slice,
                     winners, rowClaimed, Map.of(), true, room.cells(), CellSet.of(),
                     false, mask,
                     roofLayer ? roofOwner : structureOwner,
                     roofLayer ? roofPriority : structurePriority);
         }
-        List<BlockIntent> out = new ArrayList<>(winners.size());
-        for (Map.Entry<Key, Candidate> entry : winners.entrySet()) {
-            Key key = entry.getKey();
-            Candidate candidate = entry.getValue();
-            out.add(new BlockIntent(
-                    new LocalPos(key.x(), key.y() - floorY,
-                            key.z() + HouseBlockPlanner.FORWARD_OFFSET),
-                    candidate.state(), candidate.owner(), candidate.priority()));
-        }
-        return out;
     }
 
     private static RoomStructureProfile profile(

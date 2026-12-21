@@ -196,6 +196,12 @@ public record GroundFloorPlan(
      * room that contains every reservation cell and is open to the host. CSG,
      * platform and block stages use this instead of {@code "stair_room"}.
      */
+    /** Returns this plan with one annex committed to the same ground FloorPlan. */
+    GroundFloorPlan withAnnex(AnnexPlan annex) {
+        return new GroundFloorPlan(floor.addAnnex(annex), program, effectiveFloors, stair,
+                entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells, wallOverrides);
+    }
+
     public Optional<RoomPlan> stairRoom() {
         return stair.flatMap(reservation -> stairRoomFor(floor, reservation));
     }

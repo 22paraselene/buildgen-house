@@ -7,7 +7,7 @@
 ## 共同规则
 
 - 均为 `kind: "furniture"`、`placement: {"type": "shack"}`，由 `HouseComponents` 的 `shack` 组件在 `AFTER_OPENINGS` **最先**统一规划：`doors → shack（含此处四件棚屋家具）→ windows → attic_ladder → dormer → living_atrium → terrace_railing_light → ceiling_light → cabinets → room furniture`；`AFTER_FURNITURE` 保留 `exterior_wall_light → wall_light`（`wall_light` 最后）。
-- **墙面基准**：底行对应 `FLOOR+1`（world `floorY+1`）；不使用额外基准字段。棚屋本身的地面/四角原木柱/低檐/主棚顶现由正式 `../room_structures/shack.json` 经 `RoomStructureRenderer.renderAnnex` 统一渲染（FLOOR/POSTS/EAVE_LIP/ROOF_MAIN region）；`components/shack_corner_posts.json` 仅保留历史配置，不再被结构路径读取；本目录只描述棚屋家具。
+- **墙面基准**：底行对应 `FLOOR+1`（world `floorY+1`）；不使用额外基准字段。棚屋本身的地面/四角原木柱/低檐/主棚顶现由正式 `../room_structures/shack.json` 经主 `RoomStructureRenderer.renderFloor(FloorPlan)` 渲染：`AnnexPlanner` 产出正式 `RoomPlan(RoomType.SHACK)` 放入 `ground.floor().annexes()`，主循环按 FLOOR/POSTS/EAVE_LIP/ROOF_MAIN region 输出；`components/shack_corner_posts.json` 仅保留历史配置，不再被结构路径读取；本目录只描述棚屋家具。
 - 模板不能出现在普通 `furniture` 清单；`ConfigLoader` 严格校验目录与 placement：`furniture/` 中出现 `placement:"shack"`、或 `shackFurniture/` 中出现非 `shack` 模板、或 id 与普通家具/柜子重复，加载期直接 `ConfigException`。
 - 模板可省略 `windowPolicy`（默认 `allow`）；该属性对棚屋家具无实际作用，棚屋屋顶/柱与家具对墙窗的避让由 `shack` 先落位和 `WindowPlanner.componentRing`（只收 `component.shack*`）负责。
 
@@ -22,4 +22,4 @@
 
 ## 放置与几何
 
-- `ShackFurniturePacker` 在 `shack` 矩形内自动放四件；两件大炉（`forging_furnace`/`smelting_furnace`）必须每列背靠真实 `wallCells` 或棚屋矩形边界外（虚拟墙线），无室内自由回退；四件互不占净空，正面 `~` 保留两格深度并计入 `reservedDepth=depth+2`；内部可走地面须单一 4 邻连通且各开放边有可走格。`smelting_furnace` 排最高（+40，高于棚顶 +20 与普通家具 +30），是唯一可覆盖棚屋屋顶的家具；棚顶不覆盖主屋 roof/ceiling/corner/chimney。棚屋结构由 `../room_structures/shack.json` 经 `RoomStructureRenderer.renderAnnex` 输出，`ShackComponent` 只负责选址掩码与家具。详见 `AGENTS.md` 铁匠棚屋条、`ShackBlacksmithTest` 与 `ShackRoomStructurePathTest`。
+- `ShackFurniturePacker` 在 `shack` 矩形内自动放四件；两件大炉（`forging_furnace`/`smelting_furnace`）必须每列背靠真实 `wallCells` 或棚屋矩形边界外（虚拟墙线），无室内自由回退；四件互不占净空，正面 `~` 保留两格深度并计入 `reservedDepth=depth+2`；内部可走地面须单一 4 邻连通且各开放边有可走格。`smelting_furnace` 排最高（+40，高于棚顶 +20 与普通家具 +30），是唯一可覆盖棚屋屋顶的家具；棚顶不覆盖主屋 roof/ceiling/corner/chimney。棚屋结构由 `AnnexPlanner` 预演选址（专用 `ShackFurniturePacker`）产出的 `RoomPlan(RoomType.SHACK)` 进入 `FloorPlan.annexes()`，再经 `RoomStructureRenderer.renderFloor(FloorPlan)` 主路径按 `../room_structures/shack.json` 输出；`ShackComponent` 只保留常量/家具渲染，注册的 `ShackFurnitureComponent` 仅在 doors 后、windows 前输出已提交棚屋的家具。详见 `AGENTS.md` 铁匠棚屋条、`ShackBlacksmithTest` 与 `ShackRoomStructurePathTest`。

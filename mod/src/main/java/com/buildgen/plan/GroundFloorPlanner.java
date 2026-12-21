@@ -570,7 +570,6 @@ public final class GroundFloorPlanner {
                 .thenComparingInt(candidate -> candidate.rect().width())
                 .thenComparingInt(candidate -> candidate.rect().height())
                 .thenComparing(Candidate::hostId));
-
         Optional<FloorPlan> placed = attemptCandidates(floor, request, limits,
                 candidates, random, layout, null, requirePublicWall);
         if (placed.isPresent() || layout.cornerAlignment().range() <= 0) {
@@ -592,6 +591,7 @@ public final class GroundFloorPlanner {
         int attempts = 0;
         int heads = Math.max(1, layout.candidateScan().headChoices());
         int head = candidates.size() < 2 ? 0 : random.nextInt(Math.min(heads, candidates.size()));
+        Optional<FloorPlan> gapFallback = Optional.empty();
         for (int index = 0; index < candidates.size(); index++) {
             if (attempts++ >= CANDIDATE_BUDGET) {
                 break;
@@ -623,9 +623,16 @@ public final class GroundFloorPlanner {
             if (!livingFrontWallIsUsable(result.plan())) {
                 continue;
             }
+            List<String> gaps = narrowGapCells(result.plan());
+            if (!gaps.isEmpty()) {
+                if (gapFallback.isEmpty()) {
+                    gapFallback = Optional.of(result.plan());
+                }
+                continue;
+            }
             return Optional.of(result.plan());
         }
-        return Optional.empty();
+        return gapFallback;
     }
 
     private static List<Candidate> snappedCandidates(
@@ -1292,7 +1299,9 @@ public final class GroundFloorPlanner {
         RoomPlan newHost = host.withCells(hostCells);
         RoomPlan newVictim = victim.withCells(victimCells);
         FloorPlan next = rebuild(floor, Map.of(host.id(), newHost, victim.id(), newVictim));
-        return layoutLegal(next) ? next : null;
+        return layoutLegal(next)
+                && narrowGapCells(next).size() <= narrowGapCells(floor).size()
+                ? next : null;
     }
 
     private static CellSet wallCellsBetween(FloorPlan floor, RoomPlan a, RoomPlan b) {
@@ -1375,8 +1384,11 @@ public final class GroundFloorPlanner {
                         continue;
                     }
                     FloorPlan next = replace(floor, room.withCells(movedCells));
-                    if (!layoutLegal(next)
-                            || !gainsDoorWall(floor, next, room.id())) {
+                    boolean legal = layoutLegal(next);
+                    boolean gains = legal && gainsDoorWall(floor, next, room.id());
+                    boolean worsensGap = legal
+                            && narrowGapCells(next).size() > narrowGapCells(floor).size();
+                    if (!legal || !gains || worsensGap) {
                         continue;
                     }
                     floor = next;
@@ -1439,8 +1451,11 @@ public final class GroundFloorPlanner {
                         continue;
                     }
                     FloorPlan next = replace(floor, room.withCells(grown));
-                    if (!layoutLegal(next)
-                            || !gainsDoorWall(floor, next, room.id())) {
+                    boolean weldLegal = layoutLegal(next);
+                    boolean weldGains = weldLegal && gainsDoorWall(floor, next, room.id());
+                    boolean weldWorsens = weldLegal
+                            && narrowGapCells(next).size() > narrowGapCells(floor).size();
+                    if (!weldLegal || !weldGains || weldWorsens) {
                         continue;
                     }
                     floor = next;
@@ -1754,6 +1769,83 @@ public final class GroundFloorPlanner {
             }
         }
         return true;
+    }
+
+    /**
+     * Exterior narrow gaps: runs of at most three non-structural cells caught
+     * between two structural ends along a row or a column. Row-bounded runs are
+     * vertical slits/recesses between wings; column-bounded runs only count
+     * when a horizontal side is structural too, so an ordinary stepped facade
+     * corner open on both left and right is not reported.
+     */
+    /**
+     * Rendered footprint: RoomStructureRenderer fills each room's full
+     * projection cube boundary/corners, so diagonal cube corners are solid
+     * even though the cell-wise envelope union omits them.
+     */
+    private static CellSet renderedFootprint(FloorPlan floor) {
+        CellSet structural = CellSet.of();
+        for (RoomPlan room : floor.rooms()) {
+            structural = structural.union(CellSet.of(room.projectionCube()));
+        }
+        return structural;
+    }
+
+    /** Package-private for the exterior-gap regression on real planned floors. */
+    static List<String> narrowGapCells(FloorPlan floor) {
+        CellSet structural = renderedFootprint(floor);
+        RectInt bounds = structural.bounds().orElseThrow().expand(2);
+        LinkedHashSet<String> gaps = new LinkedHashSet<>();
+        for (int z = bounds.z0(); z < bounds.z1(); z++) {
+            int runStart = Integer.MIN_VALUE;
+            boolean leftBounded = false;
+            boolean prevSolid = false;
+            for (int x = bounds.x0(); x <= bounds.x1(); x++) {
+                boolean solid = x < bounds.x1() && structural.contains(x, z);
+                if (solid) {
+                    if (runStart != Integer.MIN_VALUE && leftBounded && x - runStart <= 3) {
+                        for (int rx = runStart; rx < x; rx++) {
+                            gaps.add(rx + "," + z);
+                        }
+                    }
+                    runStart = Integer.MIN_VALUE;
+                    leftBounded = false;
+                } else if (runStart == Integer.MIN_VALUE) {
+                    runStart = x;
+                    leftBounded = prevSolid;
+                }
+                prevSolid = solid;
+            }
+        }
+        for (int x = bounds.x0(); x < bounds.x1(); x++) {
+            int runStart = Integer.MIN_VALUE;
+            boolean topBounded = false;
+            boolean prevSolid = false;
+            for (int z = bounds.z0(); z <= bounds.z1(); z++) {
+                boolean solid = z < bounds.z1() && structural.contains(x, z);
+                if (solid) {
+                    if (runStart != Integer.MIN_VALUE && topBounded && z - runStart <= 3) {
+                        boolean sideWall = false;
+                        for (int rz = runStart; rz < z; rz++) {
+                            sideWall |= structural.contains(x - 1, rz)
+                                    || structural.contains(x + 1, rz);
+                        }
+                        if (sideWall) {
+                            for (int rz = runStart; rz < z; rz++) {
+                                gaps.add(x + "," + rz);
+                            }
+                        }
+                    }
+                    runStart = Integer.MIN_VALUE;
+                    topBounded = false;
+                } else if (runStart == Integer.MIN_VALUE) {
+                    runStart = z;
+                    topBounded = prevSolid;
+                }
+                prevSolid = solid;
+            }
+        }
+        return List.copyOf(gaps);
     }
 
     private static boolean layoutLegal(FloorPlan floor) {

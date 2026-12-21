@@ -23,7 +23,8 @@
         "living_atrium"
     ],
     "roomStructures": [
-        "default"
+        "default",
+        "shack"
     ],
     "specialRooms": [
         "stair_room",

@@ -116,6 +116,80 @@ final class RoomStructureRenderer {
         return out;
     }
 
+    /**
+     * Renders an open rectangular annex (the blacksmith shack) from a formal
+     * {@code room_structures/*.json} profile through the same slice/tile and
+     * token resolver as ordinary rooms. Unlike a house room there is no hollow
+     * base cube: each slice declares a region and writes only its mask:
+     * FLOOR = usable annex cells (cobble + corner logs), POSTS = surviving
+     * rectangle corner columns, ROOF_MAIN = rectangle minus host/structure
+     * bites at the canopy row, EAVE_LIP = outer ring top slabs below it.
+     */
+    static List<BlockIntent> renderAnnex(
+            StylePack style,
+            MaterialPalette palette,
+            Orientation orientation,
+            String profileId,
+            RoomPlan room,
+            RectInt rectangle,
+            CellSet posts,
+            CellSet roofMain,
+            CellSet eaveLip,
+            int floorY,
+            int ceilingY,
+            String structureOwner,
+            int structurePriority,
+            String roofOwner,
+            int roofPriority) {
+        RoomStructureProfile profile = style.roomStructure(profileId);
+        Map<Key, Candidate> winners = new LinkedHashMap<>();
+        List<RoomStructureProfile.Slice> slices = profile.slices();
+        for (int index = 0; index < slices.size(); index++) {
+            RoomStructureProfile.Slice slice = slices.get(index);
+            RoomStructureProfile.Region region = slice.region();
+            if (region == RoomStructureProfile.Region.ROOM) {
+                continue;
+            }
+            int y = slice.from() == ComponentProfile.OffsetFrom.TOP
+                    ? ceilingY - slice.offset() : floorY + slice.offset();
+            if (y < floorY || y > ceilingY) {
+                continue;
+            }
+            boolean roofLayer = region == RoomStructureProfile.Region.ROOF_MAIN
+                    || region == RoomStructureProfile.Region.EAVE_LIP;
+            CellSet mask = switch (region) {
+                case FLOOR -> room.cells();
+                case POSTS -> posts;
+                case ROOF_MAIN -> roofMain;
+                case EAVE_LIP -> eaveLip;
+                default -> CellSet.of();
+            };
+            RectInt cube = region == RoomStructureProfile.Region.EAVE_LIP
+                    ? rectangle.expand(1) : rectangle;
+            // Each region slice keeps its own row claims: slices sharing a row
+            // (floor + post base, or posts + eave rim) cover disjoint masks or
+            // compete through the normal Candidate order, never by skipping.
+            List<Key> rowClaimed = new ArrayList<>();
+            renderSlice(profile, palette, orientation, room, cube,
+                    cube.width(), cube.height(), y, floorY, ceilingY, 1,
+                    BuildingConfig.SlabMode.CEILING, 1, index, slice,
+                    winners, rowClaimed, Map.of(), true, room.cells(), CellSet.of(),
+                    false, mask,
+                    roofLayer ? roofOwner : structureOwner,
+                    roofLayer ? roofPriority : structurePriority);
+        }
+        List<BlockIntent> out = new ArrayList<>(winners.size());
+        for (Map.Entry<Key, Candidate> entry : winners.entrySet()) {
+            Key key = entry.getKey();
+            Candidate candidate = entry.getValue();
+            out.add(new BlockIntent(
+                    new LocalPos(key.x(), key.y() - floorY,
+                            key.z() + HouseBlockPlanner.FORWARD_OFFSET),
+                    candidate.state(), candidate.owner(), candidate.priority()));
+        }
+        return out;
+    }
+
     private static RoomStructureProfile profile(
             BuildingConfig config, StylePack style, RoomPlan room) {
         com.buildgen.config.RoomStructureRef ref = room.roomStructure() != null
@@ -219,7 +293,8 @@ final class RoomStructureRenderer {
                 renderSlice(profile, palette, orientation, room, cube, width, height,
                         y, floorY, ceilingY, storeyNumber, slabMode,
                         ownPriority, order, slice, winners, rowClaimed,
-                        clearOwners, sharedCeiling, cells, cornerPosts, carved);
+                        clearOwners, sharedCeiling, cells, cornerPosts, carved,
+                        null, null, null);
             }
         }
     }
@@ -265,7 +340,10 @@ final class RoomStructureRenderer {
             boolean sharedCeiling,
             CellSet cells,
             CellSet cornerPosts,
-            boolean carved) {
+            boolean carved,
+            CellSet allowedMask,
+            String forcedOwner,
+            Integer forcedPriority) {
         int cornerW = Math.max(1, Math.min(slice.corner().width(), width / 2));
         int cornerH = Math.max(1, Math.min(slice.corner().height(), height / 2));
         int mw = width - 2 * cornerW;
@@ -274,6 +352,9 @@ final class RoomStructureRenderer {
             for (int x = cube.x0(); x < cube.x1(); x++) {
                 Key key = new Key(x, y, z);
                 if (rowClaimed.contains(key)) {
+                    continue;
+                }
+                if (allowedMask != null && !allowedMask.contains(x, z)) {
                     continue;
                 }
                 String owner = clearOwners.get(CellSet.columnKey(x, z));
@@ -349,7 +430,7 @@ final class RoomStructureRenderer {
                 renderCell(profile, palette, orientation, room, y, floorY,
                         ceilingY, storeyNumber, slabMode, ownPriority, order,
                         key, role, token, transform, winners, rowClaimed,
-                        sharedCeiling);
+                        sharedCeiling, forcedOwner, forcedPriority);
             }
         }
     }
@@ -522,7 +603,9 @@ final class RoomStructureRenderer {
             Transform transform,
             Map<Key, Candidate> winners,
             List<Key> rowClaimed,
-            boolean sharedCeiling) {
+            boolean sharedCeiling,
+            String forcedOwner,
+            Integer forcedPriority) {
         ComponentProfile.TokenAction action = profile.actionAt(token);
         if (action.kind() == ComponentProfile.TokenKind.NONE) {
             rowClaimed.add(key);
@@ -534,10 +617,10 @@ final class RoomStructureRenderer {
             return;
         }
         rowClaimed.add(key);
-        String owner = ownerFor(role, action, y, floorY, ceilingY, storeyNumber,
-                slabMode);
-        int priority = priorityFor(role, action, y, floorY, ceilingY, storeyNumber,
-                slabMode);
+        String owner = forcedOwner != null ? forcedOwner
+                : ownerFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
+        int priority = forcedPriority != null ? forcedPriority
+                : priorityFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
         Candidate c = new Candidate(state, owner, priority, ownPriority,
                 room.cells().contains(key.x(), key.z()) ? 1 : 0,
                 role.ordinal(), order);

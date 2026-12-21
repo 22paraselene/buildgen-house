@@ -1,0 +1,100 @@
+{
+  "id": "shack",
+  "base": "SHACK_FLOOR",
+  "tokens": {
+    "F": "SHACK_FLOOR",
+    "R": {
+      "kind": "SLAB",
+      "slot": "ROOF_SLAB",
+      "half": "BOTTOM",
+      "properties": {
+        "waterlogged": "false"
+      }
+    },
+    "E": {
+      "kind": "SLAB",
+      "slot": "ROOF_SLAB",
+      "half": "TOP",
+      "properties": {
+        "waterlogged": "false"
+      }
+    }
+  },
+  "glyphSlots": {
+    "LOG": "CORNER_POST"
+  },
+  "sections": [
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "region": "FLOOR",
+      "corner": ["F"],
+      "edge": ["F"],
+      "center": ["F"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "region": "POSTS",
+      "corner": ["●"],
+      "edge": ["●"],
+      "center": ["●"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 1,
+      "region": "POSTS",
+      "corner": ["●"],
+      "edge": ["●"],
+      "center": ["●"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 2,
+      "region": "POSTS",
+      "corner": ["●"],
+      "edge": ["●"],
+      "center": ["●"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 3,
+      "region": "POSTS",
+      "corner": ["●"],
+      "edge": ["●"],
+      "center": ["●"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 4,
+      "region": "POSTS",
+      "corner": ["●"],
+      "edge": ["●"],
+      "center": ["●"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 4,
+      "region": "EAVE_LIP",
+      "corner": ["E"],
+      "edge": ["E"],
+      "center": ["E"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 5,
+      "region": "ROOF_MAIN",
+      "corner": ["R"],
+      "edge": ["R"],
+      "center": ["R"]
+    }
+  ]
+}

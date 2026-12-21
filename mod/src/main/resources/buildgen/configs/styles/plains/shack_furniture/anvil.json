@@ -36,36 +36,13 @@
   "widths": [
     {
       "width": 4,
-      "view": "wall",
-      "layers": [
+      "sections": [
         {
-          "depth": 0,
+          "offset": 1,
           "grid": [
-            ".A.."
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "...W"
-          ]
-        },
-        {
-          "depth": 2,
-          "grid": [
+            ".A..",
+            "...W",
             "...s"
-          ]
-        },
-        {
-          "depth": 3,
-          "grid": [
-            "~~~~"
-          ]
-        },
-        {
-          "depth": 4,
-          "grid": [
-            "~~~~"
           ]
         }
       ]

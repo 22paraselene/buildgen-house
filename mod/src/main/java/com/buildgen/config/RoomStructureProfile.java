@@ -46,6 +46,18 @@ public record RoomStructureProfile(
         }
     }
 
+    /**
+     * Selects which annex region a slice writes when rendered through the
+     * shared annex path. Normal room slices use ROOM (the default).
+     */
+    public enum Region {
+        ROOM,
+        FLOOR,
+        POSTS,
+        ROOF_MAIN,
+        EAVE_LIP
+    }
+
     /** One Y-slice definition; rows from FLOOR 0=floor, TOP 0=ceiling row. */
     public record Slice(
             List<ComponentProfile.Anchor> anchors,
@@ -53,10 +65,17 @@ public record RoomStructureProfile(
             ComponentProfile.OffsetFrom from,
             Tile corner,
             Tile edge,
-            Tile center) {
+            Tile center,
+            Region region) {
+
+        public Slice(List<ComponentProfile.Anchor> anchors, int offset,
+                ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center) {
+            this(anchors, offset, from, corner, edge, center, Region.ROOM);
+        }
 
         public Slice {
             anchors = List.copyOf(anchors);
+            region = region == null ? Region.ROOM : region;
             if (anchors.isEmpty()) {
                 throw new ConfigException("room structure slice needs at least one anchor");
             }

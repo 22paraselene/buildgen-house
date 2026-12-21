@@ -873,7 +873,7 @@ public final class ConfigLoader {
                     "room structure '" + id + "'")) {
                 JsonObject section = object(element, "room structure section");
                 strictKeys(section, Set.of("anchors", "offset", "from",
-                        "corner", "edge", "center"), "room structure section");
+                        "corner", "edge", "center", "region"), "room structure section");
                 List<ComponentProfile.Anchor> anchors = parseAnchors(
                         section, "room structure section", "unknown room structure anchor");
                 int offset = section.has("offset")
@@ -887,8 +887,19 @@ public final class ConfigLoader {
                         grid(requiredArray(section, "edge", "room structure section")));
                 RoomStructureProfile.Tile center = new RoomStructureProfile.Tile(
                         grid(requiredArray(section, "center", "room structure section")));
+                RoomStructureProfile.Region region = RoomStructureProfile.Region.ROOM;
+                if (section.has("region")) {
+                    String rawRegion = requiredString(section, "region",
+                            "room structure section").trim().toUpperCase(java.util.Locale.ROOT);
+                    try {
+                        region = RoomStructureProfile.Region.valueOf(rawRegion);
+                    } catch (IllegalArgumentException failure) {
+                        throw new ConfigException("unknown room structure region '" + rawRegion
+                                + "'; supported: FLOOR, POSTS, ROOF_MAIN, EAVE_LIP");
+                    }
+                }
                 slices.add(new RoomStructureProfile.Slice(
-                        anchors, offset, from, corner, edge, center));
+                        anchors, offset, from, corner, edge, center, region));
             }
         }
         boolean centerWorldTiled = root.has("center")

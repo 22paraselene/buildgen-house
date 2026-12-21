@@ -69,6 +69,10 @@
         "DEEPSLATE_TILE_STAIRS": {
             "mode": "fixed",
             "id": "minecraft:deepslate_tile_stairs"
+        },
+        "SHACK_FLOOR": {
+            "mode": "fixed",
+            "id": "minecraft:cobblestone"
         }
     },
     "materialRoles": {

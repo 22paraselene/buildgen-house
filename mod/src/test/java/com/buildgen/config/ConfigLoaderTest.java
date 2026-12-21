@@ -87,8 +87,9 @@ class ConfigLoaderTest {
             }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
-        assertEquals(64, material.slots().size(),
-                "bundled plains keeps the 62 common slots plus the 2 fixed deepslate stair slots");
+        assertEquals(65, material.slots().size(),
+                "bundled plains keeps the 62 common slots plus the 3 style-fixed slots "
+                        + "(2 deepslate stairs + SHACK_FLOOR cobblestone)");
         for (String custom : List.of("WALLA", "WALLB", "STRIPPEDA", "STRIPPEDB",
                 "GLOWSTONE", "LANTERN", "TRAPDOORA", "TRAPDOORB",
                 "SOFA", "TEA_TABLE", "CHAIR", "BENCH", "STOOL", "TALL_STOOL", "TABLE", "DESK",

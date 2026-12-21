@@ -29,23 +29,12 @@
   "widths": [
     {
       "width": 2,
-      "view": "wall",
-      "layers": [
+      "sections": [
         {
-          "depth": 0,
+          "offset": 1,
           "grid": [
-            "GS"
-          ]
-        },
-        {
-          "depth": 1,
-          "grid": [
-            "~~"
-          ]
-        },
-        {
-          "depth": 2,
-          "grid": [
+            "GS",
+            "~~",
             "~~"
           ]
         }

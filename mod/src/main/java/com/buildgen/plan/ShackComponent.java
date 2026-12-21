@@ -1,6 +1,8 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
+import com.buildgen.config.RoomStructureProfile;
+import com.buildgen.geom.CellSet;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
@@ -19,22 +21,25 @@ import net.minecraft.core.Direction;
  * Open-front blacksmith annex expressed as a rectangular shed candidate bitten
  * by the host footprint. It is planned after the ordinary house (and any 2F)
  * is complete: host floors, walls, roof and upper-storey columns already own
- * their cells, so the shed floor/roof/eave simply omit those columns. The
- * dedicated {@link ShackRoofPlanner} keeps the full rectangular perimeter.
+ * their cells, so the shed floor/roof/eave simply omit those columns. Structure
+ * intents come from the formal {@code room_structures/shack.json} profile via
+ * {@link RoomStructureRenderer#renderAnnex}; this class only selects the site
+ * masks and places the dedicated shack furniture templates.
  *
- * <p>Furniture templates with {@code placement.type="shack"} are parsed
- * ground-baseline: the bottom grid row is the world floor (the old NBT y0
- * cobblestone pad) and fixtures render at their NBT heights. Every template's
- * two trailing all-AIR {@code ~} layers reserve two front clearance rows; AIR
- * is never written or replaced.</p>
+ * <p>Furniture templates with {@code placement.type="shack"} use the same
+ * wall-face baseline as ordinary furniture: the bottom row maps to FLOOR+1
+ * (world floorY+1) and fixtures render upward from there. Template AIR
+ * clearance rows reserve depth; AIR is never written or replaced.</p>
  */
 public final class ShackComponent implements HouseComponent {
     public static final String ID = "shack";
     public static final String OWNER = "component." + ID;
     public static final String STRUCTURE_OWNER = OWNER + ".structure";
     public static final String FURNITURE_OWNER = OWNER + ".furniture.";
-    /** Style component template that defines the four-corner post column. */
-    public static final String CORNER_POST_PROFILE = "shack_corner_posts";
+    /** Formal room-structure profile id (styles/&lt;style&gt;/room_structures/shack.json). */
+    public static final String ROOF_PROFILE = "shack";
+    public static final String ROOF_OWNER = OWNER + ".roof";
+    public static final int ROOF_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 20;
     /** Floor/posts sit above ordinary components so the usable rectangle owns its cells. */
     public static final int STRUCTURE_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 25;
     /** Ordinary shack furniture may replace a soft house eave at the same cell. */
@@ -44,9 +49,10 @@ public final class ShackComponent implements HouseComponent {
      * chimney: its real tokens outrank everything below this value.
      */
     public static final int SMELTING_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 40;
-    private static final BlockSpec COBBLESTONE = BlockSpec.of("minecraft:cobblestone");
     /** Diagnostic/test view of the most recent plan on this thread; never read by generation. */
     private static final ThreadLocal<ShackPlan> LAST_PLAN = new ThreadLocal<>();
+    /** Diagnostic/test view of the formal annex RoomPlan rendered by RoomStructureRenderer. */
+    private static final ThreadLocal<RoomPlan> LAST_ROOM = new ThreadLocal<>();
 
     @Override
     public String id() {
@@ -64,6 +70,7 @@ public final class ShackComponent implements HouseComponent {
     @Override
     public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
         LAST_PLAN.remove();
+        LAST_ROOM.remove();
         ComponentRuleResolver.ResolvedRule rule = context.rule(ID, 1);
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
             return;
@@ -84,14 +91,17 @@ public final class ShackComponent implements HouseComponent {
         }
         ShackPlan shack = selected.get();
         LAST_PLAN.set(shack);
-        MaterialPalette palette = context.materials();
-        out.addAll(structure(context, shack, palette));
-        out.addAll(ShackRoofPlanner.plan(context, shack, palette));
+        out.addAll(annexStructure(context, shack));
         out.addAll(furniture(context, shack));
     }
 
     static Optional<ShackPlan> lastPlanned() {
         return Optional.ofNullable(LAST_PLAN.get());
+    }
+
+    /** Diagnostic/test view of the annex RoomPlan rendered through the room-structure path. */
+    static Optional<RoomPlan> lastAnnexRoom() {
+        return Optional.ofNullable(LAST_ROOM.get());
     }
 
     /**
@@ -159,92 +169,37 @@ public final class ShackComponent implements HouseComponent {
         return List.copyOf(pieces);
     }
 
-    private static List<BlockIntent> structure(ComponentContext context, ShackPlan shack,
-            MaterialPalette palette) {
-        List<BlockIntent> out = new ArrayList<>();
-        int floorY = shack.floorY();
-        Set<Long> postKeys = new HashSet<>();
-        for (var post : shack.posts()) {
-            postKeys.add(com.buildgen.geom.CellSet.columnKey(post.x(), post.z()));
-        }
-        // Cobblestone covers the usable rectangle difference only; bitten cells
-        // keep the host's own floors/walls.
-        for (var cell : shack.floor()) {
-            if (postKeys.contains(com.buildgen.geom.CellSet.columnKey(cell.x(), cell.z()))) {
-                continue;
-            }
-            out.add(new BlockIntent(context.toLocal(cell.x(), floorY, cell.z()),
-                    COBBLESTONE, STRUCTURE_OWNER, STRUCTURE_PRIORITY));
-        }
-        ComponentProfile cornerProfile = context.style().components().get(CORNER_POST_PROFILE);
-        for (var post : shack.posts()) {
-            if (cornerProfile == null) {
-                BlockSpec logBase = palette.cornerPost();
-                Map<String, String> logProps = new LinkedHashMap<>(logBase.properties());
-                logProps.put("axis", "y");
-                BlockSpec log = BlockSpec.with(logBase.id(), logProps);
-                for (int y = floorY; y < floorY + ShackRoofPlanner.POST_BLOCKS; y++) {
-                    out.add(new BlockIntent(context.toLocal(post.x(), y, post.z()), log,
-                            STRUCTURE_OWNER, STRUCTURE_PRIORITY));
-                }
-            } else {
-                out.addAll(cornerPostIntents(context, post, cornerProfile, floorY));
-            }
-        }
-        return out;
-    }
-
     /**
-     * Applies the config corner-post template centred on one full-rectangle
-     * corner. The template owns its glyph/material/height; a corner bitten by
-     * host structure is not in {@link ShackPlan#posts()} and writes nothing.
+     * Structure output for the shack annex: floor cobblestone, five-high
+     * rectangle-corner log posts, bottom-slab main canopy and top-slab eave lip
+     * all come from the configured {@code room_structures/shack.json} profile
+     * through {@link RoomStructureRenderer#renderAnnex}. Java only supplies the
+     * rectangle/usable/post/roof/eave masks selected for this site; no block id,
+     * slab state or log geometry is hardcoded here.
      */
-    private static List<BlockIntent> cornerPostIntents(ComponentContext context,
-            com.buildgen.geom.CellSet.Cell corner, ComponentProfile profile, int floorY) {
-        List<BlockIntent> out = new ArrayList<>();
-        Direction inward = Direction.NORTH;
-        Direction tangent = inward.getCounterClockWise();
-        TokenStateResolver resolver = new TokenStateResolver(context, profile);
-        ComponentProfile.WidthProfile variant = profile.widths().get(0);
-        int height = variant.sections().stream().mapToInt(
-                ComponentProfile.SectionSpec::offset).max().orElse(ShackRoofPlanner.POST_BLOCKS - 1);
-        int baseOffset = variant.sections().stream().mapToInt(
-                ComponentProfile.SectionSpec::offset).min().orElse(0);
-        ComponentPlacement placement = new ComponentPlacement(null, corner.x(), corner.z(),
-                inward, tangent, inward.getOpposite(), variant.width(),
-                List.of(new ComponentPlacement.StoreySpan(ComponentProfile.Anchor.STOREY_1,
-                        floorY, floorY + Math.max(6, height + 2))),
-                false, "", STRUCTURE_OWNER);
-        for (ComponentProfile.SectionSpec section : variant.sections()) {
-            int y = floorY + section.offset() - baseOffset;
-            List<String> grid = section.grid();
-            for (int row = 0; row < grid.size(); row++) {
-                String line = grid.get(row);
-                for (int col = 0; col < line.length(); col++) {
-                    char glyph = line.charAt(col);
-                    ComponentProfile.TokenAction action = profile.actionAt(glyph);
-                    if (action.kind() == ComponentProfile.TokenKind.NONE
-                            || action.kind() == ComponentProfile.TokenKind.AIR) {
-                        continue;
-                    }
-                    int x = corner.x() + inward.getStepX() * (row - 1)
-                            + tangent.getStepX() * (col - (line.length() - 1) / 2);
-                    int z = corner.z() + inward.getStepZ() * (row - 1)
-                            + tangent.getStepZ() * (col - (line.length() - 1) / 2);
-                    String cellKey = STRUCTURE_OWNER + ".corner:" + corner.x() + "," + corner.z()
-                            + ":" + x + "," + y + "," + z;
-                    BlockSpec state = resolver.state(action, glyph, placement, Map.of(), cellKey);
-                    if (state == null || state.id().equals("minecraft:air")) {
-                        continue;
-                    }
-                    out.add(new BlockIntent(context.toLocal(x, y, z), state, STRUCTURE_OWNER,
-                            STRUCTURE_PRIORITY));
-                }
-            }
+    private static List<BlockIntent> annexStructure(ComponentContext context, ShackPlan shack) {
+        RoomStructureProfile profile = context.style().roomStructure(ROOF_PROFILE);
+        int canopyOffset = profile.slices().stream()
+                .filter(slice -> slice.region() == RoomStructureProfile.Region.ROOF_MAIN)
+                .mapToInt(RoomStructureProfile.Slice::offset).max().orElse(5);
+        CellSet posts = CellSet.of();
+        for (CellSet.Cell post : shack.posts()) {
+            posts = posts.union(CellSet.of(new com.buildgen.geom.RectInt(
+                    post.x(), post.x() + 1, post.z(), post.z() + 1)));
         }
-        return out;
+        RoomPlan annexRoom = new RoomPlan("shack",
+                new RoomSpec(RoomType.LIVING, shack.rectangle().width(), shack.rectangle().height()),
+                false, shack.floor(), CellSet.of(), Set.of(), posts, Set.of(),
+                RoomCeilingPlan.of(shack.floor()), "shack", 0,
+                new com.buildgen.config.RoomStructureRef("rectangle", ROOF_PROFILE));
+        LAST_ROOM.set(annexRoom);
+        return RoomStructureRenderer.renderAnnex(
+                context.style(), context.materials(), context.orientation(),
+                ROOF_PROFILE, annexRoom, shack.rectangle(), posts,
+                shack.roofMain(), shack.eaveLip(),
+                shack.floorY(), shack.floorY() + canopyOffset,
+                STRUCTURE_OWNER, STRUCTURE_PRIORITY, ROOF_OWNER, ROOF_PRIORITY);
     }
-
     private static List<BlockIntent> furniture(ComponentContext context, ShackPlan shack) {
         List<BlockIntent> out = new ArrayList<>();
         int floorY = shack.floorY();

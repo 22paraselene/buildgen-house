@@ -22,7 +22,10 @@ public final class WindowComponent extends ProfiledHouseComponent {
 
     @Override
     public Phase phase() {
-        return Phase.AFTER_OPENINGS;
+        // Delayed until after shack/furniture: WindowPlanner reads component
+        // occupancy from the world, so wall windows avoid shack posts/furniture
+        // hugging the exterior wall. Gable selection is unchanged.
+        return Phase.AFTER_FURNITURE;
     }
 
     @Override

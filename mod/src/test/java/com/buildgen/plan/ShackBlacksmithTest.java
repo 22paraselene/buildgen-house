@@ -87,6 +87,40 @@ class ShackBlacksmithTest {
         return built.byOwner().getOrDefault(ShackComponent.FURNITURE_OWNER + id, List.of());
     }
 
+    /** Roof bite: exact upper-room projection only (same value as the 1F roof pass). */
+    private static Set<Long> roofBite(Built built) {
+        Set<Long> out = new HashSet<>();
+        built.assembly().upper().ifPresent(upper -> {
+            for (CellSet.Cell cell : HouseBlockPlanner.upperFloorColumns(upper)) {
+                out.add(key(cell.x(), cell.z()));
+            }
+        });
+        for (Placed p : built.all()) {
+            boolean structuralOwner = p.owner().startsWith("corner.post")
+                    || p.owner().startsWith("component.support_posts")
+                    || p.owner().equals("wall")
+                    || p.owner().startsWith("floor.upper")
+                    || p.owner().startsWith("ceiling.")
+                    || p.owner().startsWith("component.stair_rooms")
+                    || p.owner().startsWith("component.chimney");
+            if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 5 && structuralOwner) {
+                out.add(key(p.x(), p.z()));
+            }
+        }
+        return out;
+    }
+
+    private static Set<Long> doorAbove4(Built built) {
+        Set<Long> out = new HashSet<>();
+        for (Placed p : built.all()) {
+            if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 4
+                    && p.owner().startsWith("door.")) {
+                out.add(key(p.x(), p.z()));
+            }
+        }
+        return out;
+    }
+
     private static Set<Long> positions(List<Placed> cells) {
         Set<Long> out = new HashSet<>();
         for (Placed p : cells) {
@@ -271,26 +305,15 @@ class ShackBlacksmithTest {
                         && rect.z0() <= cell.z() && cell.z() < rect.z1());
             }
 
-            // 3. Host intents above the shed: 1F main roof and all 2F structures
-            // bite the roof; the eave ring omits any column already owned from y+4.
-            Set<Long> hostAbove4 = new HashSet<>();
-            Set<Long> hostAbove5 = new HashSet<>();
-            for (Placed p : built.all()) {
-                if (shackOwner(p.owner())) {
-                    continue;
-                }
-                if (p.y() >= built.floorY() + 4) {
-                    hostAbove4.add(key(p.x(), p.z()));
-                }
-                if (p.y() >= built.floorY() + 5) {
-                    hostAbove5.add(key(p.x(), p.z()));
-                }
-            }
+            // 3. Roof bite = exact 2F room projection union plus vertical non-roof
+            // upper columns. 1F roof eaves outside that projection never bite.
+            Set<Long> upperBite = roofBite(built);
+            Set<Long> doorBite = doorAbove4(built);
             Set<Long> expectedRoof = new HashSet<>();
             for (int x = rect.x0(); x < rect.x1(); x++) {
                 for (int z = rect.z0(); z < rect.z1(); z++) {
                     long k = key(x, z);
-                    if (!structural.contains(x, z) && !hostAbove5.contains(k)) {
+                    if (!structural.contains(x, z) && !upperBite.contains(k)) {
                         expectedRoof.add(k);
                     }
                 }
@@ -305,7 +328,8 @@ class ShackBlacksmithTest {
                             || z == rect.z0() - 1 || z == rect.z1();
                     long k = key(x, z);
                     if (ring && site.contains(x, z) && !structural.contains(x, z)
-                            && !landing.contains(x, z) && !hostAbove4.contains(k)) {
+                            && !landing.contains(x, z) && !upperBite.contains(k)
+                            && !doorBite.contains(k)) {
                         expectedLip.add(k);
                     }
                 }
@@ -351,7 +375,7 @@ class ShackBlacksmithTest {
             assertEquals(keys(plan.eaveLip()), roofTop);
             for (Placed p : built.placed()) {
                 if (p.owner().equals(ShackRoofPlanner.OWNER)) {
-                    assertFalse(hostAbove5.contains(key(p.x(), p.z())),
+                    assertFalse(upperBite.contains(key(p.x(), p.z())),
                             "seed " + seed + " no shed roof over host roof/2F columns");
                 }
             }
@@ -375,7 +399,9 @@ class ShackBlacksmithTest {
                     posts.add(key(p.x(), p.z()));
                 }
             }
-            assertEquals(2, posts.size(), "two CORNER_POST entry posts");
+            assertTrue(posts.size() >= 2 && posts.size() <= 4,
+                    "seed " + seed + " full rectangle corner posts minus bitten corners: "
+                            + posts.size());
             assertEquals(Set.copyOf(plan.posts()).stream().map(c -> key(c.x(), c.z()))
                     .collect(java.util.stream.Collectors.toSet()), posts);
             for (long post : posts) {
@@ -393,8 +419,9 @@ class ShackBlacksmithTest {
                             && p.state().id().equals("minecraft:cobblestone")).count();
             assertEquals(plan.floor().size() - posts.size(), cobble,
                     "cobble covers usable cells except post bases");
-            assertEquals(cobble + 10, built.byOwner().get(ShackComponent.STRUCTURE_OWNER).size(),
-                    "floor plus 2x5 posts only; no shack wall blocks");
+            assertEquals(cobble + posts.size() * 5,
+                    built.byOwner().get(ShackComponent.STRUCTURE_OWNER).size(),
+                    "floor plus one five-high post per surviving rectangle corner; no shack walls");
         }
     }
 
@@ -428,6 +455,7 @@ class ShackBlacksmithTest {
             assertNotNull(plan);
             assertTrue(built.assembly().upperShell().isPresent(), "seed " + seed + " is two storeys");
             CellSet upperStructural = built.assembly().upperShell().orElseThrow().structuralCells();
+            Set<Long> upperBite = roofBite(built);
             CellSet structural = built.assembly().groundShell().structuralCells();
             int ex = built.assembly().ground().entranceAnchor().x();
             // Under-2F cells remain shed floor: rectangle minus 1F structure.
@@ -438,19 +466,28 @@ class ShackBlacksmithTest {
                 }
             }
             assertFalse(under2F.isEmpty(), "seed " + seed + " keeps usable shed space under 2F");
-            // Roof omits every 2F projection column.
+            // Roof omits every 2F room projection / vertical column.
             for (long k : keys(plan.roofMain())) {
-                assertFalse(upperStructural.contains(xOf(k), zOf(k)),
-                        "seed " + seed + " main roof omits 2F structural projection");
+                assertFalse(upperBite.contains(k),
+                        "seed " + seed + " main roof omits exact 2F projection/columns at "
+                                + xOf(k) + "," + zOf(k) + " owners="
+                                + built.all().stream().filter(p -> p.x() == xOf(k)
+                                        && p.z() == zOf(k) && p.y() >= built.floorY() + 5
+                                        && !shackOwner(p.owner()))
+                                .map(p -> p.owner() + "@" + p.y()).distinct().toList());
             }
             for (long k : keys(plan.eaveLip())) {
-                assertFalse(upperStructural.contains(xOf(k), zOf(k)),
-                        "seed " + seed + " eave omits 2F structural projection");
+                assertFalse(upperBite.contains(k),
+                        "seed " + seed + " eave omits exact 2F projection/columns");
             }
             Set<Long> upperNonRoof = new HashSet<>();
             for (Placed p : built.all()) {
                 if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 5
-                        && !p.owner().startsWith("roof")) {
+                        && (p.owner().startsWith("corner.post")
+                                || p.owner().startsWith("component.support_posts")
+                                || p.owner().equals("wall")
+                                || p.owner().startsWith("floor.upper")
+                                || p.owner().startsWith("ceiling."))) {
                     upperNonRoof.add(key(p.x(), p.z()));
                 }
             }
@@ -548,18 +585,11 @@ class ShackBlacksmithTest {
             assertEquals(keys(plan.reserved()), allReserved);
             // Big units avoid 2F projection; small units may occupy under-2F floor.
             if (built.assembly().upperShell().isPresent()) {
-                CellSet upper = built.assembly().upperShell().orElseThrow().structuralCells();
-                Set<Long> upperNonRoof = new HashSet<>();
-                for (Placed p : built.all()) {
-                    if (!shackOwner(p.owner()) && p.y() >= built.floorY() + 5
-                            && !p.owner().startsWith("roof")) {
-                        upperNonRoof.add(key(p.x(), p.z()));
-                    }
-                }
+                Set<Long> upper = roofBite(built);
                 for (String big : List.of("forging_furnace", "smelting_furnace")) {
                     for (CellSet.Cell cell : placements.get(big).reservedCells()) {
-                        assertFalse(upper.contains(cell.x(), cell.z()));
-                        assertFalse(upperNonRoof.contains(key(cell.x(), cell.z())));
+                        assertFalse(upper.contains(key(cell.x(), cell.z())),
+                                "seed " + seed + " " + big + " reserved footprint avoids 2F projection");
                     }
                 }
             }

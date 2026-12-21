@@ -1085,6 +1085,20 @@ public final class ConfigLoader {
             JsonObject modes = requiredObject(root, "replaceModes", "template '" + id + "'");
             for (Map.Entry<String, JsonElement> entry : modes.entrySet()) {
                 String key = entry.getKey();
+                if (key.equals("STAIR") || key.equals("SLAB") || key.equals("LOG")) {
+                    // Family aliases cover the built-in glyphs that resolve through glyphSlots:
+                    // they are not explicit token characters, so authors cannot name each one.
+                    String glyphs = switch (key) {
+                        case "STAIR" -> "↑↓←→⇑⇓⇒⇐┌┐└┘─│╔╗╚╝";
+                        case "SLAB" -> "■□";
+                        default -> "━┃●";
+                    };
+                    int mode = intValue(entry.getValue(), "replaceModes value for " + key);
+                    for (char glyph : glyphs.toCharArray()) {
+                        replaceModes.put(glyph, mode);
+                    }
+                    continue;
+                }
                 if (key.length() != 1) {
                     throw new ConfigException("replaceModes key must be one character: " + key);
                 }

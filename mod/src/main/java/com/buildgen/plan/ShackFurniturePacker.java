@@ -97,7 +97,7 @@ final class ShackFurniturePacker {
     }
 
     static Optional<ShackPlan> plan(ComponentContext context, ComponentWorld existing,
-            List<FurniturePiece> pieces) {
+            List<BlockIntent> rawOut, List<FurniturePiece> pieces) {
         if (pieces.size() < 3) {
             return Optional.empty();
         }
@@ -124,39 +124,45 @@ final class ShackFurniturePacker {
         int ex = entrance.x();
         int ez = entrance.z();
 
-        Set<Long> above4 = new HashSet<>();
-        Set<Long> above5 = new HashSet<>();
-        Set<Long> nonRoofAbove5 = new HashSet<>();
+        // Roof/furniture 2F bite uses the exact upper-room projection union
+        // (same source as HouseBlockPlanner.twoFloors), never every host block
+        // above the canopy: 1F roof eaves outside the 2F rooms are not 2F footprint.
+        CellSet roomProjection = context.upper()
+                .map(HouseBlockPlanner::upperFloorColumns).orElse(CellSet.of());
+        // The upper-room projection bites, plus real vertical structural columns
+        // (upper corner/support posts, walls, upper slab/ceiling pieces) that may
+        // sit just outside that projection and must pierce the canopy. Roof eaves
+        // and hanging lights/decorations above the canopy are NOT footprint.
+        CellSet.Builder upperColumns = CellSet.builder();
+        for (CellSet.Cell cell : roomProjection) {
+            add(upperColumns, cell.x(), cell.z());
+        }
+        for (BlockIntent intent : rawOut) {
+            boolean structuralOwner = intent.owner().startsWith("corner.post")
+                    || intent.owner().startsWith("component.support_posts")
+                    || intent.owner().equals("wall")
+                    || intent.owner().startsWith("floor.upper")
+                    || intent.owner().startsWith("ceiling.")
+                    || intent.owner().startsWith("component.stair_rooms")
+                    || intent.owner().startsWith("component.chimney");
+            if (intent.pos().y() + floorY >= floorY + 5 && structuralOwner) {
+                add(upperColumns, intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+            }
+        }
+        CellSet upperProjection = upperColumns.build();
+        Set<Long> doorAbove4 = new HashSet<>();
         for (BlockIntent intent : existing.values()) {
             int y = intent.pos().y() + floorY;
             int x = intent.pos().right();
             int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            long k = CellSet.columnKey(x, z);
-            if (y >= floorY + 4) {
-                above4.add(k);
+            if (y >= floorY + 4 && intent.owner().startsWith("door.")) {
+                doorAbove4.add(CellSet.columnKey(x, z));
             }
-            if (y >= floorY + 5) {
-                above5.add(k);
-                if (!intent.owner().startsWith("roof")) {
-                    nonRoofAbove5.add(k);
-                }
-            }
-        }
-        boolean hasUpper = context.upperShell().isPresent();
-        CellSet upperProjection = CellSet.of();
-        if (hasUpper) {
-            CellSet.Builder up = CellSet.builder();
-            for (CellSet.Cell cell : context.upperShell().orElseThrow().structuralCells()) {
-                add(up, cell.x(), cell.z());
-            }
-            for (long k : nonRoofAbove5) {
-                add(up, (int) (k >> 32), (int) k);
-            }
-            upperProjection = up.build();
         }
 
         List<RawRect> rawRects = collectRectangles(context, existing, site, structural, landing,
-                wallCells, entrance, along, outward, floorY, upperProjection, above4, above5);
+                wallCells, entrance, along, outward, floorY, upperProjection);
         rawRects.sort(Comparator.comparingInt(RawRect::score)
                 .thenComparingInt(r -> r.rect().x0())
                 .thenComparingInt(r -> r.rect().z0())
@@ -164,8 +170,8 @@ final class ShackFurniturePacker {
                 .thenComparingInt(r -> r.rect().z1() - r.rect().z0()));
         for (RawRect raw : rawRects) {
             Optional<Prepared> prepared = prepare(raw.rect(), context, existing, site, structural,
-                    landing, wallCells, entrance, along, outward, floorY, upperProjection, above4,
-                    above5);
+                    landing, wallCells, entrance, along, outward, floorY, upperProjection,
+                    doorAbove4);
             if (prepared.isEmpty()) {
                 continue;
             }
@@ -197,7 +203,7 @@ final class ShackFurniturePacker {
     private static List<RawRect> collectRectangles(ComponentContext context,
             ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY, CellSet upperProjection, Set<Long> above4, Set<Long> above5) {
+            int floorY, CellSet upperProjection) {
         List<RawRect> out = new ArrayList<>();
         RectInt building = structural.bounds().orElseThrow();
         int ex = entrance.x();
@@ -276,7 +282,7 @@ final class ShackFurniturePacker {
     private static Optional<Prepared> prepare(RectInt rect, ComponentContext context,
             ComponentWorld existing, RectInt site, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY, CellSet upperProjection, Set<Long> above4, Set<Long> above5) {
+            int floorY, CellSet upperProjection, Set<Long> doorAbove4) {
         CellSet.Builder usableBuilder = CellSet.builder();
         CellSet.Builder roofBuilder = CellSet.builder();
         for (int x = rect.x0(); x < rect.x1(); x++) {
@@ -287,8 +293,7 @@ final class ShackFurniturePacker {
                 if (groundClear(context, existing, x, z, floorY)) {
                     add(usableBuilder, x, z);
                 }
-                long k = CellSet.columnKey(x, z);
-                if (!above5.contains(k)) {
+                if (!upperProjection.contains(x, z)) {
                     add(roofBuilder, x, z);
                 }
             }
@@ -298,11 +303,9 @@ final class ShackFurniturePacker {
         if (usable.size() < MIN_USABLE || roofMain.size() < 30 || !roofMain.isConnected()) {
             return Optional.empty();
         }
-        Optional<List<CellSet.Cell>> postChoice = choosePosts(rect, usable, entrance);
-        if (postChoice.isEmpty()) {
-            return Optional.empty();
-        }
-        List<CellSet.Cell> posts = postChoice.get();
+        // Four-corner posts follow the full shed rectangle; a corner bitten by
+        // host structure (not in usable) simply disappears.
+        List<CellSet.Cell> posts = cornerPosts(rect, usable);
         CellSet.Builder postBuilder = CellSet.builder();
         for (CellSet.Cell post : posts) {
             add(postBuilder, post.x(), post.z());
@@ -319,80 +322,30 @@ final class ShackFurniturePacker {
                 boolean ring = x == rect.x0() - 1 || x == rect.x1()
                         || z == rect.z0() - 1 || z == rect.z1();
                 if (!ring || !site.contains(x, z) || structural.contains(x, z)
-                        || landing.contains(x, z)) {
+                        || landing.contains(x, z) || upperProjection.contains(x, z)
+                        || doorAbove4.contains(CellSet.columnKey(x, z))) {
                     continue;
                 }
-                long k = CellSet.columnKey(x, z);
-                if (!above4.contains(k)) {
-                    add(lip, x, z);
-                }
+                add(lip, x, z);
             }
         }
         return Optional.of(new Prepared(rect, usable, roofMain, lip.build(), posts, postSet,
                 upperProjection, bigAvail, smallAvail));
     }
 
-    private static Optional<List<CellSet.Cell>> choosePosts(RectInt rect, CellSet usable,
-            BoundaryEdge entrance) {
+    private static List<CellSet.Cell> cornerPosts(RectInt rect, CellSet usable) {
+        List<CellSet.Cell> posts = new ArrayList<>();
         int x0 = rect.x0();
         int x1 = rect.x1() - 1;
         int z0 = rect.z0();
         int z1 = rect.z1() - 1;
-        double cx = (x0 + x1) / 2.0;
-        double cz = (z0 + z1) / 2.0;
-        double dx = entrance.x() - cx;
-        double dz = entrance.z() - cz;
-        List<CellSet.Cell> posts = new ArrayList<>();
-        if (Math.abs(dx) >= Math.abs(dz)) {
-            boolean westSide = dx < 0;
-            int x = westSide ? x0 : x1;
-            int span = rect.z1() - rect.z0();
-            for (int end = 0; end < 2 && posts.size() < 2; end++) {
-                for (int k = 0; k < span; k++) {
-                    int z = end == 0 ? z0 + k : z1 - k;
-                    CellSet.Cell cell = new CellSet.Cell(x, z);
-                    if (usable.contains(x, z) && !posts.contains(cell)) {
-                        posts.add(cell);
-                        break;
-                    }
-                }
-            }
-        } else {
-            boolean northSide = dz < 0;
-            int z = northSide ? z0 : z1;
-            int span = rect.x1() - rect.x0();
-            for (int end = 0; end < 2 && posts.size() < 2; end++) {
-                for (int k = 0; k < span; k++) {
-                    int x = end == 0 ? x0 + k : x1 - k;
-                    CellSet.Cell cell = new CellSet.Cell(x, z);
-                    if (usable.contains(x, z) && !posts.contains(cell)) {
-                        posts.add(cell);
-                        break;
-                    }
-                }
+        for (int[] corner : new int[][]{{x0, z0}, {x1, z0}, {x0, z1}, {x1, z1}}) {
+            if (usable.contains(corner[0], corner[1])) {
+                posts.add(new CellSet.Cell(corner[0], corner[1]));
             }
         }
-        if (posts.size() < 2) {
-            // Bitten side: continue around the usable perimeter nearest the entrance.
-            List<CellSet.Cell> perimeter = new ArrayList<>();
-            for (CellSet.Cell cell : usable) {
-                if (cell.x() == x0 || cell.x() == x1 || cell.z() == z0 || cell.z() == z1) {
-                    perimeter.add(cell);
-                }
-            }
-            perimeter.sort(Comparator.comparingInt((CellSet.Cell c) ->
-                            Math.max(Math.abs(c.x() - entrance.x()), Math.abs(c.z() - entrance.z())))
-                    .thenComparingInt(CellSet.Cell::x).thenComparingInt(CellSet.Cell::z));
-            for (CellSet.Cell cell : perimeter) {
-                if (posts.size() >= 2) {
-                    break;
-                }
-                if (!posts.contains(cell)) {
-                    posts.add(cell);
-                }
-            }
-        }
-        return posts.size() < 2 ? Optional.empty() : Optional.of(List.copyOf(posts));
+        posts.sort(Comparator.comparingInt(CellSet.Cell::x).thenComparingInt(CellSet.Cell::z));
+        return List.copyOf(posts);
     }
 
     // ------------------------------------------------------------ furniture fit

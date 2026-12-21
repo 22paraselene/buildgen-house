@@ -26,6 +26,12 @@
     "SLAB": "ROOF_SLAB",
     "LOG": "CORNER_POST"
   },
+  "replaceModes": {
+    "STAIR": 2,
+    "$": 2,
+    "h": 2,
+    "v": 2
+  },
   "widths": [
     {
       "width": 3,

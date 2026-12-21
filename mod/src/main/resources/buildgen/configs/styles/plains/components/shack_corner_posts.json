@@ -1,0 +1,28 @@
+{
+  "id": "shack_corner_posts",
+  "wall": {"line": 0},
+  "tokens": {},
+  "glyphSlots": {
+    "LOG": "CORNER_POST"
+  },
+  "widths": [
+    {
+      "width": 3,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": ["...", "...", "...", "...", "..."]
+        },
+        {
+          "depth": 1,
+          "grid": [".●.", ".●.", ".●.", ".●.", ".●."]
+        },
+        {
+          "depth": 2,
+          "grid": ["...", "...", "...", "...", "..."]
+        }
+      ]
+    }
+  ]
+}

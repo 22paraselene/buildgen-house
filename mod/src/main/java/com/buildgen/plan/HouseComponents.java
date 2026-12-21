@@ -132,7 +132,24 @@ public final class HouseComponents {
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
             // Wall lights read the finished plan, including every light emitted
             // by furniture and cabinets, before choosing supplementary sconces.
-            for (ComponentSetting setting : ordered) {
+            // AFTER_FURNITURE order is explicit: shack -> windows -> exterior
+            // wall lights, with wall_light last so its LightField includes the
+            // finished shack and wall windows; unknown future components sit
+            // between exterior lights and wall_light in config order.
+            List<ComponentSetting> afterFurniture = new ArrayList<>(ordered);
+            afterFurniture.sort(Comparator.comparingInt(setting -> {
+                HouseComponent component = find(setting.id()).orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "unknown house component: " + setting.id()));
+                return switch (component.id()) {
+                    case ShackComponent.ID -> 0;
+                    case WindowComponent.ID -> 1;
+                    case ExteriorWallLightComponent.ID -> 2;
+                    case WallLightComponent.ID -> 100;
+                    default -> 50;
+                };
+            }));
+            for (ComponentSetting setting : afterFurniture) {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(
                                 "unknown house component: " + setting.id()));

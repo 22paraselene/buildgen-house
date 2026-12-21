@@ -33,6 +33,8 @@ public final class ShackComponent implements HouseComponent {
     public static final String OWNER = "component." + ID;
     public static final String STRUCTURE_OWNER = OWNER + ".structure";
     public static final String FURNITURE_OWNER = OWNER + ".furniture.";
+    /** Style component template that defines the four-corner post column. */
+    public static final String CORNER_POST_PROFILE = "shack_corner_posts";
     /** Floor/posts sit above ordinary components so the usable rectangle owns its cells. */
     public static final int STRUCTURE_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 25;
     /** Ordinary shack furniture may replace a soft house eave at the same cell. */
@@ -73,7 +75,7 @@ public final class ShackComponent implements HouseComponent {
             return;
         }
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
-        Optional<ShackPlan> selected = ShackFurniturePacker.plan(context, world, pieces);
+        Optional<ShackPlan> selected = ShackFurniturePacker.plan(context, world, out, pieces);
         if (selected.isEmpty()) {
             return;
         }
@@ -157,10 +159,6 @@ public final class ShackComponent implements HouseComponent {
     private static List<BlockIntent> structure(ComponentContext context, ShackPlan shack,
             MaterialPalette palette) {
         List<BlockIntent> out = new ArrayList<>();
-        BlockSpec logBase = palette.cornerPost();
-        Map<String, String> logProps = new LinkedHashMap<>(logBase.properties());
-        logProps.put("axis", "y");
-        BlockSpec log = BlockSpec.with(logBase.id(), logProps);
         int floorY = shack.floorY();
         Set<Long> postKeys = new HashSet<>();
         for (var post : shack.posts()) {
@@ -175,10 +173,70 @@ public final class ShackComponent implements HouseComponent {
             out.add(new BlockIntent(context.toLocal(cell.x(), floorY, cell.z()),
                     COBBLESTONE, STRUCTURE_OWNER, STRUCTURE_PRIORITY));
         }
+        ComponentProfile cornerProfile = context.style().components().get(CORNER_POST_PROFILE);
         for (var post : shack.posts()) {
-            for (int y = floorY; y < floorY + ShackRoofPlanner.POST_BLOCKS; y++) {
-                out.add(new BlockIntent(context.toLocal(post.x(), y, post.z()), log,
-                        STRUCTURE_OWNER, STRUCTURE_PRIORITY));
+            if (cornerProfile == null) {
+                BlockSpec logBase = palette.cornerPost();
+                Map<String, String> logProps = new LinkedHashMap<>(logBase.properties());
+                logProps.put("axis", "y");
+                BlockSpec log = BlockSpec.with(logBase.id(), logProps);
+                for (int y = floorY; y < floorY + ShackRoofPlanner.POST_BLOCKS; y++) {
+                    out.add(new BlockIntent(context.toLocal(post.x(), y, post.z()), log,
+                            STRUCTURE_OWNER, STRUCTURE_PRIORITY));
+                }
+            } else {
+                out.addAll(cornerPostIntents(context, post, cornerProfile, floorY));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Applies the config corner-post template centred on one full-rectangle
+     * corner. The template owns its glyph/material/height; a corner bitten by
+     * host structure is not in {@link ShackPlan#posts()} and writes nothing.
+     */
+    private static List<BlockIntent> cornerPostIntents(ComponentContext context,
+            com.buildgen.geom.CellSet.Cell corner, ComponentProfile profile, int floorY) {
+        List<BlockIntent> out = new ArrayList<>();
+        Direction inward = Direction.NORTH;
+        Direction tangent = inward.getCounterClockWise();
+        TokenStateResolver resolver = new TokenStateResolver(context, profile);
+        ComponentProfile.WidthProfile variant = profile.widths().get(0);
+        int height = variant.sections().stream().mapToInt(
+                ComponentProfile.SectionSpec::offset).max().orElse(ShackRoofPlanner.POST_BLOCKS - 1);
+        int baseOffset = variant.sections().stream().mapToInt(
+                ComponentProfile.SectionSpec::offset).min().orElse(0);
+        ComponentPlacement placement = new ComponentPlacement(null, corner.x(), corner.z(),
+                inward, tangent, inward.getOpposite(), variant.width(),
+                List.of(new ComponentPlacement.StoreySpan(ComponentProfile.Anchor.STOREY_1,
+                        floorY, floorY + Math.max(6, height + 2))),
+                false, "", STRUCTURE_OWNER);
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            int y = floorY + section.offset() - baseOffset;
+            List<String> grid = section.grid();
+            for (int row = 0; row < grid.size(); row++) {
+                String line = grid.get(row);
+                for (int col = 0; col < line.length(); col++) {
+                    char glyph = line.charAt(col);
+                    ComponentProfile.TokenAction action = profile.actionAt(glyph);
+                    if (action.kind() == ComponentProfile.TokenKind.NONE
+                            || action.kind() == ComponentProfile.TokenKind.AIR) {
+                        continue;
+                    }
+                    int x = corner.x() + inward.getStepX() * (row - 1)
+                            + tangent.getStepX() * (col - (line.length() - 1) / 2);
+                    int z = corner.z() + inward.getStepZ() * (row - 1)
+                            + tangent.getStepZ() * (col - (line.length() - 1) / 2);
+                    String cellKey = STRUCTURE_OWNER + ".corner:" + corner.x() + "," + corner.z()
+                            + ":" + x + "," + y + "," + z;
+                    BlockSpec state = resolver.state(action, glyph, placement, Map.of(), cellKey);
+                    if (state == null || state.id().equals("minecraft:air")) {
+                        continue;
+                    }
+                    out.add(new BlockIntent(context.toLocal(x, y, z), state, STRUCTURE_OWNER,
+                            STRUCTURE_PRIORITY));
+                }
             }
         }
         return out;

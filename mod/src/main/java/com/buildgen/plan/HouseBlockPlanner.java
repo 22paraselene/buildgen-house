@@ -485,10 +485,7 @@ public final class HouseBlockPlanner {
         upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperStairOpen.contains(intent.pos().right(),
                         intent.pos().forward() - FORWARD_OFFSET));
-        CellSet upperFloorColumns = CellSet.of();
-        for (RoomPlan room : upper.rooms().rooms()) {
-            upperFloorColumns = upperFloorColumns.union(CellSet.of(room.projectionCube()));
-        }
+        CellSet upperFloorColumns = upperFloorColumns(upper);
         CellSet upperOverlapColumns = upperFloorColumns.difference(
                 ground.floor().floorCells());
         out.removeIf(intent -> intent.pos().y() + floorY == upperY
@@ -550,6 +547,20 @@ public final class HouseBlockPlanner {
         HouseComponents.applyAll(afterContext, components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
+    }
+
+    /**
+     * Exact upper-storey room projection columns used by the two-floor roof and
+     * opening passes: the union of each upper room's projection cube. Axis-aligned
+     * 1F roof eaves outside this set are not part of the 2F footprint.
+     */
+    static CellSet upperFloorColumns(UpperFloorPlan upper) {
+        Objects.requireNonNull(upper, "upper");
+        CellSet columns = CellSet.of();
+        for (RoomPlan room : upper.rooms().rooms()) {
+            columns = columns.union(CellSet.of(room.projectionCube()));
+        }
+        return columns;
     }
 
     private static void addFoundation(

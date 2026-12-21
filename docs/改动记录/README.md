@@ -5,40 +5,30 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，954,636B，SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`，`GENERATOR_VERSION 120`（2026-12-21 22:29 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-222909`，953,840B，旧 SHA256 `3BD390E283AD6C61D9FCFB899AC608E6FBF89095B92D628D3E66CD2384C200D2`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，954,178B，SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`，`GENERATOR_VERSION 121`（2026-12-21 23:17 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-231743`，954,636B，旧 SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
 - 示例风格 `plains`：`pack.json` 显式 `wood:[oak,dark_oak,spruce,birch]`、`maxWoods:1`、`maxStones:1`、`colors:[]`、`maxColors:3`、`stone` 省略=全选；`material.json` 直接角色 `stairs/slab/trim_a=birch`、`roof/trim_b/door/fence=dark_oak`、`post/trapdoor_a=spruce`，`default:oak`、`furniture:oak`；所有未指定家具/柜子落橡木。旧吊盘材料槽 `CEILING_LIGHT_PLANKS` 已移除；当前公共+风格有效槽共 64 个，其中本批在风格侧新增固定槽 `COBBLED_DEEPSLATE_STAIRS`/`DEEPSLATE_TILE_STAIRS`（`common.json` 未改）。
 - 柜子：唯一规划路径 `RoomTemplatePlanner`，`ComponentProfile` 统一模板；四柜自包含匿名 `view:"wall"` 宽表，无 `_common`/`extends`/`use`/变体 id。恢复可选 `length:{min,max}`、`cornerTurn`、`cornerPlaceholder`、`cornerFill`：沿墙追加模块到放不下或上限，未满上限到凸角可转相邻墙一次；路径总长含角格占位并在区间内，占位不跨方向覆盖。现行四柜 `kitchen 3..8`、`bookcase 2..6`、`living 2..6`、`wardrobe 1..4`，均 `cornerTurn:true`、`cornerPlaceholder:"A"`，厨房仅站立行占位、其余 `cornerFill:true`。旧独立 `CabinetProfile/CabinetPlanner` 类与 `modules/layouts/fill/sequence/rows/front/windowPolicy` 不恢复。
-- 字形：柜子/家具 `view:"wall"` 的 `layers[].grid` 与旧 `sections[].grid` 共用显式 token、内置方向/半砖/原木/轮廓字形；`glyphSlots` 绑定材料槽（如 `STAIR:CHAIR` 时 `↑` 为椅子、语义 `TOWARD_WALL`=背向房间中心）。显式同名 token 优先，未知字符报 undeclared token。墙层行仍顶行高、列沿切向；普通 room/cabinet 底行 `FLOOR+1`，唯一例外 `placement.type:"shack"` 地面基准（底行 `floorY`）。
+- 字形：柜子/家具 `view:"wall"` 的 `layers[].grid` 与旧 `sections[].grid` 共用显式 token、内置方向/半砖/原木/轮廓字形；`glyphSlots` 绑定材料槽（如 `STAIR:CHAIR` 时 `↑` 为椅子、语义 `TOWARD_WALL`=背向房间中心）。显式同名 token 优先，未知字符报 undeclared token。墙层行仍顶行高、列沿切向；全家具（含 shack 与普通 room/cabinet）均墙面基准：底行 `FLOOR+1`（world `floorY+1`），`normalizeWallView` 不按 placement 特判、不设额外基准根键。
 - 室内照明：`ceiling_light.json`/`wall_light.json` 配置驱动（`lighting.mode=pendant/supplement`），Java 只保留通用选位/光场算法，不写死方块、阈值、权重或 `'L'/'F'`。吊灯配置 `F:FLOOR` 完整方块灯盘 + `⇑⇐⇒⇓` top 倒梯饰圈 + `L:LANTERN(hanging=true)`；`TOP offset:-1` 仅 pendant 可写真实顶棚行（原位置须非空气顶棚方块，可替换 top 半砖/倒梯/横梁），`offset:0` 灯体占 `ceilingY-1` 原空位，每个灯体 token 正上方须有同列 fixture token 或真实非空气顶棚。壁灯 `minExistingBrightness:6`、`minSpacing:3`、`brightnessWeight:10_000_000`、`distanceWeight:1`、`lightToken:L`、`mountToken:F` 全在 JSON；LightField 补光与 `cabinetClearance:1` 不变。
 - 状态映射：模组方块经 `state_mappings.json` 按所选方块 id 改写；`TokenStateResolver` 中动态 `facing` 映射（`$facing/$facingOpposite`/VarMap）不再被显式相对 `properties.facing` 覆盖，literal facing 仍可覆盖。MCW Counter/drawer-counter 反向 facing 映射保留；AF drawer、vanilla barrel 等保持各自语义。
 - 构件顺序与唯一路径：`AFTER_OPENINGS` `doors→windows→attic_ladder→dormer→living_atrium→exterior_wall_light→terrace_railing_light→ceiling_light→cabinets→房间家具`，`AFTER_FURNITURE` 仅 `wall_light`。墙/外壳、屋顶、平台、楼梯、门等唯一生产路径未变；`living_atrium` 住宅默认不启用。
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-21 实机新bug：柜子转角占位撞烟囱AIR、1F棚顶覆盖主屋、smelt烟囱加长与JSON自描述GROUND
+## 当前批次：2026-12-21 纠正模板基准口径：撤回额外基准字段，smelt 改无 view 的旧式 sections 墙面基准
 
-- A 随机生成失败 `component.chimney air vs component.living_cabinet stripped_oak_log`：
-  - 复现：8线程并行扫 1200 个伪随机长种子，命中 **5 例**（2922888740691765078、64435589732603273、4943985395278562861、-7644784895247527029、-8418752208640172221），全部同点 `LocalPos[right=0,y=1,forward=15]`。堆栈：`RoomTemplatePlanner.commitResult → ComponentWorld.put → BlockIntentMerger`。
-  - 根因：`RoomTemplatePlanner.cornerPlaceholderResult` 写柜子转角占位 token（living_cabinet `A=ATTIC_TRIM`，材料即 stripped_oak_log）时只生成 intents，未复核共享世界；烟囱 AIR 内腔已在该格且优先级同为 60，提交时撞等优先级冲突。与棚屋/优先级/窗延迟无关，`RoomInteriorSupport.flood4` 抽取的 `terminalsReachable` 语义与原 BFS 相同；是既有柜子转角占位漏洞。
-  - 修复：`cornerPlaceholderResult` 接收共享 `ComponentWorld`，对每个占位行复核 `room.cells().contains(corner)` 与 `world.get(local(...)) == null`；已有烟囱/其它构件则淘汰该柜子候选并尝试后续路径。回归 `randomConflictSeedsAndExplicitNegativeSeedCompileWithoutFailures` 覆盖5个复现种子+指定/包裹种子完整 assemble+compile 不抛错；其他套件不回退。
-- B 指定种子 `-25793973023635057701`（1F、降层、慢、棚顶切主屋）：
-  - 解析说明：报告十进制数 `-25793973023635057701` 超出 signed long 范围；按 2^64 包裹得 `-7347228949925506085`，而删末位 `-2579397302363505770` 才复现“1F + 二层未能生成降一层”。两者都纳入回归。
-  - 证据（修复前）：`-2579397302363505770` 组装 3.0s、floors=1、notes=[二层未能生成，已生成一层]；2F 尝试正是在 cabinets 阶段撞上述烟囱AIR/柜子占位异常而回退 1F。修复柜子占位后同种子恢复 **floors=2、notes=[]、约1.2s**，不再降层。
-  - 1F 根因：`upperProjection` 仅覆盖2F/真贯穿列；1F 主屋 roof/corner/ceiling 在 canopy 行 y+5 不在其中，`protectedRoof` 当时尚不存在，棚顶（priority+20）直接覆盖 1F `corner.post@y+5` 与主屋 `roof@y+5`（如 `-...770` 旧1F候选：roof y+5 10格、y+6 1格、corner.post y+5 1格被覆盖）；主屋 roof/天花板/角柱被切。
-  - 修复：`ShackFurniturePacker` 从原始 rawOut 计算 `protectedRoof`（宿主在 y+5 的非 support_posts 列，排除 upperProjection）与 `protectedEave`（宿主/支撑柱在 y+4 的非 upperProjection 列）；`roofMain` 额外扣除 `protectedRoof`、`eaveLip` 扣除 `protectedEave`，棚顶永不写入/覆盖主屋 roof/ceiling/corner/eave；支撑柱仍只允许主屋面 y+5 覆盖、y+6 穿透；大炉 `bigAvail` 也排除 `protectedRoof`，避免加长烟道撞主屋屋顶。1F/2F 正常生成棚屋，位置/家具/窗/灯顺序保持；12 测试种子均生成，1F 棚顶沿主屋檐留空由宿主占据，2F 继续 roomProjection+真贯穿列。
-- C smelt 模板真正地面基准与烟囱加长：
-  - `ConfigLoader` 根键新增 `floorBaseline`（仅 furniture wall-view；仅 `GROUND`/`FLOOR+1`）：显式 GROUND 直接按底行=world floorY 展平，普通 room/cabinet 未写仍 FLOOR+1；旧 shack 未写字段保留兼容回退。四件 `furniture/*.json` 均显式写 `"floorBaseline":"GROUND"`，底行即旧 NBT y0 地面垫层（全空/净空行），家具从 y1 起。
-  - `smelting_furnace.json` 地基层行数 5→7、高度 3×3×6、真实 token 26→35：保留 y1..y4 原炉体；y+5 新增烟道圈（depth0 `.D.`、depth1 `DDD`、depth2 `.D.`，共5个真实 D，含中心格，能真实替换 y+5 棚顶）；y+6 顶部楼梯圈（`.↑.`/`←.→`/`.↓.`）长出屋顶；AIR `~` 净空两列仍 7 行全 `~`。模板字形仍全箭头、无显式楼梯 token；固定槽/优先级不变。
-- D 不改回上一轮靠墙/连通/2F柱穿透/窗灯顺序；`support_posts.json`/`common.json`/`house.json` 未改。
-- 改动文件：`RoomTemplatePlanner.java`、`ShackFurniturePacker.java`、`ConfigLoader.java`、`HouseGenerator.java`（119→120）、`styles/plains/furniture/{forging_furnace,smelting_furnace,anvil,smithing_table}.json`、`ShackBlacksmithTest.java`（9项）、`AGENTS.md`、配置指南、本账。
-- 测试：受影响10套 **125项全过**（Shack9、ConfigLoader37、Furniture7、WallView7、Cabinet5、HouseGenerator10、AutoBlock3、ComponentRenderer32、InteriorLighting10、LightField5），未跑全量。新增/加强：1F/2F全部12种子最终编译断言 roofMain=矩形\1F结构\upper/penetration\protectedRoof，eave同口径，主屋 roof/ceiling/corner 永不被棚顶覆盖；smelt y+5 5个真实token被编译保留并实际替换棚顶（compiled roof=local roof−5），y+6 长出；smelt模板原始JSON含 `"floorBaseline":"GROUND"`、offset0全空、offset5/6有真实token、parsed as room接地仍GROUND/删字段回FLOOR+1；5个冲突种子+指定负数种子 assemble+compile不抛错、<30s；模板原始JSON直读断言。
+- 纠正：上一版误解用户对 smelting 的“地面基准”要求。正确口径：家具模板（含 shack）始终是墙面基准 FLOOR+1；smelting_furnace.json 要求不写 `view:"wall"`，改用既有旧式 `sections`。撤回上一版在 ConfigLoader 新增的垂直基准根键解析/校验/传递及四模板 JSON 中对应字段；根键白名单恢复，出现该未知字段由严格校验拒绝，不保留第二套自描述字段或 placement 特判。
+- `ConfigLoader.normalizeWallView` 恢复统一 `offset=height`：wall-view 家具/柜子/构件底行均 FLOOR+1，不再按 shack 分类。四件家具 JSON 删除旧 NBT y0 的空垫层底行，底行改为真实最低家具行；这样实际方块高度与用户此前看到版本完全一致（不整体下移错位）：anvil 4×3×1（y1）、forging 4×4×3（y1..y3）、smithing 2×1×1（y1）、smelt 3×3×6（y1..y6，35个真实token）。
+- 四模板格式：`anvil`/`forging_furnace`/`smithing_table` 保持 `view:"wall"`+`layers`，仅删空垫层底行，加载后 sections min offset=1；`smelting_furnace.json` 转旧式 `sections`（无 `view`、无 `layers`）：width3，6 个 section offset1..6，`grid` 行=进深0..4（前3行进深实体图案，后两行 `~~~` 保留两格净空→reservedDepth5）。offset1 `DDD/DDD/DDD`；offset2 `←D→/DVD/←F→`；offset3/4 `.D./D.D/.D.`；offset5 `.D./DDD/.D.`（5个真实D，含中心）；offset6 `.↑./←.→/.↓.`。保留 glyphSlots STAIR 固定深板岩楼梯槽+全箭头楼梯、固定 D=深板岩/F=高炉/V=岩浆 token；用户后续手动加长只需在 sections 顶部追加上层 offset。
+- 烟道穿顶不变：smelt +40 在 y+5 顶穿棚屋顶（编译后 roof=local roof−5），y+6 顶部继续向上；靠墙/连通/2F柱穿透/窗灯顺序/host roof 保护均保持上一提交 `85d826c` 成果。
+- 回归测试：四模板原始 JSON 不含额外基准字段、smelt 原始 JSON 无 `"view"`/`"layers"` 且有 `"sections"`；加载后底行 offset=1 且携带真实家具 token；每 section 5 行进深/anchors 省略；实际生成块高度：smelt 各 y 偏移数量 `{1:9,2:9,3:4,4:4,5:5,6:4}`、anvil/smithing 全在 y1、forging 全在 y1..3；向原始模板注入该未知根键必须抛 `ConfigException`。
+- 测试：受影响 10 套 **125 项全过 / 0 失败**（ShackBlacksmithTest 9、ConfigLoaderTest 37、FurnitureTemplateConfigTest 7、WallViewConfigTest 7、CabinetTokenConfigTest 5、HouseGeneratorTest 10、AutoBlockGenerationTest 3、ComponentProfileRendererTest 32、InteriorLightingTest 10、LightFieldTest 5），未跑全量。
 - 状态：已完成；`build -x test` 成功并部署。
-- 结果：JAR **954,636B**，SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`，版本 **120**；本地/部署同哈希。前版本备份 `mods/buildgen-1.0.0.jar.bak-20261221-222909`（953,840B / `3BD390E2…7A9DA` 前半 `3BD390E2…`）。临时探针已删除，`mod/build/tmp` 无本轮文件。未实机目视。
-- 遗留：① 仍是 AFTER_FURNITURE 独立矩形差集组件，未并入 GroundFloorPlanner/FloorPlan/RoomStructureRenderer 正式 annex 九宫格。② 1F 棚顶会在主屋屋檐/corner 列留空（由宿主占据而不被覆盖），视觉上靠墙一侧可能非完整矩形檐；若需完全矩形檐且无缺口，应进一步只选主屋顶投影外矩形或跳过（当前为保留1F棚屋与家具位置采用 host-roof 留空）。③ 未实机复测。
-- 说明：上一批次“熔炉靠墙/内部连通 + 2F柱缺口与replaceModes根因”已由 root 收口进提交 `4671780`；其关键成果保留：无墙回退已删、walkable 单连通/开放边校验、flood4共享、support_posts y+5覆盖/y+6穿透、smelt/窗/灯配置沿用。
+- 结果：JAR **954,178B**，SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`，版本 **121**；本地/部署同哈希。前版本备份 `mods/buildgen-1.0.0.jar.bak-20261221-231743`（954,636B，旧 SHA256 `5A51CC6C91C86F34C682B6FF5CF7B719BF2626E1646AFBBB282D89F75027A9DA`）。临时探针已删除，`mod/build/tmp` 无本轮文件。未实机目视。
+- 遗留：① 仍是 AFTER_FURNITURE 独立矩形差集组件，未并入 GroundFloorPlanner/FloorPlan/RoomStructureRenderer 正式 annex 九宫格。② 1F/贴主屋檐矩形棚顶在宿主 roof/corner 列留空由宿主占据（不覆盖主屋）；未实机复测。
 
 ## 上一批次：2026-12-21 棚屋细节修正：精确2F投影、四角柱、窗户延迟、外墙装饰mode2
 
@@ -51,7 +41,7 @@
 
 ## 上一批次：2026-12-21 铁匠棚屋回归矩形差集：完整矩形屋檐、入口留距、2F 咬入与家具避让
 
-- 要改什么/用户最终口径：棚屋回到完整矩形候选而非自定义阶梯多边形；不能紧贴入户门，墙面距门至少留 2 格；建筑本体以差集方式咬入棚屋矩形（仅靠建筑墙面处非矩形），棚屋地面/屋顶/外围檐口保持完整矩形规律（被建筑咬掉处除外）；允许棚屋在入户门旁、建筑拐角与侧面生成；允许在 2F 下方生成，2F 投影列不生成棚屋屋顶、2F 已有结构/柱子自然穿透，地面仍归棚屋；家具自动推算，熔炉/锻造炉避开 2F 投影优先落露天/檐下，四件前方 2 格 `~` 净空保留且通道可达；沿用地面基准、glyphSlots、smelt 穿顶优先级。
+- 要改什么/用户最终口径：棚屋回到完整矩形候选而非自定义阶梯多边形；不能紧贴入户门，墙面距门至少留 2 格；建筑本体以差集方式咬入棚屋矩形（仅靠建筑墙面处非矩形），棚屋地面/屋顶/外围檐口保持完整矩形规律（被建筑咬掉处除外）；允许棚屋在入户门旁、建筑拐角与侧面生成；允许在 2F 下方生成，2F 投影列不生成棚屋屋顶、2F 已有结构/柱子自然穿透，地面仍归棚屋；家具自动推算，熔炉/锻造炉避开 2F 投影优先落露天/檐下，四件前方 2 格 `~` 净空保留且通道可达；沿用墙面基准、glyphSlots、smelt 穿顶优先级。
 - 实际改动文件：`ShackFurniturePacker.java`、`ShackComponent.java`、`ShackPlan.java`、`HouseGenerator.java`（版本 117→118）、`ShackBlacksmithTest.java`、`AGENTS.md`、`docs/配置指南-风格包与建筑.md`、本账。家具模板/`material.json`/`house.json`/`common.json` 本轮不改。
 - 算法要点：
   - `ShackFurniturePacker` 枚举 9..13 完整矩形候选（整圈外檐须在 SITE 内），任一矩形格到入口锚点切比雪夫距离 ≥ `MIN_ENTRY_GAP=3`（门边留出两格以上，不压 landing），可位于入口左/右、侧面或拐角；按靠近入口/紧凑/咬入量/2F 外可用量评分，取首个可放四件家具的矩形。

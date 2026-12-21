@@ -944,7 +944,7 @@ public final class ConfigLoader {
         JsonObject root = object(json, cabinet ? "cabinet template" : "template");
         Set<String> rootKeys = new LinkedHashSet<>(Set.of("id", "kind", "placement", "wall",
                 "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance",
-                "lighting", "floorBaseline"));
+                "lighting"));
         if (cabinet) {
             rootKeys.addAll(Set.of("length", "cornerTurn", "cornerPlaceholder", "cornerFill"));
         }
@@ -981,23 +981,6 @@ public final class ConfigLoader {
                         + "' must declare placement.type 'COUNTER' (or legacy 'cabinet')");
             }
             placement = "cabinet";
-        }
-        // Furniture wall-view templates may declare their vertical baseline
-        // explicitly. GROUND means the bottom grid row is the world floorY
-        // layer (including the old NBT y0 pad); omitted/FLOOR+1 keeps the
-        // historical room/cabinet baseline. Legacy shack-only fallback stays
-        // below for templates that predate this field.
-        String floorBaseline = null;
-        if (root.has("floorBaseline")) {
-            floorBaseline = requiredString(root, "floorBaseline", "template '" + id + "'");
-            if (!"GROUND".equals(floorBaseline) && !"FLOOR+1".equals(floorBaseline)) {
-                throw new ConfigException("template '" + id + "' floorBaseline must be "
-                        + "'GROUND' or 'FLOOR+1'; found '" + floorBaseline + "'");
-            }
-            if (kind != ComponentProfile.TemplateKind.FURNITURE || cabinet) {
-                throw new ConfigException("template '" + id + "' floorBaseline is only valid "
-                        + "for furniture wall-view templates");
-            }
         }
         WallSpec wall = root.has("wall")
                 ? parseWall(requiredObject(root, "wall", "template '" + id + "'"), id) : null;
@@ -1076,10 +1059,6 @@ public final class ConfigLoader {
                 }
             }
         } else {
-            if ("GROUND".equals(floorBaseline) && !wallView) {
-                throw new ConfigException("template '" + id + "' floorBaseline GROUND needs "
-                        + "view:'wall' widths");
-            }
             for (JsonElement element : rootWidths) {
                 JsonObject variant = object(element, "width variant");
                 ComponentProfile.WidthProfile base;
@@ -1088,10 +1067,7 @@ public final class ConfigLoader {
                     throw new ConfigException("template '" + id
                             + "' cannot reference shared width variants");
                 }
-                boolean groundBaseline = "GROUND".equals(floorBaseline)
-                        || (floorBaseline == null && "shack".equals(placement));
-                base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet(),
-                        groundBaseline)
+                base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet())
                         : parseLegacyCompleteWidth(variant, id);
                 mirror = optionalBoolean(variant, "mirror", false);
                 widths.add(base);
@@ -1287,17 +1263,17 @@ public final class ConfigLoader {
      * from floor + 1. No renderer or room planner branch is needed.
      */
     private static ComponentProfile.WidthProfile parseFurnitureWidth(
-            JsonObject variant, String templateId, Set<Character> tokens, boolean groundBaseline) {
+            JsonObject variant, String templateId, Set<Character> tokens) {
         if (!variant.has("view")) {
             return parseLegacyCompleteWidth(variant, templateId);
         }
-        return normalizeWallView(variant, templateId, true, null, tokens, groundBaseline).profile();
+        return normalizeWallView(variant, templateId, true, null, tokens).profile();
     }
 
     private static ParsedComponentWidth parseComponentWallWidth(
             JsonObject variant, String templateId, Integer originRow, Set<Character> tokens) {
         WallViewWidth normalized =
-                normalizeWallView(variant, templateId, false, originRow, tokens, false);
+                normalizeWallView(variant, templateId, false, originRow, tokens);
         return new ParsedComponentWidth(normalized.profile(), normalized.usedWallLine(),
                 optionalBoolean(variant, "mirror", false));
     }
@@ -1311,7 +1287,7 @@ public final class ConfigLoader {
      */
     private static WallViewWidth normalizeWallView(
             JsonObject variant, String templateId, boolean furniture, Integer originRow,
-            Set<Character> tokens, boolean groundBaseline) {
+            Set<Character> tokens) {
         strictKeys(variant, Set.of("width", "weight", "mirror", "fallback",
                 "roomArea", "view", "anchors", "layers"), "wall-view width variant");
         String view = requiredString(variant, "view", "width variant of '" + templateId + "'");
@@ -1376,11 +1352,10 @@ public final class ConfigLoader {
                 rows.add(new String(row));
             }
             // Every height is explicit, including an all-NONE layer: otherwise
-            // the renderer would copy the previous height into it. Shack
-            // furniture is authored ground-baseline: its bottom grid row is the
-            // world floorY layer (the old NBT y0 cobblestone pad), while ordinary
-            // room/cabinet templates keep their historical FLOOR+1 baseline.
-            int offset = groundBaseline ? height - 1 : height;
+            // the renderer would copy the previous height into it. Wall-view
+            // furniture/cabinets are wall-face based: row 0 of the bottom grid
+            // maps to FLOOR+1, the same baseline as legacy sections furniture.
+            int offset = height;
             sections.add(new ComponentProfile.SectionSpec(anchors, offset,
                     ComponentProfile.RoofHeightMode.PER_COLUMN,
                     ComponentProfile.OffsetFrom.FLOOR, rows));

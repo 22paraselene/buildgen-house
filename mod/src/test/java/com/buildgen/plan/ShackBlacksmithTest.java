@@ -3,10 +3,12 @@ package com.buildgen.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ComponentProfile;
+import com.buildgen.config.ConfigException;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -204,7 +206,7 @@ class ShackBlacksmithTest {
     // ---------------------------------------------------------------- configs
 
     @Test
-    void shackTemplatesAreGroundBaselineWithTwoTrailingAirRowsAndGlyphStairs() {
+    void shackTemplatesAreWallBaselineWithTwoTrailingAirRowsAndGlyphStairs() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
         Map<String, int[]> expected = Map.of(
                 "anvil", new int[]{4, 3, 1, 5},
@@ -227,28 +229,31 @@ class ShackBlacksmithTest {
             ComponentProfile.WidthProfile variant = profile.widths().get(0);
             int minOffset = variant.sections().stream().mapToInt(
                     ComponentProfile.SectionSpec::offset).min().orElseThrow();
-            assertEquals(0, minOffset, piece.id() + " bottom grid row is world floorY");
+            assertEquals(1, minOffset, piece.id() + " bottom row maps to FLOOR+1 (wall baseline)");
+            long bottomSolid = 0;
             for (ComponentProfile.SectionSpec section : variant.sections()) {
-                if (section.offset() != 0) {
+                if (section.offset() != 1) {
                     continue;
                 }
                 for (String row : section.grid()) {
                     for (char glyph : row.toCharArray()) {
                         ComponentProfile.TokenKind kind = profile.actionAt(glyph).kind();
-                        assertTrue(kind == ComponentProfile.TokenKind.NONE
-                                        || kind == ComponentProfile.TokenKind.AIR,
-                                piece.id() + " ground layer only holds empty/clearance cells");
+                        if (kind != ComponentProfile.TokenKind.NONE
+                                && kind != ComponentProfile.TokenKind.AIR) {
+                            bottomSolid++;
+                        }
                     }
                 }
             }
+            assertTrue(bottomSolid > 0, piece.id() + " bottom FLOOR+1 row carries real furniture tokens");
             assertTrue(variant.sections().stream().flatMap(s -> s.grid().stream())
                     .anyMatch(row -> row.indexOf('~') >= 0), piece.id() + " authors ~ rows");
-            // Self-describing JSON (not only the legacy shack fallback): every
-            // shack template declares GROUND right in the furniture file.
             String raw = resourceText("/buildgen/configs/styles/plains/furniture/"
                     + piece.id() + ".json").replace(" ", "");
-            assertTrue(raw.contains("\"floorBaseline\":\"GROUND\""),
-                    piece.id() + ".json declares floorBaseline GROUND explicitly");
+            assertFalse(raw.contains("floorBaseline"),
+                    piece.id() + ".json must not declare a floorBaseline field");
+            assertFalse(raw.contains("GROUND"),
+                    piece.id() + ".json stays on the wall-face baseline, not GROUND");
         }
         ComponentProfile forging = pack.furnitureTemplates().get("forging_furnace");
         ComponentProfile smelting = pack.furnitureTemplates().get("smelting_furnace");
@@ -270,10 +275,23 @@ class ShackBlacksmithTest {
                 "smelting furnace stairs are entirely glyphs");
         assertTrue(arrowGlyphCount(smelting) >= 8);
         assertTrue(arrowGlyphCount(forging) >= 10);
-        // Extended smelting chimney: the body stays at y1..y4, new flue walls
-        // occupy ground-baseline rows y+5 and the stair rim rises to y+6, so
-        // the +40 furnace can replace the shack canopy at y+5.
+        // Smelting is authored in the legacy wall-face sections form: no
+        // "view":"wall", no layers; each section offset is a vertical height
+        // and its grid rows are inward depths 0..4. Offsets start at FLOOR+1,
+        // so the same body stays at y1..y4 and the extended flue occupies y+5
+        // with the stair rim at y+6, allowing +40 to replace the canopy.
         ComponentProfile.WidthProfile smeltVariant = smelting.widths().get(0);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6),
+                smeltVariant.sections().stream().map(ComponentProfile.SectionSpec::offset).toList(),
+                "smelting sections are explicit FLOOR-relative rows starting at FLOOR+1");
+        String smeltRaw = resourceText(
+                "/buildgen/configs/styles/plains/furniture/smelting_furnace.json");
+        assertFalse(smeltRaw.replace(" ", "").contains("\"view\""),
+                "smelting_furnace.json must not write view:\"wall\"");
+        assertFalse(smeltRaw.replace(" ", "").contains("\"layers\""),
+                "smelting uses sections grids, not wall-view layers");
+        assertTrue(smeltRaw.replace(" ", "").contains("\"sections\""),
+                "smelting_furnace.json declares legacy sections");
         for (int offset : new int[]{5, 6}) {
             final int rowOffset = offset;
             ComponentProfile.SectionSpec layer = smeltVariant.sections().stream()
@@ -283,32 +301,25 @@ class ShackBlacksmithTest {
                 return kind != ComponentProfile.TokenKind.NONE
                         && kind != ComponentProfile.TokenKind.AIR;
             }).count();
-            assertTrue(solid > 0, "smelting flue has real tokens at ground-baseline offset +" + offset);
+            assertTrue(solid > 0, "smelting flue has real tokens at FLOOR+offset +" + offset);
         }
-        assertEquals(0, smeltVariant.sections().stream().filter(s -> s.offset() == 0)
-                .flatMap(s -> s.grid().stream()).flatMapToInt(String::chars)
-                .filter(ch -> {
-                    ComponentProfile.TokenKind kind = smelting.actionAt((char) ch).kind();
-                    return kind != ComponentProfile.TokenKind.NONE
-                            && kind != ComponentProfile.TokenKind.AIR;
-                }).count(), "smelting ground row offset 0 is the NBT y0 pad row only");
-        // floorBaseline is the parser's explicit contract, not a shack-type
-        // side effect: the same wall-view furniture file parsed as an ordinary
-        // "room" template stays GROUND when the field is present and returns to
-        // the historical FLOOR+1 baseline when the field is removed.
+        for (ComponentProfile.SectionSpec section : smeltVariant.sections()) {
+            assertEquals(5, section.grid().size(),
+                    "each smelting section reserves depths 0..2 plus two trailing AIR clearance rows");
+            assertTrue(section.anchors().isEmpty(), "anchors stay omitted (all ordinary storeys)");
+        }
+        // floorBaseline is not part of the template contract: any occurrence is
+        // rejected by strict root-key validation, never silently interpreted.
         String forgingRaw = resourceText(
                 "/buildgen/configs/styles/plains/furniture/forging_furnace.json");
-        ComponentProfile roomGround = ConfigLoader.parseFurnitureTemplate(
-                forgingRaw.replace("\"shack\"", "\"room\""));
-        assertEquals(0, roomGround.widths().get(0).sections().stream()
-                .mapToInt(ComponentProfile.SectionSpec::offset).min().orElseThrow(),
-                "explicit floorBaseline GROUND works independently of placement.type");
-        ComponentProfile roomLegacy = ConfigLoader.parseFurnitureTemplate(
-                forgingRaw.replace("\"shack\"", "\"room\"")
-                        .replace("\"floorBaseline\": \"GROUND\",", ""));
-        assertEquals(1, roomLegacy.widths().get(0).sections().stream()
-                .mapToInt(ComponentProfile.SectionSpec::offset).min().orElseThrow(),
-                "ordinary room furniture without the field keeps FLOOR+1");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
+                forgingRaw.replace("\"kind\": \"furniture\",",
+                        "\"kind\": \"furniture\",\n  \"floorBaseline\": \"GROUND\",")),
+                "unknown floorBaseline root key must be rejected strictly");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
+                smeltRaw.replace("\"kind\": \"furniture\",",
+                        "\"kind\": \"furniture\",\n  \"floorBaseline\": \"GROUND\",")),
+                "floorBaseline on smelting must be rejected strictly");
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
         assertEquals(1, bed.widths().get(0).sections().stream().mapToInt(
                 ComponentProfile.SectionSpec::offset).min().orElseThrow(),
@@ -1137,6 +1148,24 @@ class ShackBlacksmithTest {
             Built built = build(seed);
             List<Placed> smelt = owner(built, "smelting_furnace");
             assertEquals(35, smelt.size());
+            int fy = built.floorY();
+            Map<Integer, Integer> perOffset = new TreeMap<>();
+            for (Placed p : smelt) {
+                assertTrue(p.y() >= fy + 1 && p.y() <= fy + 6,
+                        "smelting real blocks occupy FLOOR+1..FLOOR+6 only");
+                perOffset.merge(p.y() - fy, 1, Integer::sum);
+            }
+            assertEquals(Map.of(1, 9, 2, 9, 3, 4, 4, 4, 5, 5, 6, 4), perOffset,
+                    "wall-face sections keep the body at y1..y4 and add flue rows y5/y6");
+            for (String lowId : List.of("anvil", "smithing_table")) {
+                for (Placed p : owner(built, lowId)) {
+                    assertEquals(fy + 1, p.y(), lowId + " stands on FLOOR+1");
+                }
+            }
+            for (Placed p : owner(built, "forging_furnace")) {
+                assertTrue(p.y() >= fy + 1 && p.y() <= fy + 3,
+                        "forging furnace keeps its FLOOR+1..+3 block heights");
+            }
             for (Placed p : smelt) {
                 assertEquals(ShackComponent.SMELTING_PRIORITY, p.priority(),
                         "every real smelting-furnace token outranks roof and ordinary components");

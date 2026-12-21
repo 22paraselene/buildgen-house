@@ -4,7 +4,6 @@
   "placement": {
     "type": "shack"
   },
-  "floorBaseline": "GROUND",
   "wall": {
     "distance": [
       0
@@ -42,35 +41,30 @@
         {
           "depth": 0,
           "grid": [
-            ".A..",
-            "...."
+            ".A.."
           ]
         },
         {
           "depth": 1,
           "grid": [
-            "...W",
-            "...."
+            "...W"
           ]
         },
         {
           "depth": 2,
           "grid": [
-            "...s",
-            "...."
+            "...s"
           ]
         },
         {
           "depth": 3,
           "grid": [
-            "~~~~",
             "~~~~"
           ]
         },
         {
           "depth": 4,
           "grid": [
-            "~~~~",
             "~~~~"
           ]
         }

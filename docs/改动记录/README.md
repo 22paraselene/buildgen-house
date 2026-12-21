@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，969,837B，SHA256 `89318E90A19DC3CAB77F31C9B554715FC2D037A0746E26B0E97BB13CB6F6AD2A`，`GENERATOR_VERSION 127`（2026-12-22 02:52 构建并部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261222-025225`，旧 962,633B / `0DC4641F…A009A415` / 版本126）。本批棚屋正式 annex RoomPlan 进入 FloorPlan/主 HouseBlockPlanner/RoomStructureRenderer 渲染路径；用户实机两个 BUG（种子 1952683198545610042 缝隙、烟囱/窗顺序）只由 root 登记、本批未改相关逻辑；未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，969,549B，SHA256 `3ED1FA8C4AEBDE332D4F1D8C9F8283FAF61048C9831B70DA35E499F1A34D7F7A`，`GENERATOR_VERSION 128`（2026-12-22 03:08 构建并部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261222-030857`，旧 969,837B / `89318E90…F6AD2A` / 版本127）。本轮仅修复烟囱/墙窗避让顺序回归，未处理外墙缝隙，未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -18,7 +18,14 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-22 棚屋正式 annex RoomPlan 进入 FloorPlan 主渲染/提交路径（版本127）
+## 当前批次：2026-12-22 仅修复烟囱→墙窗避让顺序回归（版本128），外墙缝隙仍暂缓
+
+- 根因：烟囱的 phase 一直是 `BEFORE_OPENINGS`，并没有真的排到窗后；丢失的是原 `WindowPlanner.componentRing` 规则。开发前该函数对本层窗选位前已存在的全部 `component.*`（烟囱/结构配件等）纳入 Chebyshev-1 邻域；棚屋开发中为修“窗户大面积消失”曾收窄为只认 `component.shack*`，导致烟囱不再挡窗。另上一批把 `ExteriorWallLightComponent` 改到了 `AFTER_FURNITURE`，也未精准还原开发前顺序。
+- 修复（不改窗位规则/不补墙）：`WindowPlanner.componentRing` 恢复原规则——收录所有已存在于共享 `ComponentWorld` 的 `component.*` 意图邻域；因家具/柜/灯已恢复在窗后，窗选位时世界只含 BEFORE_OPENINGS 结构组件（chimney/stair/support）与先插入的棚屋家具，所以仅这些前置组件屏蔽窗，不会再次被室内家具/灯误屏蔽。`ExteriorWallLightComponent.phase` 恢复 `AFTER_OPENINGS`；`HouseComponents` AFTER_OPENINGS 顺序精准还原为开发前并只插入棚屋：`doors → shack(家具-only pass) → windows → attic_ladder → dormer → living_atrium → exterior_wall_light → terrace_railing_light → ceiling_light → cabinets → room furniture`；AFTER_FURNITURE 恢复原 config order（仅 wall_light，最后）。`ExteriorWallLight` 的既有 mode-2/F:L 配置仍使其只填空闲格、不覆盖棚顶。
+- 测试：`WindowComponentTest.everyPreexistingComponentIncludingChimneyAndShackJoinsTheWindowRing` 直接断言烟囱/棚屋/前置组件邻域入环、非 component 结构不入环；`WindowPolicyOrderTest` 新增 `wallWindowsAvoidChimneyColumnsBecauseChimneyRunsBeforeWindows` 遍历11种子验证最终墙窗与 `component.chimney` 列 Chebyshev>1，并同步 ExteriorWallLight phase 断言。实跑 `ShackBlacksmithTest`9、`WindowPolicyOrderTest`3、该窗环单测1、`HouseGeneratorTest`10、`InteriorLightingTest`10、`LightFieldTest`5、`LightingComponentTest`3，共41项全过；未跑全量。既有 `WindowComponentTest.gableWindows...`/`WindowPolicyTest` 基线失败不变。
+- 范围：仅 `WindowPlanner.java`、`ExteriorWallLightComponent.java`、`HouseComponents.java`、`HouseGenerator.java`(127→128)、相关测试、BUG报告（已修烟囱/窗顺序行删除，仅保留偶发外墙缝隙观察项）与本账。未改棚屋 annex、烟囱放置、缝隙/墙生成。版本128已部署969,549B / SHA `3ED1FA8C…34D7F7A`，旧127备份 `mods/buildgen-1.0.0.jar.bak-20261222-030857`；未实机目视。
+
+## 上一批次：2026-12-22 棚屋正式 annex RoomPlan 进入 FloorPlan 主渲染/提交路径（版本127）
 
 - **方向**：用户要求棚屋真正进入内部房间/楼面主体系、代码复用统一，不再由 `ShackComponent` 专用外挂 attach；本轮只做棚屋结构统一，不动用户实机两个 BUG（缝隙/烟囱窗顺序，root 已在 `docs/BUG报告...` 登记，原文件改动保留）。
 - `RoomType` 新增正式 `SHACK(false,false)` + `isAnnex()`；`FloorPlan` 新增 `annexes`（`List<AnnexPlan>`）字段/包级 6 参构造，公开 `annexes()` 返回同 `RoomPlan` 模型的 `List<RoomPlan>`；`addRoom/replaceRoom/addAnnex` 保留/更新 annex，equals/hash/toString 纳入；annex 不进 `rooms()`/`structuralCells()/floorCells()/wallCells()`，因此不参与主体 CSG 外壳、门图、统计与主屋顶包络。`GroundFloorPlan.withAnnex(AnnexPlan)` 返回替换过 `floor` 的副本；`GroundFloorPlanner.withProtected` 保留 annex 列表、`roomId` switch 补 `SHACK`。

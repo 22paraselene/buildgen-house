@@ -59,7 +59,7 @@ class WindowComponentTest {
     }
 
     @Test
-    void onlyOutdoorShackPiecesJoinTheWindowClearanceRing() {
+    void everyPreexistingComponentIncludingChimneyAndShackJoinsTheWindowRing() {
         int forward = HouseBlockPlanner.FORWARD_OFFSET;
         List<BlockIntent> intents = List.of(
                 new BlockIntent(new LocalPos(0, 1, forward),
@@ -76,14 +76,21 @@ class WindowComponentTest {
                         "component.terrace_railing_light", 60),
                 new BlockIntent(new LocalPos(10, 1, forward),
                         BlockSpec.of("minecraft:blast_furnace"),
-                        ShackComponent.FURNITURE_OWNER + "smelting_furnace", 90));
+                        ShackComponent.FURNITURE_OWNER + "smelting_furnace", 90),
+                new BlockIntent(new LocalPos(14, 1, forward),
+                        BlockSpec.of("minecraft:cobblestone"),
+                        "component.chimney", 60),
+                new BlockIntent(new LocalPos(20, 1, forward),
+                        BlockSpec.of("minecraft:stone"),
+                        "floor.upper", 10));
         Set<Long> ring = WindowPlanner.componentRing(ComponentWorld.of(intents, 64));
-        for (int indoorX : new int[]{0, 2, 4, 6}) {
-            assertFalse(ring.contains(CellSet.columnKey(indoorX, 0)),
-                    "indoor component at " + indoorX + " must not block a wall window");
+        for (int componentX : new int[]{0, 2, 4, 6, 11, 14}) {
+            assertTrue(ring.contains(CellSet.columnKey(componentX, 0)),
+                    "preexisting component at " + componentX
+                            + " excludes its Chebyshev-1 window ring");
         }
-        assertTrue(ring.contains(CellSet.columnKey(11, 0)),
-                "outdoor shack furnace still excludes neighboring window columns");
+        assertFalse(ring.contains(CellSet.columnKey(20, 0)),
+                "non-component structural intents do not join the component ring");
     }
 
     private static RoofPlan topRoof(HouseGenerator.HouseAssembly assembly) {

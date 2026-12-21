@@ -30,9 +30,9 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
 
     @Override
     public Phase phase() {
-        // Runs after shack/windows so its mode-2 light tokens only fill cells
-        // that the finished plan left free; it never replaces a shack roof.
-        return Phase.AFTER_FURNITURE;
+        // Original opening-pass position: after windows/attic/dormer/atrium and
+        // before terrace railing lights. Mode-2 tokens still only fill free cells.
+        return Phase.AFTER_OPENINGS;
     }
 
     @Override

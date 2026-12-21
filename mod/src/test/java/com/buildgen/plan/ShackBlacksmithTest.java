@@ -924,7 +924,7 @@ class ShackBlacksmithTest {
                 "shack lands first in AFTER_OPENINGS, before window selection");
         assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
                 HouseComponents.find(WindowComponent.ID).orElseThrow().phase());
-        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+        assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
                 HouseComponents.find(ExteriorWallLightComponent.ID).orElseThrow().phase());
         assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
                 HouseComponents.find(WallLightComponent.ID).orElseThrow().phase());

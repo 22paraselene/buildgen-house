@@ -75,13 +75,10 @@ public final class HouseComponents {
             }
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
-            // Doors first (shack furniture keeps clear of door heads and upper
-            // ladders/windows read the opening layout), then the furniture-only
-            // shack pass (annex structure already came from the main FloorPlan
-            // renderer), then windows so the facade sees the finished shed.
-            // Attic ladder, dormer, terrace lights and ceiling lights keep their
-            // relative order after windows. Ordinary cabinets and room furniture
-            // are planned after this registered-component pass.
+            // Pre-shack order with exactly one insertion: doors -> shack -> windows
+            // -> attic_ladder -> dormer -> living_atrium -> exterior_wall_light
+            // -> terrace_railing_light -> ceiling_light. Ordinary cabinets and
+            // room furniture still run after this registered-component pass.
             ordered.sort(Comparator.comparingInt(setting -> {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(
@@ -93,8 +90,9 @@ public final class HouseComponents {
                     case AtticLadderComponent.ID -> 3;
                     case DormerComponent.ID -> 4;
                     case LivingAtriumComponent.ID -> 5;
-                    case TerraceRailingLightComponent.ID -> 6;
-                    case CeilingLightComponent.ID -> 7;
+                    case ExteriorWallLightComponent.ID -> 6;
+                    case TerraceRailingLightComponent.ID -> 7;
+                    case CeilingLightComponent.ID -> 8;
                     default -> 10;
                 };
             }));
@@ -135,25 +133,9 @@ public final class HouseComponents {
             }
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
-            // Wall lights read the finished plan, including every light emitted
-            // by furniture and cabinets, before choosing supplementary sconces.
-            // AFTER_FURNITURE keeps exterior wall lights ahead of wall_light so
-            // wall_light's LightField includes exterior lights/furniture and its
-            // mode-2 tokens fill only what remains; wall_light stays last.
-            List<ComponentSetting> afterFurniture = new ArrayList<>(ordered);
-            afterFurniture.sort(Comparator.comparingInt(setting -> {
-                HouseComponent component = find(setting.id()).orElseThrow(
-                        () -> new IllegalArgumentException(
-                                "unknown house component: " + setting.id()));
-                return switch (component.id()) {
-                    case ShackComponent.ID -> 0;
-                    case WindowComponent.ID -> 1;
-                    case ExteriorWallLightComponent.ID -> 2;
-                    case WallLightComponent.ID -> 100;
-                    default -> 50;
-                };
-            }));
-            for (ComponentSetting setting : afterFurniture) {
+            // Pre-shack AFTER_FURNITURE pass: config order (wall_light stays last
+            // as listed in the building). It reads the finished furniture/LightField.
+            for (ComponentSetting setting : ordered) {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(
                                 "unknown house component: " + setting.id()));

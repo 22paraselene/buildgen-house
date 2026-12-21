@@ -45,9 +45,9 @@ class WindowPolicyOrderTest {
                 HouseComponents.find(WindowComponent.ID).orElseThrow().phase());
         assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
                 HouseComponents.find(DoorComponent.ID).orElseThrow().phase());
-        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+        assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
                 HouseComponents.find(ExteriorWallLightComponent.ID).orElseThrow().phase(),
-                "exterior lights still fill free cells after furniture");
+                "restored pre-shack opening order keeps exterior lights before terrace lights");
         assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
                 HouseComponents.find(WallLightComponent.ID).orElseThrow().phase(),
                 "wall_light stays last");
@@ -191,5 +191,42 @@ class WindowPolicyOrderTest {
                         + "observed none across " + SEEDS.length + " seeds");
         assertTrue(allowInFrontOwners.size() >= 2,
                 "allow in-front placement is not limited to a single template: " + allowInFrontOwners);
+    }
+
+    @Test
+    void wallWindowsAvoidChimneyColumnsBecauseChimneyRunsBeforeWindows() {
+        int seedsWithChimney = 0;
+        int checkedWindows = 0;
+        for (long seed : SEEDS) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context(seed));
+            List<BlockIntent> local = assembly.plan().localIntents();
+            Set<Long> chimneyColumns = new HashSet<>();
+            for (BlockIntent intent : local) {
+                if (intent.owner().startsWith("component.chimney")) {
+                    chimneyColumns.add(key(intent.pos().right(),
+                            intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET));
+                }
+            }
+            if (!chimneyColumns.isEmpty()) {
+                seedsWithChimney++;
+            }
+            for (BlockIntent intent : local) {
+                if (!intent.owner().equals("component.windows")) {
+                    continue;
+                }
+                checkedWindows++;
+                int wx = intent.pos().right();
+                int wz = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                for (long chimney : chimneyColumns) {
+                    int cx = (int) (chimney >> 32);
+                    int cz = (int) chimney;
+                    assertTrue(Math.max(Math.abs(wx - cx), Math.abs(wz - cz)) > 1,
+                            "seed " + seed + " window column " + wx + "," + wz
+                                    + " must avoid preexisting chimney column " + cx + "," + cz);
+                }
+            }
+        }
+        assertTrue(seedsWithChimney > 0, "sample contains at least one chimney");
+        assertTrue(checkedWindows > 0, "sample contains wall windows to check");
     }
 }

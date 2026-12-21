@@ -316,11 +316,12 @@ final class WindowPlanner {
     static Set<Long> componentRing(ComponentWorld world) {
         Set<Long> ring = new HashSet<>();
         for (BlockIntent intent : world.values()) {
-            // Windows run after the shack but before ordinary cabinets/room
-            // furniture. Only outdoor shack pieces hugging the host facade may
-            // hide a window; indoor furniture/cabinets/lights are planned later
-            // and must never shrink the window ring.
-            if (!intent.owner().startsWith(ShackComponent.OWNER)) {
+            // Original facade rule: every component already attached before the
+            // window pass (chimney, structural fittings, and the shack pieces
+            // inserted ahead of windows) excludes its Chebyshev-1 neighborhood.
+            // Ordinary furniture, cabinets and lights run after windows and are
+            // therefore not present here.
+            if (!intent.owner().startsWith("component.")) {
                 continue;
             }
             int x = intent.pos().right();

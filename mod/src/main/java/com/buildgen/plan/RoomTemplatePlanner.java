@@ -527,6 +527,22 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         if (!room.cells().contains(corner[0], corner[1])) {
             return null;
         }
+        if (template.windowPolicy() == ComponentProfile.WindowPolicy.AVOID) {
+            // The placeholder writes the shared corner cell; it must keep clear
+            // of window columns on either wall meeting at the corner as well as
+            // any interior curtain/glass cell occupying that corner.
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (Math.abs(dx) + Math.abs(dz) > 1) {
+                        continue;
+                    }
+                    if (windowAt(world, corner[0] + dx, corner[1] + dz,
+                            storeyFloor, ceiling)) {
+                        return null;
+                    }
+                }
+            }
+        }
         for (int y : rows) {
             // The placeholder is written after module validation, so it must
             // re-check the shared world: an earlier component (e.g. chimney AIR
@@ -554,11 +570,11 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     private static LayoutResult placeTemplate(
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
-            int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
+            int storeyFloor, int ceilingLimit, CellSet wallCells, CellSet terminals,
             Set<Long> used, Set<Long> blockedWalk, Orientation forcedOrientation,
             boolean alignToCursor, int variantRoundOffset, int maxWidth) {
         int standingY = storeyFloor + STANDING_OFFSET;
-        CellSet doorColumns = world.doorColumns(storeyFloor, ceiling);
+        CellSet doorColumns = world.doorColumns(storeyFloor, ceilingLimit);
         String owner = "component." + template.id();
         WallSpec wall = template.wall();
         boolean anchored = wall != null && wall.anchored();
@@ -567,7 +583,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         List<Orientation> orientations = forcedOrientation == null
                 ? orientations(room) : List.of(forcedOrientation);
         List<ComponentPlacement.StoreySpan> stateSpans = List.of(
-                new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceiling));
+                new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceilingLimit));
         int roomArea = room.cells().size();
         ColorPlan colorPlan = context.colorPlan();
         ColorPlan.Snapshot colorStart = colorPlan.snapshot();
@@ -627,7 +643,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     ComponentProfile.TokenAction action = template.actionAt(cell.glyph());
                     if (action.kind() == ComponentProfile.TokenKind.DOOR
                             && action.half() == null) {
-                        if (storeyFloor + cell.offset() + 1 >= ceiling) {
+                if (storeyFloor + cell.offset() + 1 >= ceilingLimit) {
                             roomForUpper = false;
                             break;
                         }
@@ -680,7 +696,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         LayoutResult result = tryCandidate(context, world, room, template,
                                 width, cells, tangentRange, originCol, target, gap,
                                 cornerNeed, wall.cornerSide(), anchored, storeyAnchor,
-                                storeyFloor, standingY, wallCells, terminals, used,
+                                storeyFloor, standingY, ceilingLimit, wallCells, terminals, used,
                                 blockedWalk, doorColumns, resolver, boxShapes, autoProps,
                                 stateSpans, owner);
                         if (result != null) {
@@ -768,7 +784,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             Orientation orientation, int gap, WallSpec.CornerGap cornerNeed,
             WallSpec.CornerSide cornerSide, boolean anchored,
             ComponentProfile.Anchor storeyAnchor, int storeyFloor, int standingY,
-            CellSet wallCells, CellSet terminals, Set<Long> used, Set<Long> blockedWalk,
+            int ceilingLimit, CellSet wallCells, CellSet terminals, Set<Long> used, Set<Long> blockedWalk,
             CellSet doorColumns, TokenStateResolver resolver,
             Map<Long, ComponentProfile.BoxShape> boxShapes,
             Map<Long, Map<String, String>> autoProps,
@@ -802,6 +818,29 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     }
                 }
             }
+            if (template.windowPolicy() == ComponentProfile.WindowPolicy.AVOID) {
+                // Avoidance uses the already-selected window intents in the shared
+                // world: a candidate may neither stand in front of a window's wall
+                // column nor on an interior curtain/glass cell. Rejecting the whole
+                // candidate makes the caller try another wall segment/orientation,
+                // width fallback or shorter cabinet run.
+                for (int c = tangentRange[0]; c <= tangentRange[1]; c++) {
+                    int ax = anchorX + tangent.getStepX() * c;
+                    int az = anchorZ + tangent.getStepZ() * c;
+                    int wx = ax - inward.getStepX() * (gap + 1);
+                    int wz = az - inward.getStepZ() * (gap + 1);
+                    if (windowAt(world, wx, wz, storeyFloor, ceilingLimit)
+                            || windowAt(world, ax, az, storeyFloor, ceilingLimit)) {
+                        return null;
+                    }
+                    for (int k = 1; k <= gap; k++) {
+                        if (windowAt(world, ax - inward.getStepX() * k,
+                                az - inward.getStepZ() * k, storeyFloor, ceilingLimit)) {
+                            return null;
+                        }
+                    }
+                }
+            }
         }
         List<int[]> placed = new ArrayList<>();
         Set<Long> placedKeys = new HashSet<>();
@@ -820,7 +859,9 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             long key3 = key3(x, y, z);
             if (!room.cells().contains(x, z) || used.contains(key3)
                     || gapKeys.contains(key3) || !placedKeys.add(key3)
-                    || world.get(local(context, x, y, z)) != null) {
+                    || world.get(local(context, x, y, z)) != null
+                    || (template.windowPolicy() == ComponentProfile.WindowPolicy.AVOID
+                            && windowAt(world, x, z, storeyFloor, ceilingLimit))) {
                 return null;
             }
             boolean standing = y == standingY;
@@ -1239,6 +1280,18 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             }
         }
         return false;
+    }
+
+    /**
+     * True when the shared world already carries a selected window/glass/curtain
+     * intent on this plan column for the given storey. WindowPolicy.ALLOW skips
+     * this check entirely; only the generic exact-cell occupancy check still
+     * applies to allow templates.
+     */
+    private static boolean windowAt(ComponentWorld world, int x, int z,
+            int storeyFloor, int ceiling) {
+        return world.windowColumns(storeyFloor, ceiling)
+                .contains(CellSet.columnKey(x, z));
     }
 
     /** Cell ordering: wall/corner cells first, then coordinates and frame directions. */

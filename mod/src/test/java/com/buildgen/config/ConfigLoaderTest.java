@@ -1487,7 +1487,6 @@ class ConfigLoaderTest {
         for (String legacy : List.of(
                 "\"modules\": {}",
                 "\"layouts\": []",
-                "\"windowPolicy\": \"AVOID\"",
                 "\"fallback\": {\"sequence\": []}")) {
             assertThrows(ConfigException.class,
                     () -> ConfigLoader.parseCabinetProfile(template.formatted(legacy)),
@@ -1512,6 +1511,29 @@ class ConfigLoaderTest {
                 .replace("\"placement\": {\"type\": \"cabinet\"}", "\"placement\": {\"type\": \"room\"}");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(nonCabinet),
                 "cabinet run fields are cabinet-only");
+        // windowPolicy is a current furniture/cabinet root property, not a legacy key.
+        assertEquals(ComponentProfile.WindowPolicy.AVOID, ConfigLoader.parseCabinetProfile(
+                template.formatted("\"windowPolicy\": \"avoid\"")).windowPolicy());
+        assertEquals(ComponentProfile.WindowPolicy.ALLOW, ConfigLoader.parseCabinetProfile(
+                template.formatted("\"windowPolicy\": \"allow\"")).windowPolicy());
+        String noPolicy = template.formatted("\"windowPolicy\": \"allow\"")
+                .replace(",\n                 \"windowPolicy\": \"allow\"", "");
+        assertEquals(ComponentProfile.WindowPolicy.ALLOW, ConfigLoader.parseCabinetProfile(
+                noPolicy).windowPolicy(), "omitted windowPolicy defaults to allow");
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
+                template.formatted("\"windowPolicy\": \"shade\"")), "unknown windowPolicy value");
+        String roomFurniture = template.formatted("\"windowPolicy\": \"avoid\"")
+                .replace("\"placement\": {\"type\": \"cabinet\"}", "\"placement\": {\"type\": \"room\"}");
+        assertEquals(ComponentProfile.WindowPolicy.AVOID,
+                ConfigLoader.parseFurnitureTemplate(roomFurniture).windowPolicy(),
+                "ordinary room furniture also accepts windowPolicy at root");
+        String component = """
+                {"id":"lamp","placement":{"type":"room"},"windowPolicy":"avoid",
+                 "tokens":{"L":"TABLE_LAMP"},
+                 "widths":[{"width":1,"sections":[{"offset":2,"grid":["L"]}]}]}
+                """;
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile(component),
+                "windowPolicy is only valid for furniture/cabinet templates");
     }
 
     @Test

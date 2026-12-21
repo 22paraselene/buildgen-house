@@ -469,8 +469,8 @@ class InteriorLightingTest {
         components.put("wall_light", wall);
         StylePack style = new LoadedStylePack(base.id(), base.prototype(), Set.of(),
                 base.material(), components, base.roomStructures(), base.specialRooms(),
-                base.furnitureTemplates(), base.cabinetTemplates(), base.colors(), base.maxColors(),
-                base.woods());
+                base.furnitureTemplates(), base.cabinetTemplates(),
+                base.shackFurnitureTemplates(), base.colors(), base.maxColors(), base.woods());
         int lanterns = 0;
         int sconces = 0;
         for (long seed = 0; seed < 4; seed++) {

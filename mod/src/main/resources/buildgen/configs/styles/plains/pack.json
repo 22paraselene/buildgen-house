@@ -30,14 +30,16 @@
         "stair_room_spiral"
     ],
     "furniture": [
-        "anvil",
         "bed_set",
         "desk_set",
         "dining_table_set",
+        "sofa_set"
+    ],
+    "shackFurniture": [
+        "anvil",
         "forging_furnace",
         "smelting_furnace",
-        "smithing_table",
-        "sofa_set"
+        "smithing_table"
     ],
     "cabinets": [
         "bookcase",

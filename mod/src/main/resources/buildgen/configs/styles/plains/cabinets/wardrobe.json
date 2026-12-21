@@ -4,6 +4,7 @@
   "cornerTurn": true,
   "cornerPlaceholder": "A",
   "cornerFill": true,
+  "windowPolicy": "avoid",
   "placement": {
     "type": "COUNTER"
   },

@@ -43,7 +43,20 @@ public record ComponentProfile(
         boolean cornerTurn,
         Character cornerPlaceholder,
         boolean cornerFill,
-        LightingSpec lighting) implements TokenTable {
+        LightingSpec lighting,
+        WindowPolicy windowPolicy) implements TokenTable {
+
+    /**
+     * How a wall-anchored room furniture/cabinet template treats windows that
+     * were selected earlier. ALLOW keeps the historical placement (furniture
+     * may stand under/in front of a window); AVOID rejects candidates whose
+     * wall column or own cells carry a selected window/curtain intent so the
+     * planner tries another wall segment, width or fallback.
+     */
+    public enum WindowPolicy {
+        ALLOW,
+        AVOID
+    }
 
     public enum TemplateKind {
         /** Placed by a registered building component (window, door, chimney, ...). */
@@ -506,7 +519,7 @@ public enum GlyphFamily {
             List<WidthProfile> widths, Map<Character, Integer> replaceModes,
             Integer originRow, Integer originColumn, int cabinetClearance) {
         this(id, kind, placement, wall, tokens, glyphSlots, widths, replaceModes,
-                originRow, originColumn, cabinetClearance, null, false, null, false, null);
+                originRow, originColumn, cabinetClearance, null, false, null, false, null, null);
     }
 
     public ComponentProfile {
@@ -516,6 +529,13 @@ public enum GlyphFamily {
         if (cabinetClearance < 0) {
             throw new ConfigException("template " + id
                     + " cabinetClearance must be >= 0: " + cabinetClearance);
+        }
+        if (windowPolicy == null) {
+            windowPolicy = WindowPolicy.ALLOW;
+        }
+        if (windowPolicy != WindowPolicy.ALLOW && kind != TemplateKind.FURNITURE) {
+            throw new ConfigException("template " + id
+                    + " windowPolicy is only valid for furniture/cabinet templates");
         }
         if (length != null && length.max() < length.min()) {
             throw new ConfigException("template " + id + " has an invalid cabinet length");

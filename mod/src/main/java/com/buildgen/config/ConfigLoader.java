@@ -229,7 +229,7 @@ public final class ConfigLoader {
                 "style pack '" + name + "'");
         strictKeys(pack, Set.of(
                   "prototype", "biomes", "components", "roomStructures", "specialRooms",
-                  "furniture", "cabinets", "colors", "maxColors", "wood",
+                  "furniture", "cabinets", "shackFurniture", "colors", "maxColors", "wood",
                   "stone", "maxWoods", "maxStones"),
                 "style pack '" + name + "'");
         boolean prototype = optionalBoolean(pack, "prototype", false);
@@ -263,11 +263,37 @@ public final class ConfigLoader {
         if (pack.has("furniture")) {
             for (String profile : stringList(requiredArray(
                     pack, "furniture", "style pack '" + name + "'"))) {
-                furniture.put(profile, parseFurnitureTemplate(
-                        readResource(base + "furniture/" + profile + ".json")));
+                ComponentProfile parsed = parseFurnitureTemplate(
+                        readResource(base + "furniture/" + profile + ".json"));
+                if ("shack".equals(parsed.placement())) {
+                    throw new ConfigException("style pack '" + name
+                            + "' furniture template '" + profile
+                            + "' uses placement 'shack' and must be listed under shackFurniture/");
+                }
+                if (furniture.put(profile, parsed) != null) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists furniture '" + profile + "' twice");
+                }
             }
         }
         ComponentCatalog.registerFurnitureTemplates(furniture.keySet());
+        Map<String, ComponentProfile> shackFurniture = new LinkedHashMap<>();
+        if (pack.has("shackFurniture")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "shackFurniture", "style pack '" + name + "'"))) {
+                ComponentProfile parsed = parseFurnitureTemplate(
+                        readResource(base + "shack_furniture/" + profile + ".json"));
+                if (!"shack".equals(parsed.placement())) {
+                    throw new ConfigException("style pack '" + name
+                            + "' shackFurniture template '" + profile
+                            + "' must declare placement.type 'shack'");
+                }
+                if (shackFurniture.put(profile, parsed) != null) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists shackFurniture '" + profile + "' twice");
+                }
+            }
+        }
         Map<String, ComponentProfile> cabinets = new LinkedHashMap<>();
         if (pack.has("cabinets")) {
             for (String profile : stringList(requiredArray(
@@ -277,6 +303,12 @@ public final class ConfigLoader {
             }
         }
         ComponentCatalog.registerCabinetTemplates(cabinets.keySet());
+        for (String id : shackFurniture.keySet()) {
+            if (furniture.containsKey(id) || cabinets.containsKey(id)) {
+                throw new ConfigException("style pack '" + name + "' template id '" + id
+                        + "' appears in both shackFurniture and ordinary furniture/cabinet lists");
+            }
+        }
         List<String> colors = new ArrayList<>();
         if (pack.has("colors")) {
             Set<String> seenColors = new java.util.LinkedHashSet<>();
@@ -382,7 +414,8 @@ public final class ConfigLoader {
                 name, prototype, biomes, woods, colors, stones, maxColors, maxWoods, maxStones);
         return new LoadedStylePack(
                 name, prototype, biomes, material, components, roomStructures, specialRooms,
-                furniture, cabinets, List.copyOf(colors), maxColors, List.copyOf(woods));
+                furniture, cabinets, shackFurniture, List.copyOf(colors), maxColors,
+                List.copyOf(woods));
     }
 
     /** Parses one room template from {@code styles/<style>/furniture/<id>.json}. */
@@ -944,7 +977,7 @@ public final class ConfigLoader {
         JsonObject root = object(json, cabinet ? "cabinet template" : "template");
         Set<String> rootKeys = new LinkedHashSet<>(Set.of("id", "kind", "placement", "wall",
                 "tokens", "glyphSlots", "widths", "replaceModes", "origin", "cabinetClearance",
-                "lighting"));
+                "lighting", "windowPolicy"));
         if (cabinet) {
             rootKeys.addAll(Set.of("length", "cornerTurn", "cornerPlaceholder", "cornerFill"));
         }
@@ -1183,9 +1216,24 @@ public final class ConfigLoader {
                         intValue(value.get("distanceWeight"), where + " distanceWeight"));
             }
         }
+        ComponentProfile.WindowPolicy windowPolicy = ComponentProfile.WindowPolicy.ALLOW;
+        if (root.has("windowPolicy")) {
+            String configured = requiredString(root, "windowPolicy",
+                    "template '" + id + "'").trim().toUpperCase(java.util.Locale.ROOT);
+            try {
+                windowPolicy = ComponentProfile.WindowPolicy.valueOf(configured);
+            } catch (IllegalArgumentException failure) {
+                throw new ConfigException("template '" + id + "' has unknown windowPolicy '"
+                        + configured + "'; supported: allow, avoid");
+            }
+            if (kind != ComponentProfile.TemplateKind.FURNITURE) {
+                throw new ConfigException("template '" + id
+                        + "' windowPolicy is only valid for furniture/cabinet templates");
+            }
+        }
         ComponentProfile profile = new ComponentProfile(id, kind, placement, wall, tokens,
                 glyphSlots, widths, replaceModes, originRow, originColumn, cabinetClearance,
-                length, cornerTurn, cornerPlaceholder, cornerFill, lighting);
+                length, cornerTurn, cornerPlaceholder, cornerFill, lighting, windowPolicy);
         if (profile.kind() == ComponentProfile.TemplateKind.FURNITURE
                 && !TemplatePlacements.supports(profile.placement())) {
             throw new ConfigException("unknown placement type '" + profile.placement()

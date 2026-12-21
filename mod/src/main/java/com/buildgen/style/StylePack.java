@@ -37,6 +37,15 @@ public interface StylePack extends StyleProfile {
     }
 
     /**
+     * Shack-only furniture templates keyed by id
+     * ({@code styles/<style>/shack_furniture/}); kept separate from ordinary
+     * room furniture so room planners never treat these pieces as room templates.
+     */
+    default Map<String, ComponentProfile> shackFurnitureTemplates() {
+        return Map.of();
+    }
+
+    /**
      * Allowed color keys for this style (dye colors and wood tones); an empty
      * list means every color in the color table is allowed.
      */

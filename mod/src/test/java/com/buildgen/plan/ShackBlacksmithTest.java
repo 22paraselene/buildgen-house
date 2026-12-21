@@ -248,15 +248,21 @@ class ShackBlacksmithTest {
             assertTrue(bottomSolid > 0, piece.id() + " bottom FLOOR+1 row carries real furniture tokens");
             assertTrue(variant.sections().stream().flatMap(s -> s.grid().stream())
                     .anyMatch(row -> row.indexOf('~') >= 0), piece.id() + " authors ~ rows");
-            String raw = resourceText("/buildgen/configs/styles/plains/furniture/"
+            String raw = resourceText("/buildgen/configs/styles/plains/shack_furniture/"
                     + piece.id() + ".json").replace(" ", "");
             assertFalse(raw.contains("floorBaseline"),
                     piece.id() + ".json must not declare a floorBaseline field");
             assertFalse(raw.contains("GROUND"),
                     piece.id() + ".json stays on the wall-face baseline, not GROUND");
         }
-        ComponentProfile forging = pack.furnitureTemplates().get("forging_furnace");
-        ComponentProfile smelting = pack.furnitureTemplates().get("smelting_furnace");
+        assertTrue(pack.furnitureTemplates().keySet().stream().noneMatch(FIXTURES::contains)
+                        && pack.furnitureTemplates().values().stream()
+                                .noneMatch(profile -> "shack".equals(profile.placement())),
+                "ordinary furnitureTemplates() never contains shack templates");
+        assertEquals(Set.copyOf(FIXTURES), pack.shackFurnitureTemplates().keySet(),
+                "shack templates come from the dedicated shack_furniture list/accessor");
+        ComponentProfile forging = pack.shackFurnitureTemplates().get("forging_furnace");
+        ComponentProfile smelting = pack.shackFurnitureTemplates().get("smelting_furnace");
         assertEquals(MaterialSlot.of("COBBLED_DEEPSLATE_STAIRS"),
                 forging.glyphSlots().get(ComponentProfile.GlyphFamily.STAIR));
         assertEquals(MaterialSlot.of("COBBLED_DEEPSLATE_STAIRS"),
@@ -285,7 +291,7 @@ class ShackBlacksmithTest {
                 smeltVariant.sections().stream().map(ComponentProfile.SectionSpec::offset).toList(),
                 "smelting sections are explicit FLOOR-relative rows starting at FLOOR+1");
         String smeltRaw = resourceText(
-                "/buildgen/configs/styles/plains/furniture/smelting_furnace.json");
+                "/buildgen/configs/styles/plains/shack_furniture/smelting_furnace.json");
         assertFalse(smeltRaw.replace(" ", "").contains("\"view\""),
                 "smelting_furnace.json must not write view:\"wall\"");
         assertFalse(smeltRaw.replace(" ", "").contains("\"layers\""),
@@ -311,7 +317,7 @@ class ShackBlacksmithTest {
         // floorBaseline is not part of the template contract: any occurrence is
         // rejected by strict root-key validation, never silently interpreted.
         String forgingRaw = resourceText(
-                "/buildgen/configs/styles/plains/furniture/forging_furnace.json");
+                "/buildgen/configs/styles/plains/shack_furniture/forging_furnace.json");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
                 forgingRaw.replace("\"kind\": \"furniture\",",
                         "\"kind\": \"furniture\",\n  \"floorBaseline\": \"GROUND\",")),
@@ -896,7 +902,10 @@ class ShackBlacksmithTest {
                 }
             }
         }
-        assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
+        assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
+                HouseComponents.find(ShackComponent.ID).orElseThrow().phase(),
+                "shack lands first in AFTER_OPENINGS, before window selection");
+        assertEquals(HouseComponent.Phase.AFTER_OPENINGS,
                 HouseComponents.find(WindowComponent.ID).orElseThrow().phase());
         assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
                 HouseComponents.find(ExteriorWallLightComponent.ID).orElseThrow().phase());

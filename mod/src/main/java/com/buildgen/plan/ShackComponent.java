@@ -55,7 +55,10 @@ public final class ShackComponent implements HouseComponent {
 
     @Override
     public Phase phase() {
-        return Phase.AFTER_FURNITURE;
+        // Shack and its dedicated furniture land first, before windows and
+        // before ordinary cabinets/room furniture, so facade windows can keep
+        // clear of the shed while wardrobes/furniture can avoid those windows.
+        return Phase.AFTER_OPENINGS;
     }
 
     @Override
@@ -117,7 +120,7 @@ public final class ShackComponent implements HouseComponent {
     static List<FurniturePiece> pieces(StylePack style) {
         List<FurniturePiece> pieces = new ArrayList<>();
         for (Map.Entry<String, ComponentProfile> entry
-                : style.furnitureTemplates().entrySet()) {
+                : style.shackFurnitureTemplates().entrySet()) {
             ComponentProfile profile = entry.getValue();
             if (!"shack".equals(profile.placement()) || profile.widths().isEmpty()) {
                 continue;

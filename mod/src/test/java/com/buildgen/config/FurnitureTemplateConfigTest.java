@@ -27,9 +27,11 @@ class FurnitureTemplateConfigTest {
     @Test
     void bundledStylePackShipsUnifiedReferenceTemplates() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("anvil", "bed_set", "desk_set", "dining_table_set",
-                        "forging_furnace", "smelting_furnace", "smithing_table", "sofa_set"),
+        assertEquals(Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set"),
                 pack.furnitureTemplates().keySet());
+        assertEquals(Set.of("anvil", "forging_furnace", "smelting_furnace", "smithing_table"),
+                pack.shackFurnitureTemplates().keySet(),
+                "shack furniture lives in its own list/directory, separate from ordinary room furniture");
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
         assertEquals(ComponentProfile.TemplateKind.FURNITURE, bed.kind());
         assertEquals("room", bed.placement());

@@ -66,6 +66,11 @@ public final class PlainsStyleProfile implements StylePack {
     }
 
     @Override
+    public Map<String, ComponentProfile> shackFurnitureTemplates() {
+        return PACK.shackFurnitureTemplates();
+    }
+
+    @Override
     public java.util.List<String> colors() {
         return PACK.colors();
     }

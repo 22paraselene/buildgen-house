@@ -20,6 +20,7 @@ public record LoadedStylePack(
         Map<String, SpecialRoomTemplate> specialRooms,
         Map<String, ComponentProfile> furnitureTemplates,
         Map<String, ComponentProfile> cabinetTemplates,
+        Map<String, ComponentProfile> shackFurnitureTemplates,
         List<String> colors,
         int maxColors,
         List<String> woods) implements StylePack {
@@ -34,7 +35,7 @@ public record LoadedStylePack(
             Map<String, RoomStructureProfile> roomStructures,
             Map<String, SpecialRoomTemplate> specialRooms) {
         this(id, prototype, biomes, material, components, roomStructures,
-                specialRooms, Map.of(), Map.of(), List.of(), DEFAULT_MAX_COLORS,
+                specialRooms, Map.of(), Map.of(), Map.of(), List.of(), DEFAULT_MAX_COLORS,
                 com.buildgen.config.WoodTypes.DEFAULT_WOODS);
     }
 
@@ -49,7 +50,7 @@ public record LoadedStylePack(
             Map<String, SpecialRoomTemplate> specialRooms,
             Map<String, ComponentProfile> furnitureTemplates) {
         this(id, prototype, biomes, material, components, roomStructures,
-                specialRooms, furnitureTemplates, Map.of(), List.of(), DEFAULT_MAX_COLORS,
+                specialRooms, furnitureTemplates, Map.of(), Map.of(), List.of(), DEFAULT_MAX_COLORS,
                 com.buildgen.config.WoodTypes.DEFAULT_WOODS);
     }
 
@@ -66,7 +67,7 @@ public record LoadedStylePack(
             List<String> colors,
             int maxColors) {
         this(id, prototype, biomes, material, components, roomStructures,
-                specialRooms, furnitureTemplates, Map.of(), colors, maxColors,
+                specialRooms, furnitureTemplates, Map.of(), Map.of(), colors, maxColors,
                 com.buildgen.config.WoodTypes.DEFAULT_WOODS);
     }
 
@@ -79,6 +80,7 @@ public record LoadedStylePack(
         Objects.requireNonNull(specialRooms, "specialRooms");
         Objects.requireNonNull(furnitureTemplates, "furnitureTemplates");
         Objects.requireNonNull(cabinetTemplates, "cabinetTemplates");
+        Objects.requireNonNull(shackFurnitureTemplates, "shackFurnitureTemplates");
         Objects.requireNonNull(colors, "colors");
         if (maxColors < 1) {
             throw new IllegalArgumentException("maxColors must be >= 1: " + maxColors);
@@ -99,6 +101,7 @@ public record LoadedStylePack(
         specialRooms = Map.copyOf(specialRooms);
         furnitureTemplates = Map.copyOf(furnitureTemplates);
         cabinetTemplates = Map.copyOf(cabinetTemplates);
+        shackFurnitureTemplates = Map.copyOf(shackFurnitureTemplates);
         colors = List.copyOf(colors);
         woods = List.copyOf(woods);
     }

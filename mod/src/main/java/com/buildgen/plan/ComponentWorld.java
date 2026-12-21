@@ -4,12 +4,15 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** Priority-resolved block view shared by component placement and rendering. */
 final class ComponentWorld {
     private final Map<LocalPos, BlockIntent> byPosition = new HashMap<>();
     private final Map<GridPos, String> owners = new HashMap<>();
+    private final Map<Long, Set<Long>> windowColumnCache = new HashMap<>();
     private final int floorY;
 
     private ComponentWorld(int floorY) {
@@ -47,7 +50,28 @@ final class ComponentWorld {
             byPosition.put(candidate.pos(), candidate);
             owners.put(new GridPos(candidate.pos().right(), candidate.pos().y() + floorY,
                     candidate.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET), candidate.owner());
+            windowColumnCache.clear();
         }
+    }
+
+    /**
+     * Plan columns carrying a selected window/curtain/glass intent on one storey.
+     * Used by windowPolicy=avoid furniture: the window set is fixed before
+     * cabinets and room furniture run, so the cached set is read-only for them.
+     */
+    Set<Long> windowColumns(int storeyFloor, int ceilingY) {
+        long cacheKey = ((long) storeyFloor << 32) ^ (ceilingY & 0xffffffffL);
+        return windowColumnCache.computeIfAbsent(cacheKey, ignored -> {
+            Set<Long> columns = new HashSet<>();
+            for (Map.Entry<GridPos, String> entry : owners.entrySet()) {
+                GridPos pos = entry.getKey();
+                if (entry.getValue().startsWith("component.windows")
+                        && pos.y() > storeyFloor && pos.y() <= ceilingY) {
+                    columns.add(CellSet.columnKey(pos.x(), pos.z()));
+                }
+            }
+            return columns;
+        });
     }
 
     /** Door columns on one actual storey; other floors do not constrain it. */

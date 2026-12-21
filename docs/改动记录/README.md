@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，954,145B，SHA256 `2376EFE04F993F9B002FCC0678059C1D23C200E1A9E5507B7E3E58C5F1439E76`，`GENERATOR_VERSION 122`（2026-12-21 23:52 构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261221-235249`，954,178B，旧 SHA256 `272E5ADF43E156E21E271FB9BFBB2E812831CA27F7B8D51C1B02E490E46D4826`；注释清理后复部署另生成 `bak-20261221-235347`，内容与当前同哈希）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同大小同哈希。未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，954,161B，SHA256 `8098AE2F0E0D95A251057662D5102692674BDD42E7E5646B62474F34F5106897`，`GENERATOR_VERSION 123`（2026-12-22 00:05 构建并部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261222-000517`，旧 954,145B / `2376EFE0…1439E76` / 版本122）。本地 `mod/build/libs/buildgen-1.0.0.jar` 同哈希。本轮修复窗位避让错误屏蔽室内家具，未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -18,7 +18,14 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-21 2F悬出抹掉1F天花梁/挂边/角柱实机修复（种子 1896005419575819629）
+## 当前批次：2026-12-22 窗位避让只避棚屋室外构件（版本123）
+
+- 现象：实装棚屋后绝大多数窗户消失。根因：`WindowComponent` 延后到 `AFTER_FURNITURE` 后，`WindowPlanner.componentRing` 对所有 `owner.startsWith("component.")` 的意图按2D x,z周围1格全部屏蔽；此时普通室内房间家具/柜子/吊灯等早已写入，导致几乎所有墙窗候选都被室内家具误判为遮挡。
+- 修复：`componentRing` 仅收录 `owner.startsWith(ShackComponent.OWNER)` 的棚屋室外柱/贴外墙家具/棚顶件；室内房间家具、柜子、室内外灯具等一律不参与窗位避让。山墙窗逻辑不变。`WindowPlanner.componentRing` 改包级可见以便直接回归。
+- 测试：新增 `WindowComponentTest.onlyOutdoorShackPiecesJoinTheWindowClearanceRing`：`component.living_cabinet/bed_set/ceiling_light/terrace_railing_light` 不入环，`component.shack.furniture.smelting_furnace` 邻域入环；新增项通过。复核 `ShackBlacksmithTest`9、`HouseGeneratorTest`10、`InteriorLightingTest`10 均通过。既有 `WindowComponentTest.gableWindows...`（旧断言只认 `glass_pane`，实际风格产出 `light_blue_stained_glass_pane`，1失败）与 `WindowPolicyTest` 2项（旧夹具期望已不存在的 `window_wall_3`）为仓库基线失败，与本批无关。未跑全量。
+- 状态：已完成；已构建部署 `954,161B` / SHA `8098AE2F0E0D95A251057662D5102692674BDD42E7E5646B62474F34F5106897` / 版本123，备份 `mods/buildgen-1.0.0.jar.bak-20261222-000517`（同次首次部署另生成同内容 `bak-20261222-000455`）。未实机目视，用户 `magma_block` 手改保留。
+
+## 上一批次：2026-12-21 2F悬出抹掉1F天花梁/挂边/角柱实机修复（种子 1896005419575819629）
 
 - 实机种子 `1896005419575819629`（house plains，目标2F，原点1291,-61,-774）：`ground.floor()` 7房252净格（living/kitchen/bedroom_1/dining/study/bathroom/stair_room）；`upper` 7房208净格，`upperFloorColumns`（各上层 room.projectionCube 并集）340列，`upperProj - ground.floor().floorCells()` 悬出重叠146列（其中66列落在1F wallCells）。原 `HouseBlockPlanner.twoFloors` 的 `out.removeIf(y==upperY && upperOverlapColumns && owner wall/ceiling.*/corner.post*)` 不仅清墙/结构柱，也把1F天花板皮肤删掉。
 - 根因证据（重建修复前 groundStructure）：upperY（floorY+5）处地面结构原始应有 ceiling.beam71、ceiling.fill112、ceiling.trim140、天花板皮肤原木角柱60；其中悬出重叠列上有 **ceiling.beam41 + 天花板角柱29** 被原 removeIf 全部删除。之后 `upperStructure` 以低优先级写出 floor.upper/wall/corner.post.upper 填进这些列，最终编译在重叠列只剩 0 根 ceiling.beam、0 根 ceiling 角柱，改为 floor.upper28（浅色木板底面）及上层墙/柱；1F室内 clear 格虽仍有 ceiling token，但外圈/屋檐投影环上的深色原木梁与角木在悬出边界整段消失，正是截图现象。楼梯/灯具等更高优先级覆盖只影响少量室内格，非本bug。

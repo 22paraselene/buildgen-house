@@ -8,6 +8,7 @@ import com.buildgen.csg.CsgBuilding;
 import com.buildgen.geom.CellSet;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** The single window component owns both wall windows and top-roof gable windows. */
@@ -55,6 +56,34 @@ class WindowComponentTest {
             seed++;
         }
         assertTrue(gables > 0, "no top-roof gable window was generated in the sampled seeds");
+    }
+
+    @Test
+    void onlyOutdoorShackPiecesJoinTheWindowClearanceRing() {
+        int forward = HouseBlockPlanner.FORWARD_OFFSET;
+        List<BlockIntent> intents = List.of(
+                new BlockIntent(new LocalPos(0, 1, forward),
+                        BlockSpec.of("minecraft:stripped_oak_log"),
+                        "component.living_cabinet", 60),
+                new BlockIntent(new LocalPos(2, 1, forward),
+                        BlockSpec.of("minecraft:white_bed"),
+                        "component.bed_set", 60),
+                new BlockIntent(new LocalPos(4, 1, forward),
+                        BlockSpec.of("minecraft:lantern"),
+                        "component.ceiling_light", 60),
+                new BlockIntent(new LocalPos(6, 1, forward),
+                        BlockSpec.of("minecraft:lantern"),
+                        "component.terrace_railing_light", 60),
+                new BlockIntent(new LocalPos(10, 1, forward),
+                        BlockSpec.of("minecraft:blast_furnace"),
+                        ShackComponent.FURNITURE_OWNER + "smelting_furnace", 90));
+        Set<Long> ring = WindowPlanner.componentRing(ComponentWorld.of(intents, 64));
+        for (int indoorX : new int[]{0, 2, 4, 6}) {
+            assertFalse(ring.contains(CellSet.columnKey(indoorX, 0)),
+                    "indoor component at " + indoorX + " must not block a wall window");
+        }
+        assertTrue(ring.contains(CellSet.columnKey(11, 0)),
+                "outdoor shack furnace still excludes neighboring window columns");
     }
 
     private static RoofPlan topRoof(HouseGenerator.HouseAssembly assembly) {

@@ -1,7 +1,7 @@
 # 改动记录
 
-> 状态：现行施工账 · 2026-12-21
-> 只保留当前状态、未结事项、当前收口与里程碑；已完成批次压成一行，细节查 git 历史。基线 `82ed21a` 收纳 t991–t1039，其后以本账与提交记录为准。
+> 状态：现行施工账 · 2026-12-22
+> 只保留当前状态、非缺陷维护备注、最近批次与里程碑；已完成批次与已修问题查 git 历史。基线 `82ed21a` 收纳 t991–t1039，其后以本账与提交记录为准。
 
 ## 当前状态
 
@@ -18,7 +18,13 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-22 修复偶发外墙/结构竖向缝隙根因（版本129，目标种子 `1952683198545610042`）
+## 当前批次：2026-12-22 清理失效BUG清单与待检测旧账（仅文档，无生产代码变化）
+
+- 用户确认当前实机产出无已知未处理BUG，授权清理残留BUG清单/待观察项。全局检索现行 docs/设计/AGENTS 与 `mod/src/main`：源码无大小写敏感 `TODO/FIXME/HACK/XXX` 或待处理标记；`docs/改动记录/README.md` 的“未结事项”实为 `common.json` 用户配置备注、未来自动分类计划与指南瘦身，非产品BUG，改名“非缺陷维护备注（不属于未结BUG）”并保持原三条内容不代改用户配置。
+- BUG报告 `docs/BUG报告-住宅-1F与2F-2026-12-08.md`：删除已长期未再现的旧观察项 C10「入户门正上方偶见楼梯方块」与 2026-12-14 已搁置的「2F屋顶偶尔与房间投影不匹配」；更新过期 v98 部署头为指向施工账的现行说明；观察项清单清空为“当前无登记在案未结观察项”，保留记录边界/2F支撑规则/验证口径。其余标题目录仍名 BUG报告以兼容引用。
+- 同步 `AGENTS.md` 文档入口说明、`设计/住宅详细施工流程方案.md`“未结项见BUG报告观察项”为登记入口说明、验收表中的“已知问题除外”旧兜底；README头由“未结事项”改口径。用户提及的「待检测：屋檐下屋顶可能不生成」在清理前现行文档与源码中已无该条（历史已清理/代码调优后不再复现），无需再删；git历史保留旧摘要。未改任何 Java/JSON/用户材料。未跑 Gradle/test（文档批次）；提交推送后工作区干净。
+
+## 上一批次：2026-12-22 修复偶发外墙/结构竖向缝隙根因（版本129，目标种子 `1952683198545610042`）
 
 - **现象与定位**：目标种子 `house residential/plains`、原点 `1120,-61,-666`、1F，修复前最终 ground 布局6房：living cube x=-1..14,z=-1..12；kitchen cube x=5..14,z=9..16；bedroom_1 cube x=-9..0,z=3..13；storage cube x=-3..2,z=-1..4；**bedroom_2 cells x=-4..2,z=13..20，cube x=-5..3,z=12..21**；bathroom cube x=5..11,z=16..21。`bedroom_2` 直接附着 living 南边候选 `RectInt[-4,3,13,21]` 成功（score115），与同分候选 `[-3,4,13,21]` 因排序 tie-break `x0` 升序取左者。bedroom_2 cube 东墙列 x=3 与 kitchen/bathroom cube 西墙列 x=5 之间留下 **plan `x=4, z=13..21` 的1格竖向空列**（北端 z=12 由 living 墙封闭，南端开放到室外）；该列不属于任何 room 的 `cells`/`envelope`/`projectionCube`，因此不在 `FloorPlan.wallCells`/`ShellBuilder.wallCells`/`CsgShellPlan.wallColumns`，最终 `BlockIntentCompiler` 在该列也没有结构 intent——**不是编译缺墙、优先级覆盖或棚屋掩码，是外壳/房间几何从未覆盖该1格**；故外墙/屋顶沿该列形成可见竖向缺口。按 origin/NORTH world 坐标：旧缝列 x=1124，z 对应 world z=-666-forward（y 从 world -61 起）。
 - **对齐链为何未消除**：`tryPlace` 在直接附着候选成功时立即返回，`snappedCandidates` 只在直接放置失败后才 fallback；`cornerRects` 的 offsets 仅取 host 边界 cell 的 0/mid/end，未检查所有已有房间边界/角；bedroom_2 同分直接候选 `x0=-4` 比 `x0=-3` 先被取。`finalAlign` 试东移 bedroom_2 +1：`layoutLegal` 以 `structuralCells` 判 `ENCLOSED_OUTDOOR_VOID` 失败（实测试移后 (5,16) 等 cube 角/墙带空洞），且 `gainsDoorWall=false`；`weldGaps` 向东增长会超过 bedroom 面积上限56（已满）。所以“角点对齐”只是失败后的旁路，不阻止直接候选留缝。
@@ -154,7 +160,7 @@
 - 状态：已完成
 - 结果：上述文档已更新，过时断言已删；定向 7 套 **108 项全部通过**（WallView 7、ConfigLoader 37、CabinetToken 5、FurnitureTemplate 7、ComponentProfileRenderer 32、ColorPlan 10、HouseGenerator 10）；`InteriorLightingTest` 10 项在前批已通过，其代码路径未变。未跑全量；提交并推送 `main`（见 git 最新提交）。
 
-## 未结事项
+## 非缺陷维护备注（不属于未结BUG）
 
 - `common.json` 是用户维护文件，仍有待用户决定是否修正的条目（AI 不代改）：`COUNTER` tags 内的 `mcwfurnitures:oak_cupboard_counter` 更像 ID 而非 tag；`WARDROBE` 引用 `mcwfurnitures:wardrobe`、`mcwfurnitures:double_wardrobe` 与真实 tag 可能不符；`slotRoles` 仍含旧键 `SOFA_SLAB`、`TALLSTOOL` 且未列 `BOOKSHELF`/`DESK`/`TEA_TABLE`。当前缺失角色会走 `default`，不会崩溃，但候选池完整性由用户配置决定。
 - 新 MOD ID 自动分类/近似匹配仅完成计划，待扩充模组样本后再动手。

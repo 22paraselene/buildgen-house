@@ -218,30 +218,34 @@ public final class ShackComponent implements HouseComponent {
                             floorY, floorY + Math.max(8, piece.height() + 2))),
                     false, "", owner);
             ComponentProfile.WidthProfile variant = profile.widths().get(0);
-            for (ComponentProfile.SectionSpec section : variant.sections()) {
-                int y = floorY + section.offset();
-                List<String> grid = section.grid();
-                for (int depthRow = 0; depthRow < grid.size(); depthRow++) {
-                    String row = grid.get(depthRow);
-                    for (int col = 0; col < piece.width(); col++) {
-                        char glyph = row.charAt(col);
-                        ComponentProfile.TokenAction action = profile.actionAt(glyph);
-                        // AIR clearance markers are reservation only: never write
-                        // and never replace anything, for every furniture piece.
-                        if (action.kind() == ComponentProfile.TokenKind.NONE
-                                || action.kind() == ComponentProfile.TokenKind.AIR) {
-                            continue;
+            for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> authored
+                    : ComponentProfileRenderer.furnitureRows(variant,
+                            ComponentProfile.Anchor.STOREY_1).entrySet()) {
+                int y = floorY + authored.getKey();
+                for (ComponentProfile.SectionSpec section : authored.getValue()) {
+                    List<String> grid = section.grid();
+                    for (int depthRow = 0; depthRow < grid.size(); depthRow++) {
+                        String row = grid.get(depthRow);
+                        for (int col = 0; col < piece.width(); col++) {
+                            char glyph = row.charAt(col);
+                            ComponentProfile.TokenAction action = profile.actionAt(glyph);
+                            // AIR clearance markers are reservation only: never write
+                            // and never replace anything, for every furniture piece.
+                            if (action.kind() == ComponentProfile.TokenKind.NONE
+                                    || action.kind() == ComponentProfile.TokenKind.AIR) {
+                                continue;
+                            }
+                            int x = placed.x(depthRow, col);
+                            int z = placed.z(depthRow, col);
+                            String cellKey = owner + ":" + x + "," + y + "," + z;
+                            BlockSpec state = resolver.state(action, glyph, placement, Map.of(),
+                                    cellKey);
+                            if (state == null || state.id().equals("minecraft:air")) {
+                                continue;
+                            }
+                            out.add(new BlockIntent(context.toLocal(x, y, z), state, owner,
+                                    priority));
                         }
-                        int x = placed.x(depthRow, col);
-                        int z = placed.z(depthRow, col);
-                        String cellKey = owner + ":" + x + "," + y + "," + z;
-                        BlockSpec state = resolver.state(action, glyph, placement, Map.of(),
-                                cellKey);
-                        if (state == null || state.id().equals("minecraft:air")) {
-                            continue;
-                        }
-                        out.add(new BlockIntent(context.toLocal(x, y, z), state, owner,
-                                priority));
                     }
                 }
             }

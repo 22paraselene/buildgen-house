@@ -75,6 +75,26 @@ class ComponentProfileRendererTest {
     }
 
     @Test
+    void furnitureAndAnnexRowsShareCarryForwardUntilHighestAuthoredRow() {
+        ComponentProfile.SectionSpec body = section(ComponentProfile.Anchor.STOREY_1, 1, "A");
+        ComponentProfile.SectionSpec rim = section(ComponentProfile.Anchor.STOREY_1, 2, "B");
+        ComponentProfile.SectionSpec top = section(ComponentProfile.Anchor.STOREY_1, 6, "Z");
+        ComponentProfile.WidthProfile variant = new ComponentProfile.WidthProfile(
+                1, List.of(body, rim, top));
+        Map<Integer, List<ComponentProfile.SectionSpec>> rows =
+                ComponentProfileRenderer.furnitureRows(variant, ComponentProfile.Anchor.STOREY_1);
+        assertEquals(List.of(1, 2, 3, 4, 5, 6), List.copyOf(rows.keySet()));
+        assertEquals(List.of(body), rows.get(1));
+        for (int offset = 2; offset <= 5; offset++) {
+            assertEquals(List.of(rim), rows.get(offset),
+                    "missing offset " + offset + " repeats the previous authored row");
+        }
+        assertEquals(List.of(top), rows.get(6), "explicit top row replaces the carried row");
+        assertFalse(rows.containsKey(0), "no row is invented below the first authored row");
+        assertFalse(rows.containsKey(7), "nothing is carried past the highest authored row");
+    }
+
+    @Test
     void defaultAnchorsReachEveryOrdinaryStoreyButNeverRoofLayers() {
         ComponentProfile.SectionSpec everywhere = new ComponentProfile.SectionSpec(
                 List.of(), 1, ComponentProfile.RoofHeightMode.PER_COLUMN,

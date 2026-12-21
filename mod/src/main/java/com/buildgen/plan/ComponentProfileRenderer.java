@@ -105,26 +105,58 @@ final class ComponentProfileRenderer {
                         ignored -> new ArrayList<>()).add(section);
             }
         }
-        TreeMap<Integer, List<ComponentProfile.SectionSpec>> rows = new TreeMap<>();
-        List<ComponentProfile.SectionSpec> previous = null;
-        for (int y = span.floorY(); y < span.ceilingY(); y++) {
-            List<ComponentProfile.SectionSpec> at = explicit.get(y);
-            if (at != null) {
-                previous = at;
-            } else if (previous != null) {
-                rows.put(y, previous);
-                continue;
-            }
-            if (at != null) {
-                rows.put(y, at);
-            }
-        }
+        TreeMap<Integer, List<ComponentProfile.SectionSpec>> rows =
+                carryForward(explicit, span.floorY(), span.ceilingY() - 1);
         for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> entry : explicit.entrySet()) {
             if (entry.getKey() >= span.ceilingY()) {
                 rows.put(entry.getKey(), entry.getValue());
             }
         }
         return rows;
+    }
+
+    /**
+     * Shared floor-relative vertical fill: each explicit row replaces the carried
+     * row, a missing row repeats the nearest previous explicit row, and nothing is
+     * carried beyond {@code lastRow}. Components fill their actual storey height;
+     * furniture fills through its highest authored offset (no fill past it).
+     */
+    static <T> TreeMap<Integer, List<T>> carryForward(
+            Map<Integer, List<T>> explicit,
+            int firstRow, int lastRow) {
+        TreeMap<Integer, List<T>> rows = new TreeMap<>();
+        List<T> previous = null;
+        for (int row = firstRow; row <= lastRow; row++) {
+            List<T> at = explicit.get(row);
+            if (at != null) {
+                previous = at;
+            }
+            if (previous != null) {
+                rows.put(row, previous);
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Room/cabinet/shack furniture rows use the same carry-forward rule as
+     * components, bounded by the highest explicit FLOOR offset of the variant.
+     * A gap such as offsets 1,2,3,7 repeats row 3 over 4..6 and then uses row 7.
+     */
+    static TreeMap<Integer, List<ComponentProfile.SectionSpec>> furnitureRows(
+            ComponentProfile.WidthProfile variant, ComponentProfile.Anchor anchor) {
+        TreeMap<Integer, List<ComponentProfile.SectionSpec>> explicit = new TreeMap<>();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            if (section.appliesTo(anchor)
+                    && section.from() == ComponentProfile.OffsetFrom.FLOOR) {
+                explicit.computeIfAbsent(section.offset(),
+                        ignored -> new ArrayList<>()).add(section);
+            }
+        }
+        if (explicit.isEmpty()) {
+            return new TreeMap<>();
+        }
+        return carryForward(explicit, explicit.firstKey(), explicit.lastKey());
     }
 
     private static void renderRoof(

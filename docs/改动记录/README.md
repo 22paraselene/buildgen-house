@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- 当前部署：`mods/buildgen-1.0.0.jar`，961,853B，SHA256 `946821E81D99E73414FF4489FE5BAD426D5BCF9CD9F4EC8F40F807FB08C6B6E0`，`GENERATOR_VERSION 125`（2026-12-22 01:36 最终构建并部署；部署前备份 `mods/buildgen-1.0.0.jar.bak-20261222-013600`，961,855B，旧 SHA256 `FC8BDDFBFE8C7A56825622D31BE0C0921508FE2766DE5B336AAD22CDD3E7ADD6` 为同轮注释清理前构建；上一稳定版本124备份 `mods/buildgen-1.0.0.jar.bak-20261222-013407`，960,949B，SHA256 `4260A08BDAC3361768235940EA24E7F369B3B9EA4CD46C4B522FAF7F648B4AE1`）。本地同大小同哈希。本批棚屋由正式 `room_structures/shack.json` + `RoomStructureRenderer.renderAnnex` 取代 Java 硬拼结构/独立 `ShackRoofPlanner`；未实机目视。
+- 当前部署：`mods/buildgen-1.0.0.jar`，962,633B，SHA256 `0DC4641FBDA7C439B75DEC40983F61BF6EA4982642C31590BC694DB2A009A415`，`GENERATOR_VERSION 126`（2026-12-22 02:11 构建并部署；前备份 `mods/buildgen-1.0.0.jar.bak-20261222-021122`，旧 961,853B / `946821E8…08C6B6E0` / 版本125）。本轮统一家具/结构竖向逐层复制算法并修复棚屋烟道缺层上浮，未实机目视。
 - 仓库基线：`82ed21a`（t991–t1039 统一模板/照明/配色/柜子与底座复用收口）；`8bb255d` 为上一提交基线；当前收口覆盖材料、柜子、照明、墙层字形与文档测试清理。
 - 规范入口：`AGENTS.md`、`docs/代码底座与复用清单.md`、`docs/配置指南-风格包与建筑.md`（3.3 字形、3.6–3.9 构件/照明/家具、3.11 用户材料边界、第 7 节 building、第 11 节柜子）；柜子逐行说明见 `styles/plains/cabinets/柜子配置说明-逐行注释.md`。
 - 材料口径：风格 `colors`/`wood`/`stone` 三项独立白名单，省略或空分别等于全部 16 染色 / 11 原版木材 / `families.stone` 全部 15 变体；`maxColors`（默认 3）、`maxWoods`/`maxStones`（默认各 1）控制本栋从白名单选出的不重复类型数。`materialRoles` 显式角色（建筑覆盖优先）直接指定；未绑定角色取 `default`；无 `default` 时未绑定槽按声明顺序轮转使用本栋所选木材/石材调色板。染色槽按 `styleColorSlots` 顺序轮转所选染色；`SOFA_SLAB`/`TALLSTOOL`/`TEA_TABLE` 等旧材料口径已从现行说明清除。`common.json` 由用户专属维护，AI 只读；实际槽名、候选、颜色/木种/石材行为以磁盘配置与当前代码为准。
@@ -18,7 +18,16 @@
 
 - 2026-12-21 19:22 上一版：贴真实外墙的 L 形阶梯轮廓棚屋（自造 L 形/入口通道并集/版本117）——已由本批矩形差集重写取代，细节查 git `a9eb892`。
 
-## 当前批次：2026-12-22 棚屋正式结构模板化：room_structures/shack.json + 统一 RoomStructureRenderer annex 路径，删除 ShackRoofPlanner（版本125）
+## 当前批次：2026-12-22 统一竖向缺层复制算法，修复棚屋烟道缺层上浮（版本126）
+
+- 用户反馈截图：smelt 的 `sections` offsets `1,2,3,7`，y+7 顶部楼梯圈单独悬浮，y+4..6 烟道缺失。根因不是模板解析，而是棚屋家具写块循环只遍历显式 `sections`；普通组件 `ComponentProfileRenderer.storeyRows` 与 `RoomStructureRenderer` 早已有“缺行重复最近上一显式行”的规则，普通家具 `RoomTemplatePlanner` 与棚屋家具 `ShackComponent.furniture` 却没有走该规则，形成三套竖向展开。用户要求统一规则、统一算法、复用代码。
+- 修复：在 `ComponentProfileRenderer` 提取泛型共享 `carryForward(explicit, firstRow, lastRow)`（不依赖具体 section 类型的 `<T>` 逐行延续，显式行替换、缺行重复最近上一行、超过终点不延续）。`storeyRows`（构件：铺到实际 ceilingY-1，再保留 TOP 显式行）、新增 `furnitureRows(variant, anchor)`（家具：从首个显式 offset 复制到最高显式 offset，不向更高处复制）、`RoomStructureRenderer` 结构切片（铺 floorY..ceilingY）均改为调用它；`RoomTemplatePlanner`（普通家具/柜子）与 `ShackComponent.furniture`（棚屋家具）均遍历 `furnitureRows`，用展开后的行键作为竖向 offset。不存在棚屋家具专用复制实现或第二套状态解析。
+- 实际效果：smelt offsets `1,2,3,7` 中 y+4..6 自动重复 offset3 的 `.D./D.D/.D.` 四柱烟道圈；y+7 显式楼梯圈保持顶部。真实 smelt token 26→38（各高度计数 `{1:9,2:9,3:4,4:4,5:4,6:4,7:4}`），y+5 四根烟道柱由 +40 实际顶穿棚顶，不再有悬空顶层。`anvil` 无尾 `~` 仍由 `reservedDepth=depth+2` 保留两行净空；普通墙视图家具本来每个高度均显式，不受影响。用户手改模板全部保留，未覆盖。
+- 测试：新增 `ComponentProfileRendererTest.furnitureAndAnnexRowsShareCarryForwardUntilHighestAuthoredRow` 验证 offsets1,2,6 展开为1..6：1=首行、2..5复制2、6=显式尾行，不生成0/7。更新 `ShackBlacksmithTest` 烟道计数38/逐高度/穿顶断言。已跑 `ComponentProfileRendererTest`33、`RoomStructureRendererTest`10、`ShackBlacksmithTest`9、`ShackRoomStructurePathTest`3、`AutoBlockGenerationTest`3、`HouseGeneratorTest`10、`InteriorLightingTest`10、`LightFieldTest`5、`WindowPolicyOrderTest`2、`UpperOverhangCeilingTest`1，共86项全过；未跑全量。既有基线失败清单不变。
+- 影响文件：`ComponentProfileRenderer.java`、`RoomTemplatePlanner.java`、`RoomStructureRenderer.java`、`ShackComponent.java`、`ShackBlacksmithTest.java`、`ComponentProfileRendererTest.java`、`HouseGenerator.java`（125→126）、AGENTS/本账。已构建部署962,633B / SHA `0DC4641F…09A415` / 版本126，备份 `mods/buildgen-1.0.0.jar.bak-20261222-021122`；未实机目视。
+- 架构确认（未改代码）：`BuildingBlueprint` 本身就是“一个房屋蓝图匹配多个 RoomType”：`house.json.rooms.required` = LIVING/KITCHEN/BATHROOM/BEDROOM，optional=STORAGE/DINING/STUDY/BEDROOM×2，2F另有 UPPER_REQUIRED/OPTIONAL；`BuildingBlueprintRegistry` 仅把 `category -> 第一个该类别 building config`，不是一类别只能一种房间。故让同一 house 同时含主体房间与棚屋 annex 在数据模型上可行：新增正式 `RoomType`（如 BLACKSMITH/WORKSHOP，不能复用 LIVING 冒充，现有棚屋 annex 目前用 LIVING 仅占位）并在 house 蓝图/FloorPlan 里作为特殊 annex 登记；但 `GroundFloorPlanner` 当前唯一特殊房间通路是 `SpecialRoomHandler` 的 staircase（楼梯模板决定位置/尺寸），`room_structures` 只负责已提交 RoomPlan 的渲染；要真正统一，下一步应抽通用 annex 提交：由 GroundFloorPlanner 产出 shack RoomPlan 并入 FloorPlan，再由 HouseBlockPlanner/RoomStructureRenderer 主路径统一渲染，替换 `ShackComponent` 专用 attach。当前尚未完成这一步，棚屋仍非 FloorPlan 房间列表成员；`shack_corner_posts.json` 旧配置已无生产读取。
+
+## 上一批次：2026-12-22 棚屋正式结构模板化：room_structures/shack.json + 统一 RoomStructureRenderer annex 路径，删除 ShackRoofPlanner（版本125）
 
 - **回应“棚屋为什么还是零件状态”**：本轮把棚屋 structure 从 `ShackComponent` 手写循环迁出到正式结构配置；不再有独立屋顶规划器或 Java 内硬编码 cobblestone/log/slab 几何。
 - 新正式模板 `styles/plains/room_structures/shack.json`（`pack.json.roomStructures` 登记 `"shack"`）：`base:"SHACK_FLOOR"`；`tokens.F="SHACK_FLOOR"`（`plains/material.json` 新增风格固定槽 `SHACK_FLOOR=minecraft:cobblestone`）；`glyphSlots.LOG=CORNER_POST`，`●` 输出 Y 轴原木；`R`/`E` 分别为 SLAB+ROOF_SLAB 的 bottom/top 并显式 `waterlogged:false`。切片全部用现有 `sections` 9-slice 结构 + 新可选字段 `region`：`FLOOR` offset0（corner/edge/center 均 F）；`POSTS` offset0..4（均 ●）；`EAVE_LIP` offset4（均 E，只写外圈）；`ROOF_MAIN` offset5（均 R，只写主棚面掩码）。

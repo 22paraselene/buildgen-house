@@ -278,18 +278,12 @@ final class RoomStructureRenderer {
                 explicit.computeIfAbsent(y, ignored -> new ArrayList<>()).add(slice);
             }
         }
-        List<RoomStructureProfile.Slice> previous = null;
         List<Key> rowClaimed = new ArrayList<>();
-        for (int y = floorY; y <= ceilingY; y++) {
-            List<RoomStructureProfile.Slice> at = explicit.get(y);
-            if (at != null) {
-                previous = at;
-            }
-            if (previous == null) {
-                continue;
-            }
+        for (Map.Entry<Integer, List<RoomStructureProfile.Slice>> row
+                : ComponentProfileRenderer.carryForward(explicit, floorY, ceilingY).entrySet()) {
+            int y = row.getKey();
             rowClaimed.clear();
-            for (RoomStructureProfile.Slice slice : previous) {
+            for (RoomStructureProfile.Slice slice : row.getValue()) {
                 renderSlice(profile, palette, orientation, room, cube, width, height,
                         y, floorY, ceilingY, storeyNumber, slabMode,
                         ownPriority, order, slice, winners, rowClaimed,

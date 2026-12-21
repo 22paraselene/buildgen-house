@@ -616,20 +616,23 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 continue;
             }
             List<TokenCell> cells = new ArrayList<>();
-            for (ComponentProfile.SectionSpec section : sections) {
-                for (int row = 0; row < section.grid().size(); row++) {
-                    String line = section.grid().get(row);
-                    for (int col = 0; col < line.length(); col++) {
-                        char glyph = line.charAt(col);
-                        if (glyph == '.' || glyph == ' ') {
-                            continue;
+            for (Map.Entry<Integer, List<ComponentProfile.SectionSpec>> authored
+                    : ComponentProfileRenderer.furnitureRows(width, storeyAnchor).entrySet()) {
+                for (ComponentProfile.SectionSpec section : authored.getValue()) {
+                    for (int row = 0; row < section.grid().size(); row++) {
+                        String line = section.grid().get(row);
+                        for (int col = 0; col < line.length(); col++) {
+                            char glyph = line.charAt(col);
+                            if (glyph == '.' || glyph == ' ') {
+                                continue;
+                            }
+                            ComponentProfile.TokenAction action = template.actionAt(glyph);
+                            if (action.kind() == ComponentProfile.TokenKind.NONE
+                                    || !resolver.available(action, action.required())) {
+                                continue;
+                            }
+                            cells.add(new TokenCell(glyph, row, col, authored.getKey()));
                         }
-                        ComponentProfile.TokenAction action = template.actionAt(glyph);
-                        if (action.kind() == ComponentProfile.TokenKind.NONE
-                                || !resolver.available(action, action.required())) {
-                            continue;
-                        }
-                        cells.add(new TokenCell(glyph, row, col, section.offset()));
                     }
                 }
             }

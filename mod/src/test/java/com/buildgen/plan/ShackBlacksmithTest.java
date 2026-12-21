@@ -675,7 +675,7 @@ class ShackBlacksmithTest {
                     .collect(java.util.stream.Collectors.toSet()), "seed " + seed);
             assertEquals(3, owner(built, "anvil").size());
             assertEquals(32, owner(built, "forging_furnace").size());
-            assertEquals(26, owner(built, "smelting_furnace").size());
+            assertEquals(38, owner(built, "smelting_furnace").size());
             assertEquals(2, owner(built, "smithing_table").size());
             for (Placed p : built.placed()) {
                 assertFalse(p.state().id().equals("minecraft:air"),
@@ -1172,7 +1172,7 @@ class ShackBlacksmithTest {
         for (long seed : new long[]{0, 3, 4}) {
             Built built = build(seed);
             List<Placed> smelt = owner(built, "smelting_furnace");
-            assertEquals(26, smelt.size());
+            assertEquals(38, smelt.size());
             int fy = built.floorY();
             Map<Integer, Integer> perOffset = new TreeMap<>();
             for (Placed p : smelt) {
@@ -1180,8 +1180,8 @@ class ShackBlacksmithTest {
                         "smelting real blocks occupy FLOOR+1..FLOOR+7 only");
                 perOffset.merge(p.y() - fy, 1, Integer::sum);
             }
-            assertEquals(Map.of(1, 9, 2, 9, 3, 4, 7, 4), perOffset,
-                    "wall-face sections keep the user's body rows and raised top rim at y+7");
+            assertEquals(Map.of(1, 9, 2, 9, 3, 4, 4, 4, 5, 4, 6, 4, 7, 4), perOffset,
+                    "missing flue rows 4..6 repeat row 3 until the explicit rim at y+7");
             for (String lowId : List.of("anvil", "smithing_table")) {
                 for (Placed p : owner(built, lowId)) {
                     assertEquals(fy + 1, p.y(), lowId + " stands on FLOOR+1");

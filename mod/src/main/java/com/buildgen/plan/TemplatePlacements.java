@@ -30,6 +30,23 @@ public final class TemplatePlacements {
         byType.put(room.type(), room);
         Strategy cabinet = new RoomTemplatePlanner("cabinet");
         byType.put(cabinet.type(), cabinet);
+        // Shed-specific furniture is discovered and packed by ShackComponent against the
+        // shack's virtual wall lines, never by the ordinary in-room planner.
+        byType.put("shack", new Strategy() {
+            @Override
+            public String type() {
+                return "shack";
+            }
+
+            @Override
+            public void plan(ComponentContext context,
+                    java.util.List<ComponentSetting> settings,
+                    java.util.List<BlockIntent> out) {
+                throw new IllegalArgumentException(
+                        "placement.type 'shack' templates are placed by component '" + ShackComponent.ID
+                                + "', not as room furniture");
+            }
+        });
         return Map.copyOf(byType);
     }
 

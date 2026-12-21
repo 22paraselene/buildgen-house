@@ -1,0 +1,42 @@
+{
+  "id": "smithing_table",
+  "kind": "furniture",
+  "placement": {
+    "type": "shack"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "G": {
+      "block": {
+        "id": "minecraft:grindstone"
+      },
+      "properties": {
+        "face": "floor",
+        "facing": "TOWARD_WALL"
+      }
+    },
+    "S": {
+      "block": {
+        "id": "minecraft:smithing_table"
+      }
+    }
+  },
+  "widths": [
+    {
+      "width": 2,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            "GS"
+          ]
+        }
+      ]
+    }
+  ]
+}

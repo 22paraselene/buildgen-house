@@ -575,6 +575,11 @@
       "widthPriority": [
         3
       ]
+    },
+    "shack": {
+      "enabled": true,
+      "chance": 100,
+      "count": 1
     }
   }
 }

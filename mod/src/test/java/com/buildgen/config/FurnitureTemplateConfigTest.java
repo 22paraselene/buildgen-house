@@ -27,7 +27,8 @@ class FurnitureTemplateConfigTest {
     @Test
     void bundledStylePackShipsUnifiedReferenceTemplates() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set"),
+        assertEquals(Set.of("anvil", "bed_set", "desk_set", "dining_table_set",
+                        "forging_furnace", "smelting_furnace", "smithing_table", "sofa_set"),
                 pack.furnitureTemplates().keySet());
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
         assertEquals(ComponentProfile.TemplateKind.FURNITURE, bed.kind());

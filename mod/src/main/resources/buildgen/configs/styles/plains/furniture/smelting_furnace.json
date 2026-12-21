@@ -1,0 +1,107 @@
+{
+  "id": "smelting_furnace",
+  "kind": "furniture",
+  "placement": {
+    "type": "shack"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "D": {
+      "block": {
+        "id": "minecraft:cobbled_deepslate"
+      }
+    },
+    "F": {
+      "block": {
+        "id": "minecraft:blast_furnace"
+      },
+      "properties": {
+        "lit": "false",
+        "facing": "INTO_ROOM"
+      }
+    },
+    "V": {
+      "block": {
+        "id": "minecraft:lava"
+      },
+      "properties": {
+        "level": "0"
+      }
+    },
+    "a": {
+      "kind": "STAIR",
+      "block": {
+        "id": "minecraft:cobbled_deepslate_stairs"
+      },
+      "facing": "AGAINST_TANGENT",
+      "half": "BOTTOM",
+      "shape": "straight"
+    },
+    "b": {
+      "kind": "STAIR",
+      "block": {
+        "id": "minecraft:cobbled_deepslate_stairs"
+      },
+      "facing": "ALONG_TANGENT",
+      "half": "BOTTOM",
+      "shape": "straight"
+    },
+    "c": {
+      "kind": "STAIR",
+      "block": {
+        "id": "minecraft:cobbled_deepslate_stairs"
+      },
+      "facing": "INTO_ROOM",
+      "half": "BOTTOM",
+      "shape": "straight"
+    },
+    "d": {
+      "kind": "STAIR",
+      "block": {
+        "id": "minecraft:cobbled_deepslate_stairs"
+      },
+      "facing": "TOWARD_WALL",
+      "half": "BOTTOM",
+      "shape": "straight"
+    }
+  },
+  "widths": [
+    {
+      "width": 3,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".d.",
+            ".D.",
+            "aDb",
+            "DDD"
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "a.b",
+            "D.D",
+            "DVD",
+            "DDD"
+          ]
+        },
+        {
+          "depth": 2,
+          "grid": [
+            ".c.",
+            ".D.",
+            "aFb",
+            "DDD"
+          ]
+        }
+      ]
+    }
+  ]
+}

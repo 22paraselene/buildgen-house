@@ -1,0 +1,61 @@
+{
+  "id": "anvil",
+  "kind": "furniture",
+  "placement": {
+    "type": "shack"
+  },
+  "wall": {
+    "distance": [
+      0
+    ]
+  },
+  "tokens": {
+    "A": {
+      "block": {
+        "id": "minecraft:anvil"
+      },
+      "properties": {
+        "facing": "ALONG_TANGENT"
+      }
+    },
+    "W": {
+      "block": {
+        "id": "minecraft:water_cauldron"
+      },
+      "properties": {
+        "level": "3"
+      }
+    },
+    "s": {
+      "kind": "SLAB",
+      "slot": "SLAB",
+      "half": "BOTTOM"
+    }
+  },
+  "widths": [
+    {
+      "width": 4,
+      "view": "wall",
+      "layers": [
+        {
+          "depth": 0,
+          "grid": [
+            ".A.."
+          ]
+        },
+        {
+          "depth": 1,
+          "grid": [
+            "...W"
+          ]
+        },
+        {
+          "depth": 2,
+          "grid": [
+            "...s"
+          ]
+        }
+      ]
+    }
+  ]
+}

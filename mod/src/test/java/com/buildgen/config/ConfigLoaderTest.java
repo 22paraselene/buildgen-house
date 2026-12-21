@@ -195,13 +195,16 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(10, building.components().size());
+        assertEquals(11, building.components().size());
         assertTrue(building.materialRoles().isEmpty(),
                 "house inherits style material roles unless it declares overrides");
         assertTrue(building.components().containsKey("stair_rooms"));
         assertTrue(building.components().containsKey("doors"));
         assertTrue(building.components().containsKey("windows"));
         assertTrue(building.components().containsKey("ceiling_light"));
+        assertTrue(building.components().containsKey("shack"));
+        assertTrue(building.components().get("shack").enabled(),
+                "the development house exercises the blacksmith shack");
         assertFalse(building.components().get("ceiling_light").enabled(),
                 "only living rooms and bedrooms enable ceiling pendants");
         assertFalse(building.components().containsKey("table_light"),
@@ -731,7 +734,7 @@ class ConfigLoaderTest {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(10, demo.components().size());
+        assertEquals(11, demo.components().size());
         assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
         assertTrue(demo.components().containsKey("doors"));
@@ -743,6 +746,7 @@ class ConfigLoaderTest {
         assertTrue(demo.components().containsKey("terrace_railing_light"));
         assertTrue(demo.components().containsKey("ceiling_light"));
         assertTrue(demo.components().containsKey("wall_light"));
+        assertTrue(demo.components().containsKey("shack"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","

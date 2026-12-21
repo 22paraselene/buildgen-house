@@ -35,6 +35,7 @@ public final class HouseComponents {
         register(components, new TerraceRailingLightComponent());
         register(components, new CeilingLightComponent());
         register(components, new WallLightComponent());
+        register(components, new ShackComponent());
         return Map.copyOf(components);
     }
 

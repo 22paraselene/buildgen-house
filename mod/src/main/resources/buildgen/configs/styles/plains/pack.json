@@ -29,9 +29,13 @@
         "stair_room_spiral"
     ],
     "furniture": [
+        "anvil",
         "bed_set",
         "desk_set",
         "dining_table_set",
+        "forging_furnace",
+        "smelting_furnace",
+        "smithing_table",
         "sofa_set"
     ],
     "cabinets": [

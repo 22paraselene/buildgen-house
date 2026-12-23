@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **当前部署（2026-12-23 15:55）**：`mods/buildgen-1.0.0.jar`，1,048,556B，SHA256 `2F92A6EF8F7C09F36FE0DF8055F7CB5E845C4AFFD2BF23E464D752CB571623D1`，`GENERATOR_VERSION 145`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-155548`（版本144）。
+- **当前部署（2026-12-23 17:49）**：`mods/buildgen-1.0.0.jar`，1,048,556B，SHA256 `BAA44328C0AEAFD38079E9488A86FC9AF542236F575AF0A392097C18A9896441`，`GENERATOR_VERSION 145`（回退146后重部署）；备份 `mods/buildgen-1.0.0.jar.bak-20261223-174918`（问题版本146）。
 - **技术栈**：Minecraft 1.21.1 + NeoForge 的 Java 21 建造生成 MOD；单模块源码位于 `mod/src/main/java/com/buildgen`，配置位于 `mod/src/main/resources/buildgen/configs`，测试位于 `mod/src/test/java/com/buildgen`。正式命令 `/buildgen generate <building> [style] [seed]`，支持 `house`、`residence`、`blacksmith`。
 - **建筑程序**：`house` 为默认参考住宅；`residence` 与独立 `blacksmith` 使用更小房间与楼层专用程序（1F/2F、SMALL/MEDIUM 分档）。`blacksmith` 1F 为储料库（运行时 `living`）＋公共厨餐厅＋卧室1..2；2F 地面为储料库＋公共厨房＋楼梯、上层餐厅＋卧室2..3。公共房间共享边开放无墙，由 `publicSpace`/`openRoomIds` 驱动。
 - **生成主干**：`ConfigLoader` 严格加载 typed building/style/profile → `HouseGenerator` → `GroundFloorPlanner`（根仓库、楼梯、走廊并入、主房候选、不规则裁剪、对齐/补缝、门图校验）→ `ShellBuilder`/`DoorPlanner` → 可选 `UpperFloorPlanner` → `AnnexPlanner`/棚屋 → `HouseBlockPlanner` → `BlockIntentCompiler`。外壳只走 `RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder → HouseBlockPlanner`；屋顶只走 `RoofCatalog.generate → RoofPlan → HouseBlockPlanner.addRoofPlan`。
@@ -14,7 +14,13 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前批次：2026-12-23 谷底只认四邻对称坡面（版本145）
+## 当前批次：2026-12-23 回退版本146无条件外扩山墙端檐排（回到版本145）
+
+- 回退：用户实机确认版本146“该补檐处没补、反而大量缺屋檐”。`git revert eb4a191` 完整撤回 `RoofEaves.addOuterRakeEaves`、其在 `RoofGenerator.assemble` 的调用及版本号146；`GENERATOR_VERSION` 恢复145，保留版本145取消三向谷底分支与版本143下层叠檐修订。回退提交 `48e4517`。
+- 结论：把长坡檐排当作可外推源过宽；旧 `singleRectangleIsOneSlopeCoveringTheExpandedFootprint` 的80→96本来就指示过度扩檐，不应作为预期差异。目标种子红羊毛处 `(2,-5)` 尚未解决，后续必须限定为被跳过的原源/缺失段，不处理普通完整檐排。
+- 状态：已重新构建部署版本145（回退后重新生成JAR哈希与首次145不同）：1,048,556B，SHA256 `BAA44328C0AEAFD38079E9488A86FC9AF542236F575AF0A392097C18A9896441`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-174918` 为问题版本146。未改 `common.json`。仅构建验证；需重启确认回退恢复原屋顶外观。
+
+## 上一批次：2026-12-23 谷底只认四邻对称坡面（版本145，按用户指示保留旧回归可见）
 
 - 问题：用户实机 `blacksmith` 种子 `4660310309887598996`（2层，原点657,-61,-1728）截图红框显示转角/凸出处的屋面被错当谷底替换为完整木板。定位 `RoofGenerator.markValleyConflictsInLayer` 的 `rising >= 3` 三向分支把非檐坡面在三面邻接上升时也判谷；该分支不符合对称谷底口径。
 - 修改：非檐只保留 `oppositeValley`：检查四邻，必须存在一组成对相对方向（西/东或北/南）均为高一格且朝外上升的对称坡面；删除三向 `rising>=3` 判谷。檐口原有规则不在本批范围，保持。目标状态仍为 SOLID+roof.line，不改材质。

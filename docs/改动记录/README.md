@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **当前部署（2026-12-23 15:08）**：`mods/buildgen-1.0.0.jar`，1,048,632B，SHA256 `51F82EE714E76F42E471D58B12F9171798BC351B003BE0243F75B574792424E9`，`GENERATOR_VERSION 143`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-150838`（版本142）。
+- **当前部署（2026-12-23 15:34）**：`mods/buildgen-1.0.0.jar`，1,048,643B，SHA256 `F5173EB43A494A93CC505E6A7DB4D38E0F78333C43F9F8FA1D96E4278F38DB65`，`GENERATOR_VERSION 144`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-153435`（版本143）。
 - **技术栈**：Minecraft 1.21.1 + NeoForge 的 Java 21 建造生成 MOD；单模块源码位于 `mod/src/main/java/com/buildgen`，配置位于 `mod/src/main/resources/buildgen/configs`，测试位于 `mod/src/test/java/com/buildgen`。正式命令 `/buildgen generate <building> [style] [seed]`，支持 `house`、`residence`、`blacksmith`。
 - **建筑程序**：`house` 为默认参考住宅；`residence` 与独立 `blacksmith` 使用更小房间与楼层专用程序（1F/2F、SMALL/MEDIUM 分档）。`blacksmith` 1F 为储料库（运行时 `living`）＋公共厨餐厅＋卧室1..2；2F 地面为储料库＋公共厨房＋楼梯、上层餐厅＋卧室2..3。公共房间共享边开放无墙，由 `publicSpace`/`openRoomIds` 驱动。
 - **生成主干**：`ConfigLoader` 严格加载 typed building/style/profile → `HouseGenerator` → `GroundFloorPlanner`（根仓库、楼梯、走廊并入、主房候选、不规则裁剪、对齐/补缝、门图校验）→ `ShellBuilder`/`DoorPlanner` → 可选 `UpperFloorPlanner` → `AnnexPlanner`/棚屋 → `HouseBlockPlanner` → `BlockIntentCompiler`。外壳只走 `RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder → HouseBlockPlanner`；屋顶只走 `RoofCatalog.generate → RoofPlan → HouseBlockPlanner.addRoofPlan`。
@@ -14,7 +14,13 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前批次：2026-12-23 补齐上层屋檐正下方的下层檐（版本143）
+## 当前批次：2026-12-23 铁匠铺与民宅2F餐厅优先大餐桌（版本144）
+
+- 检查：两栋建筑的 `upperLiving` 都是 `id=upper_dining,type=DINING`，其 `dining_table_set` 原来都硬写 `widthPriority:[4]`，而模板有宽5大桌和宽4小桌，因此2F餐厅确实被限制为小桌。1F `kitchen_1f`/`living_1f` 的4宽规则不在本批范围，保持原状。
+- 结果：`blacksmith.json` 与 `residence.json` 的 `upper_dining` 均改为 `widthPriority:[5,4]`；配置中的1F餐厅规则仍为 `[4]`。`SpecializedBuildingTest` 7/7 通过（含两栋 specialized 的1层/2层实生成及新宽度断言）；未实机目视。版本144 JAR 1,048,643B，SHA256 `F5173EB43A494A93CC505E6A7DB4D38E0F78333C43F9F8FA1D96E4278F38DB65`，备份134434；`common.json` 未改。\n- 修改：`blacksmith.json` 与 `residence.json` 的 `upperLiving.components.dining_table_set.widthPriority` 从小桌 `[4]` 改为 `[5,4]`，宽5大桌优先，放不下再按原逻辑退让宽4；不改家具模板、房间尺寸或桌数。
+- 状态：已完成并部署版本144。
+
+## 上一批次：2026-12-23 补齐上层屋檐正下方的下层檐（版本143）
 
 - 根因与规则：`RoofEaves.addOutside` 原先在低屋顶檐的落点属于另一片更高屋顶 footprint 时直接跳过；`addLowerGableEnds` 只从既有 underRoofs 补山墙端，漏掉上层成品檐正下方应叠放的檐。最终收敛为仅当目标列最终顶层 role 为 `EAVE` 且高度更高、下层候选更低时保留下层檐；普通 SLOPE/RIDGE/VALLEY 上方不补，避免假叠檐。
 - 实现：`addOutside` 将更高表面上的下层檐先收进独立 provisional 容器；`RoofGenerator.assemble` 在全部顶层檐完成（含 addCorners、replaceRidgeAtEaveCrossings）后过滤，只合并最终顶层是 EAVE 的列到 `eaveUnder/addedEaveCols`。`LowerPlatformPlanner` 保留旧行为传空容器，旧测试调用签名保留兼容重载。

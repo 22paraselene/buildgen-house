@@ -149,7 +149,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [4]},
+        "dining_table_set": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 4]},
         "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
       }
     },

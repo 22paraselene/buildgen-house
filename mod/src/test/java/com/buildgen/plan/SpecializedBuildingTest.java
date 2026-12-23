@@ -106,7 +106,7 @@ class SpecializedBuildingTest {
             assertEquals(RoomType.DINING, config.upperLiving().type());
             assertTrue(config.upperLiving().publicSpace());
             assertTrue(config.hasFloorSpecificRooms());
-            assertEquals(List.of(4), ComponentRuleResolver.resolve(
+            assertEquals(List.of(5, 4), ComponentRuleResolver.resolve(
                     config, "dining_table_set", "upper_dining", 0, 2).widthPriority());
         }
         BuildingConfig residence = BuildingBlueprintRegistry.configFor("residence");

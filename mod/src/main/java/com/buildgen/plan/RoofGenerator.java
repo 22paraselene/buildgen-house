@@ -926,7 +926,6 @@ public final class RoofGenerator {
                 cells, eaveUnder, pendingLowerEaves, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         replaceRidgeAtEaveCrossings(cells);
-        RoofEaves.addOuterRakeEaves(cells, addedEaveCols);
         // Provisional lower eaves are kept only where the finished top layer
         // really is an upper eave above them. Provisional roles at this stage
         // may still be RIDGE/SLOPE before the same-row replacement completes.

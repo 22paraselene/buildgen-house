@@ -39,6 +39,17 @@ final class RoofEaves {
             Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
             Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides,
             Set<RoofPlan.Column> tripwires) {
+        addOutside(sources, walls, blocked, eaveY, cells, underRoofs,
+                new java.util.HashMap<>(), eaveCols, dropAllSides, tripwires);
+    }
+
+    static void addOutside(
+            CellSet sources, CellSet walls, CellSet blocked, int eaveY,
+            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> underRoofs,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> pendingLowerEaves,
+            Set<RoofPlan.Column> eaveCols, Set<RoofPlan.Column> dropAllSides,
+            Set<RoofPlan.Column> tripwires) {
         Map<RoofPlan.Column, RoofPlan.RoofCell> originalCells = new TreeMap<>(cells);
         for (CellSet.Cell cell : sources) {
             RoofPlan.Column sourceColumn = new RoofPlan.Column(cell.x(), cell.z());
@@ -77,6 +88,15 @@ final class RoofEaves {
                     // seam would grow an extra stair.
                     RoofPlan.RoofCell below = cells.get(column);
                     if (below == null || below.y() >= y) {
+                        // Provisional lower layer under a higher surface.
+                        // The caller keeps it only when the finished top layer
+                        // is itself an eave; stacking beneath ordinary slopes
+                        // or ridges would create fake eaves at every seam.
+                        if (below != null && below.y() > y
+                                && below.role() == RoofPlan.Role.EAVE) {
+                            pendingLowerEaves.putIfAbsent(column,
+                                    outsideCell(surface, y, facing, gableEnd));
+                        }
                         continue;
                     }
                     boolean lowerEave = below.role() == RoofPlan.Role.EAVE;

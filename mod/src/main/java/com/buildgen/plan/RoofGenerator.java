@@ -921,10 +921,21 @@ public final class RoofGenerator {
         Set<RoofPlan.Column> addedEaveCols = new HashSet<>();
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         Map<RoofPlan.Column, RoofPlan.RoofCell> eaveUnder = new HashMap<>();
+        Map<RoofPlan.Column, RoofPlan.RoofCell> pendingLowerEaves = new HashMap<>();
         RoofEaves.addOutside(eaveSources, CellSet.of(), CellSet.of(), wallTopY + 1,
-                cells, eaveUnder, addedEaveCols, Set.of(), tripwireCols);
+                cells, eaveUnder, pendingLowerEaves, addedEaveCols, Set.of(), tripwireCols);
         RoofEaves.addCorners(eaveSources, CellSet.of(), CellSet.of(), cells, addedEaveCols);
         replaceRidgeAtEaveCrossings(cells);
+        // Provisional lower eaves are kept only where the finished top layer
+        // really is an upper eave above them. Provisional roles at this stage
+        // may still be RIDGE/SLOPE before the same-row replacement completes.
+        pendingLowerEaves.entrySet().removeIf(entry -> {
+            RoofPlan.RoofCell top = cells.get(entry.getKey());
+            return top == null || top.role() != RoofPlan.Role.EAVE
+                    || top.y() <= entry.getValue().y();
+        });
+        addedEaveCols.addAll(pendingLowerEaves.keySet());
+        eaveUnder.putAll(pendingLowerEaves);
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,

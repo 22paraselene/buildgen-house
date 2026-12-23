@@ -464,7 +464,7 @@ public final class LowerPlatformPlanner {
         CellSet eaveSources = footprint.union(overhang);
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
         RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
-                cells, underRoofs, eaveCols, wrappedCols, tripwireCols);
+                cells, underRoofs, new HashMap<>(), eaveCols, wrappedCols, tripwireCols);
         markOddRidgeOverhangs(cells, underRoofs, ridgeOverhangs);
         RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
         RoofEaves.alignPerpendicularSlopeLayers(cells, underRoofs);

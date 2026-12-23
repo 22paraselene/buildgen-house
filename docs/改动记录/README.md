@@ -14,7 +14,13 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前批次：2026-12-23 铁匠铺与民宅2F餐厅优先大餐桌（版本144）
+## 当前批次：2026-12-23 谷底只认四邻对称坡面（版本145）
+
+- 问题：用户实机 `blacksmith` 种子 `4660310309887598996`（2层，原点657,-61,-1728）截图红框显示转角/凸出处的屋面被错当谷底替换为完整木板。定位 `RoofGenerator.markValleyConflictsInLayer` 的 `rising >= 3` 三向分支把非檐坡面在三面邻接上升时也判谷；该分支不符合对称谷底口径。
+- 修改：非檐只保留 `oppositeValley`：检查四邻，必须存在一组成对相对方向（西/东或北/南）均为高一格且朝外上升的对称坡面；删除三向 `rising>=3` 判谷。檐口原有规则不在本批范围，保持。目标状态仍为 SOLID+roof.line，不改材质。
+- 状态：诊断暂存，未部署。仅取消三向分支或仅限定邻格为SLOPE/VALLEY/一宽脊均使既有 `RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 在列(0,-1)的下层期待 VALLEY 却得到 EAVE；说明现行三向分支还承担已被回归锁定的合法下层檐谷用途，不能直接删除。试验代码已全部撤回，生产/部署仍版本144。后续需把“屋面转角凸起的三面虚高邻接”与“檐下合法汇谷”用同一四邻对称规则区分后，再补截图种子回归。
+
+## 上一批次：2026-12-23 铁匠铺与民宅2F餐厅优先大餐桌（版本144）
 
 - 检查：两栋建筑的 `upperLiving` 都是 `id=upper_dining,type=DINING`，其 `dining_table_set` 原来都硬写 `widthPriority:[4]`，而模板有宽5大桌和宽4小桌，因此2F餐厅确实被限制为小桌。1F `kitchen_1f`/`living_1f` 的4宽规则不在本批范围，保持原状。
 - 结果：`blacksmith.json` 与 `residence.json` 的 `upper_dining` 均改为 `widthPriority:[5,4]`；配置中的1F餐厅规则仍为 `[4]`。`SpecializedBuildingTest` 7/7 通过（含两栋 specialized 的1层/2层实生成及新宽度断言）；未实机目视。版本144 JAR 1,048,643B，SHA256 `F5173EB43A494A93CC505E6A7DB4D38E0F78333C43F9F8FA1D96E4278F38DB65`，备份134434；`common.json` 未改。\n- 修改：`blacksmith.json` 与 `residence.json` 的 `upperLiving.components.dining_table_set.widthPriority` 从小桌 `[4]` 改为 `[5,4]`，宽5大桌优先，放不下再按原逻辑退让宽4；不改家具模板、房间尺寸或桌数。

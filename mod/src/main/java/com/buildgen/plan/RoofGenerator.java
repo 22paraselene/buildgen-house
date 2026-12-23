@@ -980,8 +980,9 @@ public final class RoofGenerator {
 
     /**
      * Rule 2 runs after the eave pass and on every layer. A valley bottom is a
-     * column with two symmetric rising slopes (or a three-way valley) falling
-     * into it; an eave with a rising slope on the side it faces is a valley
+     * column with two symmetric rising slopes on opposite sides falling into
+     * it; a convex corner with three higher neighbours is not a valley merely
+     * by count. An eave with a rising slope on the side it faces is a valley
      * between that eave and another plane. Layers are judged separately so a
      * top eave never hides the lower eave that forms the valley.
      */
@@ -1012,20 +1013,15 @@ public final class RoofGenerator {
                 // corner into a full block.
                 continue;
             }
-            int rising = 0;
             boolean oppositeValley = plateauTowards(layer, column, Direction.WEST)
                     && plateauTowards(layer, column, Direction.EAST)
                     || plateauTowards(layer, column, Direction.NORTH)
                     && plateauTowards(layer, column, Direction.SOUTH);
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                if (plateauTowards(layer, column, side)) {
-                    rising++;
-                }
-            }
-            // A symmetric pocket is a valley for an eave too. Do not extend the
-            // three-way test to eaves: a sloping eave row is not a valley chain.
-            boolean valley = oppositeValley
-                    || cell.role() != RoofPlan.Role.EAVE && rising >= 3;
+            // Inspect all four neighbours for an opposite symmetric pair of
+            // rising slopes. The former rising>=3 three-way branch and its
+            // numeric gate are intentionally absent: they also fired on
+            // ordinary roof corners and replaced them with full seam blocks.
+            boolean valley = oppositeValley;
             RoofPlan.RoofCell behind = cell.role() == RoofPlan.Role.EAVE
                     && cell.facing() != null ? layer.get(new RoofPlan.Column(
                             column.x() - cell.facing().getStepX(),

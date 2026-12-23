@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
 public final class HouseGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 144;
+    public static final int GENERATOR_VERSION = 145;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 

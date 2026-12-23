@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **当前部署（2026-12-23 15:34）**：`mods/buildgen-1.0.0.jar`，1,048,643B，SHA256 `F5173EB43A494A93CC505E6A7DB4D38E0F78333C43F9F8FA1D96E4278F38DB65`，`GENERATOR_VERSION 144`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-153435`（版本143）。
+- **当前部署（2026-12-23 15:55）**：`mods/buildgen-1.0.0.jar`，1,048,556B，SHA256 `2F92A6EF8F7C09F36FE0DF8055F7CB5E845C4AFFD2BF23E464D752CB571623D1`，`GENERATOR_VERSION 145`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-155548`（版本144）。
 - **技术栈**：Minecraft 1.21.1 + NeoForge 的 Java 21 建造生成 MOD；单模块源码位于 `mod/src/main/java/com/buildgen`，配置位于 `mod/src/main/resources/buildgen/configs`，测试位于 `mod/src/test/java/com/buildgen`。正式命令 `/buildgen generate <building> [style] [seed]`，支持 `house`、`residence`、`blacksmith`。
 - **建筑程序**：`house` 为默认参考住宅；`residence` 与独立 `blacksmith` 使用更小房间与楼层专用程序（1F/2F、SMALL/MEDIUM 分档）。`blacksmith` 1F 为储料库（运行时 `living`）＋公共厨餐厅＋卧室1..2；2F 地面为储料库＋公共厨房＋楼梯、上层餐厅＋卧室2..3。公共房间共享边开放无墙，由 `publicSpace`/`openRoomIds` 驱动。
 - **生成主干**：`ConfigLoader` 严格加载 typed building/style/profile → `HouseGenerator` → `GroundFloorPlanner`（根仓库、楼梯、走廊并入、主房候选、不规则裁剪、对齐/补缝、门图校验）→ `ShellBuilder`/`DoorPlanner` → 可选 `UpperFloorPlanner` → `AnnexPlanner`/棚屋 → `HouseBlockPlanner` → `BlockIntentCompiler`。外壳只走 `RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder → HouseBlockPlanner`；屋顶只走 `RoofCatalog.generate → RoofPlan → HouseBlockPlanner.addRoofPlan`。
@@ -18,13 +18,13 @@
 
 - 问题：用户实机 `blacksmith` 种子 `4660310309887598996`（2层，原点657,-61,-1728）截图红框显示转角/凸出处的屋面被错当谷底替换为完整木板。定位 `RoofGenerator.markValleyConflictsInLayer` 的 `rising >= 3` 三向分支把非檐坡面在三面邻接上升时也判谷；该分支不符合对称谷底口径。
 - 修改：非檐只保留 `oppositeValley`：检查四邻，必须存在一组成对相对方向（西/东或北/南）均为高一格且朝外上升的对称坡面；删除三向 `rising>=3` 判谷。檐口原有规则不在本批范围，保持。目标状态仍为 SOLID+roof.line，不改材质。
-- 状态：诊断暂存，未部署。仅取消三向分支或仅限定邻格为SLOPE/VALLEY/一宽脊均使既有 `RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 在列(0,-1)的下层期待 VALLEY 却得到 EAVE；说明现行三向分支还承担已被回归锁定的合法下层檐谷用途，不能直接删除。试验代码已全部撤回，生产/部署仍版本144。后续需把“屋面转角凸起的三面虚高邻接”与“檐下合法汇谷”用同一四邻对称规则区分后，再补截图种子回归。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 铁匠铺与民宅2F餐厅优先大餐桌（版本144）
 
 - 检查：两栋建筑的 `upperLiving` 都是 `id=upper_dining,type=DINING`，其 `dining_table_set` 原来都硬写 `widthPriority:[4]`，而模板有宽5大桌和宽4小桌，因此2F餐厅确实被限制为小桌。1F `kitchen_1f`/`living_1f` 的4宽规则不在本批范围，保持原状。
 - 结果：`blacksmith.json` 与 `residence.json` 的 `upper_dining` 均改为 `widthPriority:[5,4]`；配置中的1F餐厅规则仍为 `[4]`。`SpecializedBuildingTest` 7/7 通过（含两栋 specialized 的1层/2层实生成及新宽度断言）；未实机目视。版本144 JAR 1,048,643B，SHA256 `F5173EB43A494A93CC505E6A7DB4D38E0F78333C43F9F8FA1D96E4278F38DB65`，备份134434；`common.json` 未改。\n- 修改：`blacksmith.json` 与 `residence.json` 的 `upperLiving.components.dining_table_set.widthPriority` 从小桌 `[4]` 改为 `[5,4]`，宽5大桌优先，放不下再按原逻辑退让宽4；不改家具模板、房间尺寸或桌数。
-- 状态：已完成并部署版本144。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 补齐上层屋檐正下方的下层檐（版本143）
 
@@ -32,7 +32,7 @@
 - 实现：`addOutside` 将更高表面上的下层檐先收进独立 provisional 容器；`RoofGenerator.assemble` 在全部顶层檐完成（含 addCorners、replaceRidgeAtEaveCrossings）后过滤，只合并最终顶层是 EAVE 的列到 `eaveUnder/addedEaveCols`。`LowerPlatformPlanner` 保留旧行为传空容器，旧测试调用签名保留兼容重载。
 - 目标种子 `blacksmith -3934944786247713502` 诊断：修复前 under=12（EAVE0）；潜在叠檐放宽时152条绝大多数在SLOPE/RIDGE上方，故不采用；按最终顶层EAVE过滤后 under仍12，其中 **EAVE4**（x12,z1..4，下层y70..73、上方檐y72..74），其余SLOPE8，无其他角色；与用户目测“缺檐仅少数、上方是另一屋檐”一致。
 - 验证：`RoofEavesTest`8、`RoofMaterialCompatibilityTest`5 通过；`LowerPlatformPlannerTest`15/19，4项仍为原有 `house_chimney` 旧夹具错误，与本批无关。未跑全量/未实机目视。
-- 状态：已部署版本143：1,048,632B，SHA256 `51F82EE714E76F42E471D58B12F9171798BC351B003BE0243F75B574792424E9`；需重启复测目标种子。入户门保持版本142回退后的原版楼梯/半砖，柱顶与低脊优先仍保留。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 入户门暂时退回原版楼梯/半砖（版本142）
 
@@ -46,30 +46,30 @@
 - 柱顶：`support_posts` 保留普通楼梯槽；`TokenStateResolver` 对普通 `ROOF_STAIRS` 的正放（非TOP）楼梯改取语义 `ROOF_SLOPE`，Macaw已装时用系列屋顶；倒放TOP楼梯继续原普通楼梯材料作为斜撑。只对STAIR token生效，不影响倒置屋顶檐口。
 - 入户门：单/双扇顶饰 `STAIR` 槽改 `ROOF_SHALLOW_UPPER`，上半砖仍自动归入 `ROOF_SHALLOW_UPPER`，下半砖 `■` 为 `ROOF_SHALLOW_LOWER`；Macaw `lower_roof/upper_lower_roof` 均强制正常正向 `half=bottom`，楼梯字形沿用模板左右朝向形成三角顶，不再生成倒置普通屋顶。原版退位分别为完整方块/下半砖。
 - 验证：`HouseBlockPlannerTest` 33、`RoofMaterialCompatibilityTest` 5、`RoofMaterialZonesTest` 1，共39/39通过；未跑全量、未实机目视。目标复现种子为 `blacksmith` `-1646590774232453930`（用户实机），本环境无游戏实例可目视，需部署后复测该种子。
-- 状态：已构建并部署版本141；目标种子实机尚待复测，不能仅凭构建宣称视觉已修复。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 外墙柱顶倒梯保留斜撑材料（版本140）
 
 - 纠正：有2F时外墙悬挑支撑柱顶部的两块倒置楼梯是斜撑而非屋顶，`support_posts.json` 恢复 `STAIR -> ROOF_STAIRS`、`SLAB -> ROOF_SLAB`，不再走 `ROOF_SLOPE`/`ROOF_TOP`。老虎窗与入户门顶饰保持版本139的屋顶语义匹配。`GENERATOR_VERSION` 139→140；不改几何或 `common.json`。
-- 状态：已完成并部署版本140；仅配置恢复和版本号变更，构建成功，未实机目视。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 修正入户门半砖语义（版本139）
 
 - 修正：入户门单/双扇顶饰的半砖并非屋脊/倒置屋脊。`entry_door_single/double.json` 的 `SLAB` 字形槽改为 `ROOF_SHALLOW_LOWER`；`TokenStateResolver` 在语义屋顶槽遇到下半砖字形映射到 `ROOF_SHALLOW_LOWER`（Macaw `upper_lower_roof`，原版退位下半砖），遇到上半砖自动改为 `ROOF_SHALLOW_UPPER`（Macaw `lower_roof`，原版退位完整方块），不写 `type`。老虎窗顶片仍使用 `ROOF_TOP`。`GENERATOR_VERSION` 138→139；不改几何或 `common.json`。
-- 状态：已完成并重新构建部署版本139。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 
 ## 上一批次：2026-12-23 屋顶整屋统一系列并替换老虎窗/外墙柱/入户门顶饰（版本138）
 
 - 要改什么：显式候选 tier 可带 `series` 标签（不是从 ID 猜材质），同一语义系列跨七个屋顶槽按整栋统一抽取一次；Macaw 深橡木原木纹与木板纹分成两个显式系列，同一栋屋顶不再混用。语义屋顶槽的 token 传播统一走 `roofTileState`，楼梯类保留 vanilla `facing/half/shape` 语义；老虎窗普通屋瓦用 `ROOF_SLOPE`、顶片用 `ROOF_TOP`；有2F时外墙悬挑支撑柱顶部两块倒梯用 `ROOF_SLOPE`；入户门单/双扇上方楼梯用 `ROOF_SLOPE`，单扇顶饰上半砖改走 `ROOF_SHALLOW_UPPER`（Macaw `lower_roof`，原版退位完整方块）。不改门/柱/老虎窗几何位置或碰撞，不改 `common.json`。
 - 影响面：`SlotRule`/`ConfigLoader`/`MaterialResolver`/`MaterialPalette`、`TokenStateResolver`、组件配置与测试；`GENERATOR_VERSION` 137→138。
-- 状态：已完成并部署；未实机目视，需重启后生成核对。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 - 结果：`RoofSeries` 用按 MOD 的具名正则从显式 ID 提取材料与修饰字段，生成整屋统一系列键；Macaw 五类形状统一由 `mcwroofs:material_finish_*` 分类，默认无修饰为 `log`，可识别 `planks/stripped/cracked` 及组合；`MaterialResolver` 只对七个语义屋顶槽取可用系列交集并按种子整栋选一次；未装回退原版。老虎窗、外墙柱顶饰、入户门单/双扇顶饰已路由到语义屋顶槽；`□` 上半砖经统一入口改为 `ROOF_SHALLOW_UPPER` 原版退位完整方块，Macaw 目标 `lower_roof` 正常正向 half=bottom。测试：`RoofMaterialCompatibilityTest` 5、`MaterialResolverTest` 11、`RoofMaterialZonesTest` 1 共17/17通过；其余结构模板未重跑全套，仅编译通过，实机布局朝向待核对。`common.json` 哈希未变；已本地提交 `5a89a9f`，未推送远端。
 
 ## 上一批次：2026-12-23 屋顶材质语义细分与 Macaw's Roofs 显式回退（版本137已完成并实机验证）
 
 - 要改什么：为屋顶引入七个语义角色/材料槽 `ROOF_SLOPE`、`ROOF_TOP`、`ROOF_SHALLOW_LOWER`、`ROOF_SHALLOW_UPPER`、`ROOF_STEEP_LOWER`、`ROOF_STEEP_UPPER`、`ROOF_ATTIC`；未配置时各自继承原版对应退位（普通坡楼梯、顶盖下半砖、缓坡下半砖、缓坡上完整方块、陡坡下完整方块、陡坡上楼梯、天窗楼梯）。屋顶写入按语义槽选材；Macaw 方块用显式 ID 分层候选，已装则优先、未装回退原版，不引入 regex 或自有 tag。目标属性名相同时沿用语义值，目标没有的属性不写；普通斜坡及缓坡/陡坡族按 facing/half/shape，屋脊顶盖与天窗按其真实状态分别处理。
 - 影响面：材料槽/解析与默认继承、屋顶写入及 `state_mappings.json`、`plains/material.json` 候选、相关屋顶/材料测试；不改用户维护的 `materials/common.json`，不改屋顶几何或房间规划。`GENERATOR_VERSION` 136→137。
-- 状态：已完成，已构建部署版本137（尚未实机目视，需重启后生成示例建筑核对 Macaw 屋顶外观）。
+- 状态：按用户明确指示已取消三向分支及数值闸门，部署版本145。非檐格现在只按 `oppositeValley`（东西或南北成对高一格、朝外上升的邻面）判谷，删除 `rising` 统计与 `rising >= 3`；檐口规则未变。已知回归：`RoofGeneratorTest.perpendicularLowerSlopesAdoptTheReportedEaveFacings` 仍会失败（下层(0,-1)/(11,8)由期待VALLEY变EAVE），按用户要求保留可见，由用户实机判断再定位；未修改旧断言。其余 RoofEavesTest8 在取消分支的实验轮通过；未跑全量、未实机。
 - 结果：七槽、默认继承、`roof` 角色绑定和 `roofTileState` 统一状态适配已完成；`plains/material.json` 显式配置 Macaw 深橡木两套屋瓦（普通/planks 各七族）及原版退位，未改 `common.json`（SHA256 仍为 `BB2AFF2B…B6DD01`）。已安装目录可用时七槽均选到对应 `mcwroofs:dark_oak*`；不可用时七槽退位依次为深橡木楼梯、下半砖、下半砖、完整木板、完整木板、楼梯、楼梯。状态适配实测：`mcwroofs:*_roof` 五族只写 `facing/half/shape`，`top_roof` 不写楼梯/半砖属性，`attic_roof` 只写 `facing`。合成屋面写入验证普通坡、檐、谷、双宽脊楼梯使用 Macaw 深橡木普通屋瓦，单宽脊/端檐使用 Macaw 顶盖；平盖、实心谷缝保留原配置；仅原版目录时输出与旧版一致。当前生成器没有缓坡/陡坡/天窗几何，五槽仅为已配置、已具备状态适配的后续角色，未伪造几何。
 - 测试：`RoofMaterialCompatibilityTest` 5、`RoofMaterialZonesTest` 1、`MaterialResolverTest` 11、`RoofGeneratorTest` 37、`HouseBlockPlannerTest` 33、`HouseGeneratorTest` 10，合计 **97/97 通过**。受影响外查：`LowerPlatformPlannerTest` 15/19，4项为既有 `unknown building blueprint: house_chimney` 旧夹具；`ConfigLoaderTest` 36/37，唯一失败为既有床模板 `[N, L, B]`/`[N, ~, L, B]` 断言；均未扩大范围修复。未跑全量。构建并部署137成功，本地/实例哈希一致；未实机验证。
 

@@ -23,7 +23,8 @@ public record ComponentRule(
         Integer storeyLimit,
         Boolean fallbackOne,
         Integer secondChance,
-        Boolean allowOutsideProjection) {
+        Boolean allowOutsideProjection,
+        Boolean required) {
 
     public ComponentRule {
         if (enabled != null && Boolean.FALSE.equals(enabled) && chance != null && chance > 0) {
@@ -62,7 +63,7 @@ public record ComponentRule(
                 }
                 if (rule.widthPriority != null || rule.storeyLimit != null
                         || rule.fallbackOne != null || rule.secondChance != null
-                        || rule.allowOutsideProjection != null) {
+                        || rule.allowOutsideProjection != null || rule.required != null) {
                     throw new ConfigException(
                             "component-specific fields belong on the top-level rule, not a storey");
                 }
@@ -74,12 +75,12 @@ public record ComponentRule(
 
     public static ComponentRule defaults() {
         return new ComponentRule(true, 100, CountSpec.ONE, Map.of(),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public static ComponentRule disabled() {
         return new ComponentRule(false, 0, CountSpec.of(0), Map.of(),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     /** True when this rule says something at all beyond an empty object. */
@@ -87,7 +88,7 @@ public record ComponentRule(
         return enabled != null || chance != null || count != null
                 || widthPriority != null || storeyLimit != null
                 || fallbackOne != null || secondChance != null
-                || allowOutsideProjection != null;
+                || allowOutsideProjection != null || required != null;
     }
 
     public ComponentRule storey(int storey) {

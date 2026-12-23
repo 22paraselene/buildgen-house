@@ -79,34 +79,52 @@ public final class ConfigLoader {
     }
 
     public static BuildingConfig loadBundledBuilding(String name) {
-        String path = ROOT + "building/" + name + ".json";
-        if (ConfigLoader.class.getResource(path) != null) {
-            return parseBuilding(readResource(path));
-        }
         for (BuildingConfig config : loadBundledBuildings()) {
             if (config.id().equals(name)) {
                 return config;
             }
         }
-        return parseBuilding(readResource(path));
+        throw new ConfigException("unknown bundled building config id: " + name);
     }
 
-    /** All building config files under {@code /buildgen/configs/building/}. */
+    /** All building entry files under {@code /buildgen/configs/building/<category>/}. */
     public static List<BuildingConfig> loadBundledBuildings() {
         List<BuildingConfig> configs = new ArrayList<>();
         for (String name : listBundledResourceNames("building")) {
-            configs.add(parseBuilding(readResource(ROOT + "building/" + name)));
+            if (isBuildingEntry(name)) {
+                configs.add(parseBundledBuilding(name));
+            }
         }
         if (configs.isEmpty()) {
             // Last-resort compatibility when a loader hides directory listings.
-            for (String name : List.of("house")) {
-                String path = ROOT + "building/" + name + ".json";
-                if (ConfigLoader.class.getResource(path) != null) {
-                    configs.add(parseBuilding(readResource(path)));
-                }
+            String path = ROOT + "building/residential/house.json";
+            if (ConfigLoader.class.getResource(path) != null) {
+                configs.add(parseBundledBuilding("residential/house.json"));
             }
         }
         return List.copyOf(configs);
+    }
+
+    /** Simple buildings use category/id.json; complex packages use category/id/building.json. */
+    private static boolean isBuildingEntry(String name) {
+        String[] parts = name.split("/");
+        return parts.length == 2 || parts.length == 3 && "building.json".equals(parts[2]);
+    }
+
+    private static BuildingConfig parseBundledBuilding(String name) {
+        BuildingConfig config = parseBuilding(readResource(ROOT + "building/" + name));
+        String[] parts = name.split("/");
+        String expectedId = parts.length == 2
+                ? parts[1].substring(0, parts[1].length() - ".json".length()) : parts[1];
+        if (!parts[0].equals(config.category())) {
+            throw new ConfigException("building '" + config.id() + "' category '" + config.category()
+                    + "' does not match resource directory '" + parts[0] + "'");
+        }
+        if (!expectedId.equals(config.id())) {
+            throw new ConfigException("building '" + config.id()
+                    + "' does not match resource name '" + name + "'");
+        }
+        return config;
     }
 
     private static List<String> listBundledResourceNames(String directory) {
@@ -151,9 +169,9 @@ public final class ConfigLoader {
         if (!Files.isDirectory(directory)) {
             return;
         }
-        try (Stream<Path> files = Files.list(directory)) {
+        try (Stream<Path> files = Files.walk(directory)) {
             files.filter(Files::isRegularFile)
-                    .map(path -> path.getFileName().toString())
+                    .map(path -> directory.relativize(path).toString().replace('\\', '/'))
                     .filter(name -> name.endsWith(".json"))
                     .forEach(names::add);
         }
@@ -169,7 +187,7 @@ public final class ConfigLoader {
                 continue;
             }
             String remainder = name.substring(prefix.length());
-            if (!remainder.isEmpty() && !remainder.contains("/")) {
+            if (!remainder.isEmpty()) {
                 names.add(remainder);
             }
         }
@@ -229,7 +247,7 @@ public final class ConfigLoader {
                 "style pack '" + name + "'");
         strictKeys(pack, Set.of(
                   "prototype", "biomes", "components", "roomStructures", "specialRooms",
-                  "furniture", "cabinets", "shackFurniture", "colors", "maxColors", "wood",
+                  "furniture", "cabinets", "shackFurniture", "decorations", "colors", "maxColors", "wood",
                   "stone", "maxWoods", "maxStones"),
                 "style pack '" + name + "'");
         boolean prototype = optionalBoolean(pack, "prototype", false);
@@ -243,12 +261,32 @@ public final class ConfigLoader {
                         readResource(base + "components/" + profile + ".json")));
             }
         }
+        Map<String, RoofFoliageProfile> decorations = new LinkedHashMap<>();
+        if (pack.has("decorations")) {
+            for (String profile : stringList(requiredArray(
+                    pack, "decorations", "style pack '" + name + "'"))) {
+                RoofFoliageProfile parsed = parseRoofFoliageProfile(
+                        readResource(base + "decorations/" + profile + ".json"));
+                if (!parsed.id().equals(profile)) {
+                    throw new ConfigException("style pack '" + name + "' decoration path '" + profile
+                            + "' does not match id '" + parsed.id() + "'");
+                }
+                if (decorations.put(parsed.id(), parsed) != null) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists decoration '" + parsed.id() + "' twice");
+                }
+            }
+        }
         Map<String, RoomStructureProfile> roomStructures = new LinkedHashMap<>();
         if (pack.has("roomStructures")) {
             for (String profile : stringList(requiredArray(
                     pack, "roomStructures", "style pack '" + name + "'"))) {
-                roomStructures.put(profile, parseRoomStructureProfile(
-                        readResource(base + "room_structures/" + profile + ".json")));
+                RoomStructureProfile parsed = parseRoomStructureProfile(
+                        readResource(base + "room_structures/" + profile + ".json"));
+                if (roomStructures.put(parsed.id(), parsed) != null) {
+                    throw new ConfigException("style pack '" + name
+                            + "' lists room structure '" + parsed.id() + "' twice");
+                }
             }
         }
         Map<String, SpecialRoomTemplate> specialRooms = new LinkedHashMap<>();
@@ -268,7 +306,7 @@ public final class ConfigLoader {
                 if ("shack".equals(parsed.placement())) {
                     throw new ConfigException("style pack '" + name
                             + "' furniture template '" + profile
-                            + "' uses placement 'shack' and must be listed under shackFurniture/");
+                            + "' uses placement 'shack' and must be listed under shackFurniture");
                 }
                 if (furniture.put(profile, parsed) != null) {
                     throw new ConfigException("style pack '" + name
@@ -282,15 +320,15 @@ public final class ConfigLoader {
             for (String profile : stringList(requiredArray(
                     pack, "shackFurniture", "style pack '" + name + "'"))) {
                 ComponentProfile parsed = parseFurnitureTemplate(
-                        readResource(base + "shack_furniture/" + profile + ".json"));
+                        readResource(base + "annex_templates/" + profile + ".json"));
                 if (!"shack".equals(parsed.placement())) {
                     throw new ConfigException("style pack '" + name
                             + "' shackFurniture template '" + profile
                             + "' must declare placement.type 'shack'");
                 }
-                if (shackFurniture.put(profile, parsed) != null) {
+                if (shackFurniture.put(parsed.id(), parsed) != null) {
                     throw new ConfigException("style pack '" + name
-                            + "' lists shackFurniture '" + profile + "' twice");
+                            + "' lists shackFurniture '" + parsed.id() + "' twice");
                 }
             }
         }
@@ -415,7 +453,102 @@ public final class ConfigLoader {
         return new LoadedStylePack(
                 name, prototype, biomes, material, components, roomStructures, specialRooms,
                 furniture, cabinets, shackFurniture, List.copyOf(colors), maxColors,
-                List.copyOf(woods));
+                List.copyOf(woods), decorations);
+    }
+
+    /** Parses an algorithmic decoration; it deliberately has no grid or width variants. */
+    public static RoofFoliageProfile parseRoofFoliageProfile(String json) {
+        JsonObject root = object(json, "roof foliage");
+        strictKeys(root, Set.of("id", "woodRole", "woodLeaves", "coverage", "drape",
+                "accents", "surfaces"), "roof foliage");
+        String id = requiredString(root, "id", "roof foliage");
+        if (!"roof_foliage".equals(id)) {
+            throw new ConfigException("unsupported algorithmic decoration id: " + id);
+        }
+        String woodRole = root.has("woodRole")
+                ? requiredString(root, "woodRole", "roof foliage") : "roof";
+        JsonObject leaves = requiredObject(root, "woodLeaves", "roof foliage");
+        if (leaves.isEmpty()) {
+            throw new ConfigException("roof foliage woodLeaves must not be empty");
+        }
+        Map<String, BlockSelector> woodLeaves = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : leaves.entrySet()) {
+            String wood = entry.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+            if (wood.isEmpty() || woodLeaves.containsKey(wood)) {
+                throw new ConfigException("roof foliage has a blank or duplicate wood key: "
+                        + entry.getKey());
+            }
+            woodLeaves.put(wood, parseBlockSelector(entry.getValue(),
+                    "roof foliage woodLeaves." + wood));
+        }
+
+        RoofFoliageProfile.Coverage coverage = new RoofFoliageProfile.Coverage(
+                32, 5.0, 0.35, 3, 0.65, 1.15, 1.4);
+        if (root.has("coverage")) {
+            JsonObject value = requiredObject(root, "coverage", "roof foliage");
+            strictKeys(value, Set.of("density", "clusterScale", "regularity", "minClusterSize",
+                    "ridgeWeight", "eaveWeight", "junctionWeight"), "roof foliage coverage");
+            coverage = new RoofFoliageProfile.Coverage(
+                    value.has("density") ? intValue(value.get("density"), "foliage density") : 32,
+                    value.has("clusterScale") ? decimalValue(value.get("clusterScale"),
+                            "foliage clusterScale") : 5.0,
+                    value.has("regularity") ? decimalValue(value.get("regularity"),
+                            "foliage regularity") : 0.35,
+                    value.has("minClusterSize") ? intValue(value.get("minClusterSize"),
+                            "foliage minClusterSize") : 3,
+                    value.has("ridgeWeight") ? decimalValue(value.get("ridgeWeight"),
+                            "foliage ridgeWeight") : 0.65,
+                    value.has("eaveWeight") ? decimalValue(value.get("eaveWeight"),
+                            "foliage eaveWeight") : 1.15,
+                    value.has("junctionWeight") ? decimalValue(value.get("junctionWeight"),
+                            "foliage junctionWeight") : 1.4);
+        }
+
+        RoofFoliageProfile.Drape drape = new RoofFoliageProfile.Drape(true, 45, 4, 2);
+        if (root.has("drape")) {
+            JsonObject value = requiredObject(root, "drape", "roof foliage");
+            strictKeys(value, Set.of("enabled", "chance", "maxLength", "minGap"),
+                    "roof foliage drape");
+            drape = new RoofFoliageProfile.Drape(
+                    optionalBoolean(value, "enabled", true),
+                    value.has("chance") ? intValue(value.get("chance"), "drape chance") : 45,
+                    value.has("maxLength") ? intValue(value.get("maxLength"), "drape maxLength") : 4,
+                    value.has("minGap") ? intValue(value.get("minGap"), "drape minGap") : 2);
+        }
+
+        RoofFoliageProfile.Accents accents = new RoofFoliageProfile.Accents(0, 2.5, null);
+        if (root.has("accents")) {
+            JsonObject value = requiredObject(root, "accents", "roof foliage");
+            strictKeys(value, Set.of("chance", "patchScale", "blocks"), "roof foliage accents");
+            accents = new RoofFoliageProfile.Accents(
+                    value.has("chance") ? intValue(value.get("chance"), "accent chance") : 0,
+                    value.has("patchScale") ? decimalValue(value.get("patchScale"),
+                            "accent patchScale") : 2.5,
+                    value.has("blocks") ? parseBlockSelector(value.get("blocks"),
+                            "roof foliage accents.blocks") : null);
+        }
+
+        boolean lowerRoof = false;
+        boolean annex = false;
+        if (root.has("surfaces")) {
+            JsonObject value = requiredObject(root, "surfaces", "roof foliage");
+            strictKeys(value, Set.of("lowerRoof", "annex"), "roof foliage surfaces");
+            lowerRoof = optionalBoolean(value, "lowerRoof", true);
+            annex = optionalBoolean(value, "annex", true);
+        } else {
+            lowerRoof = true;
+            annex = true;
+        }
+        return new RoofFoliageProfile(id, woodRole, woodLeaves, coverage, drape, accents,
+                new RoofFoliageProfile.Surfaces(lowerRoof, annex));
+    }
+
+    private static double decimalValue(JsonElement element, String what) {
+        if (element == null || !element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isNumber()) {
+            throw new ConfigException(what + " must be a number");
+        }
+        return element.getAsDouble();
     }
 
     /** Parses one room template from {@code styles/<style>/furniture/<id>.json}. */
@@ -2050,7 +2183,8 @@ public final class ConfigLoader {
         }
 
         JsonObject rooms = requiredObject(root, "rooms", "building config '" + id + "'");
-        strictKeys(rooms, Set.of("required", "optional", "upperRequired", "upperOptional"),
+        strictKeys(rooms, Set.of("required", "optional", "upperRequired", "upperOptional",
+                        "upperLiving"),
                 "rooms of '" + id + "'");
         List<BuildingConfig.RoomCount> required = new ArrayList<>();
         for (JsonElement element : requiredArray(rooms, "required", "rooms of '" + id + "'")) {
@@ -2076,6 +2210,9 @@ public final class ConfigLoader {
                         object(element, "upper optional room"), furnitureIds));
             }
         }
+        BuildingConfig.RoomCount upperLiving = rooms.has("upperLiving")
+                ? parseRequiredRoom(requiredObject(rooms, "upperLiving", "rooms of '" + id + "'"),
+                        furnitureIds) : null;
 
         Map<String, ComponentRule> components = componentRules(root, furnitureIds);
         Map<String, BuildingConfig.SpecialRoomRule> specialRooms = parseSpecialRooms(root, id);
@@ -2094,7 +2231,7 @@ public final class ConfigLoader {
 
         return new BuildingConfig(id, category, style, content, roof, floors, sizes,
                 required, optional, components, specialRooms, roomStructure, storeyHeight, rules,
-                upperRequired, upperOptional, doors, materialRoles);
+                upperRequired, upperOptional, doors, materialRoles, upperLiving);
     }
 
     private static BuildingConfig.DoorRules parseDoors(JsonObject doors) {
@@ -2220,7 +2357,7 @@ public final class ConfigLoader {
     private static BuildingConfig.RoomCount parseRequiredRoom(
             JsonObject room, Set<String> extraComponents) {
         strictKeys(room, Set.of("id", "type", "count", "components",
-                "dimensions", "roomStructure"), "required room");
+                "dimensions", "roomStructure", "targetFloors", "publicSpace"), "required room");
         RoomType type = roomType(requiredString(room, "type", "required room"));
         String roomId = room.has("id")
                 ? requiredString(room, "id", "required room")
@@ -2228,14 +2365,15 @@ public final class ConfigLoader {
         int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
         return new BuildingConfig.RoomCount(
                 roomId, type, count, componentRules(room, extraComponents),
-                optionalRoomStructure(room), optionalDimensions(room));
+                optionalRoomStructure(room), optionalDimensions(room),
+                targetFloorFilter(room), optionalPublicSpace(room));
     }
 
     private static BuildingConfig.OptionalRoom parseOptionalRoom(
             JsonObject room, Set<String> extraComponents) {
         strictKeys(room, Set.of(
                 "id", "type", "chance", "maxCount", "sizes", "components",
-                "dimensions", "roomStructure"),
+                "dimensions", "roomStructure", "targetFloors", "publicSpace"),
                 "optional room");
         RoomType type = roomType(requiredString(room, "type", "optional room"));
         String roomId = room.has("id")
@@ -2247,7 +2385,22 @@ public final class ConfigLoader {
                         ? intValue(room.get("chance"), "optional room chance") : 100,
                 room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
                 sizeFilter(room), componentRules(room, extraComponents),
-                optionalRoomStructure(room), optionalDimensions(room));
+                optionalRoomStructure(room), optionalDimensions(room),
+                targetFloorFilter(room), optionalPublicSpace(room));
+    }
+
+    private static Set<Integer> targetFloorFilter(JsonObject room) {
+        Set<Integer> floors = new LinkedHashSet<>();
+        if (room.has("targetFloors")) {
+            for (JsonElement element : requiredArray(room, "targetFloors", "room targetFloors")) {
+                floors.add(intValue(element, "room targetFloors"));
+            }
+        }
+        return Set.copyOf(floors);
+    }
+
+    private static Boolean optionalPublicSpace(JsonObject room) {
+        return room.has("publicSpace") ? optionalBoolean(room, "publicSpace", false) : null;
     }
 
     private static BuildingRules parseBuildingRules(JsonObject rules) {
@@ -2494,6 +2647,7 @@ public final class ConfigLoader {
         Boolean fallbackOne = null;
         Integer secondChance = null;
         Boolean allowOutsideProjection = null;
+        Boolean required = null;
         if (!storeyRule) {
             if (rule.has("widthPriority")) {
                 widthPriority = new ArrayList<>();
@@ -2515,10 +2669,13 @@ public final class ConfigLoader {
                 allowOutsideProjection = optionalBoolean(
                         rule, "allowOutsideProjection", false);
             }
+            if (rule.has("required")) {
+                required = optionalBoolean(rule, "required", false);
+            }
         }
         return new ComponentRule(enabled, chance, count, storeys,
                 widthPriority, storeyLimit, fallbackOne, secondChance,
-                allowOutsideProjection);
+                allowOutsideProjection, required);
     }
 
     private static Set<String> componentSpecificKeys(String id) {
@@ -2529,6 +2686,8 @@ public final class ConfigLoader {
             case "exterior_wall_light", "terrace_railing_light" -> Set.of("widthPriority");
             case "ceiling_light", "wall_light" -> Set.of("widthPriority");
             case "attic_ladder" -> Set.of("secondChance");
+            case "chimney", "shack" -> Set.of("required");
+            case "dining_table_set" -> Set.of("widthPriority");
             default -> Set.of();
         };
     }

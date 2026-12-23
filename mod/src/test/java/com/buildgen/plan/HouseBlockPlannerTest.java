@@ -94,6 +94,16 @@ class HouseBlockPlannerTest {
         return keys;
     }
 
+    private static CellSet publicSpaceClear(FloorPlan floor) {
+        CellSet clear = CellSet.of();
+        for (RoomPlan room : floor.rooms()) {
+            if (room.spec().publicSpace()) {
+                clear = clear.union(room.cells());
+            }
+        }
+        return clear;
+    }
+
     /**
      * The outer corner cells of every room rectangle, recomputed from the
      * room bounds so the assertion does not trust the implementation under test.
@@ -242,6 +252,12 @@ class HouseBlockPlannerTest {
                     ? doorColumns(two.ground().floor(), two.groundShell(),
                             two.doors(), two.ground().rootSeed())
                     : Set.of());
+            if (level == 0) {
+                expected.removeAll(planCells(publicSpaceClear(floor)));
+                assertTrue(java.util.Collections.disjoint(placed,
+                                planCells(publicSpaceClear(floor))),
+                        "1F posts must not stand inside public-space clear cells");
+            }
             if (level == 1) {
                 expected.removeAll(stairVoidColumns(two.ground()));
                 CellSet stairVoid = stairVoidCells(two.ground());
@@ -613,9 +629,13 @@ class HouseBlockPlannerTest {
             Set<Long> groundCorners = planCells(
                     HouseBlockPlanner.plannedCornerPosts(ground));
             groundCorners.removeAll(doorColumns(assembly));
+            groundCorners.removeAll(planCells(publicSpaceClear(ground)));
             Set<Long> groundPosts = planColumnsOf(assembly.plan().localIntents(), "corner.post");
             assertEquals(groundCorners, groundPosts,
-                    "seed " + seed + " must place every planned 1F room corner");
+                    "seed " + seed + " must place every planned 1F room corner outside public clear space");
+            assertTrue(java.util.Collections.disjoint(groundPosts,
+                            planCells(publicSpaceClear(ground))),
+                    "seed " + seed + " must keep public clear cells free of corner posts");
             for (RoomPlan room : ground.rooms()) {
                 RectInt bounds = room.bounds().orElseThrow();
                 if (room.cells().size() == bounds.width() * bounds.height()) {

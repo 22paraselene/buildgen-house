@@ -10,11 +10,11 @@
   ],
   "wall": {
     "distance": [
-      1,
-      0
+      1
     ]
   },
   "tokens": {
+    "~": "AIR",
     "T": {
       "slot": "TABLE",
       "properties": {
@@ -26,28 +26,32 @@
   },
   "widths": [
     {
-      "width": 3,
+      "width": 5,
       "sections": [
         {
           "offset": 1,
           "grid": [
-            "↓↓↓",
-            "TTT",
-            "TTT",
-            "↑↑↑"
+            "~~~~~",
+            "~↓↓↓~",
+            "~TTT~",
+            "~TTT~",
+            "~↑↑↑~",
+            "~~~~~"
           ]
         }
       ]
     },
     {
-      "width": 2,
+      "width": 4,
       "sections": [
         {
           "offset": 1,
           "grid": [
-            "↓↓",
-            "TT",
-            "↑↑"
+            "~~~~",
+            "~↓↓~",
+            "~TT~",
+            "~↑↑~",
+            "~~~~"
           ]
         }
       ]

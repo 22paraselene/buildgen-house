@@ -22,11 +22,10 @@ public final class WindowComponent extends ProfiledHouseComponent {
 
     @Override
     public Phase phase() {
-        // Runs right after the shack (which lands before ordinary furniture):
-        // WindowPlanner.componentRing reads component.shack* from the world, so
-        // wall windows still avoid shed posts/furniture hugging the facade, while
-        // cabinets/room furniture planned afterwards see the selected windows
-        // (wardrobe windowPolicy=avoid). Gable selection is unchanged.
+        // Runs right after the shack (before ordinary furniture and cabinets):
+        // ground-storey windows avoid the shack component ring, while upper
+        // windows ignore the ground-only annex because it cannot cover 2F.
+        // Later cabinets and furniture see the selected windows.
         return Phase.AFTER_OPENINGS;
     }
 

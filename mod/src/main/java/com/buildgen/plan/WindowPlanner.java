@@ -45,7 +45,7 @@ final class WindowPlanner {
                     upper.rooms().rooms(), context.upperY(), context.roofY(),
                     ComponentProfile.Anchor.STOREY_2, 2, "upper",
                     upper.stairCoreCells(), roofCovered, upperPostKeys(context, upper, flight),
-                    componentRing);
+                    upperComponentRing(world));
         }
         return List.copyOf(sites);
     }
@@ -316,23 +316,46 @@ final class WindowPlanner {
     static Set<Long> componentRing(ComponentWorld world) {
         Set<Long> ring = new HashSet<>();
         for (BlockIntent intent : world.values()) {
-            // Original facade rule: every component already attached before the
-            // window pass (chimney, structural fittings, and the shack pieces
-            // inserted ahead of windows) excludes its Chebyshev-1 neighborhood.
+            // Ground-storey facade rule: every component already attached before
+            // the window pass, including ground shack pieces, excludes its
+            // Chebyshev-1 neighborhood. Upper windows use upperComponentRing.
             // Ordinary furniture, cabinets and lights run after windows and are
             // therefore not present here.
             if (!intent.owner().startsWith("component.")) {
                 continue;
             }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    ring.add(key(x + dx, z + dz));
-                }
-            }
+            addComponentRing(ring, intent);
         }
         return ring;
+    }
+
+    /**
+     * Upper-storey facade clearance uses the same component rule except the
+     * ground-only shack: the annex cannot cover an upper wall, so none of its
+     * structure, roof or furniture may hide a 2F window.
+     */
+    static Set<Long> upperComponentRing(ComponentWorld world) {
+        Set<Long> ring = new HashSet<>();
+        for (BlockIntent intent : world.values()) {
+            if (!intent.owner().startsWith("component.")) {
+                continue;
+            }
+            if (intent.owner().startsWith("component.shack.")) {
+                continue;
+            }
+            addComponentRing(ring, intent);
+        }
+        return ring;
+    }
+
+    private static void addComponentRing(Set<Long> ring, BlockIntent intent) {
+        int x = intent.pos().right();
+        int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                ring.add(key(x + dx, z + dz));
+            }
+        }
     }
 
     private static WindowPlacement chooseWindow(

@@ -390,8 +390,11 @@ public final class GroundFloorPlanner {
             FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
             SkewRule skew, LayoutConfig layout) {
         List<RoomRequest> requiredMain = new ArrayList<>();
-        requiredMain.addAll(requiredOfType(program, RoomType.KITCHEN));
-        requiredMain.addAll(requiredOfType(program, RoomType.BEDROOM));
+        for (RoomRequest request : program.required()) {
+            if (request.type() != RoomType.LIVING && request.type() != RoomType.BATHROOM) {
+                requiredMain.add(request);
+            }
+        }
 
         StableRandom pick = new StableRandom(SeedResolver.derive(attemptSeed, "ground.mainrooms"));
         List<RoomRequest> optional = new ArrayList<>(program.optional());
@@ -550,6 +553,9 @@ public final class GroundFloorPlanner {
             List<Candidate> attached = attachedCandidates(
                     floor, request.type(), dims.width(), dims.height(),
                     hostIds, stairGuard, random, layout.cornerAlignment());
+            if (request.spec().publicSpace()) {
+                candidates.addAll(openPublicCandidates(floor, attached, stairGuard));
+            }
             candidates.addAll(attached);
             for (Candidate candidate : attached) {
                 candidates.addAll(pressCandidates(
@@ -606,7 +612,13 @@ public final class GroundFloorPlanner {
                 continue;
             }
             RoomPlan placed = result.plan().roomById(room.id()).orElseThrow();
-            if (PUBLIC_TYPES.contains(request.type())) {
+            if (request.spec().publicSpace()) {
+                if (!placed.id().equals("living")
+                        && (!hasOpenPublicArea(result.plan(), placed)
+                        || hasWallToPublicArea(result.plan(), placed))) {
+                    continue;
+                }
+            } else if (PUBLIC_TYPES.contains(request.type())) {
                 if (!placed.id().equals("living")
                         && !hasDoorWallToPublicArea(result.plan(), placed)) {
                     continue;
@@ -915,6 +927,66 @@ public final class GroundFloorPlanner {
             }
         }
         return List.copyOf(result);
+    }
+
+    /** Shifts ordinary attached candidates into the shared wall gap so public clear cells touch. */
+    private static List<Candidate> openPublicCandidates(
+            FloorPlan floor, List<Candidate> attached, CellSet stairGuard) {
+        List<Candidate> result = new ArrayList<>();
+        for (Candidate candidate : attached) {
+            RoomPlan host = floor.roomById(candidate.hostId()).orElse(null);
+            if (host == null || !host.spec().publicSpace()) {
+                continue;
+            }
+            RectInt rect = candidate.rect();
+            RectInt bounds = host.cells().bounds().orElseThrow();
+            RectInt shifted;
+            if (rect.z1() <= bounds.z0()) {
+                shifted = new RectInt(rect.x0(), rect.x1(), rect.z0() + 1, rect.z1() + 1);
+            } else if (rect.z0() >= bounds.z1()) {
+                shifted = new RectInt(rect.x0(), rect.x1(), rect.z0() - 1, rect.z1() - 1);
+            } else if (rect.x1() <= bounds.x0()) {
+                shifted = new RectInt(rect.x0() + 1, rect.x1() + 1, rect.z0(), rect.z1());
+            } else if (rect.x0() >= bounds.x1()) {
+                shifted = new RectInt(rect.x0() - 1, rect.x1() - 1, rect.z0(), rect.z1());
+            } else {
+                continue;
+            }
+            CellSet cells = CellSet.of(shifted);
+            CellSet envelope = envelopeOf(cells);
+            if (!cells.difference(floor.allowedFootprint()).isEmpty()
+                    || !envelope.difference(floor.allowedFootprint()).isEmpty()
+                    || !cells.intersection(floor.protectedCells()).isEmpty()
+                    || !envelope.intersection(floor.protectedCells()).isEmpty()
+                    || !stairGuard.isEmpty() && !envelope.intersection(stairGuard).isEmpty()) {
+                continue;
+            }
+            result.add(new Candidate(cells, shifted, candidate.hostId(), candidate.score() + 240));
+        }
+        return result;
+    }
+
+    private static boolean hasOpenPublicArea(FloorPlan floor, RoomPlan room) {
+        for (RoomPlan other : floor.rooms()) {
+            if (!other.id().equals(room.id()) && other.spec().publicSpace()
+                    && room.openRoomIds().contains(other.id())
+                    && other.openRoomIds().contains(room.id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasWallToPublicArea(FloorPlan floor, RoomPlan room) {
+        for (RoomPlan other : floor.rooms()) {
+            if (other.id().equals(room.id()) || !other.spec().publicSpace()) {
+                continue;
+            }
+            if (!doorWalls(floor, room, other).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int[] offsets(int span) {
@@ -1659,15 +1731,14 @@ public final class GroundFloorPlanner {
     }
 
     /**
-     * Public rooms have to form one walkable chain rooted at the living room:
-     * the door stage opens doors over public-public walls first, so a kitchen
-     * that only touches a private room can never be reached without walking
-     * through that private room.
+     * Public rooms have to form one walkable chain rooted at the living room.
+     * Both door-capable walls and declared open edges carry that chain, so a
+     * kitchen that only touches a private room cannot satisfy the public area.
      */
     private static Set<String> publicArea(FloorPlan floor) {
         Map<String, RoomPlan> publicRooms = new LinkedHashMap<>();
         for (RoomPlan room : floor.rooms()) {
-            if (PUBLIC_TYPES.contains(room.spec().type())) {
+            if (PUBLIC_TYPES.contains(room.spec().type()) || room.spec().publicSpace()) {
                 publicRooms.put(room.id(), room);
             }
         }
@@ -1686,7 +1757,9 @@ public final class GroundFloorPlanner {
                         || other.id().equals(current)) {
                     continue;
                 }
-                if (!doorWalls(floor, currentRoom, other).isEmpty()) {
+                if (!doorWalls(floor, currentRoom, other).isEmpty()
+                        || (currentRoom.openRoomIds().contains(other.id())
+                        && other.openRoomIds().contains(currentRoom.id()))) {
                     reached.add(other.id());
                     queue.add(other.id());
                 }

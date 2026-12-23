@@ -50,6 +50,28 @@ class DoorPlannerTest {
     }
 
     @Test
+    void openKitchenAndLivingShareOnePublicHostWithoutAnEdgeDoor() {
+        RoomProgram program = new RoomProgram(1, HouseSize.SMALL, List.of(
+                new RoomRequest(RoomType.LIVING,
+                        new RoomSpec(RoomType.LIVING, 6, 6, true), 6, 6, true),
+                new RoomRequest(RoomType.KITCHEN,
+                        new RoomSpec(RoomType.KITCHEN, 4, 4, true), 4, 4, true)), List.of());
+        GroundFloorPlan ground = GroundFloorPlanner.plan(42L, program, TestPlans.SITE);
+
+        DoorPlan doors = DoorPlanner.plan(ground);
+
+        assertEquals("living", doors.openRooms().get("kitchen"));
+        assertTrue(doors.publicRoomIds().contains("living"));
+        assertFalse(doors.publicRoomIds().contains("kitchen"),
+                "the open kitchen merges into the living circulation node");
+        assertTrue(doors.reachableRoomIds().contains("kitchen"));
+        assertTrue(doors.doors().stream().noneMatch(door ->
+                door.roomA().equals("kitchen") && door.roomB().equals("living")
+                        || door.roomA().equals("living") && door.roomB().equals("kitchen")),
+                "an open edge never needs a door");
+    }
+
+    @Test
     void twoFloorPlanHasNoStairDoorOrPassage() {
         GroundFloorPlan ground = TestPlans.straight(24L, 5);
         BuildingShell shell = ShellBuilder.build(ground);

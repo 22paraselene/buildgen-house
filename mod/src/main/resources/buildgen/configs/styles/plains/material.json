@@ -73,6 +73,10 @@
         "SHACK_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:cobblestone"
+        },
+        "CEILING_LIGHT_PLANKS": {
+            "mode": "fixed",
+            "id": "minecraft:birch_planks"
         }
     },
     "materialRoles": {

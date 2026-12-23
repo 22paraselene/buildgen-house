@@ -15,7 +15,7 @@ import net.minecraft.core.Direction;
  * shack annex. Structure is no longer attached here: the annex is a formal
  * SHACK {@link RoomPlan} committed to {@link FloorPlan#annexes()} and rendered
  * by the main {@link RoomStructureRenderer} floor pass from
- * {@code room_structures/shack.json}. {@link ShackFurnitureComponent} runs this
+ * {@code room_structures/annexes/shack.json}. {@link ShackFurnitureComponent} runs this
  * class's furniture pass after doors and before windows.
  *
  * <p>Furniture templates with {@code placement.type="shack"} use the wall-face
@@ -27,7 +27,7 @@ public final class ShackComponent {
     public static final String OWNER = "component." + ID;
     public static final String STRUCTURE_OWNER = OWNER + ".structure";
     public static final String FURNITURE_OWNER = OWNER + ".furniture.";
-    /** Formal room-structure profile id (styles/&lt;style&gt;/room_structures/shack.json). */
+    /** Formal room-structure profile id (styles/&lt;style&gt;/room_structures/annexes/shack.json). */
     public static final String ROOF_PROFILE = "shack";
     public static final String ROOF_OWNER = OWNER + ".roof";
     public static final int ROOF_PRIORITY = HouseBlockPlanner.COMPONENT_PRIORITY + 20;

@@ -24,7 +24,7 @@ import java.util.TreeSet;
  *
  * <p>Hard rules: the ENTRY door occupies {@code shell.entryWallCell}; a
  * connection whose either side is a corridor is a {@link Passage} (a no-door
- * opening), never a door. Public rooms connect only
+ * opening), never a door. Declared open public rooms merge first; other public rooms connect only
  * through public-public doors; every required private room gets one direct
  * public edge; optional private components are rooted at a public edge and
  * then spanned as a private forest. ROOM doors plus passages are therefore
@@ -91,9 +91,9 @@ public final class DoorPlanner {
             }
         }
 
-        // A room that is open to a host shares a wall-free edge with it: it is
-        // part of the host's circulation, not a node of its own in the door
-        // tree. One side must be the public host; the other is an annex.
+        // Rooms open to each other share a wall-free edge and merge into one
+        // circulation node. The entrance living room is the preferred host;
+        // otherwise the established public type wins, then the lower room id.
         Map<String, String> openRooms = new TreeMap<>();
         for (RoomPlan room : rooms) {
             for (String otherId : room.openRoomIds()) {
@@ -102,14 +102,13 @@ public final class DoorPlanner {
                     throw fail("open edge of room '" + room.id()
                             + "' points at unknown room '" + otherId + "'");
                 }
-                boolean otherIsHost = PUBLIC_TYPES.contains(other.spec().type());
-                boolean selfIsHost = PUBLIC_TYPES.contains(room.spec().type());
-                if (otherIsHost == selfIsHost) {
-                    throw fail("an open edge needs exactly one public host: "
+                if (!room.spec().publicSpace() || !other.spec().publicSpace()) {
+                    throw fail("an open edge needs two public rooms: "
                             + room.id() + " / " + otherId);
                 }
-                openRooms.put(otherIsHost ? room.id() : other.id(),
-                        otherIsHost ? other.id() : room.id());
+                boolean selfIsHost = isOpenHost(room, other);
+                openRooms.put(selfIsHost ? other.id() : room.id(),
+                        selfIsHost ? room.id() : other.id());
             }
         }
         Set<String> annexRooms = openRooms.keySet();
@@ -178,13 +177,16 @@ public final class DoorPlanner {
             }
             String stairRoomId = null;
             for (Map.Entry<String, String> open : openRooms.entrySet()) {
-                if (open.getValue().equals(host.id())) {
+                RoomPlan candidate = roomsById.get(open.getKey());
+                if (open.getValue().equals(host.id()) && candidate != null
+                        && reservation.cells().difference(candidate.cells()).isEmpty()) {
                     stairRoomId = open.getKey();
                     break;
                 }
             }
             if (stairRoomId == null) {
-                throw fail("the stair room must be open to host room '" + host.id() + "'");
+                throw fail("the stair room must contain the reservation and be open to host room '"
+                        + host.id() + "'");
             }
             RoomPlan stairRoom = roomsById.get(stairRoomId);
             if (!reservation.cells().difference(stairRoom.cells()).isEmpty()) {
@@ -384,6 +386,23 @@ public final class DoorPlanner {
 
     private static boolean isCirculation(RoomType type) {
         return type == RoomType.CORRIDOR;
+    }
+
+    private static boolean isOpenHost(RoomPlan room, RoomPlan other) {
+        boolean selfPublicType = PUBLIC_TYPES.contains(room.spec().type());
+        boolean otherPublicType = PUBLIC_TYPES.contains(other.spec().type());
+        if (selfPublicType != otherPublicType) {
+            return selfPublicType;
+        }
+        if (room.spec().type() == RoomType.LIVING
+                && other.spec().type() != RoomType.LIVING) {
+            return true;
+        }
+        if (other.spec().type() == RoomType.LIVING
+                && room.spec().type() != RoomType.LIVING) {
+            return false;
+        }
+        return room.id().compareTo(other.id()) < 0;
     }
 
     /** True when this wall cell may carry an ordinary room-to-room door. */

@@ -27,7 +27,9 @@ public final class BuildingBlueprintRegistry {
     private static final Map<String, BuildingConfig> CONFIG_BY_ID = configsById();
     private static final Map<String, BuildingBlueprint> BY_ID = blueprintsById();
     private static final BuildingBlueprint DEFAULT = CONFIGS.isEmpty()
-            ? null : BY_ID.get(CONFIGS.get(0).id());
+            ? null : BY_ID.get(CONFIGS.stream()
+                    .filter(config -> "residential".equals(config.category()))
+                    .findFirst().orElse(CONFIGS.get(0)).id());
     private static final Map<String, String> CATEGORY_TO_BLUEPRINT = categories();
 
     static {

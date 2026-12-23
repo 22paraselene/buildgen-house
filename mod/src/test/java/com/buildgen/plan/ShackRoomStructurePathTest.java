@@ -24,7 +24,7 @@ import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 /**
- * The shack structure is authored in room_structures/shack.json and rendered
+ * The shack structure is authored in room_structures/annexes/shack.json and rendered
  * through RoomStructureRenderer's annex path using the shared slice/tile and
  * token-state resolver. Java must not retain a second roof/floor/post writer.
  */

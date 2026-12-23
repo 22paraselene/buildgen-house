@@ -37,12 +37,13 @@ class ConfigLoaderTest {
     @Test
     void bundledCabinetsAreAnonymousUniqueAndApplyToAllOrdinaryStoreys() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "wardrobe"),
+        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
                 style.cabinetTemplates().keySet());
         Map<String, Integer> runtimeWidths = Map.of(
                 "bookcase", 13,
                 "kitchen_cabinet", 7,
                 "living_cabinet", 10,
+                "storage_cabinet", 5,
                 "wardrobe", 4);
         record Geometry(int width, List<ComponentProfile.SectionSpec> sections) {}
         for (Map.Entry<String, Integer> entry : runtimeWidths.entrySet()) {
@@ -182,7 +183,7 @@ class ConfigLoaderTest {
                 "the style default role is oak");
         assertEquals("oak", plains.materials().roleBindings().get("furniture"),
                 "unspecified furniture is explicitly bound to oak");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "wardrobe"),
+        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
                 plains.cabinetTemplates().keySet(), "bundled cabinet templates");
         for (String id : List.of("bookcase", "kitchen_cabinet", "living_cabinet",
                 "wardrobe")) {
@@ -1369,7 +1370,7 @@ class ConfigLoaderTest {
     @Test
     void cabinetTemplatesUseSharedTwoDimensionalVariants() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "wardrobe"),
+        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
                 style.cabinetTemplates().keySet());
         ComponentProfile living = style.cabinetTemplates().get("living_cabinet");
         assertTrue(living instanceof ComponentProfile);

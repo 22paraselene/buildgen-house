@@ -24,7 +24,7 @@
     ],
     "roomStructures": [
         "default",
-        "shack"
+        "annexes/shack"
     ],
     "specialRooms": [
         "stair_room",
@@ -37,16 +37,20 @@
         "sofa_set"
     ],
     "shackFurniture": [
-        "anvil",
-        "forging_furnace",
-        "smelting_furnace",
-        "smithing_table"
+        "blacksmith/anvil",
+        "blacksmith/forging_furnace",
+        "blacksmith/smelting_furnace",
+        "blacksmith/smithing_table"
     ],
     "cabinets": [
         "bookcase",
         "kitchen_cabinet",
         "living_cabinet",
+        "storage_cabinet",
         "wardrobe"
+    ],
+    "decorations": [
+        "roof_foliage"
     ],
     "colors": [],
     "maxColors": 3,

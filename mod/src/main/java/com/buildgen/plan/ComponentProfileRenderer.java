@@ -228,7 +228,7 @@ final class ComponentProfileRenderer {
                 for (int column = 0; column < row.length(); column++) {
                     int[] cell = cell(profile, placement, depth, column, row.length());
                     OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
-                    if (localSurface.isEmpty()) {
+                    if (shared == null && localSurface.isEmpty()) {
                         continue;
                     }
                     OptionalInt surface = shared != null
@@ -301,9 +301,9 @@ final class ComponentProfileRenderer {
                 }
                 int[] cell = cell(profile, placement, depth, column, row.length());
                 if (roof) {
-                    OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
                     // ROOF is the interior below the surface; PLUS handles the surface itself.
-                    if (localSurface.isEmpty()) {
+                    OptionalInt localSurface = context.roofSurfaces().surfaceY(cell[0], cell[1]);
+                    if (shared == null && localSurface.isEmpty()) {
                         column++;
                         continue;
                     }

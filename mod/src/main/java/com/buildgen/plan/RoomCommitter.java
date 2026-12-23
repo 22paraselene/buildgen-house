@@ -25,8 +25,9 @@ import java.util.Set;
  * loses become either the candidate's floor or the wall complement. No cell is
  * ever inserted into a room's clear set to fake a wall.</p>
  *
- * <p>Because two rooms' clear cells must never touch, every commit re-derives
- * the wall band from the candidate envelope. A wall cell is usable for a door
+ * <p>Except for declared open public rooms, two rooms' clear cells stay
+ * separated, so every commit re-derives the wall band from the candidate
+ * envelope. A wall cell is usable for a door
  * only when the candidate sits on one side and a single remaining room owns
  * the opposite cell; several cells of that same room around the wall are fine,
  * because the door stage keys walls by the set of room ids.</p>
@@ -167,9 +168,9 @@ public final class RoomCommitter {
         CellSet band = ring(candidate.cells());
         CellSet cornerBand = cornerRing(candidate.cells(), band);
         Set<String> openIds = new java.util.LinkedHashSet<>(candidate.openRoomIds());
-        if (candidate.spec().type().publicSpace()) {
+        if (candidate.spec().publicSpace()) {
             for (RoomPlan existing : floor.rooms()) {
-                if (existing.spec().type().publicSpace()
+                if (existing.spec().publicSpace()
                         && FloorPlan.sharesEdge(candidate.cells(), existing.cells())) {
                     openIds.add(existing.id());
                 }

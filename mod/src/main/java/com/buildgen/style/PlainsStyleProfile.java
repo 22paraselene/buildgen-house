@@ -4,6 +4,7 @@ import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
+import com.buildgen.config.RoofFoliageProfile;
 import com.buildgen.config.SpecialRoomTemplate;
 import com.buildgen.plan.DoorProfile;
 import java.util.Map;
@@ -68,6 +69,11 @@ public final class PlainsStyleProfile implements StylePack {
     @Override
     public Map<String, ComponentProfile> shackFurnitureTemplates() {
         return PACK.shackFurnitureTemplates();
+    }
+
+    @Override
+    public Map<String, RoofFoliageProfile> decorations() {
+        return PACK.decorations();
     }
 
     @Override

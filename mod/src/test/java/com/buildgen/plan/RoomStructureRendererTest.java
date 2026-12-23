@@ -103,6 +103,47 @@ class RoomStructureRendererTest {
         assertEquals(MaterialSlot.GLASS_PANE,
                 paletteSlot(palette, at(upperOut, 1, 5, 1).state().id()));
     }
+
+    @Test
+    void openRoomsHaveNoWallBetweenTheirSharedEdges() {
+        String json = """
+                {"id":"nine_test","base":"WALL","tokens":{
+                  "P":"CORNER_POST","W":"WALL","G":"GLASS_PANE"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                   "corner":["P"],"edge":["W"],"center":["G"]}]}""";
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(json);
+        StylePack style = styleWith(profile);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        RoomPlan living = room("living", new RectInt(1, 4, 1, 4));
+        RoomPlan kitchen = room("kitchen", new RectInt(4, 6, 1, 4));
+        List<RoomPlan> rooms = List.of(living, kitchen);
+        FloorPlan floor = new FloorPlan(0, 64, CellSet.of(new RectInt(-2, 9, -2, 6)),
+                rooms, CellSet.of());
+
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, Orientation.of(Direction.NORTH), floor.rooms(),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+
+        assertTrue(floor.roomById("living").orElseThrow().openRoomIds().contains("kitchen"));
+        assertTrue(floor.roomById("kitchen").orElseThrow().openRoomIds().contains("living"));
+        for (int y = 1; y <= 4; y++) {
+            for (int x = 3; x <= 4; x++) {
+                for (int z = 1; z <= 3; z++) {
+                    assertTrue(at(out, x, y, z) == null,
+                            "open edge must not write a wall at " + x + "," + y + "," + z);
+                }
+            }
+        }
+        for (int x = 3; x <= 4; x++) {
+            for (int z = 1; z <= 3; z++) {
+                assertTrue(at(out, x, 0, z) != null, "open edge keeps its floor");
+                assertTrue(at(out, x, 5, z) != null, "open edge keeps its ceiling");
+            }
+        }
+        assertTrue(at(out, 0, 1, 1) != null, "the exterior wall remains");
+        assertTrue(at(out, 6, 1, 1) != null, "the opposite exterior wall remains");
+    }
     @Test
     void ceilingKeepsHigherPriorityThanUpperFloorEvenInFloorMode() {
         String json = """

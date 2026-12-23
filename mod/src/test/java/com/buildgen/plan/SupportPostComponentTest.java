@@ -208,7 +208,7 @@ class SupportPostComponentTest {
 
     private static BuildingConfig configWithOutsideProjection() {
         try (var in = SupportPostComponentTest.class.getResourceAsStream(
-                "/buildgen/configs/building/house.json")) {
+                "/buildgen/configs/building/residential/house.json")) {
             if (in == null) {
                 throw new IllegalStateException("house config resource missing");
             }

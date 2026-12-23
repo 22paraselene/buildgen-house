@@ -3,6 +3,7 @@ package com.buildgen.style;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
+import com.buildgen.config.RoofFoliageProfile;
 import com.buildgen.config.SpecialRoomTemplate;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,8 @@ public record LoadedStylePack(
         Map<String, ComponentProfile> shackFurnitureTemplates,
         List<String> colors,
         int maxColors,
-        List<String> woods) implements StylePack {
+        List<String> woods,
+        Map<String, RoofFoliageProfile> decorations) implements StylePack {
 
     /** Compatibility constructor for packs without furniture templates. */
     public LoadedStylePack(
@@ -81,6 +83,7 @@ public record LoadedStylePack(
         Objects.requireNonNull(furnitureTemplates, "furnitureTemplates");
         Objects.requireNonNull(cabinetTemplates, "cabinetTemplates");
         Objects.requireNonNull(shackFurnitureTemplates, "shackFurnitureTemplates");
+        Objects.requireNonNull(decorations, "decorations");
         Objects.requireNonNull(colors, "colors");
         if (maxColors < 1) {
             throw new IllegalArgumentException("maxColors must be >= 1: " + maxColors);
@@ -102,8 +105,29 @@ public record LoadedStylePack(
         furnitureTemplates = Map.copyOf(furnitureTemplates);
         cabinetTemplates = Map.copyOf(cabinetTemplates);
         shackFurnitureTemplates = Map.copyOf(shackFurnitureTemplates);
+        decorations = Map.copyOf(decorations);
         colors = List.copyOf(colors);
         woods = List.copyOf(woods);
+    }
+
+    /** Compatibility signature for packs without algorithmic decorations. */
+    public LoadedStylePack(
+            String id,
+            boolean prototype,
+            Set<String> biomes,
+            MaterialConfig material,
+            Map<String, ComponentProfile> components,
+            Map<String, RoomStructureProfile> roomStructures,
+            Map<String, SpecialRoomTemplate> specialRooms,
+            Map<String, ComponentProfile> furnitureTemplates,
+            Map<String, ComponentProfile> cabinetTemplates,
+            Map<String, ComponentProfile> shackFurnitureTemplates,
+            List<String> colors,
+            int maxColors,
+            List<String> woods) {
+        this(id, prototype, biomes, material, components, roomStructures, specialRooms,
+                furnitureTemplates, cabinetTemplates, shackFurnitureTemplates,
+                colors, maxColors, woods, Map.of());
     }
 
     @Override

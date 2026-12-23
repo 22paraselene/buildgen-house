@@ -43,7 +43,8 @@ class FurnitureTemplateConfigTest {
         assertTrue(bedSection.appliesTo(ComponentProfile.Anchor.STOREY_2));
         assertFalse(bedSection.appliesTo(ComponentProfile.Anchor.ROOF));
         assertEquals(1, bed.widths().get(0).sections().get(0).offset());
-        assertEquals(List.of("NBBN", ".BB."), bed.widths().get(0).sections().get(0).grid());
+        assertEquals(List.of("NBBN", "~BB~", "~~~~"),
+                bed.widths().get(0).sections().get(0).grid());
         assertEquals(List.of("NB", ".B"), bed.widths().get(1).sections().get(0).grid());
         assertEquals(List.of("B", "B"), bed.widths().get(2).sections().get(0).grid());
         assertEquals(List.of(4, 2, 1), List.of(bed.widths().get(0).width(),
@@ -56,7 +57,8 @@ class FurnitureTemplateConfigTest {
         // part=head/foot, facing=TOWARD_WALL and occupied=false from the paired
         // cells at placement time, so B itself carries no authored properties.
         // The old F foot token is gone.
-        assertEquals(Set.of('N', 'B', 'L'), bed.tokens().keySet());
+        assertEquals(Set.of('N', 'B', 'L', '~'), bed.tokens().keySet());
+        assertEquals(ComponentProfile.TokenKind.AIR, bed.actionAt('~').kind());
         ComponentProfile.TokenAction lamp = bed.actionAt('L');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, lamp.kind());
         assertEquals(MaterialSlot.of("TABLE_LAMP"), lamp.slot());
@@ -85,18 +87,19 @@ class FurnitureTemplateConfigTest {
                 "without Another Furniture the nightstand falls back to the vanilla barrel");
 
         ComponentProfile sofa = pack.furnitureTemplates().get("sofa_set");
-        assertEquals(Map.of(), sofa.tokens(),
-                "the L outline is drawn entirely with box glyphs");
+        assertEquals(Set.of('~'), sofa.tokens().keySet(),
+                "box glyphs draw the sofa and ~ declares its AIR clearance");
+        assertEquals(ComponentProfile.TokenKind.AIR, sofa.actionAt('~').kind());
         assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("SOFA"),
                         ComponentProfile.GlyphFamily.SLAB, MaterialSlot.of("TEA_TABLE")),
                 sofa.glyphSlots());
-        assertEquals(List.of("┌───┐", "│....", "└.■■■"),
+        assertEquals(List.of("┌───┐~~", "│~~~~~~", "└~■■■~~"),
                 sofa.widths().get(0).sections().get(0).grid());
-        assertEquals(List.of("┌──┐", "│...", "└.■■"),
+        assertEquals(List.of("┌──┐~", "│~~~~", "└~■■~"),
                 sofa.widths().get(1).sections().get(0).grid());
-        assertEquals(List.of("┌─┐", "└.."),
+        assertEquals(List.of("┌─┐", "└~~"),
                 sofa.widths().get(2).sections().get(0).grid());
-        assertEquals(List.of(5, 4, 3), List.of(sofa.widths().get(0).width(),
+        assertEquals(List.of(7, 5, 3), List.of(sofa.widths().get(0).width(),
                 sofa.widths().get(1).width(), sofa.widths().get(2).width()));
         assertEquals(Integer.valueOf(0), sofa.originRow());
         assertEquals(Integer.valueOf(1), sofa.originColumn());
@@ -142,18 +145,28 @@ class FurnitureTemplateConfigTest {
                 "the L leg (col 0 side), not the far top-row end, measures the side wall");
 
         ComponentProfile dining = pack.furnitureTemplates().get("dining_table_set");
-        assertEquals(List.of(1, 0), dining.wall().distance());
+        assertEquals(List.of(1), dining.wall().distance());
         assertEquals(Integer.valueOf(0), dining.originRow());
         assertEquals(Integer.valueOf(1), dining.originColumn());
         assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("CHAIR")),
                 dining.glyphSlots());
-        assertEquals(3, dining.widths().get(0).width());
-        assertEquals(4, dining.widths().get(0).sections().get(0).grid().size());
-        assertEquals(List.of("↓↓↓", "TTT", "TTT", "↑↑↑"),
+        assertEquals(5, dining.widths().get(0).width());
+        assertEquals(6, dining.widths().get(0).sections().get(0).grid().size());
+        assertEquals(List.of("~~~~~", "~↓↓↓~", "~TTT~", "~TTT~", "~↑↑↑~", "~~~~~"),
                 dining.widths().get(0).sections().get(0).grid());
-        assertEquals(List.of("↓↓", "TT", "↑↑"),
+        assertEquals(List.of("~~~~", "~↓↓~", "~TT~", "~↑↑~", "~~~~"),
                 dining.widths().get(1).sections().get(0).grid());
-        assertEquals(2, dining.widths().get(1).width());
+        assertEquals(4, dining.widths().get(1).width());
+        for (ComponentProfile.WidthProfile variant : dining.widths()) {
+            List<String> grid = variant.sections().get(0).grid();
+            assertTrue(grid.get(0).chars().allMatch(ch -> ch == '~')
+                            && grid.get(grid.size() - 1).chars().allMatch(ch -> ch == '~'),
+                    "each dining variant keeps an AIR row at both ends");
+            for (String row : grid) {
+                assertTrue(row.startsWith("~") && row.endsWith("~"),
+                        "each dining row keeps AIR on both sides");
+            }
+        }
         ComponentProfile.TokenAction table = dining.actionAt('T');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, table.kind());
         assertEquals(MaterialSlot.of("TABLE"), table.slot());

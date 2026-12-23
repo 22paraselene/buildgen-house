@@ -106,11 +106,11 @@ class InteriorLightingTest {
                     assertNotNull(above, "lantern must hang directly below its canopy");
                     assertEquals("component.ceiling_light", above.owner(),
                             "the built-in pendant hangs from its own configured full-block canopy");
-                    assertEquals("minecraft:oak_planks", above.state().id(),
-                            "F=FLOOR resolves to a full block, not a top slab");
+                    assertEquals("minecraft:birch_planks", above.state().id(),
+                            "F=CEILING_LIGHT_PLANKS resolves to a full block, not a top slab");
                     assertFalse(above.state().id().endsWith("_slab"));
                     lanterns++;
-                } else if (id.equals("minecraft:oak_planks")) {
+                } else if (id.equals("minecraft:birch_planks")) {
                     canopies++;
                 } else if (id.equals("minecraft:birch_stairs")) {
                     assertEquals("top", intent.state().property("half").orElse(""));
@@ -267,8 +267,8 @@ class InteriorLightingTest {
     void bundledLightingIsSurfaceConfiguredInTheStyleAndOnlyLivingAndBedroomsEnablePendants() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
         assertTrue(style.material().slots().containsKey(MaterialSlot.of("TABLE_LAMP")));
-        assertFalse(style.material().slots().containsKey(MaterialSlot.of("CEILING_LIGHT_PLANKS")),
-                "the retired floating plank plate slot is no longer part of the style");
+        assertTrue(style.material().slots().containsKey(MaterialSlot.of("CEILING_LIGHT_PLANKS")),
+                "the pendant plate uses a dedicated style material slot");
 
         for (String id : List.of("bed_set", "desk_set")) {
             ComponentProfile furniture = style.furnitureTemplates().get(id);
@@ -307,8 +307,10 @@ class InteriorLightingTest {
         assertNotNull(ceiling.lighting(), "pendant policy is declared in ceiling_light.json");
         assertEquals(ComponentProfile.LightingMode.PENDANT, ceiling.lighting().mode());
         assertEquals('L', ceiling.lighting().lightToken());
-        assertEquals(MaterialSlot.FLOOR, ceiling.actionAt('F').slot(),
-                "F is the full-block canopy material, not a top slab");
+        assertEquals(MaterialSlot.of("CEILING_LIGHT_PLANKS"), ceiling.actionAt('F').slot(),
+                "F is the full-block birch canopy material, not a top slab");
+        assertEquals("minecraft:birch_planks",
+                style.material().slots().get(MaterialSlot.of("CEILING_LIGHT_PLANKS")).pinned().id());
         assertNull(ceiling.tokens().get('B'), "the old birch plank plate token is gone");
         assertEquals(MaterialSlot.of("LANTERN"), ceiling.actionAt('L').slot());
         assertEquals("true", ceiling.actionAt('L').properties().get("hanging"));

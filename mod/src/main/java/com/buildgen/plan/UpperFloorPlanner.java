@@ -104,12 +104,21 @@ public final class UpperFloorPlanner {
         }
 
         Set<String> livingOpen = corridorCells.isEmpty() ? Set.of() : Set.of(CORRIDOR_ID);
+        BuildingConfig.RoomCount upperLiving = config.upperLiving();
+        RoomSpec livingSpec = upperLiving == null ? groundLiving.spec()
+                : new RoomSpec(upperLiving.type(), groundLiving.spec().minWidth(),
+                        groundLiving.spec().minHeight(),
+                        upperLiving.publicSpace() == null
+                                ? groundLiving.spec().publicSpace() : upperLiving.publicSpace());
+        String livingConfigId = upperLiving == null
+                ? groundLiving.configRoomId() : upperLiving.id();
         RoomPlan living = new RoomPlan(
-                LIVING_ID, groundLiving.spec(),
+                LIVING_ID, livingSpec,
                 true, livingCells, CellSet.of(), Set.of(),
                 RoomPlan.cornerCellsOf(livingCells), livingOpen,
                 RoomCeilingPlan.of(livingCells),
-                groundLiving.configRoomId(), groundLiving.copyIndex());
+                livingConfigId, groundLiving.copyIndex(),
+                upperLiving == null ? null : upperLiving.roomStructure());
         List<RoomPlan> baseRooms = new ArrayList<>();
         baseRooms.add(living);
         Set<String> publicIds = new java.util.LinkedHashSet<>(List.of(CORRIDOR_ID, LIVING_ID));
@@ -128,36 +137,18 @@ public final class UpperFloorPlanner {
         FloorPlan base = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, baseRooms,
                 cellsForbidden);
 
-        BuildingConfig.RoomCount bathroomRule = requiredUpperRule(config, RoomType.BATHROOM);
-        BuildingConfig.RoomCount bedroomRule = requiredUpperRule(config, RoomType.BEDROOM);
-        RoomDimensions bathroomTarget = upperDimensions(bathroomRule)
-                .target(RoomType.BATHROOM, ground.program().size());
-        RoomDimensions bedroomTarget = upperDimensions(bedroomRule)
-                .target(RoomType.BEDROOM, ground.program().size());
-        RoomSpec bathroomSpec = upperDimensions(bathroomRule)
-                .spec(RoomType.BATHROOM, ground.program().size());
-        RoomSpec bedroomSpec = upperDimensions(bedroomRule)
-                .spec(RoomType.BEDROOM, ground.program().size());
         long roomSeed = new StableRandom(SeedResolver.derive(ground.rootSeed(), SUB_SEED))
                 .nextLong();
 
+        List<UpperRoomRequest> required = upperRequests(
+                config.upperRequiredRooms(), ground.program().size());
         List<FloorPlan> fitted = new ArrayList<>();
-        List<FloorPlan> bathrooms = privatePlans(base, "upper_" + bathroomRule.id(),
-                RoomType.BATHROOM, bathroomTarget, bathroomSpec,
-                roomSeed ^ 0x9E3779B97F4A7C15L, FITTED_VARIANTS, rules);
-        for (FloorPlan withBathroom : bathrooms) {
-            fitted.addAll(privatePlans(withBathroom, "upper_" + bedroomRule.id(),
-                    RoomType.BEDROOM, bedroomTarget, bedroomSpec,
-                    roomSeed, FITTED_VARIANTS - fitted.size(), rules));
-            if (fitted.size() >= FITTED_VARIANTS) {
-                break;
-            }
-        }
-        if (fitted.isEmpty()) {
-            throw fail("no bathroom plus bedroom fit the upper storey");
+        placeRequiredRooms(base, required, 0, roomSeed, rules, fitted);
+        if (fitted.isEmpty() && !required.isEmpty()) {
+            throw fail("no required upper rooms fit the upper storey");
         }
 
-        FloorPlan chosen = fitted.get(0);
+        FloorPlan chosen = fitted.isEmpty() ? base : fitted.get(0);
         int bestCells = -1;
         for (FloorPlan variant : fitted) {
             int cells = variant.floorCells().size();
@@ -166,8 +157,262 @@ public final class UpperFloorPlanner {
                 bestCells = cells;
             }
         }
-        FloorPlan best = addExtraRooms(chosen, ground.program().size(), roomSeed, rules,
-                config);
+        FloorPlan best = completeUpperPlan(chosen, ground, groundLiving, roomSeed, rules,
+                config.upperOptionalRooms(), corridorCells, shaft, ring, upperY, site);
+        // Copies such as upper_stair_room join after private rooms are planned,
+        // so a gap can appear only once the final floor is complete. If the
+        // old best-cell layout has a narrow exterior gap, prefer an already
+        // fitted alternative whose completed floor has none; if every fitted
+        // variant has a gap, keep the old layout as the fallback instead of
+        // dropping required rooms or refusing the whole upper storey.
+        if (!GroundFloorPlanner.narrowGapCells(best).isEmpty()) {
+            FloorPlan gapFree = null;
+            for (FloorPlan variant : fitted) {
+                if (variant == chosen) {
+                    continue;
+                }
+                FloorPlan complete = completeUpperPlan(variant, ground, groundLiving,
+                        roomSeed, rules, config.upperOptionalRooms(),
+                        corridorCells, shaft, ring, upperY, site);
+                if (!GroundFloorPlanner.narrowGapCells(complete).isEmpty()) {
+                    continue;
+                }
+                if (gapFree == null) {
+                    gapFree = complete;
+                }
+            }
+            if (gapFree != null) {
+                best = gapFree;
+            }
+        }
+        if ("blacksmith".equals(config.id())) {
+            int cornerRange = config.rules().layout().cornerAlignment().range();
+            best = alignCornersToCloseGaps(best, rules, cornerRange);
+        }
+        CellSet structural = best.structuralCells().union(ShellBuilder.dilate(core));
+        return new UpperFloorPlan(
+                UpperFloorPlan.LEVEL,
+                upperY,
+                best,
+                core,
+                structural,
+                best.floorCells().union(exitLanding).union(exitApproach),
+                flight.openingCells(),
+                exitLanding,
+                exitApproach,
+                flight.centerColumn());
+    }
+
+    /**
+     * Moves rectangular private upper rooms to nearby corners of other upper
+     * rooms when that strictly reduces narrow exterior gaps. This is a
+     * deterministic alignment pass, not another placement attempt.
+     */
+    private static FloorPlan alignCornersToCloseGaps(
+            FloorPlan floor, PlanningRules rules, int cornerRange) {
+        int range = Math.min(4, Math.max(0, cornerRange));
+        if (range == 0) {
+            return floor;
+        }
+        int maxMoves = floor.rooms().size() * 2;
+        for (int move = 0; move < maxMoves; move++) {
+            int before = GroundFloorPlanner.narrowGapCells(floor).size();
+            if (before == 0) {
+                break;
+            }
+            FloorPlan settled = null;
+            for (RoomPlan room : floor.rooms()) {
+                if (!canAlign(room)) {
+                    continue;
+                }
+                RectInt bounds = room.cells().bounds().orElseThrow();
+                for (int distance = 1; distance <= range * 2 && settled == null; distance++) {
+                    for (int dx = -range; dx <= range && settled == null; dx++) {
+                        for (int dz = -range; dz <= range && settled == null; dz++) {
+                            if (dx == 0 && dz == 0
+                                    || Math.abs(dx) + Math.abs(dz) != distance) {
+                                continue;
+                            }
+                            RectInt moved = bounds.translate(dx, dz);
+                            CellSet movedCells = CellSet.of(moved);
+                            if (!alignedWithOtherCube(floor, room, movedCells)
+                                    || !movedCells.difference(floor.allowedFootprint()).isEmpty()
+                                    || !movedCells.difference(room.cells())
+                                            .intersection(floor.floorCells()).isEmpty()
+                                    || !movedCells.intersection(floor.protectedCells()).isEmpty()
+                                    || !ShellBuilder.dilate(movedCells)
+                                            .intersection(floor.protectedCells()).isEmpty()) {
+                                continue;
+                            }
+                            RoomPlan shifted = room.withCells(movedCells);
+                            List<RoomPlan> nextRooms = new ArrayList<>(floor.rooms());
+                            nextRooms.set(nextRooms.indexOf(room), shifted);
+                            FloorPlan next;
+                            try {
+                                next = new FloorPlan(floor.level(), floor.floorY(),
+                                        floor.allowedFootprint(), nextRooms, floor.protectedCells());
+                            } catch (IllegalArgumentException illegal) {
+                                continue;
+                            }
+                            if (!hasDoorWall(next, room.id(), rules.anchors(), rules.doorForbidden())
+                                    || GroundFloorPlanner.narrowGapCells(next).size() >= before) {
+                                continue;
+                            }
+                            settled = next;
+                        }
+                    }
+                }
+                if (settled != null) {
+                    break;
+                }
+            }
+            if (settled == null) {
+                break;
+            }
+            floor = settled;
+        }
+        return floor;
+    }
+
+    private static boolean canAlign(RoomPlan room) {
+        if (room.spec().publicSpace() || !room.openRoomIds().isEmpty()
+                || room.spec().type().copyToUpper()) {
+            return false;
+        }
+        RectInt bounds = room.cells().bounds().orElseThrow();
+        return room.cells().size() == bounds.width() * bounds.height();
+    }
+
+    private static boolean alignedWithOtherCube(FloorPlan floor, RoomPlan self, CellSet moved) {
+        RectInt cube = moved.bounds().orElseThrow().expand(1);
+        for (RoomPlan other : floor.rooms()) {
+            if (other.id().equals(self.id())) {
+                continue;
+            }
+            RectInt otherCube = other.projectionCube();
+            if (cube.x0() == otherCube.x0() || cube.x0() == otherCube.x1()
+                    || cube.x1() == otherCube.x0() || cube.x1() == otherCube.x1()
+                    || cube.z0() == otherCube.z0() || cube.z0() == otherCube.z1()
+                    || cube.z1() == otherCube.z0() || cube.z1() == otherCube.z1()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Placement rules shared by every regenerated upper room. */
+    private record PlanningRules(
+            Side skew,
+            RectInt skewRoot,
+            CellSet doorForbidden,
+            Set<String> anchors) {
+    }
+
+    private record UpperRoomRequest(
+            String id,
+            String configRoomId,
+            int copyIndex,
+            RoomType type,
+            RoomDimensions target,
+            RoomSpec spec) {
+    }
+
+    private static List<UpperRoomRequest> upperRequests(
+            List<BuildingConfig.RoomCount> rules, HouseSize size) {
+        List<UpperRoomRequest> requests = new ArrayList<>();
+        for (BuildingConfig.RoomCount rule : rules) {
+            RoomDimensionsConfig dimensions = upperDimensions(rule);
+            for (int copy = 0; copy < rule.count(); copy++) {
+                String baseId = "upper_" + rule.id();
+                requests.add(new UpperRoomRequest(
+                        copy == 0 ? baseId : baseId + "_" + (copy + 1),
+                        baseId,
+                        copy,
+                        rule.type(),
+                        dimensions.target(rule.type(), size),
+                        dimensions.spec(rule.type(), size, rule.publicSpace())));
+            }
+        }
+        return requests;
+    }
+
+    private static void placeRequiredRooms(
+            FloorPlan floor,
+            List<UpperRoomRequest> requests,
+            int index,
+            long seed,
+            PlanningRules rules,
+            List<FloorPlan> fitted) {
+        if (index == requests.size()) {
+            fitted.add(floor);
+            return;
+        }
+        int limit = FITTED_VARIANTS - fitted.size();
+        if (limit <= 0) {
+            return;
+        }
+        UpperRoomRequest request = requests.get(index);
+        long roomSeed = index == 0 ? seed ^ 0x9E3779B97F4A7C15L
+                : index == 1 ? seed : Long.rotateLeft(seed, index * 21) ^ 0x9E3779B97F4A7C15L;
+        List<FloorPlan> plans = privatePlans(floor, request.id(), request.configRoomId(),
+                request.copyIndex(), request.type(), request.target(), request.spec(),
+                roomSeed, limit, rules);
+        for (FloorPlan plan : plans) {
+            placeRequiredRooms(plan, requests, index + 1, seed, rules, fitted);
+            if (fitted.size() >= FITTED_VARIANTS) {
+                return;
+            }
+        }
+    }
+
+    private static FloorPlan addExtraRooms(
+            FloorPlan floor, HouseSize size, long seed, PlanningRules rules,
+            List<BuildingConfig.OptionalRoom> extras) {
+        FloorPlan plan = floor;
+        long extraSeed = seed;
+        for (BuildingConfig.OptionalRoom extra : extras) {
+            if (!extra.sizes().isEmpty() && !extra.sizes().contains(size)) {
+                continue;
+            }
+            if (extra.chance() < 100) {
+                long chanceSeed = SeedResolver.derive(seed, "upper.optional." + extra.id());
+                if (Math.floorMod(chanceSeed, 100L) >= extra.chance()) {
+                    continue;
+                }
+            }
+            RoomDimensionsConfig dimensions = upperDimensions(extra);
+            for (int copy = 0; copy < extra.maxCount(); copy++) {
+                List<FloorPlan> plans = privatePlans(plan, "upper_" + extra.id(),
+                        extra.type(), dimensions.target(extra.type(), size),
+                        dimensions.spec(extra.type(), size, extra.publicSpace()), extraSeed, 1, rules);
+                if (!plans.isEmpty()) {
+                    plan = plans.get(0);
+                }
+                extraSeed = Long.rotateLeft(extraSeed, 21) ^ 0x9E3779B97F4A7C15L;
+            }
+        }
+        return plan;
+    }
+
+    /**
+     * Finishes one required-room layout: adds optional rooms, then the rooms
+     * copied from the ground floor. Kept separate so the gap check sees the
+     * same complete floor that is finally rendered, including upper stair rooms
+     * that are placed after private-room selection.
+     */
+    private static FloorPlan completeUpperPlan(
+            FloorPlan base,
+            GroundFloorPlan ground,
+            RoomPlan groundLiving,
+            long roomSeed,
+            PlanningRules rules,
+            List<BuildingConfig.OptionalRoom> extras,
+            CellSet corridorCells,
+            CellSet shaft,
+            CellSet ring,
+            int upperY,
+            CellSet site) {
+        FloorPlan best = addExtraRooms(base, ground.program().size(), roomSeed, rules, extras);
         // A room type with copyToUpper joins the finished floor after private
         // room planning, so it does not change the layout of existing seeds.
         for (RoomPlan groundRoom : ground.floor().rooms()) {
@@ -195,66 +440,7 @@ public final class UpperFloorPlanner {
             best = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, nextRooms,
                     best.protectedCells().difference(copied));
         }
-        CellSet structural = best.structuralCells().union(ShellBuilder.dilate(core));
-        return new UpperFloorPlan(
-                UpperFloorPlan.LEVEL,
-                upperY,
-                best,
-                core,
-                structural,
-                best.floorCells().union(exitLanding).union(exitApproach),
-                flight.openingCells(),
-                exitLanding,
-                exitApproach,
-                flight.centerColumn());
-    }
-
-    /** Placement rules shared by every regenerated upper room. */
-    private record PlanningRules(
-            Side skew,
-            RectInt skewRoot,
-            CellSet doorForbidden,
-            Set<String> anchors) {
-    }
-
-    private static FloorPlan addExtraRooms(
-            FloorPlan floor, HouseSize size, long seed, PlanningRules rules,
-            BuildingConfig config) {
-        FloorPlan plan = floor;
-        long extraSeed = seed;
-        for (BuildingConfig.OptionalRoom extra : config.upperOptionalRooms()) {
-            if (!extra.sizes().isEmpty() && !extra.sizes().contains(size)) {
-                continue;
-            }
-            if (extra.chance() < 100) {
-                long chanceSeed = SeedResolver.derive(seed, "upper.optional." + extra.id());
-                if (Math.floorMod(chanceSeed, 100L) >= extra.chance()) {
-                    continue;
-                }
-            }
-            RoomDimensionsConfig dimensions = upperDimensions(extra);
-            for (int copy = 0; copy < extra.maxCount(); copy++) {
-                List<FloorPlan> plans = privatePlans(plan, "upper_" + extra.id(),
-                        extra.type(), dimensions.target(extra.type(), size),
-                        dimensions.spec(extra.type(), size), extraSeed, 1, rules);
-                if (!plans.isEmpty()) {
-                    plan = plans.get(0);
-                }
-                extraSeed = Long.rotateLeft(extraSeed, 21) ^ 0x9E3779B97F4A7C15L;
-            }
-        }
-        return plan;
-    }
-
-    private static BuildingConfig.RoomCount requiredUpperRule(
-            BuildingConfig config, RoomType type) {
-        for (BuildingConfig.RoomCount room : config.upperRequiredRooms()) {
-            if (room.type() == type) {
-                return room;
-            }
-        }
-        throw fail("building '" + config.id()
-                + "' has no upper required " + type + " room");
+        return best;
     }
 
     private static RoomDimensionsConfig upperDimensions(BuildingConfig.RoomCount room) {
@@ -274,6 +460,20 @@ public final class UpperFloorPlanner {
     private static List<FloorPlan> privatePlans(
             FloorPlan floor,
             String id,
+            RoomType type,
+            RoomDimensions target,
+            RoomSpec spec,
+            long seed,
+            int limit,
+            PlanningRules rules) {
+        return privatePlans(floor, id, id, 0, type, target, spec, seed, limit, rules);
+    }
+
+    private static List<FloorPlan> privatePlans(
+            FloorPlan floor,
+            String id,
+            String configRoomId,
+            int copyIndex,
             RoomType type,
             RoomDimensions target,
             RoomSpec spec,
@@ -319,7 +519,8 @@ public final class UpperFloorPlanner {
             if (rules.skew() != null && skewViolates(rules, rect)) {
                 continue;
             }
-            RoomPlan candidate = new RoomPlan(id, spec, true, cells, CellSet.of(), Set.of());
+            RoomPlan candidate = new RoomPlan(id, spec, true, cells, CellSet.of(), Set.of(),
+                    configRoomId, copyIndex);
             CommitResult result = RoomCommitter.tryCommit(floor, candidate, null);
             if (!result.accepted()) {
                 continue;

@@ -53,7 +53,9 @@ public record BuildingBlueprint(
             RoomType type,
             Map<String, ComponentRule> components,
             RoomStructureRef roomStructure,
-            RoomDimensionsConfig dimensions) {
+            RoomDimensionsConfig dimensions,
+            Set<Integer> targetFloors,
+            Boolean publicSpace) {
         public RequiredRoomRule {
             if (configRoomId == null || configRoomId.isBlank()) {
                 throw new IllegalArgumentException("required room id must not be blank");
@@ -61,11 +63,28 @@ public record BuildingBlueprint(
             Objects.requireNonNull(type, "type");
             components = Map.copyOf(Objects.requireNonNull(components, "components"));
             roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
+            targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
+            for (int floors : targetFloors) {
+                if (floors < 1 || floors > 3) {
+                    throw new IllegalArgumentException("room targetFloors must be 1..3");
+                }
+            }
+        }
+
+        public RequiredRoomRule(String configRoomId, int copyIndex, RoomType type,
+                Map<String, ComponentRule> components, RoomStructureRef roomStructure,
+                RoomDimensionsConfig dimensions) {
+            this(configRoomId, copyIndex, type, components, roomStructure, dimensions,
+                    Set.of(), null);
         }
 
         public RequiredRoomRule(String configRoomId, int copyIndex, RoomType type,
                 Map<String, ComponentRule> components) {
             this(configRoomId, copyIndex, type, components, null, null);
+        }
+
+        public boolean appliesTo(int floors) {
+            return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
     }
 
@@ -82,7 +101,9 @@ public record BuildingBlueprint(
             Set<HouseSize> sizes,
             Map<String, ComponentRule> components,
             RoomStructureRef roomStructure,
-            RoomDimensionsConfig dimensions) {
+            RoomDimensionsConfig dimensions,
+            Set<Integer> targetFloors,
+            Boolean publicSpace) {
         public OptionalRoomRule {
             if (configRoomId == null || configRoomId.isBlank()) {
                 throw new IllegalArgumentException("optional room id must not be blank");
@@ -98,6 +119,19 @@ public record BuildingBlueprint(
             sizes = Set.copyOf(sizes);
             components = Map.copyOf(Objects.requireNonNull(components, "components"));
             roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
+            targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
+            for (int floors : targetFloors) {
+                if (floors < 1 || floors > 3) {
+                    throw new IllegalArgumentException("optional room targetFloors must be 1..3");
+                }
+            }
+        }
+
+        public OptionalRoomRule(String configRoomId, RoomType type, int chance, int maxCount,
+                Set<HouseSize> sizes, Map<String, ComponentRule> components,
+                RoomStructureRef roomStructure, RoomDimensionsConfig dimensions) {
+            this(configRoomId, type, chance, maxCount, sizes, components, roomStructure,
+                    dimensions, Set.of(), null);
         }
 
         public OptionalRoomRule(String configRoomId, RoomType type, int chance, int maxCount) {
@@ -111,6 +145,10 @@ public record BuildingBlueprint(
 
         public boolean appliesTo(HouseSize size) {
             return sizes.isEmpty() || sizes.contains(size);
+        }
+
+        public boolean appliesTo(int floors) {
+            return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
     }
 

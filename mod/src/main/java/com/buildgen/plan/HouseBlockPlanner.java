@@ -347,11 +347,10 @@ public final class HouseBlockPlanner {
         // question handled separately, so nothing here moves a post to gain support.
         CellSet groundDoorCells = baseDoorCells
                 .union(groundDoorVariants.extraLeafCells());
-        // A small room that opens into the living room must keep its own corner
-        // posts; the shell wall ownership already bites into the mother room, and
-        // the ceiling frame uses the same rule. Do not drop them just because the
-        // mother room's floor covers the same column.
+        // Public-space clear cells are open floor: no room's corner frame may
+        // remain inside them, including a stair annex that opens into living.
         CellSet groundPosts = plannedCornerPosts(ground.floor(), config, styleProfile)
+                .difference(publicSpaceClearCells(ground.floor()))
                 .difference(groundDoorCells);
         // A 2F post may not stand on the stair opening, the newel or a landing
         // cell: those cells are open to the storey below.
@@ -525,7 +524,7 @@ public final class HouseBlockPlanner {
         // exist and the component keeps its distance from every opening intent.
         HouseComponents.applyAll(componentContext, components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
-        Set<Long> componentRing = componentRing(out);
+        Set<Long> componentRing = upperDoorComponentRing(out);
         List<DoorSite> groundDoorSites = groundDoorSites(
                 ground, groundDoors, groundDoorVariants);
         // Upper doors are chosen now so they can yield to a chimney; when no wall
@@ -535,6 +534,14 @@ public final class HouseBlockPlanner {
             upperDoorSites = addUpperDoors(upper, upperShell, flight,
                     ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
         } catch (PlanValidationException noUpperDoor) {
+            boolean requiredChimney = out.stream()
+                    .anyMatch(intent -> intent.owner().startsWith("component.chimney"))
+                    && ground.floor().rooms().stream().anyMatch(room ->
+                            ComponentRuleResolver.resolve(config, "chimney", room.configRoomId(),
+                                    room.copyIndex(), 1).required());
+            if (requiredChimney) {
+                throw noUpperDoor;
+            }
             // Only the chimney (the other BEFORE_OPENINGS component) may yield
             // to upper doors; the stair room component must survive the retry.
             out.removeIf(intent -> intent.owner().startsWith("component.chimney"));
@@ -898,6 +905,19 @@ public final class HouseBlockPlanner {
         return builder.build();
     }
 
+    private static CellSet publicSpaceClearCells(FloorPlan floor) {
+        CellSet.Builder clear = CellSet.builder();
+        for (RoomPlan room : floor.rooms()) {
+            if (room.spec().publicSpace()) {
+                for (CellSet.Cell cell : room.cells()) {
+                    clear.add(new com.buildgen.geom.RectInt(
+                            cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+                }
+            }
+        }
+        return clear.build();
+    }
+
     /**
      * Corner posts that still make sense after the whole floor is carved.
      *
@@ -949,11 +969,12 @@ public final class HouseBlockPlanner {
         return List.copyOf(sites);
     }
 
-    /** Columns owned by any attached component plus one cell of clearance. */
-    private static Set<Long> componentRing(List<BlockIntent> out) {
+    /** Upper-door clearance excludes the ground-only annex and its furniture. */
+    private static Set<Long> upperDoorComponentRing(List<BlockIntent> out) {
         Set<Long> ring = new HashSet<>();
         for (BlockIntent intent : out) {
-            if (!intent.owner().startsWith("component.")) {
+            if (!intent.owner().startsWith("component.")
+                    || intent.owner().startsWith("component.shack.")) {
                 continue;
             }
             int x = intent.pos().right();
@@ -1003,7 +1024,7 @@ public final class HouseBlockPlanner {
         // no corridor extension.
         publicIds.add("upper_living");
         for (RoomPlan room : upper.rooms().rooms()) {
-            if (room.spec().type().publicSpace()
+            if (room.spec().publicSpace()
                     || room.openRoomIds().contains(UPPER_CORRIDOR_ID)) {
                 publicIds.add(room.id());
             }

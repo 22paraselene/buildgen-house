@@ -667,7 +667,8 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             // Necessary-condition prefilter: skip a variant whose footprint
             // cannot fit in the room's bounding box at all, so an oversized
             // fallback tier costs O(cells) instead of a full candidate sweep.
-            if (!bboxCanFit(room, anchored, wall, cells, originCol)) {
+            boolean bboxFits = bboxCanFit(room, anchored, wall, cells, originCol);
+            if (!bboxFits) {
                 colorPlan.restore(widthStart);
                 continue;
             }
@@ -725,6 +726,12 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             ComponentProfile.Anchor anchor, int storeyFloor, int roomArea, boolean cabinet,
             int roundOffset) {
         if (!cabinet) {
+            int storey = anchor == ComponentProfile.Anchor.STOREY_2 ? 2 : 1;
+            List<Integer> priority = context.rule(room, template.id(), storey).widthPriority();
+            if (!priority.isEmpty()) {
+                return template.widths().stream()
+                        .filter(width -> priority.contains(width.width())).toList();
+            }
             return template.widths();
         }
         TokenStateResolver resolver = new TokenStateResolver(context, template);
@@ -867,7 +874,9 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                             && windowAt(world, x, z, storeyFloor, ceilingLimit))) {
                 return null;
             }
-            boolean standing = y == standingY;
+            boolean standing = y == standingY
+                    && template.actionAt(cell.glyph()).kind() != ComponentProfile.TokenKind.AIR
+                    && template.actionAt(cell.glyph()).kind() != ComponentProfile.TokenKind.NONE;
             if (standing) {
                 if (terminals.contains(x, z) || nearDoor(doorColumns, x, z)) {
                     return null;

@@ -133,10 +133,11 @@ final class RoomStructureRenderer {
             if (room.spec().type().isAnnex()) {
                 continue;
             }
-            for (com.buildgen.geom.CellSet.Cell cell : room.cells()) {
+        for (com.buildgen.geom.CellSet.Cell cell : room.cells()) {
                 clearOwners.put(CellSet.columnKey(cell.x(), cell.z()), room.id());
             }
         }
+        CellSet openWalls = openWallCells(ordered);
         for (int order = 0; order < ordered.size(); order++) {
             RoomPlan room = ordered.get(order);
             RoomStructureProfile profile = profile(config, style, room);
@@ -161,8 +162,8 @@ final class RoomStructureRenderer {
             int ownPriority = own ? 1 : 0;
             renderRoom(profile, palette, orientation, room, storeyNumber,
                     floorY, effectiveCeiling, houseFloorY, slabMode,
-                    ownPriority, order, winners, clearOwners, sharedCeiling,
-                    cubeOverrides.getOrDefault(room.id(), room.projectionCube()));
+                     ownPriority, order, winners, clearOwners, sharedCeiling,
+                     cubeOverrides.getOrDefault(room.id(), room.projectionCube()), openWalls);
         }
         List<BlockIntent> out = new ArrayList<>(winners.size());
         for (Map.Entry<Key, Candidate> entry : winners.entrySet()) {
@@ -236,7 +237,7 @@ final class RoomStructureRenderer {
                     cube.width(), cube.height(), y, floorY, ceilingY, 1,
                     BuildingConfig.SlabMode.CEILING, 1, order * 1000 + index, slice,
                     winners, rowClaimed, Map.of(), true, room.cells(), CellSet.of(),
-                    false, mask,
+                    false, mask, CellSet.of(),
                     roofLayer ? roofOwner : structureOwner,
                     roofLayer ? roofPriority : structurePriority);
         }
@@ -264,7 +265,8 @@ final class RoomStructureRenderer {
             Map<Key, Candidate> winners,
             Map<Long, String> clearOwners,
             boolean sharedCeiling,
-            RectInt cube) {
+            RectInt cube,
+            CellSet openWalls) {
         int width = cube.width();
         int height = cube.height();
         CellSet cells = room.cells();
@@ -291,6 +293,9 @@ final class RoomStructureRenderer {
                         solid = true;
                     } else {
                         solid = boundary;
+                    }
+                    if (openWalls.contains(x, z) && y > floorY && y < ceilingY) {
+                        solid = false;
                     }
                     if (!solid) {
                         continue;
@@ -337,10 +342,10 @@ final class RoomStructureRenderer {
             rowClaimed.clear();
             for (RoomStructureProfile.Slice slice : row.getValue()) {
                 renderSlice(profile, palette, orientation, room, cube, width, height,
-                        y, floorY, ceilingY, storeyNumber, slabMode,
-                        ownPriority, order, slice, winners, rowClaimed,
-                        clearOwners, sharedCeiling, cells, cornerPosts, carved,
-                        null, null, null);
+                         y, floorY, ceilingY, storeyNumber, slabMode,
+                         ownPriority, order, slice, winners, rowClaimed,
+                         clearOwners, sharedCeiling, cells, cornerPosts, carved,
+                         null, openWalls, null, null);
             }
         }
     }
@@ -385,11 +390,12 @@ final class RoomStructureRenderer {
             Map<Long, String> clearOwners,
             boolean sharedCeiling,
             CellSet cells,
-            CellSet cornerPosts,
-            boolean carved,
-            CellSet allowedMask,
-            String forcedOwner,
-            Integer forcedPriority) {
+             CellSet cornerPosts,
+             boolean carved,
+             CellSet allowedMask,
+             CellSet openWalls,
+             String forcedOwner,
+             Integer forcedPriority) {
         int cornerW = Math.max(1, Math.min(slice.corner().width(), width / 2));
         int cornerH = Math.max(1, Math.min(slice.corner().height(), height / 2));
         int mw = width - 2 * cornerW;
@@ -401,6 +407,9 @@ final class RoomStructureRenderer {
                     continue;
                 }
                 if (allowedMask != null && !allowedMask.contains(x, z)) {
+                    continue;
+                }
+                if (openWalls.contains(x, z) && y > floorY && y < ceilingY) {
                     continue;
                 }
                 String owner = clearOwners.get(CellSet.columnKey(x, z));
@@ -483,6 +492,24 @@ final class RoomStructureRenderer {
 
     private interface Transform {
         int[] apply(int dx, int dz);
+    }
+
+    /** Clear cells on the other side of a declared open edge, where no wall may be written. */
+    private static CellSet openWallCells(List<RoomPlan> rooms) {
+        Map<String, RoomPlan> byId = new HashMap<>();
+        for (RoomPlan room : rooms) {
+            byId.put(room.id(), room);
+        }
+        CellSet open = CellSet.of();
+        for (RoomPlan room : rooms) {
+            for (String openId : room.openRoomIds()) {
+                RoomPlan other = byId.get(openId);
+                if (other != null) {
+                    open = open.union(room.cells().ring4().intersection(other.cells()));
+                }
+            }
+        }
+        return open;
     }
 
     private record Look(Role role, char token, Transform transform) {

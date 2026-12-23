@@ -1,0 +1,39 @@
+{
+  "id": "roof_foliage",
+  "woodRole": "roof",
+  "woodLeaves": {
+    "oak": {"id": "minecraft:oak_leaves"},
+    "dark_oak": {"id": "minecraft:dark_oak_leaves"},
+    "spruce": {"id": "minecraft:spruce_leaves"},
+    "birch": {"id": "minecraft:birch_leaves"}
+  },
+  "coverage": {
+    "density": 32,
+    "clusterScale": 5.0,
+    "regularity": 0.35,
+    "minClusterSize": 3,
+    "ridgeWeight": 0.65,
+    "eaveWeight": 1.15,
+    "junctionWeight": 1.4
+  },
+  "drape": {
+    "enabled": true,
+    "chance": 45,
+    "maxLength": 4,
+    "minGap": 2
+  },
+  "accents": {
+    "chance": 12,
+    "patchScale": 2.5,
+    "blocks": {
+      "candidates": [
+        {"id": "minecraft:azalea_leaves", "weight": 3},
+        {"id": "minecraft:flowering_azalea_leaves", "weight": 1}
+      ]
+    }
+  },
+  "surfaces": {
+    "lowerRoof": true,
+    "annex": true
+  }
+}

@@ -10,6 +10,8 @@ import com.buildgen.plan.GenerationContext;
 import com.buildgen.plan.GridPos;
 import com.buildgen.plan.HouseGenerator;
 import com.buildgen.style.PlainsStyleProfile;
+import com.buildgen.style.StyleRegistry;
+import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -34,11 +36,24 @@ class BuildTargetTest {
     }
 
     @Test
+    void completionRegistriesIncludeAllBuildingsAndStyles() {
+        assertEquals(Set.of("house", "residence", "blacksmith"),
+                BuildingBlueprintRegistry.blueprintIds());
+        assertTrue(StyleRegistry.ids().contains("plains"));
+        for (String id : BuildingBlueprintRegistry.blueprintIds()) {
+            assertEquals(id, BuildTarget.resolve(id).blueprintId());
+            assertEquals("plains", BuildTarget.resolve(id).styleId());
+        }
+    }
+
+    @Test
     void unknownBuildingsAndStylesListTheAvailableIds() {
         IllegalArgumentException building = assertThrows(IllegalArgumentException.class,
                 () -> BuildTarget.resolve("smithy"));
         assertTrue(building.getMessage().contains("未知建筑"), building.getMessage());
         assertTrue(building.getMessage().contains("house"), building.getMessage());
+        assertTrue(building.getMessage().contains("residence"), building.getMessage());
+        assertTrue(building.getMessage().contains("blacksmith"), building.getMessage());
 
         IllegalArgumentException style = assertThrows(IllegalArgumentException.class,
                 () -> BuildTarget.resolve("house", "desert"));

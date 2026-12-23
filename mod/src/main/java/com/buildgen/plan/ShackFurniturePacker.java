@@ -19,6 +19,9 @@ import net.minecraft.core.Direction;
  * Plans the blacksmith annex as one full rectangle whose usable part is a set
  * difference: {@code rectangle \ host structure}. The host rooms and upper
  * storey bite into the rectangle; the shed never invents a stepped outline.
+ * When the site requests it, a feasible shack whose exposed floor is backed
+ * by host structure along two adjacent sides scores higher, without excluding
+ * one-sided sites.
  *
  * <p>Candidate rectangles start at least {@link #MIN_ENTRY_GAP} cells away
  * from the entrance anchor, may hug any entrance-side, corner or side wall, and
@@ -34,6 +37,10 @@ final class ShackFurniturePacker {
     private static final int MIN_RECT_SIDE = 9;
     private static final int MAX_RECT_SIDE = 13;
     private static final int MIN_USABLE = 78;
+    /** Contacts counted per side before the two-face preference is saturated. */
+    private static final int ADJACENT_FACE_CONTACT_CAP = 6;
+    /** Score reduction per host contact on the weaker of two adjacent sides. */
+    private static final int ADJACENT_FACE_CONTACT_SCORE = 20;
     private static final int MAX_SMALL_CANDIDATES = 120;
     private static final int MAX_BIG_CANDIDATES = 120;
     private static final int[] MAX_SEARCH_NODES = {30000};
@@ -44,7 +51,7 @@ final class ShackFurniturePacker {
 
     /** Minimal committed-site view needed by the annex survey and furniture fit. */
     record Site(GroundFloorPlan ground, BuildingShell groundShell, Optional<UpperFloorPlan> upper,
-                int floorY) {
+                int floorY, boolean preferTwoAdjacentHostFaces) {
         LocalPos toLocal(int x, int y, int z) {
             return new LocalPos(x, y - floorY, z + HouseBlockPlanner.FORWARD_OFFSET);
         }
@@ -282,6 +289,10 @@ final class ShackFurniturePacker {
                         int usable = 0;
                         int minDist = Integer.MAX_VALUE;
                         boolean gapOk = true;
+                        int northHostContacts = 0;
+                        int eastHostContacts = 0;
+                        int southHostContacts = 0;
+                        int westHostContacts = 0;
                         for (int x = x0; x < x1 && gapOk; x++) {
                             for (int z = z0; z < z1; z++) {
                                 int cheb = Math.max(Math.abs(x - ex), Math.abs(z - ez));
@@ -300,6 +311,18 @@ final class ShackFurniturePacker {
                                 minDist = Math.min(minDist, cheb);
                                 if (groundClear(site, existing, x, z, floorY)) {
                                     usable++;
+                                    if (structural.contains(x, z - 1)) {
+                                        northHostContacts++;
+                                    }
+                                    if (structural.contains(x + 1, z)) {
+                                        eastHostContacts++;
+                                    }
+                                    if (structural.contains(x, z + 1)) {
+                                        southHostContacts++;
+                                    }
+                                    if (structural.contains(x - 1, z)) {
+                                        westHostContacts++;
+                                    }
                                 }
                             }
                         }
@@ -324,12 +347,33 @@ final class ShackFurniturePacker {
                         // corner/side rectangles stay eligible when closer ones cannot fit.
                         int score = minDist * 24 + width * depth - Math.min(bite, 24) * 3
                                 + Math.abs(usable - 96) / 2 - Math.min(bigRoom, 90) / 3;
+                        if (site.preferTwoAdjacentHostFaces()) {
+                            score -= adjacentHostFaceBonus(northHostContacts,
+                                    eastHostContacts, southHostContacts, westHostContacts);
+                        }
                         out.add(new RawRect(rect, score));
                     }
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * Rewards host contact on both sides of an adjacent pair as far as the
+     * weaker side reaches the cap. Incidental single-wall contact still gets
+     * less weight than a shed nestled into a corner.
+     */
+    static int adjacentHostFaceBonus(
+            int northHostContacts, int eastHostContacts,
+            int southHostContacts, int westHostContacts) {
+        int weakestSide = Math.max(
+                Math.max(Math.min(northHostContacts, westHostContacts),
+                        Math.min(northHostContacts, eastHostContacts)),
+                Math.max(Math.min(southHostContacts, westHostContacts),
+                        Math.min(southHostContacts, eastHostContacts)));
+        return Math.min(weakestSide, ADJACENT_FACE_CONTACT_CAP)
+                * ADJACENT_FACE_CONTACT_SCORE;
     }
 
     private static Optional<Prepared> prepare(RectInt rect, Site site,

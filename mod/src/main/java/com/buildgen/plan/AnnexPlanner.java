@@ -52,10 +52,16 @@ final class AnnexPlanner {
         StableRandom random = new StableRandom(SeedResolver.derive(seed,
                 "components." + ShackComponent.ID));
         if (!ComponentRuleResolver.roll(rule.chance(), random)) {
+            if (rule.required()) {
+                throw new PlanValidationException("annex", "required shack was not selected");
+            }
             return ground;
         }
         List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(style);
         if (pieces.isEmpty()) {
+            if (rule.required()) {
+                throw new PlanValidationException("annex", "required shack has no furniture templates");
+            }
             return ground;
         }
         List<ComponentSetting> prePass = new ArrayList<>();
@@ -85,10 +91,15 @@ final class AnnexPlanner {
         }
         int floorY = ground.floor().floorY();
         ComponentWorld existing = ComponentWorld.of(rawOut, floorY);
+        // The standalone blacksmith opts into corner nesting; legacy houses
+        // keep their existing rectangle ordering.
         ShackFurniturePacker.Site site = new ShackFurniturePacker.Site(
-                ground, groundShell, upper, floorY);
+                ground, groundShell, upper, floorY, "blacksmith".equals(config.id()));
         Optional<ShackPlan> selected = ShackFurniturePacker.plan(site, existing, rawOut, pieces);
         if (selected.isEmpty()) {
+            if (rule.required()) {
+                throw new PlanValidationException("annex", "required shack has no legal site");
+            }
             return ground;
         }
         ShackPlan shack = selected.get();

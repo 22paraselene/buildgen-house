@@ -14,6 +14,7 @@
     ]
   },
   "tokens": {
+    "~": "AIR",
     "N": {
       "slot": "NIGHTSTAND",
       "properties": {
@@ -38,14 +39,16 @@
           "offset": 1,
           "grid": [
             "NBBN",
-            ".BB."
+            "~BB~",
+            "~~~~"
           ]
         },
         {
           "offset": 2,
           "grid": [
-            "L..L",
-            "...."
+            "L~~L",
+            "~~~~",
+            "~~~~"
           ]
         }
       ]

@@ -37,7 +37,8 @@ public record BuildingConfig(
         List<RoomCount> upperRequiredRooms,
         List<OptionalRoom> upperOptionalRooms,
         DoorRules doors,
-        Map<String, String> materialRoles) {
+        Map<String, String> materialRoles,
+        RoomCount upperLiving) {
 
     /** How the shared 1F-ceiling / 2F-floor row is resolved. */
     public enum SlabMode {
@@ -73,7 +74,9 @@ public record BuildingConfig(
             int count,
             Map<String, ComponentRule> components,
             RoomStructureRef roomStructure,
-            RoomDimensionsConfig dimensions) {
+            RoomDimensionsConfig dimensions,
+            Set<Integer> targetFloors,
+            Boolean publicSpace) {
         public RoomCount {
             requireRoomId(id);
             Objects.requireNonNull(type, "type");
@@ -81,6 +84,18 @@ public record BuildingConfig(
                 throw new ConfigException("room count must be 1..8: " + count);
             }
             components = componentRules(components);
+            targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
+            for (int floors : targetFloors) {
+                if (floors < 1 || floors > 3) {
+                    throw new ConfigException("room targetFloors must be 1..3: " + id);
+                }
+            }
+        }
+
+        public RoomCount(String id, RoomType type, int count,
+                Map<String, ComponentRule> components, RoomStructureRef roomStructure,
+                RoomDimensionsConfig dimensions) {
+            this(id, type, count, components, roomStructure, dimensions, Set.of(), null);
         }
 
         public RoomCount(String id, RoomType type, int count) {
@@ -90,6 +105,10 @@ public record BuildingConfig(
         public RoomCount(String id, RoomType type, int count,
                 Map<String, ComponentRule> components) {
             this(id, type, count, components, null, null);
+        }
+
+        public boolean appliesTo(int floors) {
+            return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
     }
 
@@ -102,7 +121,9 @@ public record BuildingConfig(
             Set<HouseSize> sizes,
             Map<String, ComponentRule> components,
             RoomStructureRef roomStructure,
-            RoomDimensionsConfig dimensions) {
+            RoomDimensionsConfig dimensions,
+            Set<Integer> targetFloors,
+            Boolean publicSpace) {
         public OptionalRoom {
             requireRoomId(id);
             Objects.requireNonNull(type, "type");
@@ -115,6 +136,19 @@ public record BuildingConfig(
             Objects.requireNonNull(sizes, "sizes");
             sizes = Set.copyOf(sizes);
             components = componentRules(components);
+            targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
+            for (int floors : targetFloors) {
+                if (floors < 1 || floors > 3) {
+                    throw new ConfigException("optional room targetFloors must be 1..3: " + id);
+                }
+            }
+        }
+
+        public OptionalRoom(String id, RoomType type, int chance, int maxCount,
+                Set<HouseSize> sizes, Map<String, ComponentRule> components,
+                RoomStructureRef roomStructure, RoomDimensionsConfig dimensions) {
+            this(id, type, chance, maxCount, sizes, components, roomStructure, dimensions,
+                    Set.of(), null);
         }
 
         public OptionalRoom(String id, RoomType type, int chance, int maxCount,
@@ -125,6 +159,10 @@ public record BuildingConfig(
         public OptionalRoom(String id, RoomType type, int chance, int maxCount,
                 Set<HouseSize> sizes, Map<String, ComponentRule> components) {
             this(id, type, chance, maxCount, sizes, components, null, null);
+        }
+
+        public boolean appliesTo(int floors) {
+            return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
     }
 
@@ -208,6 +246,30 @@ public record BuildingConfig(
         }
     }
 
+    public BuildingConfig(
+            String id,
+            String category,
+            String styleId,
+            String contentId,
+            RoofConfig roof,
+            List<FloorChoice> floors,
+            List<SizeChoice> sizes,
+            List<RoomCount> requiredRooms,
+            List<OptionalRoom> optionalRooms,
+            Map<String, ComponentRule> components,
+            Map<String, SpecialRoomRule> specialRooms,
+            RoomStructureRef roomStructure,
+            Integer storeyHeight,
+            BuildingRules rules,
+            List<RoomCount> upperRequiredRooms,
+            List<OptionalRoom> upperOptionalRooms,
+            DoorRules doors,
+            Map<String, String> materialRoles) {
+        this(id, category, styleId, contentId, roof, floors, sizes, requiredRooms,
+                optionalRooms, components, specialRooms, roomStructure, storeyHeight, rules,
+                upperRequiredRooms, upperOptionalRooms, doors, materialRoles, null);
+    }
+
     public BuildingConfig {
         requireId(id, "building config id");
         requireId(category, "category");
@@ -263,6 +325,33 @@ public record BuildingConfig(
         if (requiredRooms.isEmpty()) {
             throw new ConfigException("building config '" + id + "' needs required rooms");
         }
+        for (FloorChoice choice : floors) {
+            int target = choice.floors();
+            for (RoomCount room : requiredRooms) {
+                if (!room.appliesTo(target)) {
+                    continue;
+                }
+                for (int floor : room.targetFloors()) {
+                    if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
+                        throw new ConfigException("room '" + room.id()
+                                + "' targets undeclared floor count " + floor);
+                    }
+                }
+            }
+            for (OptionalRoom room : optionalRooms) {
+                for (int floor : room.targetFloors()) {
+                    if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
+                        throw new ConfigException("optional room '" + room.id()
+                                + "' targets undeclared floor count " + floor);
+                    }
+                }
+            }
+            if (requiredRooms.stream().filter(room -> room.appliesTo(target))
+                    .noneMatch(room -> room.type() == RoomType.LIVING)) {
+                throw new ConfigException("building config '" + id
+                        + "' needs a LIVING room for targetFloors=" + target);
+            }
+        }
         boolean hasLiving = requiredRooms.stream().anyMatch(room -> room.type() == RoomType.LIVING);
         if (!hasLiving) {
             throw new ConfigException(
@@ -294,6 +383,21 @@ public record BuildingConfig(
         for (OptionalRoom room : upperOptionalRooms) {
             validateRoomComponents(room.id(), room.components());
         }
+        if (upperLiving != null) {
+            if (upperLiving.count() != 1 || !upperLiving.targetFloors().isEmpty()) {
+                throw new ConfigException("upperLiving must be one room without targetFloors");
+            }
+            if (roomIds.contains(upperLiving.id())) {
+                throw new ConfigException("duplicate room id '" + upperLiving.id() + "'");
+            }
+            validateRoomComponents(upperLiving.id(), upperLiving.components());
+        }
+    }
+
+    /** True when ground entries differ by the selected total floor count. */
+    public boolean hasFloorSpecificRooms() {
+        return requiredRooms.stream().anyMatch(room -> !room.targetFloors().isEmpty())
+                || optionalRooms.stream().anyMatch(room -> !room.targetFloors().isEmpty());
     }
 
     /** The legacy scalar accessor kept for command diagnostics and tests. */
@@ -316,11 +420,17 @@ public record BuildingConfig(
         for (OptionalRoom room : upperOptionalRooms) {
             ids.addAll(room.components().keySet());
         }
+        if (upperLiving != null) {
+            ids.addAll(upperLiving.components().keySet());
+        }
         return Collections.unmodifiableSet(ids);
     }
 
     /** Room-level rule by stable config room id, or null for a runtime-only room. */
     public Map<String, ComponentRule> roomRules(String configRoomId) {
+        if (upperLiving != null && upperLiving.id().equals(configRoomId)) {
+            return upperLiving.components();
+        }
         for (RoomCount room : requiredRooms) {
             if (room.id().equals(configRoomId)) {
                 return room.components();
@@ -351,6 +461,10 @@ public record BuildingConfig(
 
     /** Structure ref for one config room id: room override, else building default. */
     public RoomStructureRef roomStructureFor(String configRoomId) {
+        if (upperLiving != null && upperLiving.id().equals(configRoomId)
+                && upperLiving.roomStructure() != null) {
+            return upperLiving.roomStructure();
+        }
         for (RoomCount room : requiredRooms) {
             if (room.id().equals(configRoomId) && room.roomStructure() != null) {
                 return room.roomStructure();
@@ -376,6 +490,10 @@ public record BuildingConfig(
 
     /** True when the named room entry carries its own structure profile. */
     public boolean hasExplicitRoomStructure(String configRoomId) {
+        if (upperLiving != null && upperLiving.id().equals(configRoomId)
+                && upperLiving.roomStructure() != null) {
+            return true;
+        }
         for (RoomCount room : requiredRooms) {
             if (room.id().equals(configRoomId) && room.roomStructure() != null) {
                 return true;
@@ -414,14 +532,16 @@ public record BuildingConfig(
             for (int copy = 0; copy < room.count(); copy++) {
                 required.add(new BuildingBlueprint.RequiredRoomRule(
                         room.id(), copy, room.type(), room.components(),
-                        room.roomStructure(), room.dimensions()));
+                        room.roomStructure(), room.dimensions(), room.targetFloors(),
+                        room.publicSpace()));
             }
         }
         List<BuildingBlueprint.OptionalRoomRule> optional = new ArrayList<>();
         for (OptionalRoom room : optionalRooms) {
             optional.add(new BuildingBlueprint.OptionalRoomRule(
                     room.id(), room.type(), room.chance(), room.maxCount(), room.sizes(),
-                    room.components(), room.roomStructure(), room.dimensions()));
+                    room.components(), room.roomStructure(), room.dimensions(),
+                    room.targetFloors(), room.publicSpace()));
         }
         return new BuildingBlueprint(
                 id,

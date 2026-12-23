@@ -90,12 +90,12 @@ public final class FloorPlan {
         List<RoomPlan> joined = new ArrayList<>(roomList);
         for (int i = 0; i < joined.size(); i++) {
             RoomPlan a = joined.get(i);
-            if (!a.spec().type().publicSpace()) {
+            if (!a.spec().publicSpace()) {
                 continue;
             }
             for (int j = i + 1; j < joined.size(); j++) {
                 RoomPlan b = joined.get(j);
-                if (!b.spec().type().publicSpace()
+                if (!b.spec().publicSpace()
                         || !sharesEdge(a.cells(), b.cells())) {
                     continue;
                 }
@@ -132,8 +132,8 @@ public final class FloorPlan {
                     throw new IllegalArgumentException("open edge must be declared on both rooms: "
                             + room.id() + " -> " + openId);
                 }
-                if (!room.spec().type().publicSpace()
-                        || !openRoom.spec().type().publicSpace()) {
+                if (!room.spec().publicSpace()
+                        || !openRoom.spec().publicSpace()) {
                     throw new IllegalArgumentException(
                             "open rooms " + room.id() + " and " + openRoom.id()
                                     + " must both be public-space room types");

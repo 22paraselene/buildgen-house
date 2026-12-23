@@ -1,0 +1,46 @@
+{
+  "id": "storage_cabinet",
+  "placement": {"type": "cabinet"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "S": "LARGE_SHELVES",
+    "W": "WALL_CUPBOARD",
+    "D": "DRAWER",
+    "C": "CHEST",
+    "B": {
+      "slot": "BASKET",
+      "properties": {
+        "facing": "up"
+      }
+    }
+  },
+  "widths": [
+    {
+      "width": 4,
+      "weight": 4,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["SWWS", "SSSS", "DCCB"]}
+      ]
+    },
+    {
+      "width": 3,
+      "weight": 3,
+      "mirror": true,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["SWS", "SSS", "DCB"]}
+      ]
+    },
+    {
+      "width": 2,
+      "weight": 1,
+      "fallback": true,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["SS", "SS", "CB"]}
+      ]
+    }
+  ]
+}

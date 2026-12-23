@@ -5,7 +5,7 @@
     "lightToken": "L"
   },
   "tokens": {
-    "F": "FLOOR",
+    "F": "CEILING_LIGHT_PLANKS",
     "L": {
       "slot": "LANTERN",
       "properties": {

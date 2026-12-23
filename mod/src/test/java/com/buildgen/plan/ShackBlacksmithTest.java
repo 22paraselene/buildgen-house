@@ -68,7 +68,17 @@ class ShackBlacksmithTest {
     }
 
     private static Built build(long seed) {
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context(seed));
+        return build(context(seed));
+    }
+
+    private static Built buildBlacksmith(long seed) {
+        BuildingConfig config = BuildingBlueprintRegistry.configFor("blacksmith");
+        return build(new GenerationContext("blacksmith", config.category(), config.styleId(),
+                seed, new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+    }
+
+    private static Built build(GenerationContext context) {
+        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
         int floorY = assembly.ground().floor().floorY();
         ShackPlan plan = ShackComponent.lastPlanned().orElse(null);
         List<Placed> all = new ArrayList<>();
@@ -246,7 +256,7 @@ class ShackBlacksmithTest {
                 }
             }
             assertTrue(bottomSolid > 0, piece.id() + " bottom FLOOR+1 row carries real furniture tokens");
-            String raw = resourceText("/buildgen/configs/styles/plains/shack_furniture/"
+            String raw = resourceText("/buildgen/configs/styles/plains/annex_templates/blacksmith/"
                     + piece.id() + ".json").replace(" ", "");
             assertFalse(raw.contains("floorBaseline"),
                     piece.id() + ".json must not declare a floorBaseline field");
@@ -258,7 +268,7 @@ class ShackBlacksmithTest {
                                 .noneMatch(profile -> "shack".equals(profile.placement())),
                 "ordinary furnitureTemplates() never contains shack templates");
         assertEquals(Set.copyOf(FIXTURES), pack.shackFurnitureTemplates().keySet(),
-                "shack templates come from the dedicated shack_furniture list/accessor");
+                "shack templates come from the dedicated annex_templates list/accessor");
         ComponentProfile forging = pack.shackFurnitureTemplates().get("forging_furnace");
         ComponentProfile smelting = pack.shackFurnitureTemplates().get("smelting_furnace");
         assertEquals(MaterialSlot.of("COBBLED_DEEPSLATE_STAIRS"),
@@ -289,7 +299,7 @@ class ShackBlacksmithTest {
                 smeltVariant.sections().stream().map(ComponentProfile.SectionSpec::offset).toList(),
                 "smelting sections are explicit FLOOR-relative rows starting at FLOOR+1");
         String smeltRaw = resourceText(
-                "/buildgen/configs/styles/plains/shack_furniture/smelting_furnace.json");
+                "/buildgen/configs/styles/plains/annex_templates/blacksmith/smelting_furnace.json");
         assertFalse(smeltRaw.replace(" ", "").contains("\"view\""),
                 "smelting_furnace.json must not write view:\"wall\"");
         assertFalse(smeltRaw.replace(" ", "").contains("\"layers\""),
@@ -315,7 +325,7 @@ class ShackBlacksmithTest {
         // floorBaseline is not part of the template contract: any occurrence is
         // rejected by strict root-key validation, never silently interpreted.
         String forgingRaw = resourceText(
-                "/buildgen/configs/styles/plains/shack_furniture/forging_furnace.json");
+                "/buildgen/configs/styles/plains/annex_templates/blacksmith/forging_furnace.json");
         assertFalse(forgingRaw.replace(" ", "").contains("\"view\""),
                 "forging_furnace.json must not write view:\"wall\"");
         assertFalse(forgingRaw.replace(" ", "").contains("\"layers\""),
@@ -373,6 +383,56 @@ class ShackBlacksmithTest {
         assertTrue(rule.enabled());
         assertEquals(100, rule.chance());
         assertTrue(rule.count().max() >= 1);
+    }
+
+    @Test
+    void twoAdjacentHostBackedSidesOutrankSingleOrOppositeWallContact() {
+        assertEquals(0, ShackFurniturePacker.adjacentHostFaceBonus(8, 0, 0, 0),
+                "one long wall alone earns no corner preference");
+        assertEquals(0, ShackFurniturePacker.adjacentHostFaceBonus(8, 0, 8, 0),
+                "opposite walls are not a corner");
+        assertEquals(20, ShackFurniturePacker.adjacentHostFaceBonus(1, 0, 0, 8),
+                "adjacent sides are limited by the weaker side");
+        assertEquals(80, ShackFurniturePacker.adjacentHostFaceBonus(4, 0, 0, 5));
+        assertEquals(40, ShackFurniturePacker.adjacentHostFaceBonus(5, 2, 4, 1),
+                "the best adjacent pair scores once, not the sum of every pair");
+        assertEquals(120, ShackFurniturePacker.adjacentHostFaceBonus(0, 9, 7, 0),
+                "the two-side preference saturates at six contacts per side");
+    }
+
+    @Test
+    void realBlacksmithShacksUseFloorBackedOnTwoAdjacentSides() {
+        for (long seed : GENERATED) {
+            Built built = buildBlacksmith(seed);
+            ShackPlan plan = built.plan();
+            CellSet structural = built.assembly().groundShell().structuralCells();
+            int north = 0;
+            int east = 0;
+            int south = 0;
+            int west = 0;
+            for (CellSet.Cell cell : plan.floor()) {
+                int x = cell.x();
+                int z = cell.z();
+                if (structural.contains(x, z - 1)) {
+                    north++;
+                }
+                if (structural.contains(x + 1, z)) {
+                    east++;
+                }
+                if (structural.contains(x, z + 1)) {
+                    south++;
+                }
+                if (structural.contains(x - 1, z)) {
+                    west++;
+                }
+            }
+            int weakerSide = Math.max(
+                    Math.max(Math.min(north, west), Math.min(north, east)),
+                    Math.max(Math.min(south, west), Math.min(south, east)));
+            assertTrue(weakerSide >= 2, "seed " + seed + " shed floor should be house-backed "
+                    + "along two adjacent sides, contacts N/E/S/W="
+                    + north + "/" + east + "/" + south + "/" + west);
+        }
     }
 
     // ----------------------------------------------------- generated real seeds
@@ -931,6 +991,7 @@ class ShackBlacksmithTest {
 
         boolean anySupportAboveRoof = false;
         boolean anyGable = false;
+        boolean anyUpperWindowsAboveShack = false;
         for (long seed : new long[]{0, 2, 5, 100, 3, 4, 6, 11, 12, 29, 104, 109}) {
             Built built = build(seed);
             ShackPlan plan = built.plan();
@@ -1081,9 +1142,9 @@ class ShackBlacksmithTest {
                         .filter(i -> i.owner().startsWith(prefix)).count();
                 assertEquals(local, comp, "seed " + seed + " " + prefix + " tokens survive");
             }
-            // Delayed wall windows: compiled wall windows survive and stay at
-            // least one cell away from every shack roof/post/furniture component
-            // column (componentRing), so shack pieces cannot cover a window.
+            // Delayed wall windows survive. Ground-storey windows still avoid
+            // the shack component ring; upper-storey windows are above the
+            // ground-only annex and may sit on the wall above it.
             List<Placed> localWallWindows = built.all().stream()
                     .filter(p -> p.owner().equals("component.windows")).toList();
             long compiledWallWindows = compiled.stream()
@@ -1097,14 +1158,29 @@ class ShackBlacksmithTest {
                     shackColumns.add(key(p.x(), p.z()));
                 }
             }
+            int upperStartY = built.floorY() + built.assembly().ground().program().storeyHeight();
+            int upperWindowsAboveShack = 0;
             for (Placed w : localWallWindows) {
+                boolean near = false;
                 for (long sk : shackColumns) {
                     int dx = Math.abs(w.x() - xOf(sk));
                     int dz = Math.abs(w.z() - zOf(sk));
-                    assertTrue(Math.max(dx, dz) > 1, "seed " + seed + " wall window at "
-                            + w.x() + "," + w.z() + " overlaps the shack component ring at "
-                            + xOf(sk) + "," + zOf(sk));
+                    if (Math.max(dx, dz) <= 1) {
+                        near = true;
+                        break;
+                    }
                 }
+                if (w.y() >= upperStartY) {
+                    if (near) {
+                        upperWindowsAboveShack++;
+                    }
+                } else {
+                    assertFalse(near, "seed " + seed + " ground wall window at "
+                            + w.x() + "," + w.z() + " overlaps a shack component column");
+                }
+            }
+            if (upperWindowsAboveShack > 0) {
+                anyUpperWindowsAboveShack = true;
             }
             // Gable windows are still selected by the same component and survive
             // compilation (unaffected by shack occupancy).
@@ -1120,6 +1196,8 @@ class ShackBlacksmithTest {
         assertTrue(anySupportAboveRoof,
                 "real 2F seeds keep support-post pieces above the canopy so columns pierce the roof");
         assertTrue(anyGable, "some seeds still carry gable windows");
+        assertTrue(anyUpperWindowsAboveShack,
+                "two-storey samples keep upper windows on walls above the ground-only shack");
     }
 
     @Test

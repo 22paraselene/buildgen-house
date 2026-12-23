@@ -3,6 +3,7 @@ package com.buildgen.style;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
+import com.buildgen.config.RoofFoliageProfile;
 import com.buildgen.config.SpecialRoomTemplate;
 import com.buildgen.plan.DoorProfile;
 import java.util.LinkedHashMap;
@@ -38,10 +39,15 @@ public interface StylePack extends StyleProfile {
 
     /**
      * Shack-only furniture templates keyed by id
-     * ({@code styles/<style>/shack_furniture/}); kept separate from ordinary
-     * room furniture so room planners never treat these pieces as room templates.
+     * ({@code styles/<style>/annex_templates/<type>/}); kept separate from
+     * ordinary room furniture so room planners never treat these pieces as room templates.
      */
     default Map<String, ComponentProfile> shackFurnitureTemplates() {
+        return Map.of();
+    }
+
+    /** Algorithmic decoration profiles keyed by component id. */
+    default Map<String, RoofFoliageProfile> decorations() {
         return Map.of();
     }
 
@@ -76,6 +82,15 @@ public interface StylePack extends StyleProfile {
         if (profile == null) {
             throw new IllegalArgumentException(
                     "style '" + id() + "' has no component profile '" + id + "'");
+        }
+        return profile;
+    }
+
+    default RoofFoliageProfile decoration(String id) {
+        RoofFoliageProfile profile = decorations().get(id);
+        if (profile == null) {
+            throw new IllegalArgumentException(
+                    "style '" + id() + "' has no decoration profile '" + id + "'");
         }
         return profile;
     }

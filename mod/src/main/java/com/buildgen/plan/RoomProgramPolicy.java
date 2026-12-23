@@ -29,11 +29,21 @@ public final class RoomProgramPolicy {
         int targetFloors = blueprint.chooseFloors(floorsRoll);
         int sizeRoll = percent(SeedResolver.derive(rootSeed, "program.size"));
         HouseSize size = blueprint.chooseSize(sizeRoll);
+        return choose(rootSeed, blueprint, targetFloors, size);
+    }
+
+    /** Selects one floor-specific ground program while retaining the chosen size. */
+    public static RoomProgram choose(
+            long rootSeed, BuildingBlueprint blueprint, int targetFloors, HouseSize size) {
+        Objects.requireNonNull(blueprint, "blueprint");
+        Objects.requireNonNull(size, "size");
 
         List<RoomRequest> required = new ArrayList<>();
         for (BuildingBlueprint.RequiredRoomRule rule : blueprint.requiredRooms()) {
-            required.add(request(rule.type(), size, true, rule.configRoomId(),
-                    rule.copyIndex(), rule.dimensions()));
+            if (rule.appliesTo(targetFloors)) {
+                required.add(request(rule.type(), size, true, rule.configRoomId(),
+                        rule.copyIndex(), rule.dimensions(), rule.publicSpace()));
+            }
         }
 
         // Optional rules: the first applicable rule is tried first (the storage
@@ -44,7 +54,7 @@ public final class RoomProgramPolicy {
         // every seed's house. Weight 100 means "always, consume no roll".
         List<BuildingBlueprint.OptionalRoomRule> applicable = new ArrayList<>();
         for (BuildingBlueprint.OptionalRoomRule rule : blueprint.optionalRooms()) {
-            if (rule.appliesTo(size)) {
+            if (rule.appliesTo(size) && rule.appliesTo(targetFloors)) {
                 applicable.add(rule);
             }
         }
@@ -59,14 +69,14 @@ public final class RoomProgramPolicy {
             if (rule.chance() == 100) {
                 for (int copy = 0; copy < rule.maxCount(); copy++) {
                     optional.add(request(rule.type(), size, false,
-                            rule.configRoomId(), copy, rule.dimensions()));
+                            rule.configRoomId(), copy, rule.dimensions(), rule.publicSpace()));
                 }
                 continue;
             }
             for (int copy = 0; copy < rule.maxCount(); copy++) {
-                if (optionalRandom.nextInt(100) < rule.chance()) {
-                    optional.add(request(rule.type(), size, false,
-                            rule.configRoomId(), copy, rule.dimensions()));
+                    if (optionalRandom.nextInt(100) < rule.chance()) {
+                        optional.add(request(rule.type(), size, false,
+                                rule.configRoomId(), copy, rule.dimensions(), rule.publicSpace()));
                 }
             }
         }
@@ -80,7 +90,8 @@ public final class RoomProgramPolicy {
 
     private static RoomRequest request(
             RoomType type, HouseSize size, boolean required,
-            String configRoomId, int copyIndex, RoomDimensionsConfig dimensions) {
+            String configRoomId, int copyIndex, RoomDimensionsConfig dimensions,
+            Boolean publicSpace) {
         RoomDimensions target;
         RoomSpec spec;
         if (dimensions == null) {
@@ -88,7 +99,10 @@ public final class RoomProgramPolicy {
             spec = RoomCatalog.DEFAULT.spec(type, size);
         } else {
             target = dimensions.target(type, size);
-            spec = dimensions.spec(type, size);
+            spec = dimensions.spec(type, size, publicSpace);
+        }
+        if (publicSpace != null && dimensions == null) {
+            spec = new RoomSpec(spec.type(), spec.minWidth(), spec.minHeight(), publicSpace);
         }
         return new RoomRequest(
                 type, spec, target.width(), target.height(),

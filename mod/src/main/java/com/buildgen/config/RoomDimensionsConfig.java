@@ -43,9 +43,14 @@ public record RoomDimensionsConfig(
     }
 
     public RoomSpec spec(RoomType type, HouseSize size) {
+        return spec(type, size, null);
+    }
+
+    public RoomSpec spec(RoomType type, HouseSize size, Boolean publicSpace) {
         RoomDimensions target = target(type, size);
         return new RoomSpec(type,
                 minWidth == null ? target.width() : minWidth,
-                minDepth == null ? target.height() : minDepth);
+                minDepth == null ? target.height() : minDepth,
+                publicSpace == null ? type.publicSpace() : publicSpace);
     }
 }

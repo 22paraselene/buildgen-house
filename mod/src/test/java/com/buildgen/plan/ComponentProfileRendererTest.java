@@ -384,7 +384,7 @@ class ComponentProfileRendererTest {
     }
 
     @Test
-    void footprintMaxDoesNotWriteColumnsWithoutARoofSurface() {
+    void footprintMaxUsesSharedHeightForTerraceColumnsWithoutLocalSurface() {
         Fixture fixture = Fixture.create();
         ComponentPlacement placement = fixture.placement();
         int roofY = fixture.roofY;
@@ -397,7 +397,28 @@ class ComponentProfileRendererTest {
                         ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, "###"));
 
         Map<LocalPos, BlockIntent> added = byPosition(render(context, profile, placement, List.of()).added);
-        assertOnlyCenterColumnHasIntents(placement, context, roofY, added, 3);
+        assertEquals(9, added.size(), "all three columns get two ROOF rows and one shared cap row");
+        for (int column = 0; column < 3; column++) {
+            for (int y = roofY; y <= roofY + 2; y++) {
+                assertEquals(PALETTE.require(MaterialSlot.CHIMNEY_BRICK),
+                        added.get(pos(placement, context, column, y)).state(),
+                        "terrace and roof columns share the complete chimney at row " + y);
+            }
+        }
+    }
+
+    @Test
+    void footprintMaxWithoutAnySurfaceStillWritesNothing() {
+        Fixture fixture = Fixture.create();
+        ComponentPlacement placement = fixture.placement();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        ComponentProfile profile = profile(
+                Map.of('#', material(MaterialSlot.CHIMNEY_BRICK)),
+                section(ComponentProfile.Anchor.ROOF_PLUS, 0,
+                        ComponentProfile.RoofHeightMode.FOOTPRINT_MAX, "###"));
+
+        assertTrue(render(context, profile, placement, List.of()).added().isEmpty(),
+                "a wholly terrace-bound footprint has no shared roof height and stays unchanged");
     }
 
     @Test

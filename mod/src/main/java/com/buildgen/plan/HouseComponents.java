@@ -35,6 +35,7 @@ public final class HouseComponents {
         register(components, new TerraceRailingLightComponent());
         register(components, new CeilingLightComponent());
         register(components, new WallLightComponent());
+        register(components, new RoofFoliageComponent());
         register(components, new ShackFurnitureComponent());
         return Map.copyOf(components);
     }
@@ -133,15 +134,21 @@ public final class HouseComponents {
             }
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
-            // Pre-shack AFTER_FURNITURE pass: config order (wall_light stays last
-            // as listed in the building). It reads the finished furniture/LightField.
+            // Furniture and LightField are complete. Roof foliage is forced last
+            // so its canopy and hanging leaves observe every opening and light.
+            List<ComponentSetting> afterFurniture = new ArrayList<>();
             for (ComponentSetting setting : ordered) {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(
                                 "unknown house component: " + setting.id()));
                 if (component.phase() == HouseComponent.Phase.AFTER_FURNITURE) {
-                    component.attach(context, setting, out);
+                    afterFurniture.add(setting);
                 }
+            }
+            afterFurniture.sort(Comparator.comparingInt(setting ->
+                    setting.id().equals(RoofFoliageComponent.ID) ? 1 : 0));
+            for (ComponentSetting setting : afterFurniture) {
+                find(setting.id()).orElseThrow().attach(context, setting, out);
             }
         }
     }

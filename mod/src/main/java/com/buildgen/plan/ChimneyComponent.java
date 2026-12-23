@@ -45,6 +45,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             }
             int count = ComponentRuleResolver.chooseCount(rule.count(), random);
             Set<Long> usedWalls = new HashSet<>();
+            int before = placements.size();
             for (int i = 0; i < count; i++) {
                 ComponentPlacement placement = findPlacement(context, room, world, usedWalls);
                 if (placement == null) {
@@ -52,6 +53,10 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 }
                 usedWalls.add(CellSet.columnKey(placement.x(), placement.z()));
                 placements.add(placement);
+            }
+            if (rule.required() && placements.size() != before + count) {
+                GenerationReport.add("房间 " + room.configRoomId()
+                        + " 的烟囱无可用外墙，已跳过生成");
             }
         }
         return List.copyOf(placements);
@@ -64,6 +69,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
         int wallRow = profile.requireWallLine() - 1;
         List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
         walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
+        boolean keepOuterForUpperRooms = "blacksmith".equals(context.config().id());
         for (GridPos wall : walls) {
             if (usedWalls.contains(CellSet.columnKey(wall.x(), wall.z()))) {
                 continue;
@@ -80,7 +86,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                     : context.style().component(ID).widths()) {
                 ComponentPlacement placement = placement(
                         context, profile, room, wall, outside, variant.width());
-                if (fits(context, placement, variant, world, wallRow)) {
+                if (fits(context, placement, variant, world, wallRow)
+                        && (!keepOuterForUpperRooms
+                        || outerToUpperRooms(context, placement, variant))) {
                     return placement;
                 }
             }
@@ -126,6 +134,33 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                             if (!cellAllowed(context, placement, depth, cell, wallRow)) {
                                 return false;
                             }
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A blacksmith chimney may pierce upper walls and roofs, but its footprint
+     * must not occupy a clear cell of an upper room. Walls whose upward column
+     * is blocked by indoor clear space are tried only after unobstructed ones.
+     */
+    private static boolean outerToUpperRooms(ComponentContext context,
+            ComponentPlacement placement, ComponentProfile.WidthProfile variant) {
+        if (context.upper().isEmpty()) {
+            return true;
+        }
+        List<RoomPlan> upperRooms = context.upper().get().rooms().rooms();
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            for (int depth = 0; depth < section.grid().size(); depth++) {
+                String row = section.grid().get(depth);
+                for (int column = 0; column < row.length(); column++) {
+                    int[] cell = placement.cell(depth, column - (row.length() - 1) / 2);
+                    for (RoomPlan room : upperRooms) {
+                        if (room.cells().contains(cell[0], cell[1])) {
+                            return false;
                         }
                     }
                 }

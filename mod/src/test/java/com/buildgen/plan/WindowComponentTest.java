@@ -112,6 +112,15 @@ class WindowComponentTest {
         }
         assertFalse(ring.contains(CellSet.columnKey(20, 0)),
                 "non-component structural intents do not join the component ring");
+        Set<Long> upperRing = WindowPlanner.upperComponentRing(ComponentWorld.of(intents, 64));
+        for (int componentX : new int[]{0, 2, 4, 6, 14}) {
+            assertTrue(upperRing.contains(CellSet.columnKey(componentX, 0)),
+                    "non-shack component at " + componentX + " still excludes the upper wall");
+        }
+        assertFalse(upperRing.contains(CellSet.columnKey(10, 0))
+                        || upperRing.contains(CellSet.columnKey(11, 0))
+                        || upperRing.contains(CellSet.columnKey(9, 0)),
+                "ground-only shack pieces do not exclude an upper-storey window");
     }
 
     private static RoofPlan topRoof(HouseGenerator.HouseAssembly assembly) {

@@ -7,7 +7,11 @@ import java.util.Objects;
  * Width is measured along {@code x}, height along {@code z}; walls are not
  * part of these dimensions.
  */
-public record RoomSpec(RoomType type, int minWidth, int minHeight) {
+public record RoomSpec(RoomType type, int minWidth, int minHeight, boolean publicSpace) {
+    public RoomSpec(RoomType type, int minWidth, int minHeight) {
+        this(type, minWidth, minHeight, type.publicSpace());
+    }
+
     public RoomSpec {
         Objects.requireNonNull(type, "type");
         if (minWidth < 1) {

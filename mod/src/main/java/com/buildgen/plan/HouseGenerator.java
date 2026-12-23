@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.core.Direction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * F1 pipeline for the residential category: program policy, ground floor,
@@ -33,8 +35,9 @@ import net.minecraft.core.Direction;
  * layout: it only bounds room growth and is never written to the world.</p>
  */
 public final class HouseGenerator {
+    private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 129;
+    public static final int GENERATOR_VERSION = 136;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -107,7 +110,7 @@ public final class HouseGenerator {
                 seed, stylePack, config.specialRooms());
         List<ComponentSetting> components = componentSettings(config);
         RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
-        List<RoomProgram> attempts = attempts(policy);
+        List<RoomProgram> attempts = attempts(policy, blueprint, seed);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {
             try {
@@ -132,7 +135,8 @@ public final class HouseGenerator {
         return StylePackRegistry.defaultPack();
     }
 
-    private static List<RoomProgram> attempts(RoomProgram policy) {
+    private static List<RoomProgram> attempts(
+            RoomProgram policy, BuildingBlueprint blueprint, long rootSeed) {
         List<RoomProgram> attempts = new ArrayList<>();
         attempts.add(policy);
         if (!policy.optional().isEmpty()) {
@@ -141,8 +145,9 @@ public final class HouseGenerator {
                     policy.required(), List.of()));
         }
         if (policy.targetFloors() > 1) {
+            RoomProgram oneFloor = RoomProgramPolicy.choose(rootSeed, blueprint, 1, policy.size());
             attempts.add(new RoomProgram(
-                    1, policy.size(), policy.storeyHeight(), policy.required(), List.of()));
+                    1, oneFloor.size(), oneFloor.storeyHeight(), oneFloor.required(), List.of()));
         }
         List<RoomProgram> unique = new ArrayList<>();
         for (RoomProgram attempt : attempts) {
@@ -199,9 +204,15 @@ public final class HouseGenerator {
             LightEmissionResolver lightEmission,
             GenerationRuntime runtime) {
         long seed = context.resolvedSeed();
+        GenerationReport.clear();
         GroundFloorPlan ground = GroundFloorPlanner.plan(
                 seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms);
         int builtFloors = ground.effectiveFloors();
+        if (config.hasFloorSpecificRooms() && builtFloors != program.targetFloors()) {
+            throw new PlanValidationException("floor_program",
+                    "floor-specific ground program requires " + program.targetFloors()
+                            + " floors, got " + builtFloors);
+        }
         BuildingShell groundShell = ShellBuilder.build(ground);
         DoorPlan groundDoors = DoorPlanner.plan(ground);
         MaterialPalette palette = MaterialResolver.resolveStyle(
@@ -215,6 +226,11 @@ public final class HouseGenerator {
         if (builtFloors >= 2 && ground.stair().isPresent()) {
             flight = StairFlightPlanner.plan(ground);
             upper = UpperFloorPlanner.plan(ground, config);
+            if ("blacksmith".equals(config.id())) {
+                ground = KitchenChimneyAligner.align(ground, groundShell, upper);
+                groundShell = ShellBuilder.build(ground);
+                groundDoors = DoorPlanner.plan(ground);
+            }
             upperShell = ShellBuilder.buildUpper(upper);
             // Validates the cross-floor assembly before any block is planned.
             new MultiFloorPlan(ground, upper, flight);
@@ -235,13 +251,16 @@ public final class HouseGenerator {
                     components, config, context.style(), lightEmission, runtime);
         }
 
-        List<String> notes = new ArrayList<>();
+        List<String> notes = new ArrayList<>(GenerationReport.drain());
         if (requestedFloors >= 3) {
             notes.add(builtFloors >= 2
                     ? "三层尚未实现，已生成两层"
                     : "三层尚未实现，已生成一层");
         } else if (requestedFloors == 2 && builtFloors < 2) {
             notes.add("二层未能生成，已生成一层");
+        }
+        for (String note : notes) {
+            LOGGER.warn("buildgen {} seed={}: {}", context.blueprintId(), seed, note);
         }
 
         HousePlan plan = new HousePlan(

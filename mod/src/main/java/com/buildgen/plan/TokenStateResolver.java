@@ -295,7 +295,10 @@ final class TokenStateResolver {
             ComponentProfile.TokenAction action,
             ComponentPlacement placement,
             Map<String, String> autoProperties) {
-        if (action.slot() != null && action.slot().isSemanticRoofTile()) {
+        if (action.slot() != null && (action.slot().isSemanticRoofTile()
+                || (action.kind() == ComponentProfile.TokenKind.STAIR
+                        && action.slot() == MaterialSlot.ROOF_STAIRS
+                        && !"TOP".equals(action.half())))) {
             return semanticRoofState(blockId, action, placement);
         }
         while (true) {
@@ -470,6 +473,11 @@ final class TokenStateResolver {
     private BlockSpec semanticRoofState(String blockId, ComponentProfile.TokenAction action,
             ComponentPlacement placement) {
         MaterialSlot slot = action.slot();
+        if (action.kind() == ComponentProfile.TokenKind.STAIR
+                && slot == MaterialSlot.ROOF_STAIRS && !"TOP".equals(action.half())) {
+            slot = MaterialSlot.ROOF_SLOPE;
+            blockId = context.materials().require(MaterialSlot.ROOF_SLOPE).id();
+        }
         boolean top = "TOP".equals(action.half());
         Direction facing = null;
         if (action.kind() == ComponentProfile.TokenKind.STAIR) {

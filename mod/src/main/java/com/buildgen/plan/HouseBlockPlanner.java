@@ -413,6 +413,15 @@ public final class HouseBlockPlanner {
         // and deck are cut out; no building-wide rectangle is added, so no
         // floating frame can survive where the ground outline has no weather.
         RoofPlan lowerPlan = platform.lowerRoof();
+        RectInt stairEnvelope = ground.stairRoom()
+                .flatMap(RoomPlan::bounds).orElse(null);
+        RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
+                upper.rooms().rooms(), upperSolid,
+                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                roofY - 1, ground.rootSeed(), stairEnvelope,
+                upperShell.wallCells(), config.roof().gableWindows()));
+        int lowerBase = ROOF_PRIORITY + (roofPeak(lowerPlan) < roofPeak(upperPlan) ? 3 : 0);
+        int upperBase = ROOF_PRIORITY + (roofPeak(upperPlan) < roofPeak(lowerPlan) ? 3 : 0);
         // Lowest roof row per column in local Y across both surface layers,
         // including the eave row that lands exactly on the ceiling row. Columns
         // are keyed in the intent frame (forward carries FORWARD_OFFSET).
@@ -441,7 +450,7 @@ public final class HouseBlockPlanner {
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY,
-                runtime.stateMappings());
+                runtime.stateMappings(), lowerBase);
         // A lower roof owns the ceiling row in its own columns: its stairs/slabs
         // must eat the wall/log row instead of losing to the ceiling frame. The
         // lower layer of a two-wide protrusion needs the same priority: its top
@@ -455,7 +464,7 @@ public final class HouseBlockPlanner {
                 }
                 out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
                         roofState(cell, palette, orientation, runtime.stateMappings()), "roof.lower",
-                        ROOF_PRIORITY + 3, floorY));
+                        lowerBase + 3, floorY));
             }
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
@@ -505,15 +514,8 @@ public final class HouseBlockPlanner {
         out.addAll(upperStructure);
         addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
                 upperY, roofY, palette.cornerPost(), floorY);
-        RectInt stairEnvelope = ground.stairRoom()
-                .flatMap(RoomPlan::bounds).orElse(null);
-        RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
-                upper.rooms().rooms(), upperSolid,
-                upper.stairShaftOpeningCells().union(upper.centerColumn()),
-                roofY - 1, ground.rootSeed(), stairEnvelope,
-                upperShell.wallCells(), config.roof().gableWindows()));
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
-                runtime.stateMappings());
+                runtime.stateMappings(), upperBase);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
         ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
                 stylePack(styleProfile).maxColors(), ground.rootSeed(),
@@ -714,6 +716,21 @@ public final class HouseBlockPlanner {
     static void addRoofPlan(
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY, StateMappings mappings) {
+        addRoofPlan(out, plan, palette, orientation, owner, floorY, mappings, ROOF_PRIORITY);
+    }
+
+    /** Highest occupied roof row; the lower ridge wins material collisions. */
+    private static int roofPeak(RoofPlan plan) {
+        int peak = Integer.MIN_VALUE;
+        for (RoofPlan.RoofCell cell : plan.cells().values()) peak = Math.max(peak, cell.y());
+        for (RoofPlan.RoofCell cell : plan.underRoofs().values()) peak = Math.max(peak, cell.y());
+        return peak;
+    }
+
+    static void addRoofPlan(
+            List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY, StateMappings mappings,
+            int basePriority) {
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Placed roof blocks from earlier plans (the lower roof is written
         // before the upper one). The crossing rule looks here for the cell.
@@ -732,14 +749,14 @@ public final class HouseBlockPlanner {
             RoofPlan.RoofCell cell = plan.cells().get(column);
             BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
-                    owner, ROOF_PRIORITY, floorY);
+                    owner, basePriority, floorY);
             BlockIntent crossing = oppositeEaveAt(placedRoof, cell, roof);
             if (crossing != null) {
                 // Rule 2: an eave landing on an opposite-facing eave at the
                 // same cell becomes one full roof block, and the row above
                 // carries a string so the crossing never spawns mobs.
                 roof = intent(column.x(), cell.y(), column.z(), palette.roofSeamBlock(),
-                        owner, ROOF_PRIORITY + 1, floorY);
+                        owner, basePriority + 1, floorY);
                 cells.put(roof.pos(), roof);
                 placedRoof.put(roof.pos(), roof);
                 BlockSpec string = BlockSpec.with(palette.valleyMarker().id(), Map.of(
@@ -747,7 +764,7 @@ public final class HouseBlockPlanner {
                         "north", "false", "east", "false", "south", "false",
                         "west", "false"));
                 BlockIntent line = intent(column.x(), cell.y() + 1, column.z(), string,
-                        "roof.line", ROOF_PRIORITY + 4, floorY);
+                        "roof.line", Math.max(basePriority + 4, ROOF_PRIORITY + 4), floorY);
                 cells.put(line.pos(), line);
                 placedRoof.put(line.pos(), line);
                 continue;
@@ -759,7 +776,7 @@ public final class HouseBlockPlanner {
             RoofPlan.RoofCell cell = plan.underRoofs().get(column);
             BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
-                    owner, ROOF_PRIORITY, floorY);
+                    owner, basePriority, floorY);
             cells.putIfAbsent(roof.pos(), roof);
             placedRoof.putIfAbsent(roof.pos(), roof);
         }
@@ -769,7 +786,7 @@ public final class HouseBlockPlanner {
                 boolean topRoof = owner.equals("roof") || owner.startsWith("roof.upper");
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner,
-                        topRoof ? ROOF_PRIORITY + 1 : WALL_PRIORITY - 1, floorY);
+                        topRoof ? basePriority + 1 : WALL_PRIORITY - 1, floorY);
                 if (topRoof) {
                     cells.put(gable.pos(), gable);
                 } else {
@@ -802,7 +819,7 @@ public final class HouseBlockPlanner {
                     "north", "false", "east", "false", "south", "false",
                     "west", "false"));
             out.add(intent(cell.x(), lineY, cell.z(), state,
-                    "roof.line", ROOF_PRIORITY + 4, floorY));
+                    "roof.line", Math.max(basePriority + 4, ROOF_PRIORITY + 4), floorY));
         }
         out.addAll(cells.values());
     }

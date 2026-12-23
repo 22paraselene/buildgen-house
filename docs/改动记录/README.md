@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **当前部署（2026-12-23 14:15）**：`mods/buildgen-1.0.0.jar`，1,047,688B，SHA256 `C93817525C62A35624C3FE9F1C6DAACC7C55B7D135A376346C6FA0459CC9145F`，`GENERATOR_VERSION 140`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-141513`（版本139）。
+- **当前部署（2026-12-23 14:48）**：`mods/buildgen-1.0.0.jar`，1,048,200B，SHA256 `295B99A7C9CFAF85A38AE25A2D9E4570DA0257D478246CE6EED85C380EDBED00`，`GENERATOR_VERSION 141`；备份 `mods/buildgen-1.0.0.jar.bak-20261223-144832`（版本140）。
 - **技术栈**：Minecraft 1.21.1 + NeoForge 的 Java 21 建造生成 MOD；单模块源码位于 `mod/src/main/java/com/buildgen`，配置位于 `mod/src/main/resources/buildgen/configs`，测试位于 `mod/src/test/java/com/buildgen`。正式命令 `/buildgen generate <building> [style] [seed]`，支持 `house`、`residence`、`blacksmith`。
 - **建筑程序**：`house` 为默认参考住宅；`residence` 与独立 `blacksmith` 使用更小房间与楼层专用程序（1F/2F、SMALL/MEDIUM 分档）。`blacksmith` 1F 为储料库（运行时 `living`）＋公共厨餐厅＋卧室1..2；2F 地面为储料库＋公共厨房＋楼梯、上层餐厅＋卧室2..3。公共房间共享边开放无墙，由 `publicSpace`/`openRoomIds` 驱动。
 - **生成主干**：`ConfigLoader` 严格加载 typed building/style/profile → `HouseGenerator` → `GroundFloorPlanner`（根仓库、楼梯、走廊并入、主房候选、不规则裁剪、对齐/补缝、门图校验）→ `ShellBuilder`/`DoorPlanner` → 可选 `UpperFloorPlanner` → `AnnexPlanner`/棚屋 → `HouseBlockPlanner` → `BlockIntentCompiler`。外壳只走 `RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder → HouseBlockPlanner`；屋顶只走 `RoofCatalog.generate → RoofPlan → HouseBlockPlanner.addRoofPlan`。
@@ -14,7 +14,15 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前批次：2026-12-23 外墙柱顶倒梯保留斜撑材料（版本140）
+## 当前批次：2026-12-23 屋顶交叠低脊优先、柱顶正放屋顶/倒放斜撑、入户门三角缓坡（版本141）
+
+- 屋顶占位：`HouseBlockPlanner.twoFloors` 先取得 lowerPlan 与 upperPlan 的实际最高占据行；屋脊峰值较低的一方基础优先级加3（屋檐/屋面/交叠实心/谷线一起上移），同高保持原值。低脊屋檐在独立屋顶与主屋顶同格冲突时优先占位，不再被高脊屋顶或旧固定优先级抢格；`roof.line` 保持最高，下层屋顶反断言以该侧基础优先级+3处理，仍低于组件优先级60。
+- 柱顶：`support_posts` 保留普通楼梯槽；`TokenStateResolver` 对普通 `ROOF_STAIRS` 的正放（非TOP）楼梯改取语义 `ROOF_SLOPE`，Macaw已装时用系列屋顶；倒放TOP楼梯继续原普通楼梯材料作为斜撑。只对STAIR token生效，不影响倒置屋顶檐口。
+- 入户门：单/双扇顶饰 `STAIR` 槽改 `ROOF_SHALLOW_UPPER`，上半砖仍自动归入 `ROOF_SHALLOW_UPPER`，下半砖 `■` 为 `ROOF_SHALLOW_LOWER`；Macaw `lower_roof/upper_lower_roof` 均强制正常正向 `half=bottom`，楼梯字形沿用模板左右朝向形成三角顶，不再生成倒置普通屋顶。原版退位分别为完整方块/下半砖。
+- 验证：`HouseBlockPlannerTest` 33、`RoofMaterialCompatibilityTest` 5、`RoofMaterialZonesTest` 1，共39/39通过；未跑全量、未实机目视。目标复现种子为 `blacksmith` `-1646590774232453930`（用户实机），本环境无游戏实例可目视，需部署后复测该种子。
+- 状态：已构建并部署版本141；目标种子实机尚待复测，不能仅凭构建宣称视觉已修复。
+
+## 上一批次：2026-12-23 外墙柱顶倒梯保留斜撑材料（版本140）
 
 - 纠正：有2F时外墙悬挑支撑柱顶部的两块倒置楼梯是斜撑而非屋顶，`support_posts.json` 恢复 `STAIR -> ROOF_STAIRS`、`SLAB -> ROOF_SLAB`，不再走 `ROOF_SLOPE`/`ROOF_TOP`。老虎窗与入户门顶饰保持版本139的屋顶语义匹配。`GENERATOR_VERSION` 139→140；不改几何或 `common.json`。
 - 状态：已完成并部署版本140；仅配置恢复和版本号变更，构建成功，未实机目视。

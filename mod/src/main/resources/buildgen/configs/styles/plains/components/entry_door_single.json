@@ -18,7 +18,7 @@
     }
   },
   "glyphSlots": {
-    "STAIR": "ROOF_SLOPE",
+    "STAIR": "ROOF_SHALLOW_UPPER",
     "SLAB": "ROOF_SHALLOW_LOWER",
     "LOG": "STRIPPEDA"
   },

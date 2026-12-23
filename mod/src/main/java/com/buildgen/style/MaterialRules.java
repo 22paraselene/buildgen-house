@@ -268,6 +268,9 @@ public final class MaterialRules {
 
     /** Role for a common list rule's wood filter/fallback; explicit style slots use global. */
     public String roleOf(MaterialSlot slot) {
+        if (slot.isSemanticRoofTile()) {
+            return "roof";
+        }
         MaterialFamilies.CommonSlot template = catalog.slots().get(slot);
         if (template != null && explicit.get(slot) == null) {
             return template.family() != null ? template.family().role() : template.role();
@@ -377,6 +380,9 @@ public final class MaterialRules {
                 }
             } else if (explicitRule != null && !explicitRule.isPinned()) {
                 woodSlot = true;
+                if (slot.isSemanticRoofTile()) {
+                    role = "roof";
+                }
             }
             if (woodSlot && !selectedWoods.isEmpty()
                     && !(role != null && bound.containsKey(role))

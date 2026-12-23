@@ -77,6 +77,97 @@
         "CEILING_LIGHT_PLANKS": {
             "mode": "fixed",
             "id": "minecraft:birch_planks"
+        },
+        "ROOF_SLOPE": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_roof",
+                        "mcwroofs:dark_oak_planks_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
+        },
+        "ROOF_TOP": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_top_roof",
+                        "mcwroofs:dark_oak_planks_top_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_slab"]
+                }
+            ]
+        },
+        "ROOF_SHALLOW_LOWER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_upper_lower_roof",
+                        "mcwroofs:dark_oak_planks_upper_lower_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_slab"]
+                }
+            ]
+        },
+        "ROOF_SHALLOW_UPPER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_lower_roof",
+                        "mcwroofs:dark_oak_planks_lower_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_planks"]
+                }
+            ]
+        },
+        "ROOF_STEEP_LOWER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_steep_roof",
+                        "mcwroofs:dark_oak_planks_steep_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_planks"]
+                }
+            ]
+        },
+        "ROOF_STEEP_UPPER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_upper_steep_roof",
+                        "mcwroofs:dark_oak_planks_upper_steep_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
+        },
+        "ROOF_ATTIC": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_attic_roof",
+                        "mcwroofs:dark_oak_planks_attic_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
         }
     },
     "materialRoles": {

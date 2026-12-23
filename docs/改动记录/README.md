@@ -5,7 +5,7 @@
 
 ## 当前状态
 
-- **当前部署（2026-12-23 02:37）**：`mods/buildgen-1.0.0.jar`，1,041,456B，SHA256 `0EDB90074E30F505DFCB94CACC815C049B1A2257AD7AC558A45A0B8D511E91F0`，`GENERATOR_VERSION 136`；部署备份 `mods/buildgen-1.0.0.jar.bak-20261223-023737`（版本135）。本地 `mod/build/libs` 与实例 JAR 同哈希。
+- **当前部署（2026-12-23 13:42）**：`mods/buildgen-1.0.0.jar`，1,043,670B，SHA256 `D96AA096089CFB92536FE4FB48427CC03C27580FF24E2254F910B559114C7FB9`，`GENERATOR_VERSION 137`；部署备份 `mods/buildgen-1.0.0.jar.bak-20261223-134208`（版本136，1,041,456B）。本地 `mod/build/libs` 与实例 JAR 同哈希。
 - **技术栈**：Minecraft 1.21.1 + NeoForge 的 Java 21 建造生成 MOD；单模块源码位于 `mod/src/main/java/com/buildgen`，配置位于 `mod/src/main/resources/buildgen/configs`，测试位于 `mod/src/test/java/com/buildgen`。正式命令 `/buildgen generate <building> [style] [seed]`，支持 `house`、`residence`、`blacksmith`。
 - **建筑程序**：`house` 为默认参考住宅；`residence` 与独立 `blacksmith` 使用更小房间与楼层专用程序（1F/2F、SMALL/MEDIUM 分档）。`blacksmith` 1F 为储料库（运行时 `living`）＋公共厨餐厅＋卧室1..2；2F 地面为储料库＋公共厨房＋楼梯、上层餐厅＋卧室2..3。公共房间共享边开放无墙，由 `publicSpace`/`openRoomIds` 驱动。
 - **生成主干**：`ConfigLoader` 严格加载 typed building/style/profile → `HouseGenerator` → `GroundFloorPlanner`（根仓库、楼梯、走廊并入、主房候选、不规则裁剪、对齐/补缝、门图校验）→ `ShellBuilder`/`DoorPlanner` → 可选 `UpperFloorPlanner` → `AnnexPlanner`/棚屋 → `HouseBlockPlanner` → `BlockIntentCompiler`。外壳只走 `RoomPlan/FloorPlan → CsgShellPlan → ShellBuilder → HouseBlockPlanner`；屋顶只走 `RoofCatalog.generate → RoofPlan → HouseBlockPlanner.addRoofPlan`。
@@ -14,7 +14,15 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前收口：2026-12-23 修复2F棚屋上方窗（版本136）
+## 当前批次：2026-12-23 屋顶材质语义细分与 Macaw's Roofs 回退匹配（版本137）
+
+- 要改什么：为屋顶引入七个语义角色/材料槽 `ROOF_SLOPE`、`ROOF_TOP`、`ROOF_SHALLOW_LOWER`、`ROOF_SHALLOW_UPPER`、`ROOF_STEEP_LOWER`、`ROOF_STEEP_UPPER`、`ROOF_ATTIC`；未配置时各自继承原版对应退位（普通坡楼梯、顶盖下半砖、缓坡下半砖、缓坡上完整方块、陡坡下完整方块、陡坡上楼梯、天窗楼梯）。屋顶写入按语义槽选材；Macaw 方块用显式 ID 分层候选，已装则优先、未装回退原版，不引入 regex 或自有 tag。目标属性名相同时沿用语义值，目标没有的属性不写；普通斜坡及缓坡/陡坡族按 facing/half/shape，屋脊顶盖与天窗按其真实状态分别处理。
+- 影响面：材料槽/解析与默认继承、屋顶写入及 `state_mappings.json`、`plains/material.json` 候选、相关屋顶/材料测试；不改用户维护的 `materials/common.json`，不改屋顶几何或房间规划。`GENERATOR_VERSION` 136→137。
+- 状态：已完成，已构建部署版本137（尚未实机目视，需重启后生成示例建筑核对 Macaw 屋顶外观）。
+- 结果：七槽、默认继承、`roof` 角色绑定和 `roofTileState` 统一状态适配已完成；`plains/material.json` 显式配置 Macaw 深橡木两套屋瓦（普通/planks 各七族）及原版退位，未改 `common.json`（SHA256 仍为 `BB2AFF2B…B6DD01`）。已安装目录可用时七槽均选到对应 `mcwroofs:dark_oak*`；不可用时七槽退位依次为深橡木楼梯、下半砖、下半砖、完整木板、完整木板、楼梯、楼梯。状态适配实测：`mcwroofs:*_roof` 五族只写 `facing/half/shape`，`top_roof` 不写楼梯/半砖属性，`attic_roof` 只写 `facing`。合成屋面写入验证普通坡、檐、谷、双宽脊楼梯使用 Macaw 深橡木普通屋瓦，单宽脊/端檐使用 Macaw 顶盖；平盖、实心谷缝保留原配置；仅原版目录时输出与旧版一致。当前生成器没有缓坡/陡坡/天窗几何，五槽仅为已配置、已具备状态适配的后续角色，未伪造几何。
+- 测试：`RoofMaterialCompatibilityTest` 5、`RoofMaterialZonesTest` 1、`MaterialResolverTest` 11、`RoofGeneratorTest` 37、`HouseBlockPlannerTest` 33、`HouseGeneratorTest` 10，合计 **97/97 通过**。受影响外查：`LowerPlatformPlannerTest` 15/19，4项为既有 `unknown building blueprint: house_chimney` 旧夹具；`ConfigLoaderTest` 36/37，唯一失败为既有床模板 `[N, L, B]`/`[N, ~, L, B]` 断言；均未扩大范围修复。未跑全量。构建并部署137成功，本地/实例哈希一致；未实机验证。
+
+## 上一批次：2026-12-23 修复2F棚屋上方窗（版本136）
 
 - **根因**：`WindowPlanner.plan` 原先把同一个二维 `componentRing(world)` 用于1F和2F，棚屋结构/屋顶/家具虽只属地面，却按平面列继续进入2F窗位blocked，导致棚屋上方/邻近2F外墙无法正常选窗。
 - **改动**：`WindowPlanner` 抽出共享 `addComponentRing`，新增 `upperComponentRing(world)` 只对2F排除全部 `component.shack.*`；1F继续用原 `componentRing(world)` 避让棚屋；烟囱、支撑等其余前置组件两层的避让不变。`WindowComponent` 注释同步。未改窗模板、家具、棚屋结构、硬条件或顺序。

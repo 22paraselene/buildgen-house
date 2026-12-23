@@ -3,6 +3,7 @@ package com.buildgen.plan;
 import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.csg.CsgBuilding;
 import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.StateMappings;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -204,7 +205,7 @@ public final class HouseBlockPlanner {
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
                 ground.rootSeed(), null, shell.wallCells(),
                 config.roof().gableWindows()));
-        addRoofPlan(out, topRoof, palette, orientation, "roof", floorY);
+        addRoofPlan(out, topRoof, palette, orientation, "roof", floorY, runtime.stateMappings());
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(topRoof);
         ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
                 stylePack(styleProfile).maxColors(), ground.rootSeed(),
@@ -439,7 +440,8 @@ public final class HouseBlockPlanner {
         addLayer(out, platform.floor(), upperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
-        addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY);
+        addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY,
+                runtime.stateMappings());
         // A lower roof owns the ceiling row in its own columns: its stairs/slabs
         // must eat the wall/log row instead of losing to the ceiling frame. The
         // lower layer of a two-wide protrusion needs the same priority: its top
@@ -452,15 +454,16 @@ public final class HouseBlockPlanner {
                     continue;
                 }
                 out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
-                        roofState(cell, palette, orientation), "roof.lower",
+                        roofState(cell, palette, orientation, runtime.stateMappings()), "roof.lower",
                         ROOF_PRIORITY + 3, floorY));
             }
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
             out.add(intent(column.x(), upperY, column.z(),
-                    BlockSpec.stair(palette.roofEaveStairs().id(),
-                            orientation.toWorldDirection(stair.getValue()), false),
+                    roofStairState(roofEaveMaterial(palette),
+                            orientation.toWorldDirection(stair.getValue()), false,
+                            runtime.stateMappings()),
                     "roof.terrace.eave", ROOF_PRIORITY + 2, floorY));
         }
         addLayer(out, platform.railing(), upperY + 1, palette.fence(),
@@ -509,7 +512,8 @@ public final class HouseBlockPlanner {
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
                 upperShell.wallCells(), config.roof().gableWindows()));
-        addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY);
+        addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
+                runtime.stateMappings());
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
         ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
                 stylePack(styleProfile).maxColors(), ground.rootSeed(),
@@ -704,6 +708,12 @@ public final class HouseBlockPlanner {
     static void addRoofPlan(
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY) {
+        addRoofPlan(out, plan, palette, orientation, owner, floorY, StateMappings.EMPTY);
+    }
+
+    static void addRoofPlan(
+            List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY, StateMappings mappings) {
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Placed roof blocks from earlier plans (the lower roof is written
         // before the upper one). The crossing rule looks here for the cell.
@@ -720,7 +730,7 @@ public final class HouseBlockPlanner {
         // and by being the only cell on that column.
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
-            BlockSpec state = roofState(cell, palette, orientation);
+            BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
             BlockIntent crossing = oppositeEaveAt(placedRoof, cell, roof);
@@ -747,7 +757,7 @@ public final class HouseBlockPlanner {
         }
         for (RoofPlan.Column column : plan.underRoofs().keySet()) {
             RoofPlan.RoofCell cell = plan.underRoofs().get(column);
-            BlockSpec state = roofState(cell, palette, orientation);
+            BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, ROOF_PRIORITY, floorY);
             cells.putIfAbsent(roof.pos(), roof);
@@ -797,19 +807,85 @@ public final class HouseBlockPlanner {
         out.addAll(cells.values());
     }
 
-    private static BlockSpec roofState(
-            RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
+    private static final List<MaterialSlot> ROOF_TILE_SLOTS = List.of(
+            MaterialSlot.ROOF_SLOPE, MaterialSlot.ROOF_TOP,
+            MaterialSlot.ROOF_SHALLOW_LOWER, MaterialSlot.ROOF_SHALLOW_UPPER,
+            MaterialSlot.ROOF_STEEP_LOWER, MaterialSlot.ROOF_STEEP_UPPER,
+            MaterialSlot.ROOF_ATTIC);
+
+    private static BlockSpec roofState(RoofPlan.RoofCell cell, MaterialPalette palette,
+            Orientation orientation, StateMappings mappings) {
         return switch (cell.role()) {
-            case SLOPE, VALLEY, GABLE_OVERHANG -> BlockSpec.stair(
-                    palette.roofStairs().id(),
-                    orientation.toWorldDirection(requireFacing(cell)), false);
-            case EAVE -> BlockSpec.stair(
-                    palette.roofEaveStairs().id(),
-                    orientation.toWorldDirection(requireFacing(cell)), false);
-            case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation);
-            case FLAT_COVER -> BlockSpec.slab(palette.roofFlatSlab().id(), false);
+            case SLOPE, VALLEY, GABLE_OVERHANG -> roofStairState(
+                    palette.require(MaterialSlot.ROOF_SLOPE),
+                    orientation.toWorldDirection(requireFacing(cell)), false, mappings);
+            case EAVE -> roofStairState(
+                    roofEaveMaterial(palette),
+                    orientation.toWorldDirection(requireFacing(cell)), false, mappings);
+            case RIDGE, RIDGE_OVERHANG -> ridgeEdgeState(cell, palette, orientation, mappings);
+            case FLAT_COVER -> roofTileState(MaterialSlot.ROOF_TOP,
+                    palette.roofFlatSlab(), null, false, mappings);
             case SOLID -> palette.roofSeamBlock();
         };
+    }
+
+    /**
+     * Legacy region slots remain explicit overrides; otherwise the eave is an
+     * ordinary roof stair and follows the semantic slope candidate.
+     */
+    private static BlockSpec roofEaveMaterial(MaterialPalette palette) {
+        return palette.source(MaterialSlot.ROOF_EAVE_STAIRS)
+                .startsWith("inherit:") ? palette.require(MaterialSlot.ROOF_SLOPE)
+                : palette.roofEaveStairs();
+    }
+
+    private static BlockSpec roofStairState(BlockSpec material, Direction facing, boolean top,
+            StateMappings mappings) {
+        return roofTileState(MaterialSlot.ROOF_SLOPE, material, facing, top, mappings);
+    }
+
+    /**
+     * Produces the target state from one semantic roof role. A mapped mod block
+     * receives only properties its mapping declares, with the shared vocabulary
+     * (facing/half/shape). An unmatched mod block keeps its default state rather
+     * than receiving vanilla properties it may not define. Vanilla fallbacks
+     * deliberately reuse one block across roles but use the role's own shape:
+     * slabs carry only type, full blocks carry no state, stairs carry all three.
+     */
+    static BlockSpec roofTileState(MaterialSlot slot, BlockSpec material, Direction facing,
+            boolean top, StateMappings mappings) {
+        if (!ROOF_TILE_SLOTS.contains(slot)) {
+            throw new IllegalArgumentException("not a semantic roof tile slot: " + slot);
+        }
+        Map<String, String> variables = new LinkedHashMap<>();
+        if (facing != null) {
+            if (!facing.getAxis().isHorizontal()) {
+                throw new IllegalArgumentException("roof facing must be horizontal: " + facing);
+            }
+            variables.put("facing", facing.getSerializedName());
+        }
+        variables.put("half", top ? "top" : "bottom");
+        variables.put("shape", "straight");
+        Map<String, StateMappings.Value> mapping = mappings.match(material.id());
+        if (mapping != null) {
+            return BlockSpec.with(material.id(), StateMappings.evaluate(material.id(), mapping,
+                    variables));
+        }
+        if (!material.id().startsWith("minecraft:")) {
+            return BlockSpec.of(material.id());
+        }
+        if (slot == MaterialSlot.ROOF_SLOPE || slot == MaterialSlot.ROOF_STEEP_UPPER
+                || slot == MaterialSlot.ROOF_ATTIC) {
+            return BlockSpec.stair(material.id(),
+                    Objects.requireNonNull(facing, "stair fallback needs a facing"), top);
+        }
+        if (slot == MaterialSlot.ROOF_TOP || slot == MaterialSlot.ROOF_SHALLOW_LOWER) {
+            return BlockSpec.slab(material.id(), false);
+        }
+        if (slot == MaterialSlot.ROOF_SHALLOW_UPPER || slot == MaterialSlot.ROOF_STEEP_LOWER) {
+            return BlockSpec.of(material.id());
+        }
+        throw new AssertionError("unreachable roof slot " + slot);
     }
 
     private static Direction requireFacing(RoofPlan.RoofCell cell) {
@@ -856,20 +932,25 @@ public final class HouseBlockPlanner {
      * overhangs. Even widths keep two stair columns, each facing its own slope,
      * and the end overhang keeps the same stair shape.
      */
-    private static BlockSpec ridgeEdgeState(
-            RoofPlan.RoofCell cell, MaterialPalette palette, Orientation orientation) {
+    private static BlockSpec ridgeEdgeState(RoofPlan.RoofCell cell, MaterialPalette palette,
+            Orientation orientation, StateMappings mappings) {
         if (cell.facing() == null) {
-            return BlockSpec.slab(palette.roofRidgeSlab().id(), false);
+            return roofTileState(MaterialSlot.ROOF_TOP, palette.require(MaterialSlot.ROOF_TOP),
+                    null, false, mappings);
         }
         // A one-column ridge has no slope to face: an odd-width gable and a
         // lean-to whose high edge lies on its own rectangle boundary both land
         // here. The slab is the only stable shape for such a ridge.
         if (cell.owner() != null
                 && (cell.owner().ridgeWidth() == 1 || cell.facing() == null)) {
-            return BlockSpec.slab(palette.roofRidgeSlab().id(), false);
+            return roofTileState(MaterialSlot.ROOF_TOP, palette.require(MaterialSlot.ROOF_TOP),
+                    null, false, mappings);
         }
-        return BlockSpec.stair(palette.roofRidgeStairs().id(),
-                orientation.toWorldDirection(cell.facing()), false);
+        BlockSpec material = palette.source(MaterialSlot.ROOF_RIDGE_STAIRS)
+                .startsWith("inherit:") ? palette.require(MaterialSlot.ROOF_SLOPE)
+                : palette.roofRidgeStairs();
+        return roofStairState(material, orientation.toWorldDirection(cell.facing()), false,
+                mappings);
     }
 
 

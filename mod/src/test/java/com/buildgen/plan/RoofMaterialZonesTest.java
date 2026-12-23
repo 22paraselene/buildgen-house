@@ -87,6 +87,9 @@ class RoofMaterialZonesTest {
     private static MaterialPalette regionPalette() {
         Map<MaterialSlot, SlotRule> rules = new LinkedHashMap<>();
         for (MaterialSlot slot : MaterialSlot.values()) {
+            if (slot.optional()) {
+                continue;
+            }
             rules.put(slot, SlotRule.pinned(BlockSpec.of("minecraft:stone")));
         }
         rules.put(MaterialSlot.ROOF_SURFACE,

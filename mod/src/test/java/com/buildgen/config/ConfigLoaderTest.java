@@ -88,9 +88,8 @@ class ConfigLoaderTest {
             }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
-        assertEquals(65, material.slots().size(),
-                "bundled plains keeps the 62 common slots plus the 3 style-fixed slots "
-                        + "(2 deepslate stairs + SHACK_FLOOR cobblestone)");
+        assertEquals(73, material.slots().size(),
+                "bundled plains exposes the common and style-fixed slots plus seven semantic roof slots");
         for (String custom : List.of("WALLA", "WALLB", "STRIPPEDA", "STRIPPEDB",
                 "GLOWSTONE", "LANTERN", "TRAPDOORA", "TRAPDOORB",
                 "SOFA", "TEA_TABLE", "CHAIR", "BENCH", "STOOL", "TALL_STOOL", "TABLE", "DESK",
@@ -299,7 +298,9 @@ class ConfigLoaderTest {
         assertEquals("minecraft:light_blue_stained_glass_pane", palette.glassPane().id());
         assertEquals("minecraft:tripwire", palette.valleyMarker().id());
         for (MaterialSlot slot : MaterialSlot.values()) {
-            if (slot.optional()) {
+            if (slot.isSemanticRoofTile()) {
+                assertEquals("list", palette.source(slot), "semantic roof slot " + slot);
+            } else if (slot.optional()) {
                 assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(),
                         palette.source(slot), "slot " + slot);
             } else {

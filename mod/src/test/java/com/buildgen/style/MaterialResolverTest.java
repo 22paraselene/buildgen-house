@@ -80,7 +80,9 @@ class MaterialResolverTest {
         MaterialPalette first = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
         MaterialPalette second = MaterialResolver.resolve(new PlainsStyleProfile(), 987654321L);
         for (MaterialSlot slot : MaterialSlot.values()) {
-            if (slot.optional()) {
+            if (slot.isSemanticRoofTile()) {
+                assertEquals("list", first.source(slot), "semantic roof slot " + slot);
+            } else if (slot.optional()) {
                 assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(), first.source(slot));
                 assertEquals(first.require(slot.inheritFrom().orElseThrow()), first.require(slot));
             } else {
@@ -104,7 +106,7 @@ class MaterialResolverTest {
     void bundledPlainsUsesTheCurrentSlotSetWithoutRenamingFurnitureAsFurnitureTypes() {
         StylePack plains = new PlainsStyleProfile();
         MaterialRules rules = plains.materials();
-        assertEquals(63, rules.rules().size());
+        assertEquals(73, rules.rules().size());
         for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE",
                 "WARDROBE_FRAME", "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF",
                 "FINE_CHAIR", "CABINET", "WARDROBE_DRAWER", "KITCHEN_BASE", "KITCHEN_WALL",
@@ -180,7 +182,8 @@ class MaterialResolverTest {
         MaterialTags catalog = tags(furniture);
         MaterialRules base = new PlainsStyleProfile().materials();
         MaterialRules red = MaterialRules.merged(base.explicitSlots(), base.catalog(),
-                Map.of("furniture", "oak"), base.allowedWoods(), "oak", List.of("red"));
+                Map.of("furniture", "oak", "roof", "dark_oak"), base.allowedWoods(), "oak",
+                List.of("red"));
         MaterialPalette palette = MaterialResolver.resolve(
                 red.forWood("oak", Map.of()), catalog, 7L, base.allowedWoods());
         assertEquals("mod:red_sofa", palette.require(MaterialSlot.of("SOFA")).id());
@@ -257,8 +260,9 @@ class MaterialResolverTest {
     void buildingPalettesFillUnboundWoodAndStoneSlotsAtRequestedCounts() {
         MaterialFamilies.Catalog catalog = new PlainsStyleProfile().materials().catalog();
         MaterialRules rules = MaterialRules.merged(
-                new PlainsStyleProfile().materials().explicitSlots(), catalog, Map.of(),
-                List.of("oak", "spruce", "birch"), "oak", List.of(),
+                new PlainsStyleProfile().materials().explicitSlots(), catalog,
+                Map.of("roof", "dark_oak"),
+                List.of("oak", "spruce", "birch", "dark_oak"), "oak", List.of(),
                 List.of("stone_bricks", "mossy_stone_bricks"), 3, 3, 2);
         List<String> woods = MaterialResolver.chooseWoods(
                 5L, rules.allowedWoods(), rules.maxWoods());
@@ -315,7 +319,8 @@ class MaterialResolverTest {
         List<String> whitelist = List.of("red", "blue", "green");
         MaterialRules rules = MaterialRules.merged(
                 new PlainsStyleProfile().materials().explicitSlots(), common,
-                Map.of("default", "oak", "furniture", "oak"), List.of("oak"), "oak",
+                Map.of("default", "oak", "furniture", "oak", "roof", "dark_oak"),
+                List.of("oak", "dark_oak"), "oak",
                 whitelist, List.of("stone_bricks"), 3, 1, 1);
         MaterialRules built = rules.forBuilding(
                 List.of("oak"), List.of("stone_bricks"), Map.of());

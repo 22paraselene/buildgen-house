@@ -22,8 +22,8 @@
     "G": "GLOWSTONE"
   },
   "glyphSlots": {
-    "STAIR": "ROOF_SLOPE",
-    "SLAB": "ROOF_TOP",
+    "STAIR": "ROOF_STAIRS",
+    "SLAB": "ROOF_SLAB",
     "LOG": "CORNER_POST"
   },
   "replaceModes": {

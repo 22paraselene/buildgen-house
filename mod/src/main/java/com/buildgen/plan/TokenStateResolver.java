@@ -295,6 +295,9 @@ final class TokenStateResolver {
             ComponentProfile.TokenAction action,
             ComponentPlacement placement,
             Map<String, String> autoProperties) {
+        if (action.slot() != null && action.slot().isSemanticRoofTile()) {
+            return semanticRoofState(blockId, action, placement);
+        }
         while (true) {
             Map<String, String> defaults = new LinkedHashMap<>();
             if (base != null) {
@@ -461,6 +464,30 @@ final class TokenStateResolver {
             }
             return BlockSpec.with(blockId, state);
         }
+    }
+
+    /** Semantic roof tiles keep the roof writer's state rules even inside component glyphs. */
+    private BlockSpec semanticRoofState(String blockId, ComponentProfile.TokenAction action,
+            ComponentPlacement placement) {
+        MaterialSlot slot = action.slot();
+        boolean top = "TOP".equals(action.half());
+        Direction facing = null;
+        if (action.kind() == ComponentProfile.TokenKind.STAIR) {
+            Direction plan = action.facing() == null
+                    ? placement.inward().getOpposite() : planDirection(action.facing(), placement);
+            facing = context.orientation().toWorldDirection(top ? plan : plan.getOpposite());
+        } else if (action.facing() != null) {
+            facing = context.orientation().toWorldDirection(planDirection(action.facing(), placement));
+        }
+        if (slot == MaterialSlot.ROOF_TOP && action.kind() == ComponentProfile.TokenKind.SLAB
+                && top) {
+            slot = MaterialSlot.ROOF_SHALLOW_UPPER;
+            top = false;
+        } else if (slot == MaterialSlot.ROOF_SHALLOW_UPPER) {
+            top = false;
+        }
+        return HouseBlockPlanner.roofTileState(slot, BlockSpec.of(blockId), facing, top,
+                context.runtime().stateMappings());
     }
 
     /**

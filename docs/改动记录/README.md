@@ -14,7 +14,14 @@
 - **模板/家具/材料/灯**：家具、柜子、普通构件统一 `ComponentProfile` + `RoomTemplatePlanner`/`ComponentProfileRenderer` + `TokenStateResolver` + `BlockIntentMerger`，`view:"wall"` 由加载器展平为 sections；四类柜模板自包含匿名 `widths/layers`，仅 wardrobe `windowPolicy:"avoid"`。棚屋专用模板在 `annex_templates/blacksmith/`，整体结构在 `room_structures/annexes/shack.json`，不再有 `ShackComponent` 外挂结构或 `ShackRoofPlanner`。`roof_foliage` 仅 `residence/blacksmith` 启用，最后运行且只写空余装饰叶。公共材料 `materials/common.json` 由用户维护，AI只读；颜色/木/石白名单、槽位解析和状态映射以当前代码及用户磁盘配置为准。
 - **验证口径**：版本136定向验证 `WindowComponentTest` 3、`SpecializedBuildingTest` 7、`ShackBlacksmithTest` 11、`WindowPolicyOrderTest` 3，共 **24/24 通过**。版本135验证 `UpperFloorPlannerTest` 6、`UpperGapRegressionTest` 4、`HouseBlockPlannerTest` 33、`SpecializedBuildingTest` 6、`ShackBlacksmithTest` 11，共 **60/60 通过**（版本136仅改窗位组件归属/版本号，未重跑所有旧套件）。**已知既有非本批债务**：`ConfigLoaderTest` 的两项旧断言与工作区当前材料槽数量/床模板写法不一致，未修改；未跑全量测试，历史 `ChimneyTest` 等旧夹具债务不等同于产品回归。
 
-## 当前批次：2026-12-23 屋顶材质语义细分与 Macaw's Roofs 回退匹配（版本137）
+## 当前批次：2026-12-23 屋顶整屋统一系列并替换老虎窗/外墙柱/入户门顶饰（版本138）
+
+- 要改什么：显式候选 tier 可带 `series` 标签（不是从 ID 猜材质），同一语义系列跨七个屋顶槽按整栋统一抽取一次；Macaw 深橡木原木纹与木板纹分成两个显式系列，同一栋屋顶不再混用。语义屋顶槽的 token 传播统一走 `roofTileState`，楼梯类保留 vanilla `facing/half/shape` 语义；老虎窗普通屋瓦用 `ROOF_SLOPE`、顶片用 `ROOF_TOP`；有2F时外墙悬挑支撑柱顶部两块倒梯用 `ROOF_SLOPE`；入户门单/双扇上方楼梯用 `ROOF_SLOPE`，单扇顶饰上半砖改走 `ROOF_SHALLOW_UPPER`（Macaw `lower_roof`，原版退位完整方块）。不改门/柱/老虎窗几何位置或碰撞，不改 `common.json`。
+- 影响面：`SlotRule`/`ConfigLoader`/`MaterialResolver`/`MaterialPalette`、`TokenStateResolver`、组件配置与测试；`GENERATOR_VERSION` 137→138。
+- 状态：进行中
+- 结果：待填
+
+## 上一批次：2026-12-23 屋顶材质语义细分与 Macaw's Roofs 显式回退（版本137已完成并实机验证）
 
 - 要改什么：为屋顶引入七个语义角色/材料槽 `ROOF_SLOPE`、`ROOF_TOP`、`ROOF_SHALLOW_LOWER`、`ROOF_SHALLOW_UPPER`、`ROOF_STEEP_LOWER`、`ROOF_STEEP_UPPER`、`ROOF_ATTIC`；未配置时各自继承原版对应退位（普通坡楼梯、顶盖下半砖、缓坡下半砖、缓坡上完整方块、陡坡下完整方块、陡坡上楼梯、天窗楼梯）。屋顶写入按语义槽选材；Macaw 方块用显式 ID 分层候选，已装则优先、未装回退原版，不引入 regex 或自有 tag。目标属性名相同时沿用语义值，目标没有的属性不写；普通斜坡及缓坡/陡坡族按 facing/half/shape，屋脊顶盖与天窗按其真实状态分别处理。
 - 影响面：材料槽/解析与默认继承、屋顶写入及 `state_mappings.json`、`plains/material.json` 候选、相关屋顶/材料测试；不改用户维护的 `materials/common.json`，不改屋顶几何或房间规划。`GENERATOR_VERSION` 136→137。

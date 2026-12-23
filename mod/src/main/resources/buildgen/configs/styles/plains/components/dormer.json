@@ -7,8 +7,8 @@
     ".": "NONE"
   },
   "glyphSlots": {
-    "STAIR": "ROOF_STAIRS",
-    "SLAB": "ROOF_SLAB"
+    "STAIR": "ROOF_SLOPE",
+    "SLAB": "ROOF_TOP"
   },
   "widths": [
     {

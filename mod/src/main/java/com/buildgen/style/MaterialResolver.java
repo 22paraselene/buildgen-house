@@ -81,12 +81,15 @@ public final class MaterialResolver {
         Map<MaterialSlot, MaterialPalette.SlotPlan> plans = new LinkedHashMap<>();
         // Required slots first, so an omitted region slot can copy an already
         // resolved body slot of the same shape.
+        String roofSeries = RoofSeries.choose(rules, tags, seed, chosenWood, chosenColors,
+                colorSlots);
         for (MaterialSlot slot : MaterialSlot.values()) {
             if (slot.optional()) {
                 continue;
             }
             resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
-                    colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans);
+                    colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans,
+                    roofSeries);
         }
         for (MaterialSlot slot : MaterialSlot.values()) {
             if (!slot.optional()) {
@@ -94,7 +97,8 @@ public final class MaterialResolver {
             }
             if (rules.has(slot)) {
                 resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
-                        colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans);
+                        colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans,
+                        roofSeries);
                 continue;
             }
             MaterialSlot parent = slot.inheritFrom().orElseThrow();
@@ -112,7 +116,7 @@ public final class MaterialResolver {
             }
             resolveSlot(entry.getKey(), entry.getValue(), rules, tags, seed, chosenWood,
                     colorForSlot(entry.getKey(), colorSlots, chosenColors),
-                    resolved, sources, plans);
+                    resolved, sources, plans, null);
         }
         return new MaterialPalette(resolved, sources, plans);
     }
@@ -254,20 +258,13 @@ public final class MaterialResolver {
         return chosenColors.get(index % chosenColors.size());
     }
 
-    private static void resolveSlot(
-            MaterialSlot slot, SlotRule rule, MaterialRules rules, MaterialTags tags, long seed,
-            String chosenWood, String chosenColor, Map<MaterialSlot, BlockSpec> resolved,
-            Map<MaterialSlot, String> sources,
-            Map<MaterialSlot, MaterialPalette.SlotPlan> plans) {
+    static List<List<BlockSpec>> tierPools(MaterialSlot slot, SlotRule rule, MaterialRules rules,
+            MaterialTags tags, long seed, String chosenWood, String chosenColor) {
         if (rule.isPinned()) {
-            resolved.put(slot, rule.pinned());
-            sources.put(slot, "pinned");
-            return;
+            return List.of(List.of(rule.pinned()));
         }
-        String slotKey = slot.name().toLowerCase(Locale.ROOT);
         String slotWood = rules.woodForSlot(slot, chosenWood);
-        List<List<BlockSpec>> tierPools = new ArrayList<>();
-        List<BlockSpec> winner = null;
+        List<List<BlockSpec>> pools = new ArrayList<>();
         for (SlotRule.ListRuleTier tier : rule.tiers()) {
             List<BlockSpec> pool = new ArrayList<>();
             for (String id : tier.ids()) {
@@ -296,10 +293,46 @@ public final class MaterialResolver {
                 return !allowsStyleColor(rules, slot, candidate.id(), chosenColor);
             });
             pool.sort(Comparator.comparing(BlockSpec::id));
-            List<BlockSpec> frozen = List.copyOf(pool);
-            tierPools.add(frozen);
-            if (winner == null && !frozen.isEmpty()) {
-                winner = frozen;
+            pools.add(List.copyOf(pool));
+        }
+        return pools;
+    }
+
+    private static void resolveSlot(
+            MaterialSlot slot, SlotRule rule, MaterialRules rules, MaterialTags tags, long seed,
+            String chosenWood, String chosenColor, Map<MaterialSlot, BlockSpec> resolved,
+            Map<MaterialSlot, String> sources,
+            Map<MaterialSlot, MaterialPalette.SlotPlan> plans, String roofSeries) {
+        if (rule.isPinned()) {
+            resolved.put(slot, rule.pinned());
+            sources.put(slot, "pinned");
+            return;
+        }
+        String slotKey = slot.name().toLowerCase(Locale.ROOT);
+        List<List<BlockSpec>> tierPools = new ArrayList<>(MaterialResolver.tierPools(slot, rule, rules, tags,
+                seed, chosenWood, chosenColor));
+        List<BlockSpec> winner = null;
+        if (slot.isSemanticRoofTile()) {
+            for (List<BlockSpec> pool : tierPools) {
+                List<BlockSpec> effective = roofSeries == null
+                        ? pool.stream().filter(b -> RoofSeries.of(b.id()).isEmpty()).toList()
+                        : pool.stream().filter(b -> roofSeries.equals(
+                                RoofSeries.of(b.id()).orElse(null))).toList();
+                if (!effective.isEmpty()) {
+                    winner = effective;
+                    break;
+                }
+            }
+            if (winner != null) {
+                tierPools.remove(winner);
+                tierPools.add(0, winner);
+            }
+        } else {
+            for (List<BlockSpec> pool : tierPools) {
+                if (!pool.isEmpty()) {
+                    winner = pool;
+                    break;
+                }
             }
         }
         plans.put(slot, new MaterialPalette.SlotPlan(tierPools, rule.scope()));

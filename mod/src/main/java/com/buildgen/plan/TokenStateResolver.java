@@ -479,8 +479,8 @@ final class TokenStateResolver {
         } else if (action.facing() != null) {
             facing = context.orientation().toWorldDirection(planDirection(action.facing(), placement));
         }
-        if (slot == MaterialSlot.ROOF_TOP && action.kind() == ComponentProfile.TokenKind.SLAB
-                && top) {
+        if (slot == MaterialSlot.ROOF_SHALLOW_LOWER
+                && action.kind() == ComponentProfile.TokenKind.SLAB && top) {
             slot = MaterialSlot.ROOF_SHALLOW_UPPER;
             top = false;
         } else if (slot == MaterialSlot.ROOF_SHALLOW_UPPER) {

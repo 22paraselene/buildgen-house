@@ -2,7 +2,6 @@ package com.buildgen.config;
 
 import com.buildgen.plan.BuildingBlueprint;
 import com.buildgen.plan.DoorKind;
-import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomProgram;
 import com.buildgen.plan.RoomType;
 import java.util.ArrayList;
@@ -14,7 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Structure configuration of one building function: storey/size weights, room
+ * Structure configuration of one building function: storey weights, room
  * entries with stable ids and typed component rules, the roof implementation
  * and the gable-window policy. It never names a block: the {@code styleId}
  * points at a material config and the {@code contentId} at a content config.
@@ -26,7 +25,6 @@ public record BuildingConfig(
         String contentId,
         RoofConfig roof,
         List<FloorChoice> floors,
-        List<SizeChoice> sizes,
         List<RoomCount> requiredRooms,
         List<OptionalRoom> optionalRooms,
         Map<String, ComponentRule> components,
@@ -58,15 +56,6 @@ public record BuildingConfig(
         }
     }
 
-    public record SizeChoice(HouseSize size, int weight) {
-        public SizeChoice {
-            Objects.requireNonNull(size, "size");
-            if (weight <= 0) {
-                throw new ConfigException("size weight must be positive: " + weight);
-            }
-        }
-    }
-
     /** One required-room entry; {@code id} is the stable config room identity. */
     public record RoomCount(
             String id,
@@ -92,21 +81,6 @@ public record BuildingConfig(
             }
         }
 
-        public RoomCount(String id, RoomType type, int count,
-                Map<String, ComponentRule> components, RoomStructureRef roomStructure,
-                RoomDimensionsConfig dimensions) {
-            this(id, type, count, components, roomStructure, dimensions, Set.of(), null);
-        }
-
-        public RoomCount(String id, RoomType type, int count) {
-            this(id, type, count, Map.of(), null, null);
-        }
-
-        public RoomCount(String id, RoomType type, int count,
-                Map<String, ComponentRule> components) {
-            this(id, type, count, components, null, null);
-        }
-
         public boolean appliesTo(int floors) {
             return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
@@ -118,7 +92,6 @@ public record BuildingConfig(
             RoomType type,
             int chance,
             int maxCount,
-            Set<HouseSize> sizes,
             Map<String, ComponentRule> components,
             RoomStructureRef roomStructure,
             RoomDimensionsConfig dimensions,
@@ -133,8 +106,6 @@ public record BuildingConfig(
             if (maxCount < 1) {
                 throw new ConfigException("optional room maxCount must be >= 1: " + maxCount);
             }
-            Objects.requireNonNull(sizes, "sizes");
-            sizes = Set.copyOf(sizes);
             components = componentRules(components);
             targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
             for (int floors : targetFloors) {
@@ -142,23 +113,6 @@ public record BuildingConfig(
                     throw new ConfigException("optional room targetFloors must be 1..3: " + id);
                 }
             }
-        }
-
-        public OptionalRoom(String id, RoomType type, int chance, int maxCount,
-                Set<HouseSize> sizes, Map<String, ComponentRule> components,
-                RoomStructureRef roomStructure, RoomDimensionsConfig dimensions) {
-            this(id, type, chance, maxCount, sizes, components, roomStructure, dimensions,
-                    Set.of(), null);
-        }
-
-        public OptionalRoom(String id, RoomType type, int chance, int maxCount,
-                Set<HouseSize> sizes) {
-            this(id, type, chance, maxCount, sizes, Map.of(), null, null);
-        }
-
-        public OptionalRoom(String id, RoomType type, int chance, int maxCount,
-                Set<HouseSize> sizes, Map<String, ComponentRule> components) {
-            this(id, type, chance, maxCount, sizes, components, null, null);
         }
 
         public boolean appliesTo(int floors) {
@@ -253,7 +207,6 @@ public record BuildingConfig(
             String contentId,
             RoofConfig roof,
             List<FloorChoice> floors,
-            List<SizeChoice> sizes,
             List<RoomCount> requiredRooms,
             List<OptionalRoom> optionalRooms,
             Map<String, ComponentRule> components,
@@ -265,7 +218,7 @@ public record BuildingConfig(
             List<OptionalRoom> upperOptionalRooms,
             DoorRules doors,
             Map<String, String> materialRoles) {
-        this(id, category, styleId, contentId, roof, floors, sizes, requiredRooms,
+        this(id, category, styleId, contentId, roof, floors, requiredRooms,
                 optionalRooms, components, specialRooms, roomStructure, storeyHeight, rules,
                 upperRequiredRooms, upperOptionalRooms, doors, materialRoles, null);
     }
@@ -277,7 +230,6 @@ public record BuildingConfig(
         requireId(contentId, "content reference");
         Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(floors, "floors");
-        Objects.requireNonNull(sizes, "sizes");
         Objects.requireNonNull(requiredRooms, "requiredRooms");
         Objects.requireNonNull(optionalRooms, "optionalRooms");
         Objects.requireNonNull(components, "components");
@@ -289,7 +241,6 @@ public record BuildingConfig(
                     + ComponentCatalog.roofKinds());
         }
         floors = List.copyOf(floors);
-        sizes = List.copyOf(sizes);
         requiredRooms = List.copyOf(requiredRooms);
         optionalRooms = List.copyOf(optionalRooms);
         components = componentRules(components);
@@ -313,14 +264,11 @@ public record BuildingConfig(
         rules = rules == null ? BuildingRules.DEFAULT : rules;
         upperRequiredRooms = upperRequiredRooms == null ? List.of() : List.copyOf(upperRequiredRooms);
         upperOptionalRooms = upperOptionalRooms == null ? List.of() : List.copyOf(upperOptionalRooms);
-        if (floors.isEmpty() || sizes.isEmpty()) {
-            throw new ConfigException("building config '" + id + "' needs floor and size choices");
+        if (floors.isEmpty()) {
+            throw new ConfigException("building config '" + id + "' needs floor choices");
         }
         if (floors.stream().mapToInt(FloorChoice::weight).sum() != 100) {
             throw new ConfigException("building config '" + id + "' floor weights must sum to 100");
-        }
-        if (sizes.stream().mapToInt(SizeChoice::weight).sum() != 100) {
-            throw new ConfigException("building config '" + id + "' size weights must sum to 100");
         }
         if (requiredRooms.isEmpty()) {
             throw new ConfigException("building config '" + id + "' needs required rooms");
@@ -461,60 +409,32 @@ public record BuildingConfig(
 
     /** Structure ref for one config room id: room override, else building default. */
     public RoomStructureRef roomStructureFor(String configRoomId) {
-        if (upperLiving != null && upperLiving.id().equals(configRoomId)
-                && upperLiving.roomStructure() != null) {
-            return upperLiving.roomStructure();
-        }
-        for (RoomCount room : requiredRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return room.roomStructure();
-            }
-        }
-        for (OptionalRoom room : optionalRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return room.roomStructure();
-            }
-        }
-        for (RoomCount room : upperRequiredRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return room.roomStructure();
-            }
-        }
-        for (OptionalRoom room : upperOptionalRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return room.roomStructure();
-            }
-        }
-        return roomStructure;
+        RoomStructureRef override = explicitRoomStructure(configRoomId);
+        return override == null ? roomStructure : override;
     }
 
-    /** True when the named room entry carries its own structure profile. */
     public boolean hasExplicitRoomStructure(String configRoomId) {
-        if (upperLiving != null && upperLiving.id().equals(configRoomId)
-                && upperLiving.roomStructure() != null) {
-            return true;
-        }
+        return explicitRoomStructure(configRoomId) != null;
+    }
+
+    private RoomStructureRef explicitRoomStructure(String id) {
+        if (upperLiving != null && upperLiving.id().equals(id)) return upperLiving.roomStructure();
         for (RoomCount room : requiredRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return true;
-            }
+            if (room.id().equals(id)) return room.roomStructure();
         }
         for (OptionalRoom room : optionalRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return true;
+            if (room.id().equals(id)) return room.roomStructure();
+        }
+        if (id != null && id.startsWith("upper_")) {
+            String key = id.substring("upper_".length());
+            for (RoomCount room : upperRequiredRooms) {
+                if (room.id().equals(key)) return room.roomStructure();
+            }
+            for (OptionalRoom room : upperOptionalRooms) {
+                if (room.id().equals(key)) return room.roomStructure();
             }
         }
-        for (RoomCount room : upperRequiredRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return true;
-            }
-        }
-        for (OptionalRoom room : upperOptionalRooms) {
-            if (room.id().equals(configRoomId) && room.roomStructure() != null) {
-                return true;
-            }
-        }
-        return false;
+        return null;
     }
 
     /** Projects the structure config onto the runtime blueprint record. */
@@ -522,10 +442,6 @@ public record BuildingConfig(
         List<BuildingBlueprint.FloorWeight> floorWeights = new ArrayList<>();
         for (FloorChoice choice : floors) {
             floorWeights.add(new BuildingBlueprint.FloorWeight(choice.floors(), choice.weight()));
-        }
-        List<BuildingBlueprint.SizeWeight> sizeWeights = new ArrayList<>();
-        for (SizeChoice choice : sizes) {
-            sizeWeights.add(new BuildingBlueprint.SizeWeight(choice.size(), choice.weight()));
         }
         List<BuildingBlueprint.RequiredRoomRule> required = new ArrayList<>();
         for (RoomCount room : requiredRooms) {
@@ -539,7 +455,7 @@ public record BuildingConfig(
         List<BuildingBlueprint.OptionalRoomRule> optional = new ArrayList<>();
         for (OptionalRoom room : optionalRooms) {
             optional.add(new BuildingBlueprint.OptionalRoomRule(
-                    room.id(), room.type(), room.chance(), room.maxCount(), room.sizes(),
+                    room.id(), room.type(), room.chance(), room.maxCount(),
                     room.components(), room.roomStructure(), room.dimensions(),
                     room.targetFloors(), room.publicSpace()));
         }
@@ -547,7 +463,6 @@ public record BuildingConfig(
                 id,
                 storeyHeight,
                 floorWeights,
-                sizeWeights,
                 required,
                 optional,
                 components,

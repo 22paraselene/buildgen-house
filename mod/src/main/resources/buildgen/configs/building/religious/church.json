@@ -1,0 +1,42 @@
+{
+  "id": "church",
+  "category": "religious",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 50, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "doors": {
+    "entry": [{"profile": "entry_door_double", "weight": 100}],
+    "room": [
+      {"profile": "room_door_single", "weight": 75},
+      {"profile": "room_door_double", "weight": 25}
+    ]
+  },
+  "rooms": {
+    "required": [
+      {
+        "id": "nave",
+        "type": "LIVING",
+        "dimensions": [{"width": 8, "depth": 12, "weight": 65}, {"width": 10, "depth": 13, "weight": 35}],
+        "components": {"altar": {"required": true, "count": 1}, "oak_pew": {"count": 4}, "ceiling_light": {"count": 1}},
+        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+      },
+      {
+        "id": "vestry",
+        "type": "STUDY",
+        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
+        "components": {"bookcase": {"count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}}
+      }
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 85, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "dormer": {"chance": 80},
+    "attic_ladder": {"count": 1},
+    "flower_garden": {"count": 1}
+  }
+}

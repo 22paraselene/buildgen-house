@@ -127,7 +127,8 @@ public record RoofPlan(
 
     public enum PieceRole {
         MAIN,
-        WING
+        WING,
+        LOWER
     }
 
     /**
@@ -156,6 +157,11 @@ public record RoofPlan(
 
     /** Final surface block for one column. */
     public record RoofCell(int y, Role role, Piece owner, Direction facing) {
+        boolean crosses(RoofCell other) {
+            return other != null && y == other.y && owner != null && other.owner != null
+                    && owner != other.owner && facing != null && other.facing != null
+                    && facing.getAxis() != other.facing.getAxis();
+        }
     }
 
     /**
@@ -224,6 +230,17 @@ public record RoofPlan(
 
         public int ridgeY() {
             return baseY + (int) Math.floor(halfSpan * pitch + 1e-9);
+        }
+
+        /** Only for perpendicular stair claims at identical XYZ, never for stacked layers. */
+        boolean precedesAtCrossing(Piece other) {
+            if (ridgeY() != other.ridgeY()) return ridgeY() < other.ridgeY();
+            // Use the same stable area/origin ordering as the input projections.
+            if (rect.area() != other.rect.area()) return rect.area() > other.rect.area();
+            if (rect.x0() != other.rect.x0()) return rect.x0() < other.rect.x0();
+            if (rect.z0() != other.rect.z0()) return rect.z0() < other.rect.z0();
+            if (rect.x1() != other.rect.x1()) return rect.x1() < other.rect.x1();
+            return ridgeAxis.compareTo(other.ridgeAxis) < 0;
         }
 
         /**

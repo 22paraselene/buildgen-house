@@ -99,6 +99,11 @@ public final class RoomCommitter {
             RoomPlan candidate,
             BoundaryEdge entranceAnchorOrNull,
             Limits limits) {
+        return tryCommit(floor, candidate, entranceAnchorOrNull, limits, CellSet.of());
+    }
+
+    static CommitResult tryCommit(FloorPlan floor, RoomPlan candidate,
+            BoundaryEdge entranceAnchorOrNull, Limits limits, CellSet fixedStructure) {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(limits, "limits");
         if (candidate == null || candidate.cells().isEmpty()) {
@@ -165,7 +170,7 @@ public final class RoomCommitter {
             }
         }
 
-        CellSet band = ring(candidate.cells());
+        CellSet band = candidate.cells().ring4();
         CellSet cornerBand = cornerRing(candidate.cells(), band);
         Set<String> openIds = new java.util.LinkedHashSet<>(candidate.openRoomIds());
         if (candidate.spec().publicSpace()) {
@@ -219,26 +224,9 @@ public final class RoomCommitter {
             }
             RoomSpec roomSpec = room.spec();
             RectInt remainingBounds = remaining.bounds().orElseThrow();
-            // The planned living rectangle is also its specification minimum;
-            // a real edge bite would always fail that bound. The existing plan
-            // contract allows a bite to remove at most one quarter, so the
-            // anchor room uses the same floor while other rooms keep their spec.
-            // The upper storey copies the ground living room into "upper_living";
-            // it is the same open anchor room and needs the same one-quarter bite
-            // allowance, otherwise no bedroom can share its outline.
-            boolean anchorLiving = "living".equals(room.id()) || "upper_living".equals(room.id());
-            long roomMinimumArea = anchorLiving
-                    ? (long) roomSpec.minWidth() * roomSpec.minHeight() * 3L / 4L
-                    : (long) roomSpec.minWidth() * roomSpec.minHeight();
-            int minimumWidth = anchorLiving
-                    ? Math.max(2, roomSpec.minWidth() * 3 / 4)
-                    : roomSpec.minWidth();
-            int minimumHeight = anchorLiving
-                    ? Math.max(2, roomSpec.minHeight() * 3 / 4)
-                    : roomSpec.minHeight();
-            if (remaining.size() < roomMinimumArea
-                    || remainingBounds.width() < minimumWidth
-                    || remainingBounds.height() < minimumHeight) {
+            if (remaining.size() < (long) roomSpec.minWidth() * roomSpec.minHeight()
+                    || remainingBounds.width() < roomSpec.minWidth()
+                    || remainingBounds.height() < roomSpec.minHeight()) {
                 return reject(floor, CommitFailure.VICTIM_BELOW_MIN,
                         "room " + room.id() + " falls below min "
                                 + roomSpec.minWidth() + 'x' + roomSpec.minHeight(),
@@ -256,6 +244,17 @@ public final class RoomCommitter {
             trimmed.put(room.id(), room.withCells(remaining));
         }
 
+        // A bite may remove the last connecting edge without disconnecting either room.
+        for (RoomPlan changed : trimmed.values()) {
+            for (String id : changed.openRoomIds()) {
+                RoomPlan neighbor = trimmed.get(id);
+                if (neighbor == null) neighbor = floor.roomById(id).orElseThrow();
+                if (!FloorPlan.sharesEdge(changed.cells(), neighbor.cells())) {
+                    return reject(floor, CommitFailure.NO_SHARED_WALL,
+                            "bite severs open edge " + changed.id() + " -> " + id, empty());
+                }
+            }
+        }
         List<RoomPlan> nextRooms = new ArrayList<>(floor.rooms().size() + 1);
         for (RoomPlan room : floor.rooms()) {
             RoomPlan next = trimmed.getOrDefault(room.id(), room);
@@ -266,8 +265,6 @@ public final class RoomCommitter {
             }
             nextRooms.add(next);
         }
-        // The four corner posts of the room rectangle are written at commit time.
-        // They stay put when a later commit carves the room; no post is relocated.
         nextRooms.add(candidate.withCornerPostsWritten());
 
         List<RoomPlan> otherRooms = nextRooms.subList(0, nextRooms.size() - 1);
@@ -293,7 +290,9 @@ public final class RoomCommitter {
                     empty());
         }
 
+        // Shaft walls are part of the final shell, but not of any private room.
         CellSet postStructural = unionEnvelopes(nextRooms);
+        if (!fixedStructure.isEmpty()) postStructural = postStructural.union(fixedStructure);
         // Wall bands may extend one cell outside the site, so the void scan must
         // use the actual structural extent with a strict one-cell margin.
         RectInt searchBounds = postStructural.bounds().orElseThrow().expand(1);
@@ -376,24 +375,12 @@ public final class RoomCommitter {
         return null;
     }
 
-    private static CellSet unionCells(List<RoomPlan> rooms) {
-        CellSet result = CellSet.builder().build();
-        for (RoomPlan room : rooms) {
-            result = result.union(room.cells());
-        }
-        return result;
-    }
-
     private static CellSet unionEnvelopes(List<RoomPlan> rooms) {
         CellSet result = CellSet.builder().build();
         for (RoomPlan room : rooms) {
             result = result.union(room.envelopeCells());
         }
         return result;
-    }
-
-    private static CellSet ring(CellSet cells) {
-        return cells.ring4();
     }
 
     /**

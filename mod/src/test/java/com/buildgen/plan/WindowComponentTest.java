@@ -104,7 +104,8 @@ class WindowComponentTest {
                 new BlockIntent(new LocalPos(20, 1, forward),
                         BlockSpec.of("minecraft:stone"),
                         "floor.upper", 10));
-        Set<Long> ring = WindowPlanner.componentRing(ComponentWorld.of(intents, 64));
+        var visible = ComponentWorld.of(intents, 64).values();
+        Set<Long> ring = ComponentWorld.componentRing(visible, false);
         for (int componentX : new int[]{0, 2, 4, 6, 11, 14}) {
             assertTrue(ring.contains(CellSet.columnKey(componentX, 0)),
                     "preexisting component at " + componentX
@@ -112,7 +113,7 @@ class WindowComponentTest {
         }
         assertFalse(ring.contains(CellSet.columnKey(20, 0)),
                 "non-component structural intents do not join the component ring");
-        Set<Long> upperRing = WindowPlanner.upperComponentRing(ComponentWorld.of(intents, 64));
+        Set<Long> upperRing = ComponentWorld.componentRing(visible, true);
         for (int componentX : new int[]{0, 2, 4, 6, 14}) {
             assertTrue(upperRing.contains(CellSet.columnKey(componentX, 0)),
                     "non-shack component at " + componentX + " still excludes the upper wall");

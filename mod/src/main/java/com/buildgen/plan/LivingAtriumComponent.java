@@ -150,7 +150,7 @@ public final class LivingAtriumComponent implements HouseComponent {
                     if (action.kind() == ComponentProfile.TokenKind.MATERIAL
                             && action.slot() == MaterialSlot.FENCE) {
                         fencesByY.computeIfAbsent(layer.offset, ignored -> new HashSet<>())
-                                .add(key(template.left(hole) + col, template.top(hole) + row));
+                                .add(CellSet.columnKey(template.left(hole) + col, template.top(hole) + row));
                     }
                 }
             }
@@ -175,7 +175,7 @@ public final class LivingAtriumComponent implements HouseComponent {
                         for (Direction side : SIDES) {
                             properties.put(context.orientation().toWorldDirection(side)
                                             .getSerializedName(),
-                                    fences.contains(key(x + side.getStepX(),
+                                    fences.contains(CellSet.columnKey(x + side.getStepX(),
                                             z + side.getStepZ())) ? "true" : "false");
                         }
                         properties.put("waterlogged", "false");
@@ -262,9 +262,5 @@ public final class LivingAtriumComponent implements HouseComponent {
             return new Template(variant.width(), layers, roofLayers, openingWidth,
                     minRow, minCol);
         }
-    }
-
-    private static long key(int x, int z) {
-        return (long) x << 32 | (z & 0xffffffffL);
     }
 }

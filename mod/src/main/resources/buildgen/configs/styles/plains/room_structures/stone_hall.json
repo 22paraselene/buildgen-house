@@ -1,0 +1,34 @@
+{
+  "id": "stone_hall",
+  "center": true,
+  "base": "WALLA",
+  "tokens": {"#": "FOUNDATION", "%": "WALLB", ".": "NONE", "C": "SHACK_FLOOR"},
+  "glyphSlots": {"STAIR": "STAIRS", "SLAB": "SLAB", "LOG": "CORNER_POST"},
+  "sections": [
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["●"],
+      "edge": ["#"],
+      "center": ["%#%", "#C#", "%#%"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": ["●"],
+      "edge": ["%"],
+      "center": ["."]
+    },
+    {"anchors": ["STOREY_1"], "offset": 4, "corner": ["●"], "edge": ["#"], "center": ["."]},
+    {
+      "anchors": ["STOREY_1"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["●━", "┃⇓"],
+      "edge": ["━", "⇓"],
+      "center": ["□"]
+    }
+  ]
+}

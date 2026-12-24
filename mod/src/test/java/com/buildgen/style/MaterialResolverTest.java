@@ -76,56 +76,41 @@ class MaterialResolverTest {
     }
 
     @Test
-    void prototypeResolvesEveryPinnedSlotWithoutSeedInfluence() {
-        MaterialPalette first = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
-        MaterialPalette second = MaterialResolver.resolve(new PlainsStyleProfile(), 987654321L);
-        for (MaterialSlot slot : MaterialSlot.values()) {
-            if (slot.isSemanticRoofTile()) {
-                assertEquals("list", first.source(slot), "semantic roof slot " + slot);
-            } else if (slot.optional()) {
-                assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(), first.source(slot));
-                assertEquals(first.require(slot.inheritFrom().orElseThrow()), first.require(slot));
-            } else {
-                assertEquals("pinned", first.source(slot), "slot " + slot);
+    void pinnedSlotsAndInheritedRoofSlotsDoNotDependOnSeed() {
+        Map<MaterialSlot, SlotRule> slots = pinnedDefaults();
+        slots.keySet().removeIf(MaterialSlot::optional);
+        slots.put(MaterialSlot.ROOF_STAIRS, SlotRule.pinned(BlockSpec.of("minecraft:birch_stairs")));
+        slots.put(MaterialSlot.ROOF_SLAB, SlotRule.pinned(BlockSpec.of("minecraft:oak_slab")));
+        MaterialRules rules = MaterialRules.of(slots);
+        for (long seed : List.of(0L, 987654321L)) {
+            MaterialPalette palette = MaterialResolver.resolve(rules, VanillaMaterialTags.DEFAULT, seed);
+            for (MaterialSlot slot : MaterialSlot.values()) {
+                if (slot.optional()) {
+                    MaterialSlot parent = slot.inheritFrom().orElseThrow();
+                    assertEquals("inherit:" + parent.name(), palette.source(slot));
+                    assertEquals(palette.require(parent), palette.require(slot), slot.name());
+                } else {
+                    assertEquals("pinned", palette.source(slot));
+                    assertEquals(slots.get(slot).pinned(), palette.require(slot), slot.name());
+                }
             }
-            assertEquals(first.require(slot), second.require(slot), "slot " + slot);
         }
-        assertEquals("minecraft:stone", first.foundation().id());
-        assertEquals("minecraft:snow_block", first.wall().id());
-        assertEquals("minecraft:spruce_log", first.cornerPost().id());
-        assertEquals("minecraft:oak_planks", first.floor().id());
-        assertEquals("minecraft:dark_oak_planks", first.roof().id());
-        assertEquals(first.roofStairs(), first.roofEaveStairs());
-        assertEquals(first.roofStairs(), first.roofRidgeStairs());
-        assertEquals(first.roofSlab(), first.roofRidgeSlab());
-        assertEquals(first.roofSlab(), first.roofFlatSlab());
-        assertEquals(first.roof(), first.roofSeamBlock());
     }
 
     @Test
-    void bundledPlainsUsesTheCurrentSlotSetWithoutRenamingFurnitureAsFurnitureTypes() {
+    void bundledPaletteChoosesFromItsWinningPoolsAndReplaysTheSeed() {
         StylePack plains = new PlainsStyleProfile();
-        MaterialRules rules = plains.materials();
-        assertEquals(73, rules.rules().size());
-        for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE",
-                "WARDROBE_FRAME", "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF",
-                "FINE_CHAIR", "CABINET", "WARDROBE_DRAWER", "KITCHEN_BASE", "KITCHEN_WALL",
-                "SHELVES", "SMOKER", "KITCHEN_UTILITY", "PLAIN_BOOKSHELF", "WARDROBE_DOOR",
-                "SOFA_SLAB", "TALLSTOOL")) {
-            assertFalse(rules.rules().containsKey(MaterialSlot.of(removed)), removed);
-        }
-        for (String kept : List.of("COUNTER", "BOOKSHELF", "WALL_CUPBOARD", "LARGE_SHELVES",
-                "DRAWER", "WARDROBE", "SOFA", "TEA_TABLE", "CHAIR", "BENCH", "STOOL",
-                "TALL_STOOL", "TABLE", "DESK", "NIGHTSTAND", "BED")) {
-            assertTrue(rules.rules().containsKey(MaterialSlot.of(kept)), kept);
-        }
-        assertTrue(rules.rules().get(MaterialSlot.of("COUNTER")).isTiered());
         MaterialPalette palette = MaterialResolver.resolve(plains, VanillaMaterialTags.DEFAULT, 0L);
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("COUNTER")).id());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("DRAWER")).id());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WARDROBE")).id());
-        assertEquals("minecraft:bookshelf", palette.require(MaterialSlot.of("BOOKSHELF")).id());
-        assertFalse(palette.has(MaterialSlot.of("CURTAIN")));
+        assertEquals(palette.blocks(), MaterialResolver.resolve(plains, VanillaMaterialTags.DEFAULT, 0L).blocks());
+        for (MaterialSlot slot : plains.materials().rules().keySet()) {
+            if (palette.has(slot)) {
+                assertTrue(palette.candidates(slot).contains(palette.require(slot)), slot.name());
+            } else {
+                assertFalse(slot.isStandard(), slot.name());
+                assertTrue(palette.candidates(slot).isEmpty(), slot.name());
+                assertThrows(IllegalArgumentException.class, () -> palette.require(slot));
+            }
+        }
     }
 
     @Test

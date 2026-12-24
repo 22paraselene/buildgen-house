@@ -9,21 +9,15 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.plan.BlockIntent;
 import com.buildgen.plan.BlockSpec;
-import com.buildgen.plan.BuildingShell;
 import com.buildgen.plan.CommitResult;
 import com.buildgen.plan.DoorPlan;
 import com.buildgen.plan.DoorPlanner;
 import com.buildgen.plan.FloorPlan;
 import com.buildgen.plan.GroundFloorPlan;
 import com.buildgen.plan.GroundFloorPlanner;
-import com.buildgen.plan.GroundFloorSizing;
-import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.LocalPos;
 import com.buildgen.plan.RoomCommitter;
-import com.buildgen.plan.RoomDimensions;
 import com.buildgen.plan.RoomPlan;
-import com.buildgen.plan.RoomProgram;
-import com.buildgen.plan.RoomRequest;
 import com.buildgen.plan.RoomSpec;
 import com.buildgen.plan.RoomType;
 import com.buildgen.plan.ShellBuilder;
@@ -32,7 +26,6 @@ import com.buildgen.plan.StairFlightPlanner;
 import com.buildgen.plan.StairKind;
 import com.buildgen.plan.UpperFloorPlan;
 import com.buildgen.plan.UpperFloorPlanner;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -420,27 +413,7 @@ class CsgUpperPrototypeTest {
     }
 
     private static GroundFloorPlan realPlan() {
-        List<RoomRequest> required = new ArrayList<>();
-        for (RoomType type : List.of(
-                RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM)) {
-            required.add(request(type));
-        }
-        RoomProgram program = new RoomProgram(2, HouseSize.SMALL, required, List.of());
-        return GroundFloorPlanner.plan(
-                SEED,
-                program,
-                CellSet.of(new RectInt(-18, 26, -8, 30)),
-                StairKind.STRAIGHT,
-                5);
-    }
-
-    private static RoomRequest request(RoomType type) {
-        RoomDimensions target = GroundFloorSizing.target(type, HouseSize.SMALL);
-        return new RoomRequest(
-                type,
-                GroundFloorSizing.spec(type, HouseSize.SMALL),
-                target.width(),
-                target.height(),
-                true);
+        return GroundFloorPlanner.plan(SEED, com.buildgen.plan.TestPlans.program(2),
+                CellSet.of(new RectInt(-18, 26, -8, 30)), StairKind.STRAIGHT, 5);
     }
 }

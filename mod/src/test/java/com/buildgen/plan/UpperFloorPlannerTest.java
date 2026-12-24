@@ -15,6 +15,18 @@ import org.junit.jupiter.api.Test;
 
 class UpperFloorPlannerTest {
     @Test
+    void privateRoomCommitsIncludeTheFixedShaftWhenCheckingVoids() {
+        var ground = TestPlans.straight(4L, 5);
+        var upper = UpperFloorPlanner.plan(ground);
+        var shell = ShellBuilder.buildUpper(upper);
+        assertTrue(upper.rooms().roomById("upper_bedroom").isPresent());
+        assertTrue(upper.rooms().roomById("upper_bathroom").isPresent());
+        assertTrue(ShellBuilder.dilate(upper.stairCoreCells()).difference(shell.structuralCells()).isEmpty());
+        assertTrue(com.buildgen.geom.OutlineExtractor.enclosedVoids(shell.structuralCells(),
+                shell.structuralCells().bounds().orElseThrow().expand(1)).isEmpty());
+    }
+
+    @Test
     void upperLivingCopiesTheGroundLivingRoomAndStairWell() {
         GroundFloorPlan ground = TestPlans.straight(12L, 5);
         StairFlight flight = TestPlans.flight(ground);

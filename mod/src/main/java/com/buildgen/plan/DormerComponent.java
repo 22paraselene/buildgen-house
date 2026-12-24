@@ -1,6 +1,7 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
+import com.buildgen.geom.CellSet;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
@@ -212,20 +213,16 @@ public final class DormerComponent extends ProfiledHouseComponent {
         for (int[] cell : b) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    keys.add(key(cell[0] + dx, cell[1] + dz));
+                    keys.add(CellSet.columnKey(cell[0] + dx, cell[1] + dz));
                 }
             }
         }
         for (int[] cell : a) {
-            if (keys.contains(key(cell[0], cell[1]))) {
+            if (keys.contains(CellSet.columnKey(cell[0], cell[1]))) {
                 return true;
             }
         }
         return false;
-    }
-
-    private static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
     }
 
     private record Candidate(

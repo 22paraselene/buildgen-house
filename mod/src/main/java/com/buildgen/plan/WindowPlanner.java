@@ -26,7 +26,7 @@ final class WindowPlanner {
 
     static List<WindowSite> plan(ComponentContext context, ComponentWorld world) {
         List<WindowSite> sites = new ArrayList<>();
-        Set<Long> componentRing = componentRing(world);
+        Set<Long> componentRing = ComponentWorld.componentRing(world.values(), false);
         int groundCeiling = context.twoStorey() ? context.upperY() : context.roofY();
         addStoreySites(context, world, sites, context.groundShell(),
                 context.ground().floor().rooms(), context.floorY(), groundCeiling,
@@ -45,7 +45,7 @@ final class WindowPlanner {
                     upper.rooms().rooms(), context.upperY(), context.roofY(),
                     ComponentProfile.Anchor.STOREY_2, 2, "upper",
                     upper.stairCoreCells(), roofCovered, upperPostKeys(context, upper, flight),
-                    upperComponentRing(world));
+                    ComponentWorld.componentRing(world.values(), true));
         }
         return List.copyOf(sites);
     }
@@ -65,30 +65,17 @@ final class WindowPlanner {
             Set<Long> exactBlockedCells,
             Set<Long> postKeys,
             Set<Long> extraBlocked) {
-        Set<Long> doorCells = doorKeys(world, storeyFloor, storeyCeiling);
         CellSet guard = stairGuardCells.isEmpty()
                 ? stairGuardCells
                 : ShellBuilder.dilate(stairGuardCells);
         Set<Long> blocked = new HashSet<>();
-        for (long key : doorCells) {
-            int x = (int) (key >> 32);
-            int z = (int) key;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    blocked.add(key(x + dx, z + dz));
-                }
-            }
+        for (var door : world.doorColumns(storeyFloor, storeyCeiling)) {
+            ComponentWorld.addClearance(blocked, door.x(), door.z());
         }
         blocked.addAll(extraBlocked);
         blocked.addAll(exactBlockedCells);
         for (long postKey : postKeys) {
-            int x = (int) (postKey >> 32);
-            int z = (int) postKey;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    blocked.add(key(x + dx, z + dz));
-                }
-            }
+            ComponentWorld.addClearance(blocked, (int) (postKey >> 32), (int) postKey);
         }
         for (CellSet.Cell cell : guard) {
             blocked.add(key(cell.x(), cell.z()));
@@ -145,7 +132,7 @@ final class WindowPlanner {
                 }
                 for (int i = 0; i < wanted; i++) {
                     WindowPlacement placement = chooseWindow(
-                            segment, blocked, doorCells, postKeys, shell, lineWindows,
+                            segment, blocked, postKeys, shell, lineWindows,
                             random, rule.widthPriority());
                     if (placement == null) {
                         break;
@@ -180,7 +167,7 @@ final class WindowPlanner {
                     continue;
                 }
                 WindowPlacement placement = chooseInRoom(
-                        segments, blocked, doorCells, postKeys, shell, lineWindows,
+                        segments, blocked, postKeys, shell, lineWindows,
                         null, rule.widthPriority());
                 if (placement == null) {
                     continue;
@@ -219,7 +206,7 @@ final class WindowPlanner {
         int anchorX = startX + tangent.getStepX() * shift;
         int anchorZ = startZ + tangent.getStepZ() * shift;
         sites.add(new WindowSite(room, anchorX, anchorZ,
-                directionOf(outside.opposite()), tangent, directionOf(outside),
+                Orientation.directionOf(outside.opposite()), tangent, Orientation.directionOf(outside),
                 placement.width(), anchor, storeyFloor, storeyCeiling));
     }
 
@@ -244,7 +231,6 @@ final class WindowPlanner {
     private static WindowPlacement chooseInRoom(
             List<WindowSegment> segments,
             Set<Long> blocked,
-            Set<Long> doorCells,
             Set<Long> postKeys,
             BuildingShell shell,
             Map<String, List<int[]>> lineWindows,
@@ -252,7 +238,7 @@ final class WindowPlanner {
             List<Integer> widthPriority) {
         for (WindowSegment segment : segments) {
             WindowPlacement placement = chooseWindow(
-                    segment, blocked, doorCells, postKeys, shell, lineWindows,
+                    segment, blocked, postKeys, shell, lineWindows,
                     random, widthPriority);
             if (placement != null) {
                 return placement;
@@ -261,13 +247,6 @@ final class WindowPlanner {
         return null;
     }
 
-    private static Set<Long> doorKeys(ComponentWorld world, int floorY, int ceilingY) {
-        Set<Long> keys = new HashSet<>();
-        for (CellSet.Cell cell : world.doorColumns(floorY, ceilingY)) {
-            keys.add(key(cell.x(), cell.z()));
-        }
-        return keys;
-    }
 
     private static Set<Long> passageKeys(DoorPlan doors) {
         Set<Long> keys = new HashSet<>();
@@ -278,9 +257,7 @@ final class WindowPlanner {
     }
 
     private static Set<Long> groundPostKeys(ComponentContext context) {
-        // The block planner writes every planned ground corner post except the
-        // cells it hands to a door; a post that lands inside a room's clear cells
-        // is still a real post, so the window planner must avoid it too.
+        // Keep window spans away from template corner treatments, including partial ones.
         CellSet posts = HouseBlockPlanner.plannedCornerPosts(
                 context.ground().floor(), context.config(), context.style());
         posts = posts.difference(context.doors().doorWallCells())
@@ -313,55 +290,9 @@ final class WindowPlanner {
         return keys;
     }
 
-    static Set<Long> componentRing(ComponentWorld world) {
-        Set<Long> ring = new HashSet<>();
-        for (BlockIntent intent : world.values()) {
-            // Ground-storey facade rule: every component already attached before
-            // the window pass, including ground shack pieces, excludes its
-            // Chebyshev-1 neighborhood. Upper windows use upperComponentRing.
-            // Ordinary furniture, cabinets and lights run after windows and are
-            // therefore not present here.
-            if (!intent.owner().startsWith("component.")) {
-                continue;
-            }
-            addComponentRing(ring, intent);
-        }
-        return ring;
-    }
-
-    /**
-     * Upper-storey facade clearance uses the same component rule except the
-     * ground-only shack: the annex cannot cover an upper wall, so none of its
-     * structure, roof or furniture may hide a 2F window.
-     */
-    static Set<Long> upperComponentRing(ComponentWorld world) {
-        Set<Long> ring = new HashSet<>();
-        for (BlockIntent intent : world.values()) {
-            if (!intent.owner().startsWith("component.")) {
-                continue;
-            }
-            if (intent.owner().startsWith("component.shack.")) {
-                continue;
-            }
-            addComponentRing(ring, intent);
-        }
-        return ring;
-    }
-
-    private static void addComponentRing(Set<Long> ring, BlockIntent intent) {
-        int x = intent.pos().right();
-        int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                ring.add(key(x + dx, z + dz));
-            }
-        }
-    }
-
     private static WindowPlacement chooseWindow(
             WindowSegment segment,
             Set<Long> blocked,
-            Set<Long> doorCells,
             Set<Long> postKeys,
             BuildingShell shell,
             Map<String, List<int[]>> lineWindows,
@@ -377,9 +308,6 @@ final class WindowPlanner {
                 int offset = span <= 0 ? 0 : (start + attempt) % (span + 1);
                 int from = segment.start() + offset;
                 if (!componentFits(segment, from, width, blocked, postKeys, shell)) {
-                    continue;
-                }
-                if (!glassClear(segment, from, width, doorCells)) {
                     continue;
                 }
                 int[] component = {from - 1, from + width};
@@ -416,19 +344,6 @@ final class WindowPlanner {
         int x = segment.alongX() ? coord : segment.fixed();
         int z = segment.alongX() ? segment.fixed() : coord;
         return shell.wallCells().contains(x, z) || postKeys.contains(key(x, z));
-    }
-
-    private static boolean glassClear(
-            WindowSegment segment, int from, int glassWidth, Set<Long> doorCells) {
-        for (int i = 0; i < glassWidth; i++) {
-            int coord = from + i;
-            int x = segment.alongX() ? coord : segment.fixed();
-            int z = segment.alongX() ? segment.fixed() : coord;
-            if (minDoorDistance(x, z, doorCells) < 2) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static Set<Long> roofCoveredWallColumns(
@@ -528,20 +443,6 @@ final class WindowPlanner {
             }
         }
         return solidNeighbours <= 1;
-    }
-
-    private static int minDoorDistance(int x, int z, Set<Long> doorCells) {
-        int best = Integer.MAX_VALUE;
-        for (long door : doorCells) {
-            int dx = Math.abs(x - (int) (door >> 32));
-            int dz = Math.abs(z - (int) door);
-            best = Math.min(best, Math.max(dx, dz));
-        }
-        return best;
-    }
-
-    private static Direction directionOf(Side side) {
-        return Orientation.directionOf(side);
     }
 
     private static long key(int x, int z) {

@@ -1,56 +1,35 @@
 package com.buildgen.config;
 
-import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomDimensions;
-import com.buildgen.plan.RoomSpec;
-import com.buildgen.plan.RoomType;
-import java.util.Map;
+import com.buildgen.style.MaterialSampler;
+import java.util.List;
 import java.util.Objects;
 
-/**
- * Per-building room size table. Dimensions are net clear width along x and
- * depth along z per house size; the optional minimums default to the target,
- * so a generated room stays at the configured size unless a rule widens it.
- */
-public record RoomDimensionsConfig(
-        Map<HouseSize, RoomDimensions> dimensions,
-        Integer minWidth,
-        Integer minDepth) {
+/** The width and depth are sampled as a pair, independently of layout retries. */
+public record RoomDimensionsConfig(List<Choice> choices) {
+    public record Choice(RoomDimensions target, int weight) {
+        public Choice {
+            Objects.requireNonNull(target, "target");
+            if (weight < 1) throw new ConfigException("room dimension weight must be positive");
+        }
+    }
 
     public RoomDimensionsConfig {
-        Objects.requireNonNull(dimensions, "dimensions");
-        if (dimensions.isEmpty()) {
-            throw new ConfigException("room dimensions need at least one house size");
-        }
-        dimensions = Map.copyOf(dimensions);
-        for (RoomDimensions value : dimensions.values()) {
-            Objects.requireNonNull(value, "room dimensions value");
-        }
-        if (minWidth != null && minWidth < 1) {
-            throw new ConfigException("room minWidth must be >= 1: " + minWidth);
-        }
-        if (minDepth != null && minDepth < 1) {
-            throw new ConfigException("room minDepth must be >= 1: " + minDepth);
+        choices = List.copyOf(choices);
+        if (choices.isEmpty()) throw new ConfigException("room dimensions cannot be empty");
+        if (choices.stream().mapToLong(Choice::weight).sum() > Integer.MAX_VALUE) {
+            throw new ConfigException("room dimension weights overflow");
         }
     }
 
-    public RoomDimensions target(RoomType type, HouseSize size) {
-        RoomDimensions target = dimensions.get(size);
-        if (target == null) {
-            throw new ConfigException("room " + type + " has no dimensions for " + size);
+    public RoomDimensions choose(long seed, String stream) {
+        if (choices.size() == 1) return choices.getFirst().target();
+        int total = choices.stream().mapToInt(Choice::weight).sum();
+        int roll = MaterialSampler.weightedIndex(seed, total, stream);
+        for (Choice choice : choices) {
+            roll -= choice.weight();
+            if (roll < 0) return choice.target();
         }
-        return target;
-    }
-
-    public RoomSpec spec(RoomType type, HouseSize size) {
-        return spec(type, size, null);
-    }
-
-    public RoomSpec spec(RoomType type, HouseSize size, Boolean publicSpace) {
-        RoomDimensions target = target(type, size);
-        return new RoomSpec(type,
-                minWidth == null ? target.width() : minWidth,
-                minDepth == null ? target.height() : minDepth,
-                publicSpace == null ? type.publicSpace() : publicSpace);
+        throw new IllegalStateException("uncovered dimension roll");
     }
 }

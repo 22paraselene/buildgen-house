@@ -55,9 +55,8 @@ class StylePackTest {
                 + "\"style\":\"test_second\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
                 + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\","
-                + "\"dimensions\":{\"SMALL\":{\"width\":10,\"depth\":10}}}]},"
+                + "\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"components\":{}}";
         BuildingConfig building = ConfigLoader.parseBuilding(buildingJson);
         ContentConfig content = ConfigLoader.loadBundledContent("house_content");

@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
 public final class HouseGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 145;
+    public static final int GENERATOR_VERSION = 165;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -90,21 +90,25 @@ public final class HouseGenerator {
             GenerationContext context, LightEmissionResolver lightEmission,
             GenerationRuntime runtime) {
         Objects.requireNonNull(context, "context");
-        BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
+        var blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
         return assemble(context, lightEmission, runtime,
-                BuildingBlueprintRegistry.configFor(blueprint.id()));
+                BuildingBlueprintRegistry.configFor(blueprint.id()), blueprint);
     }
 
     /** Explicit building config entry used by components that are disabled in the bundled house. */
     static HouseAssembly assemble(
             GenerationContext context, LightEmissionResolver lightEmission,
             GenerationRuntime runtime, com.buildgen.config.BuildingConfig config) {
+        return assemble(context, lightEmission, runtime, config, config.toBlueprint());
+    }
+
+    private static HouseAssembly assemble(GenerationContext context, LightEmissionResolver lightEmission,
+            GenerationRuntime runtime, com.buildgen.config.BuildingConfig config, BuildingBlueprint blueprint) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(lightEmission, "lightEmission");
         Objects.requireNonNull(runtime, "runtime");
         Objects.requireNonNull(config, "config");
         long seed = context.resolvedSeed();
-        BuildingBlueprint blueprint = BuildingBlueprintRegistry.byId(context.blueprintId());
         StylePack stylePack = resolveStylePack(context);
         List<SpecialRoomPlan> specialRooms = SpecialRoomHandler.select(
                 seed, stylePack, config.specialRooms());
@@ -141,21 +145,15 @@ public final class HouseGenerator {
         attempts.add(policy);
         if (!policy.optional().isEmpty()) {
             attempts.add(new RoomProgram(
-                    policy.targetFloors(), policy.size(), policy.storeyHeight(),
+                    policy.targetFloors(), policy.storeyHeight(),
                     policy.required(), List.of()));
         }
-        if (policy.targetFloors() > 1) {
-            RoomProgram oneFloor = RoomProgramPolicy.choose(rootSeed, blueprint, 1, policy.size());
+        if (policy.targetFloors() > 1 && blueprint.floorWeights().stream().anyMatch(f -> f.floors() == 1)) {
+            RoomProgram oneFloor = RoomProgramPolicy.choose(rootSeed, blueprint, 1);
             attempts.add(new RoomProgram(
-                    1, oneFloor.size(), oneFloor.storeyHeight(), oneFloor.required(), List.of()));
+                    1, oneFloor.storeyHeight(), oneFloor.required(), List.of()));
         }
-        List<RoomProgram> unique = new ArrayList<>();
-        for (RoomProgram attempt : attempts) {
-            if (!unique.contains(attempt)) {
-                unique.add(attempt);
-            }
-        }
-        return unique;
+        return attempts;
     }
 
     private static List<ComponentSetting> componentSettings(
@@ -208,7 +206,8 @@ public final class HouseGenerator {
         GroundFloorPlan ground = GroundFloorPlanner.plan(
                 seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms);
         int builtFloors = ground.effectiveFloors();
-        if (config.hasFloorSpecificRooms() && builtFloors != program.targetFloors()) {
+        if ((config.hasFloorSpecificRooms() && builtFloors != program.targetFloors())
+                || config.floors().stream().noneMatch(f -> f.floors() == builtFloors)) {
             throw new PlanValidationException("floor_program",
                     "floor-specific ground program requires " + program.targetFloors()
                             + " floors, got " + builtFloors);
@@ -225,7 +224,7 @@ public final class HouseGenerator {
         StairFlight flight = null;
         if (builtFloors >= 2 && ground.stair().isPresent()) {
             flight = StairFlightPlanner.plan(ground);
-            upper = UpperFloorPlanner.plan(ground, config);
+            upper = UpperFloorPlanner.plan(ground, groundShell, ground.stair().orElseThrow(), flight, config);
             if ("blacksmith".equals(config.id())) {
                 ground = KitchenChimneyAligner.align(ground, groundShell, upper);
                 groundShell = ShellBuilder.build(ground);

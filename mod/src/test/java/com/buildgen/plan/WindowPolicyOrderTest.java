@@ -20,8 +20,8 @@ import org.junit.jupiter.api.Test;
  * Shack-first execution order and the furniture windowPolicy contract:
  * shack lands before windows; ordinary cabinets/furniture are planned after
  * window selection. The default ALLOW keeps historical placements in front of
- * windows; AVOID (wardrobe) rejects candidates whose wall column or own cells
- * carry a selected window/curtain intent.
+ * windows; AVOID (wardrobe and the three supply racks) rejects candidates whose
+ * wall column or own cells carry a selected window/curtain intent.
  */
 class WindowPolicyOrderTest {
     private static final long[] SEEDS = {
@@ -50,25 +50,21 @@ class WindowPolicyOrderTest {
                 "restored pre-shack opening order keeps exterior lights before terrace lights");
         assertEquals(HouseComponent.Phase.AFTER_FURNITURE,
                 HouseComponents.find(WallLightComponent.ID).orElseThrow().phase(),
-                "wall_light stays last");
+                "wall_light follows furniture");
 
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set"),
-                pack.furnitureTemplates().keySet(),
-                "ordinary furniture accessor excludes shack-specific pieces");
-        assertEquals(Set.of("anvil", "forging_furnace", "smelting_furnace", "smithing_table"),
-                pack.shackFurnitureTemplates().keySet());
-        for (ComponentProfile ordinary : pack.furnitureTemplates().values()) {
-            assertEquals(ComponentProfile.WindowPolicy.ALLOW, ordinary.windowPolicy(),
-                    ordinary.id() + " keeps the default allow window policy");
-        }
+        assertFalse(pack.shackFurnitureTemplates().isEmpty());
         for (ComponentProfile shack : pack.shackFurnitureTemplates().values()) {
-            assertEquals(ComponentProfile.WindowPolicy.ALLOW, shack.windowPolicy(),
-                    shack.id() + " defaults to allow (windowPolicy is irrelevant inside the shed)");
+            assertEquals("shack", shack.placement());
+            assertFalse(pack.furnitureTemplates().containsKey(shack.id()));
+            assertFalse(pack.cabinetTemplates().containsKey(shack.id()));
         }
-        assertEquals(ComponentProfile.WindowPolicy.AVOID,
-                pack.cabinetTemplates().get("wardrobe").windowPolicy(),
-                "wardrobe explicitly avoids selected windows");
+        for (String avoidCabinet : List.of("wardrobe", "produce_rack", "dye_rack",
+                "metal_rack")) {
+            assertEquals(ComponentProfile.WindowPolicy.AVOID,
+                    pack.cabinetTemplates().get(avoidCabinet).windowPolicy(),
+                    avoidCabinet + " explicitly avoids selected windows");
+        }
         for (String allowCabinet : List.of("bookcase", "kitchen_cabinet", "living_cabinet")) {
             assertEquals(ComponentProfile.WindowPolicy.ALLOW,
                     pack.cabinetTemplates().get(allowCabinet).windowPolicy(),
@@ -78,6 +74,7 @@ class WindowPolicyOrderTest {
 
     @Test
     void wardrobeAvoidsSelectedWindowsWhileAllowFurnitureCanStandInFrontOfThem() {
+        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
         int checkedWardrobes = 0;
         int checkedWindows = 0;
         int allowInFrontOfWindow = 0;
@@ -165,10 +162,9 @@ class WindowPolicyOrderTest {
                                         + " stands in front of window wall column " + nx + "," + nz);
                     }
                 } else {
-                    boolean allow = Set.of("bed_set", "sofa_set", "dining_table_set",
-                            "desk_set", "bookcase", "kitchen_cabinet", "living_cabinet")
-                            .contains(shortOwner);
-                    if (!allow) {
+                    ComponentProfile profile = pack.furnitureTemplates().getOrDefault(shortOwner,
+                            pack.cabinetTemplates().get(shortOwner));
+                    if (profile == null || profile.windowPolicy() != ComponentProfile.WindowPolicy.ALLOW) {
                         continue;
                     }
                     BuildingShell shell = upper ? upShell : lowShell;

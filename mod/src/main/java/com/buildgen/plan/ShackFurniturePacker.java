@@ -6,6 +6,7 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.plan.ShackComponent.FurniturePiece;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,8 +26,8 @@ import net.minecraft.core.Direction;
  *
  * <p>Candidate rectangles start at least {@link #MIN_ENTRY_GAP} cells away
  * from the entrance anchor, may hug any entrance-side, corner or side wall, and
- * are scored for closeness/compactness. Each low fixture reserve their actual
- * body rectangle plus two authored clearance rows ({@code ~} AIR layers).
+ * are scored for closeness/compactness. Each fixture reserves its body plus
+ * at least two clearance rows, including any deeper authored AIR rows.
  * Furnaces are preferably backed by a real host wall and always avoid the 2F
  * projection; the roof pass drops any column already owned by the host at or
  * above the canopy row, so 2F floors, walls and columns naturally pierce it.</p>
@@ -41,9 +42,8 @@ final class ShackFurniturePacker {
     private static final int ADJACENT_FACE_CONTACT_CAP = 6;
     /** Score reduction per host contact on the weaker of two adjacent sides. */
     private static final int ADJACENT_FACE_CONTACT_SCORE = 20;
-    private static final int MAX_SMALL_CANDIDATES = 120;
-    private static final int MAX_BIG_CANDIDATES = 120;
-    private static final int[] MAX_SEARCH_NODES = {30000};
+    private static final int MAX_CANDIDATES_PER_PIECE = 120;
+    private static final int MAX_SEARCH_NODES = 30_000;
     private static final int VOLUME_TOP = 5;
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
@@ -104,7 +104,7 @@ final class ShackFurniturePacker {
             CellSet bigAvail, CellSet smallAvail) {
     }
 
-    private record Candidate(Placement placement, CellSet reserved, CellSet body,
+    private record Candidate(Placement placement, CellSet body,
             CellSet clear, Set<Long> keys, int score) {
     }
 
@@ -222,23 +222,18 @@ final class ShackFurniturePacker {
         }
 
         List<RawRect> rawRects = collectRectangles(site, existing, siteRect, structural, landing,
-                wallCells, entrance, along, outward, floorY, upperProjection, protectedRoof);
-        rawRects.sort(Comparator.comparingInt(RawRect::score)
-                .thenComparingInt(r -> r.rect().x0())
-                .thenComparingInt(r -> r.rect().z0())
-                .thenComparingInt(r -> r.rect().x1() - r.rect().x0())
-                .thenComparingInt(r -> r.rect().z1() - r.rect().z0()));
+                entrance, upperProjection);
+        rawRects.sort(ORDER);
         for (RawRect raw : rawRects) {
             Optional<Prepared> prepared = prepare(raw.rect(), site, existing, siteRect, structural,
-                    landing, wallCells, entrance, along, outward, floorY, upperProjection,
+                    landing, wallCells, entrance, floorY, upperProjection,
                     doorAbove4, protectedRoof, protectedEave);
             if (prepared.isEmpty()) {
                 continue;
             }
             Prepared prep = prepared.get();
             Optional<List<Placement>> chosen = pack(prep, furnitureOrder, wallPieces.size(),
-                    site, existing, siteRect, structural, landing, wallCells, entrance, along,
-                    outward, floorY);
+                    site, existing, siteRect, structural, landing, wallCells, entrance, floorY);
             if (chosen.isEmpty()) {
                 continue;
             }
@@ -260,85 +255,134 @@ final class ShackFurniturePacker {
 
     // ---------------------------------------------------------- rectangle survey
 
+    // Prefix counts avoid querying five vertical blocks for every overlapping rectangle.
+    // Distance is to the nearest non-host column, not necessarily the nearest free one.
+    private static final class Row {
+        final int[] host, forbidden, free, uncovered, north, east, south, west, previous, next;
+        Row(int width) {
+            int n = width + 1;
+            host = new int[n]; forbidden = new int[n]; free = new int[n]; uncovered = new int[n];
+            north = new int[n]; east = new int[n]; south = new int[n]; west = new int[n];
+            previous = new int[n]; next = new int[n];
+            previous[0] = -1;
+            next[width] = width;
+        }
+
+        int distance(int left, int right, int x, int dz) {
+            int a = previous[Math.min(x + 1, right)], b = next[Math.max(x, left)];
+            int dx = Math.min(a >= left ? x - a : Integer.MAX_VALUE, b < right ? b - x : Integer.MAX_VALUE);
+            return Math.max(dx, dz);
+        }
+    }
+
+    private static final Comparator<RawRect> ORDER = Comparator.comparingInt(RawRect::score)
+            .thenComparingInt(r -> r.rect().x0()).thenComparingInt(r -> r.rect().z0())
+            .thenComparingInt(r -> r.rect().width()).thenComparingInt(r -> r.rect().height());
+
+    /** Before the upper floor exists, only ground geometry can be promised. */
+    static CellSet preferredArea(GroundFloorPlan ground, BuildingShell shell) {
+        var site = new Site(ground, shell, Optional.empty(), ground.floor().floorY(), true);
+        return collectRectangles(site, null, HouseGenerator.SITE.bounds().orElseThrow(),
+                shell.structuralCells(), ground.entryLanding(), ground.entranceAnchor(), CellSet.of())
+                .stream().min(ORDER).map(r -> CellSet.of(r.rect()).difference(shell.structuralCells()))
+                .orElse(CellSet.of());
+    }
+
     private static List<RawRect> collectRectangles(Site site,
             ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
-            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY, CellSet upperProjection, CellSet protectedRoof) {
+            BoundaryEdge entrance, CellSet upperProjection) {
         List<RawRect> out = new ArrayList<>();
-        RectInt building = structural.bounds().orElseThrow();
+        var boundary = structural.boundaryEdges();
         int ex = entrance.x();
         int ez = entrance.z();
+        Row[] rows = new Row[siteRect.height()];
+        for (int z = siteRect.z0(); z < siteRect.z1(); z++) {
+            Row row = new Row(siteRect.width());
+            rows[z - siteRect.z0()] = row;
+            for (int x = siteRect.x0(); x < siteRect.x1(); x++) {
+                boolean host = structural.contains(x, z);
+                boolean free = !host && !landing.contains(x, z)
+                        && (existing == null || groundClear(site, existing, x, z, site.floorY()));
+                int k = x - siteRect.x0();
+                row.host[k + 1] = row.host[k] + (host ? 1 : 0);
+                row.forbidden[k + 1] = row.forbidden[k] + (!host && landing.contains(x, z) ? 1 : 0);
+                row.free[k + 1] = row.free[k] + (free ? 1 : 0);
+                row.uncovered[k + 1] = row.uncovered[k] + (free && !upperProjection.contains(x, z) ? 1 : 0);
+                if (site.preferTwoAdjacentHostFaces()) {
+                    row.north[k + 1] = row.north[k] + (free && structural.contains(x, z - 1) ? 1 : 0);
+                    row.east[k + 1] = row.east[k] + (free && structural.contains(x + 1, z) ? 1 : 0);
+                    row.south[k + 1] = row.south[k] + (free && structural.contains(x, z + 1) ? 1 : 0);
+                    row.west[k + 1] = row.west[k] + (free && structural.contains(x - 1, z) ? 1 : 0);
+                }
+                row.previous[k + 1] = host ? row.previous[k] : k;
+            }
+            for (int k = siteRect.width() - 1; k >= 0; k--) {
+                row.next[k] = row.host[k + 1] == row.host[k] ? k : row.next[k + 1];
+            }
+        }
         for (int width = MIN_RECT_SIDE; width <= MAX_RECT_SIDE; width++) {
             for (int depth = MIN_RECT_SIDE; depth <= MAX_RECT_SIDE; depth++) {
-                int xMin = building.x0() - width + 1;
-                int xMax = building.x1() - 1;
-                int zMin = building.z0() - depth + 1;
-                int zMax = building.z1() - 1;
-                for (int x0 = xMin; x0 <= xMax; x0++) {
-                    int x1 = x0 + width;
-                    if (x0 - 1 < siteRect.x0() || x1 > siteRect.x1()) {
-                        continue;
+                // A rectangle containing both a bite and usable ground must cross
+                // at least one real boundary edge. Union the feasible origins of
+                // each edge; interior and detached rectangles are never scanned.
+                BitSet[] origins = new BitSet[siteRect.width()];
+                for (var edge : boundary) {
+                    int nx = edge.x() + edge.side().dx(), nz = edge.z() + edge.side().dz();
+                    int fromX = Math.max(siteRect.x0() + 1, Math.max(edge.x(), nx) - width + 1);
+                    int toX = Math.min(siteRect.x1() - width, Math.min(edge.x(), nx));
+                    int fromZ = Math.max(siteRect.z0() + 1, Math.max(edge.z(), nz) - depth + 1);
+                    int toZ = Math.min(siteRect.z1() - depth, Math.min(edge.z(), nz));
+                    if (fromZ > toZ) continue;
+                    for (int x = fromX; x <= toX; x++) {
+                        int k = x - siteRect.x0();
+                        if (origins[k] == null) origins[k] = new BitSet(siteRect.height());
+                        origins[k].set(fromZ - siteRect.z0(), toZ - siteRect.z0() + 1);
                     }
-                    for (int z0 = zMin; z0 <= zMax; z0++) {
+                }
+                for (int left = 0; left < origins.length; left++) {
+                    BitSet starts = origins[left];
+                    if (starts == null) continue;
+                    int x0 = siteRect.x0() + left;
+                    int x1 = x0 + width;
+                    int right = left + width;
+                    for (int k = starts.nextSetBit(0); k >= 0; k = starts.nextSetBit(k + 1)) {
+                        int z0 = siteRect.z0() + k;
                         int z1 = z0 + depth;
-                        if (z0 - 1 < siteRect.z0() || z1 > siteRect.z1()) {
-                            continue;
-                        }
-                        RectInt rect = new RectInt(x0, x1, z0, z1);
+                        if (x0 < ex + MIN_ENTRY_GAP && x1 > ex - MIN_ENTRY_GAP + 1
+                                && z0 < ez + MIN_ENTRY_GAP && z1 > ez - MIN_ENTRY_GAP + 1) continue;
                         int bite = 0;
                         int usable = 0;
+                        int bigRoom = 0;
                         int minDist = Integer.MAX_VALUE;
                         boolean gapOk = true;
                         int northHostContacts = 0;
                         int eastHostContacts = 0;
                         int southHostContacts = 0;
                         int westHostContacts = 0;
-                        for (int x = x0; x < x1 && gapOk; x++) {
-                            for (int z = z0; z < z1; z++) {
-                                int cheb = Math.max(Math.abs(x - ex), Math.abs(z - ez));
-                                if (cheb < MIN_ENTRY_GAP) {
-                                    gapOk = false;
-                                    break;
-                                }
-                                if (structural.contains(x, z)) {
-                                    bite++;
-                                    continue;
-                                }
-                                if (landing.contains(x, z)) {
-                                    gapOk = false;
-                                    break;
-                                }
-                                minDist = Math.min(minDist, cheb);
-                                if (groundClear(site, existing, x, z, floorY)) {
-                                    usable++;
-                                    if (structural.contains(x, z - 1)) {
-                                        northHostContacts++;
-                                    }
-                                    if (structural.contains(x + 1, z)) {
-                                        eastHostContacts++;
-                                    }
-                                    if (structural.contains(x, z + 1)) {
-                                        southHostContacts++;
-                                    }
-                                    if (structural.contains(x - 1, z)) {
-                                        westHostContacts++;
-                                    }
-                                }
+                        for (int z = z0; z < z1; z++) {
+                            Row row = rows[z - siteRect.z0()];
+                            if (row.forbidden[right] != row.forbidden[left]) {
+                                gapOk = false;
+                                break;
+                            }
+                            bite += row.host[right] - row.host[left];
+                            usable += row.free[right] - row.free[left];
+                            bigRoom += row.uncovered[right] - row.uncovered[left];
+                            minDist = Math.min(minDist, row.distance(left, right, ex - siteRect.x0(), Math.abs(z - ez)));
+                            if (site.preferTwoAdjacentHostFaces()) {
+                                northHostContacts += row.north[right] - row.north[left];
+                                eastHostContacts += row.east[right] - row.east[left];
+                                southHostContacts += row.south[right] - row.south[left];
+                                westHostContacts += row.west[right] - row.west[left];
+                            }
+                            if (width * depth - bite < MIN_USABLE) {
+                                gapOk = false;
+                                break;
                             }
                         }
                         if (!gapOk || bite == 0 || usable < MIN_USABLE
                                 || minDist == Integer.MAX_VALUE) {
                             continue;
-                        }
-                        int bigRoom = 0;
-                        for (int x = x0; x < x1; x++) {
-                            for (int z = z0; z < z1; z++) {
-                                if (!structural.contains(x, z) && !landing.contains(x, z)
-                                        && groundClear(site, existing, x, z, floorY)
-                                        && !upperProjection.contains(x, z)) {
-                                    bigRoom++;
-                                }
-                            }
                         }
                         if (bigRoom < 44) {
                             continue;
@@ -351,7 +395,7 @@ final class ShackFurniturePacker {
                             score -= adjacentHostFaceBonus(northHostContacts,
                                     eastHostContacts, southHostContacts, westHostContacts);
                         }
-                        out.add(new RawRect(rect, score));
+                        out.add(new RawRect(new RectInt(x0, x1, z0, z1), score));
                     }
                 }
             }
@@ -378,7 +422,7 @@ final class ShackFurniturePacker {
 
     private static Optional<Prepared> prepare(RectInt rect, Site site,
             ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
-            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
+            CellSet wallCells, BoundaryEdge entrance,
             int floorY, CellSet upperProjection, Set<Long> doorAbove4, CellSet protectedRoof,
             CellSet protectedEave) {
         CellSet.Builder usableBuilder = CellSet.builder();
@@ -457,25 +501,14 @@ final class ShackFurniturePacker {
     private static Optional<List<Placement>> pack(Prepared prep,
             List<FurniturePiece> pieces, int wallCount, Site site,
             ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
-            CellSet wallCells, BoundaryEdge entrance, Direction along, Direction outward,
-            int floorY) {
+            CellSet wallCells, BoundaryEdge entrance, int floorY) {
         List<List<Candidate>> lists = new ArrayList<>();
         for (int i = 0; i < pieces.size(); i++) {
             FurniturePiece piece = pieces.get(i);
             boolean big = i < wallCount;
             CellSet allowed = big ? prep.bigAvail() : prep.smallAvail();
-            List<Candidate> candidates = new ArrayList<>();
-            if (big) {
-                candidates.addAll(generate(piece, allowed, prep, site, existing, siteRect,
-                        structural, landing, wallCells, entrance, floorY, true));
-                // Both furnace-line pieces must back onto a real host wall or
-                // the shed's own rectangle boundary line. No free-standing
-                // interior fallback: an infeasible rectangle is skipped and the
-                // outer search tries another position/size.
-            } else {
-                candidates.addAll(generate(piece, allowed, prep, site, existing, siteRect,
-                        structural, landing, wallCells, entrance, floorY, false));
-            }
+            // Furnace pieces must back onto the host wall or the shed boundary.
+            List<Candidate> candidates = generate(piece, allowed, prep, wallCells, entrance, big);
             if (candidates.isEmpty()) {
                 return Optional.empty();
             }
@@ -483,17 +516,15 @@ final class ShackFurniturePacker {
                     .thenComparingInt(c -> c.placement().originX())
                     .thenComparingInt(c -> c.placement().originZ())
                     .thenComparingInt(c -> c.placement().inward().ordinal()));
-            int cap = big ? MAX_BIG_CANDIDATES : MAX_SMALL_CANDIDATES;
-            if (candidates.size() > cap) {
-                candidates = new ArrayList<>(candidates.subList(0, cap));
+            if (candidates.size() > MAX_CANDIDATES_PER_PIECE) {
+                candidates = new ArrayList<>(candidates.subList(0, MAX_CANDIDATES_PER_PIECE));
             }
             lists.add(candidates);
         }
-        MAX_SEARCH_NODES[0] = 30000;
         List<Candidate> chosen = new ArrayList<>();
         Set<Long> occupied = new HashSet<>();
         if (dfs(0, lists, chosen, occupied, prep, site, existing, siteRect, structural, landing,
-                floorY)) {
+                floorY, new SearchBudget())) {
             List<Placement> out = new ArrayList<>();
             for (Candidate c : chosen) {
                 out.add(c.placement());
@@ -504,11 +535,8 @@ final class ShackFurniturePacker {
     }
 
     private static List<Candidate> generate(FurniturePiece piece, CellSet allowed,
-            Prepared prep, Site site, ComponentWorld existing, RectInt siteRect,
-            CellSet structural, CellSet landing, CellSet wallCells, BoundaryEdge entrance,
-            int floorY, boolean requireBacked) {
+            Prepared prep, CellSet wallCells, BoundaryEdge entrance, boolean requireBacked) {
         List<Candidate> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
         int ex = entrance.x();
         int ez = entrance.z();
         for (Direction inward : HORIZONTAL) {
@@ -548,36 +576,23 @@ final class ShackFurniturePacker {
                 if (!fits) {
                     continue;
                 }
-                // Backing check used the back row at origin; wall cells are not in allowed.
-                if (requireBacked && !backed) {
-                    continue;
-                }
                 Placement placement = new Placement(piece, requireBacked, inward, tangent, ox, oz);
                 CellSet reservedSet = reserved.build();
-                StringBuilder key = new StringBuilder();
-                for (CellSet.Cell cell : reservedSet) {
-                    key.append(cell.x()).append(',').append(cell.z()).append(';');
-                }
-                if (!seen.add(inward.ordinal() + "|" + key)) {
-                    continue;
-                }
                 CellSet body = placement.bodyCells();
                 CellSet clear = placement.clearanceCells();
-                int score = candidateScore(piece, placement, prep, ex, ez, requireBacked,
-                        reservedSet, siteRect, existing, floorY);
+                int score = candidateScore(piece, prep, ex, ez, requireBacked, reservedSet);
                 Set<Long> keys = new HashSet<>();
                 for (CellSet.Cell cell : reservedSet) {
                     keys.add(CellSet.columnKey(cell.x(), cell.z()));
                 }
-                out.add(new Candidate(placement, reservedSet, body, clear, keys, score));
+                out.add(new Candidate(placement, body, clear, keys, score));
             }
         }
         return out;
     }
 
-    private static int candidateScore(FurniturePiece piece, Placement placement, Prepared prep,
-            int ex, int ez, boolean requireBacked, CellSet reserved, RectInt siteRect,
-            ComponentWorld existing, int floorY) {
+    private static int candidateScore(FurniturePiece piece, Prepared prep,
+            int ex, int ez, boolean requireBacked, CellSet reserved) {
         int minDist = Integer.MAX_VALUE;
         for (CellSet.Cell cell : reserved) {
             minDist = Math.min(minDist,
@@ -597,10 +612,15 @@ final class ShackFurniturePacker {
         return score;
     }
 
+    // All branches of one rectangle share a budget, never other planning calls.
+    private static final class SearchBudget {
+        int remaining = MAX_SEARCH_NODES;
+    }
+
     private static boolean dfs(int index, List<List<Candidate>> lists, List<Candidate> chosen,
             Set<Long> occupied, Prepared prep, Site site, ComponentWorld existing,
-            RectInt siteRect, CellSet structural, CellSet landing, int floorY) {
-        if (MAX_SEARCH_NODES[0]-- <= 0) {
+            RectInt siteRect, CellSet structural, CellSet landing, int floorY, SearchBudget budget) {
+        if (budget.remaining-- <= 0) {
             return false;
         }
         if (index == lists.size()) {
@@ -623,18 +643,16 @@ final class ShackFurniturePacker {
                 continue;
             }
             chosen.add(candidate);
-            // Bodies only remove walkable cells, so interior disconnection / a
-            // blocked open side can never recover after more pieces are added.
-            // Prune such prefixes immediately instead of exploding the leaf search.
             if (interiorConnectivityOk(chosen, prep)
                     && dfs(index + 1, lists, chosen, occupied, prep, site, existing, siteRect,
-                    structural, landing, floorY)) {
+                    structural, landing, floorY, budget)) {
                 return true;
             }
             chosen.remove(chosen.size() - 1);
             for (long key : added) {
                 occupied.remove(key);
             }
+            if (budget.remaining <= 0) return false;
         }
         return false;
     }
@@ -711,10 +729,6 @@ final class ShackFurniturePacker {
         for (CellSet.Cell post : prep.posts()) {
             postKeys.add(CellSet.columnKey(post.x(), post.z()));
         }
-        Set<Long> floorKeys = new HashSet<>();
-        for (CellSet.Cell cell : prep.usable()) {
-            floorKeys.add(CellSet.columnKey(cell.x(), cell.z()));
-        }
         Set<Long> seen = new HashSet<>();
         ArrayDeque<Long> queue = new ArrayDeque<>();
         for (CellSet.Cell cell : landing) {
@@ -755,75 +769,11 @@ final class ShackFurniturePacker {
                 return false;
             }
         }
-        for (long floor : floorKeys) {
-            if (bodies.contains(floor) || postKeys.contains(floor)) {
-                continue;
-            }
-            int fx = (int) (floor >> 32);
-            int fz = (int) floor;
-            if (hardExisting(existing.get(site.toLocal(fx, floorY + 1, fz)))) {
-                continue;
-            }
-            if (!seen.contains(floor)) {
-                return false;
-            }
-        }
-        // Interior walking connectivity: the walkable usable floor (body/post
-        // cells removed) must be one connected component reachable from the
-        // landing, so furniture cannot wall off an interior pocket or separate
-        // the open sides from each other.
-        CellSet.Builder walkableBuilder = CellSet.builder();
+        // The final DFS edge already proved internal connectivity and open sides.
+        // Check the same usable floor against the entry flood, including existing obstacles.
         for (CellSet.Cell cell : prep.usable()) {
             long k = CellSet.columnKey(cell.x(), cell.z());
-            if (!bodies.contains(k) && !postKeys.contains(k)) {
-                add(walkableBuilder, cell.x(), cell.z());
-            }
-        }
-        CellSet walkable = walkableBuilder.build();
-        if (walkable.isEmpty()) {
-            return false;
-        }
-        CellSet.Cell firstWalkable = walkable.iterator().next();
-        Set<Long> interior = RoomInteriorSupport.flood4(walkable,
-                List.of(firstWalkable));
-        if (interior.size() != walkable.size()) {
-            return false;
-        }
-        for (CellSet.Cell cell : walkable) {
-            if (!seen.contains(CellSet.columnKey(cell.x(), cell.z()))) {
-                return false;
-            }
-        }
-        // Every rectangle side that is not fully bitten by the host is an open
-        // wall line/front: it needs at least one walkable perimeter cell in
-        // that same connected interior domain. (All walkable cells are already
-        // in one component above, so these edges are pairwise connected.)
-        RectInt rect = prep.rect();
-        for (int side = 0; side < 4; side++) {
-            int usableOnSide = 0;
-            int walkableOnSide = 0;
-            for (int x = rect.x0(); x < rect.x1(); x++) {
-                for (int z = rect.z0(); z < rect.z1(); z++) {
-                    boolean onSide = switch (side) {
-                        case 0 -> z == rect.z0();
-                        case 1 -> z == rect.z1() - 1;
-                        case 2 -> x == rect.x0();
-                        default -> x == rect.x1() - 1;
-                    };
-                    if (!onSide) {
-                        continue;
-                    }
-                    if (prep.usable().contains(x, z)) {
-                        usableOnSide++;
-                        if (walkable.contains(x, z)) {
-                            walkableOnSide++;
-                        }
-                    }
-                }
-            }
-            if (usableOnSide > 0 && walkableOnSide == 0) {
-                return false;
-            }
+            if (!bodies.contains(k) && !postKeys.contains(k) && !seen.contains(k)) return false;
         }
         return true;
     }

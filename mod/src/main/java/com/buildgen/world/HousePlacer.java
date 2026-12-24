@@ -52,6 +52,8 @@ public final class HousePlacer {
             snapshot.put(block.pos(), level.getBlockState(block.pos()));
         }
 
+        // A hanging lantern must see its roof support before receiving neighbour updates.
+        resolved.sort(Comparator.comparing(block -> "component.attic_lantern".equals(block.owner())));
         int placed = 0;
         Set<BlockPos> placedPositions = new HashSet<>();
         try {

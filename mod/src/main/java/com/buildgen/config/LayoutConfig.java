@@ -77,10 +77,14 @@ public record LayoutConfig(
         }
     }
 
-    public record CornerAlignment(int range) {
+    public record CornerAlignment(int range, int wallRange) {
+        public CornerAlignment(int range) {
+            this(range, 3);
+        }
+
         public CornerAlignment {
-            if (range < 0 || range > 16) {
-                throw new ConfigException("cornerAlignment range must be 0..16");
+            if (range < 0 || range > 16 || wallRange < 0 || wallRange > 16) {
+                throw new ConfigException("cornerAlignment range and wallRange must be 0..16");
             }
         }
     }

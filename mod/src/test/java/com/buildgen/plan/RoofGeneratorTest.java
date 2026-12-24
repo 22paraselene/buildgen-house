@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,6 +34,18 @@ class RoofGeneratorTest {
 
     private static CellSet rect(int x0, int x1, int z0, int z1) {
         return CellSet.of(new RectInt(x0, x1, z0, z1));
+    }
+
+    @Test
+    void flatEavesPreferDirectBackingThenTheInwardDiagonal() {
+        var square = rect(0, 4, 0, 4);
+        for (int z : new int[]{-1, 4}) {
+            assertEquals(Direction.EAST, RoofGenerator.flatEaveFacing(square, -1, z));
+            assertEquals(Direction.WEST, RoofGenerator.flatEaveFacing(square, 4, z));
+        }
+        assertEquals(Direction.SOUTH, RoofGenerator.flatEaveFacing(square, 1, -1));
+        assertEquals(Direction.NORTH, RoofGenerator.flatEaveFacing(square, 1, 4));
+        assertEquals(Direction.NORTH, RoofGenerator.flatEaveFacing(CellSet.of(), 0, 0));
     }
 
     @Test
@@ -355,8 +368,25 @@ class RoofGeneratorTest {
         assertEquals(wingPiece, plan.cells().get(new RoofPlan.Column(8, 8)).owner(),
                 "the wing plane is higher than the main eave, so it owns the overlap");
         assertEquals(RoofPlan.Role.RIDGE, plan.cells().get(new RoofPlan.Column(8, 8)).role());
-        assertEquals(mainPiece, plan.cells().get(new RoofPlan.Column(6, 7)).owner(),
-                "a lower wing column must yield to the main slope");
+        assertEquals(mainPiece, plan.cells().get(new RoofPlan.Column(5, 7)).owner(),
+                "a lower local surface must yield to the higher surface");
+        assertTrue(wingPiece.ridgeY() < mainPiece.ridgeY());
+        var crossing = plan.cells().get(new RoofPlan.Column(6, 7));
+        assertEquals(mainPiece.baseY() + 1, crossing.y());
+        assertEquals(wingPiece.baseY() + 1, crossing.y());
+        assertEquals(wingPiece, crossing.owner(), "same XYZ: the lower absolute ridge wins");
+        assertEquals(Direction.EAST, crossing.facing());
+        for (int x : new int[]{4, 11}) {
+            for (int z = 9; z <= 12; z++) {
+                var eave = plan.cellAt(x, z).orElseThrow();
+                assertEquals(RoofPlan.Role.EAVE, eave.role());
+                assertEquals(wingPiece, eave.owner());
+                assertEquals(wingPiece.baseY() - 1, eave.y());
+                assertEquals(x == 4 ? Direction.EAST : Direction.WEST, eave.facing());
+            }
+            assertTrue(plan.layersAt(x, 7).stream().noneMatch(c -> c.owner() == wingPiece),
+                    "the continuation must not enter the main attic");
+        }
         RoofPlan.RoofCell eastRidge = plan.cells().get(new RoofPlan.Column(7, 6));
         assertEquals(wingPiece, eastRidge.owner(),
                 "the even-ridge contact row must stay with the wing");
@@ -571,6 +601,50 @@ class RoofGeneratorTest {
         return narrow >= 1;
     }
 
+    @Test
+    void aClippedRoomInsideAnotherWingAddsNoInteriorGable() {
+        var main = room("main", 0, 10, 0, 14);
+        var wing = room("wing", 11, 16, 6, 14);
+        var storage = room("storage", 8, 11, 7, 10);
+        var footprint = CellSet.of(main.projectionCube()).union(CellSet.of(wing.projectionCube()));
+        var expected = RoofGenerator.generateRectangular(List.of(main, wing), footprint,
+                CellSet.of(), WALL_TOP, 0L);
+        var actual = RoofGenerator.generateRectangular(List.of(main, wing, storage), footprint,
+                CellSet.of(), WALL_TOP, 0L);
+        assertEquals(expected, actual, "the residual strip must not add a buried roof or a wall");
+    }
+
+    @Test
+    void alignedWingEnvelopesShareOneRoofAndKeepTheExposedValley() {
+        var rooms = List.of(room("main", 0, 10, 0, 10),
+                room("corridor", 10, 12, 1, 5), room("storage", 13, 16, 1, 5),
+                room("bedroom", 10, 16, 6, 14), room("landing", 7, 9, 10, 12),
+                room("bath", -3, 2, -4, -1), room("study", 3, 10, -4, -1));
+        var envelope = new RectInt(0, 9, 10, 12);
+        CellSet footprint = CellSet.of(envelope.expand(1));
+        for (var room : rooms) footprint = footprint.union(CellSet.of(room.projectionCube()));
+        var roof = RoofGenerator.generateRectangular(rooms, footprint, CellSet.of(),
+                WALL_TOP, 0L, envelope);
+        assertEquals(roof, RoofGenerator.generateRectangular(rooms.reversed(), footprint,
+                CellSet.of(), WALL_TOP, 0L, envelope));
+        for (var column : List.of(new RoofPlan.Column(3, -3), new RoofPlan.Column(12, 2),
+                new RoofPlan.Column(13, 2), new RoofPlan.Column(13, 3))) {
+            assertEquals(RoofPlan.Role.RIDGE, roof.cells().get(column).role());
+            assertFalse(roof.underRoofs().containsKey(column));
+            assertFalse(roof.gableFills().stream().anyMatch(fill -> fill.column().equals(column)));
+        }
+        for (int z : List.of(2, 7)) {
+            var crossing = new RoofPlan.Column(11, z);
+            assertEquals(RoofPlan.Role.EAVE, roof.cells().get(crossing).role());
+            assertFalse(roof.underRoofs().containsKey(crossing));
+            assertFalse(roof.tripwires().contains(11, z));
+        }
+        for (int z = 10; z <= 13; z++) {
+            assertEquals(RoofPlan.Role.SOLID, roof.cells().get(new RoofPlan.Column(9, z)).role());
+            assertTrue(roof.tripwires().contains(9, z));
+        }
+    }
+
     private static RoomPlan room(String id, int x0, int x1, int z0, int z1) {
         return new RoomPlan(id, new RoomSpec(RoomType.LIVING, 1, 1), true,
                 rect(x0, x1, z0, z1), CellSet.of(), java.util.Set.of());
@@ -705,58 +779,39 @@ class RoofGeneratorTest {
 
     @Test
     void separatedPerpendicularEaveLayersKeepTheirStairs() {
-        long seed = 22825514818511939L;
-        GenerationContext context = new GenerationContext("house", "residential", "plains", seed,
-                new GridPos(874, -61, 1182), Direction.NORTH, new PlainsStyleProfile());
-        HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(
-                context);
-        int floorY = assembly.ground().floor().floorY();
-        int roofY = floorY + assembly.ground().program().storeyHeight();
-        RoofPlan plan = RoofGenerator.generateRectangular(
-                assembly.ground().floor().rooms(),
-                com.buildgen.csg.CsgBuilding.of(assembly.ground().floor()).solidXZ(),
-                com.buildgen.geom.CellSet.of(), roofY - 1, seed, null,
-                assembly.groundShell().wallCells());
-        ReportedRoof data = new ReportedRoof(assembly, plan, context);
-        List<WorldIntent> world = BlockIntentCompiler.compile(assembly.plan(), context);
-
-        int perpendicularStacks = 0;
-        for (var entry : plan.cells().entrySet()) {
-            RoofPlan.RoofCell top = entry.getValue();
-            RoofPlan.RoofCell under = plan.underRoofs().get(entry.getKey());
-            if (top.role() != RoofPlan.Role.EAVE || under == null
-                    || under.role() != RoofPlan.Role.EAVE
-                    || top.facing() == null || under.facing() == null
-                    || top.y() != under.y() + 1) {
-                continue;
-            }
-            if (top.facing() != under.facing()
-                    && top.facing().getOpposite() != under.facing()) {
-                perpendicularStacks++;
-                // Adjacent perpendicular eave layers that remain separate stay
-                // stairs with their own facings instead of collapsing to a valley.
-                assertFalse(plan.tripwires().contains(entry.getKey().x(), entry.getKey().z()),
-                        "separate perpendicular eave layers get no valley tripwire at "
-                                + entry.getKey());
-                assertFinalStairFacing(data, world, entry.getKey(), under.y(), under.facing());
-            }
-        }
-        assertTrue(perpendicularStacks > 0,
-                "fixture needs separate adjacent perpendicular eave layers");
-        RoofPlan.Column crossing = new RoofPlan.Column(-6, 4);
-        RoofPlan.RoofCell top = plan.cells().get(crossing);
-        assertNotNull(top, "the upper perpendicular eave stays planned");
+        var plan = pairedRoof(room("wing", 3, 6, 8, 12));
+        var column = new RoofPlan.Column(2, 6);
+        var top = plan.cells().get(column);
+        var under = plan.underRoofs().get(column);
+        assertNotNull(under);
         assertEquals(RoofPlan.Role.EAVE, top.role());
-        assertEquals(71, top.y());
-        assertEquals(Direction.EAST, top.facing());
-        RoofPlan.RoofCell under = plan.underRoofs().get(crossing);
-        assertNotNull(under, "the separate lower eave is retained");
         assertEquals(RoofPlan.Role.EAVE, under.role());
-        assertEquals(70, under.y());
+        assertEquals(66, top.y());
+        assertEquals(65, under.y());
+        assertEquals(Direction.EAST, top.facing());
         assertEquals(Direction.NORTH, under.facing());
-        assertFalse(plan.tripwires().contains(-6, 4),
-                "separate eave layers do not get a valley safety string");
-        assertFinalBlock(data, world, crossing, 70, PALETTE.roofStairs().id());
+        assertFalse(plan.tripwires().contains(2, 6));
+    }
+
+    private static RoofPlan pairedRoof(RoomPlan wing) {
+        var main = room("main", 0, 8, 0, 5);
+        var shape = CellSet.of(main.projectionCube()).union(CellSet.of(wing.projectionCube()));
+        return RoofGenerator.generateRectangular(List.of(main, wing), shape, CellSet.of(), WALL_TOP, 0L);
+    }
+
+    /** Compile through the normal merge path, returning absolute plan Y and local X/Z. */
+    static Map<GridPos, BlockSpec> compileRoof(RoofPlan roof) {
+        var ctx = new GenerationContext("residential", "plains", 0L, new GridPos(0, WALL_TOP, 0),
+                Direction.NORTH, new PlainsStyleProfile());
+        var intents = new ArrayList<BlockIntent>();
+        HouseBlockPlanner.addRoofPlan(intents, roof, PALETTE, ctx.orientation(), "roof", WALL_TOP);
+        var plan = new HousePlan("residential", "plains", 0L, HouseGenerator.GENERATOR_VERSION, Direction.NORTH, intents);
+        var blocks = new java.util.HashMap<GridPos, BlockSpec>();
+        for (var block : BlockIntentCompiler.compile(plan, ctx)) {
+            var pos = block.pos();
+            blocks.put(new GridPos(pos.x(), pos.y(), -pos.z() - HouseBlockPlanner.FORWARD_OFFSET), block.state());
+        }
+        return blocks;
     }
 
     private record ReportedRoof(
@@ -862,6 +917,76 @@ class RoofGeneratorTest {
     }
 
     @Test
+    void hiddenEaveDoesNotReplaceTheBedroomCeilingTrim() {
+        for (String id : List.of("house", "large_farm")) {
+            var config = BuildingBlueprintRegistry.configFor(id);
+            boolean upper = id.equals("house");
+            var ctx = new GenerationContext(id, config.category(), config.styleId(), upper ? 4L : 15L,
+                    new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile());
+            var assembly = HouseGenerator.assemble(ctx);
+            var floor = upper ? assembly.upper().orElseThrow().rooms() : assembly.ground().floor();
+            int x = upper ? -2 : 1, z = upper ? 4 : 5;
+            assertTrue(floor.rooms().stream().anyMatch(r -> r.spec().type() == RoomType.BEDROOM
+                    && r.cells().contains(x, z)));
+            int y = floor.floorY() - assembly.ground().floor().floorY() + assembly.ground().program().storeyHeight();
+            var pos = ctx.orientation().toWorld(ctx.origin(), new LocalPos(x, y, z + HouseBlockPlanner.FORWARD_OFFSET));
+            var world = BlockIntentCompiler.compile(assembly.plan(), ctx);
+            assertEquals("ceiling.trim", world.stream().filter(w -> w.pos().equals(pos))
+                    .findFirst().orElseThrow().owner(), id);
+            assertTrue(world.stream().anyMatch(w -> w.pos().x() == pos.x() && w.pos().z() == pos.z()
+                    && w.pos().y() > pos.y() && w.owner().startsWith("roof")), id);
+        }
+    }
+
+    @Test
+    void anOverlappingThirdPieceCannotHideAnInteriorEaveFromClipping() {
+        var ctx = new GenerationContext("residence", "residential", "plains", 14L,
+                new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile());
+        var house = HouseGenerator.assemble(ctx);
+        var upper = house.upper().orElseThrow();
+        var roof = RoofGenerator.generateRectangular(upper.rooms().rooms(), CsgBuilding.ofUpper(upper).solidXZ(),
+                upper.stairShaftOpeningCells().union(upper.centerColumn()), upper.floorY() + 4, 14L,
+                house.ground().stairRoom().flatMap(RoomPlan::bounds).orElseThrow(),
+                house.upperShell().orElseThrow().wallCells());
+        var column = new RoofPlan.Column(8, 7);
+        var main = roof.pieces().getFirst();
+        assertTrue(RoofEaves.isStrictInterior(main, column));
+        assertEquals(76, roof.cells().get(column).y());
+        assertFalse(main.equals(roof.cells().get(column).owner()));
+        assertFalse(roof.underCellAt(8, 7).isPresent(), "another piece closes the attic below the visible ridge");
+        var world = BlockIntentCompiler.compile(house.plan(), ctx);
+        var data = new ReportedRoof(house, roof, ctx);
+        assertNoFinalBlock(data, world, column, 75, PALETTE.roofStairs().id());
+        assertFinalBlock(data, world, column, 76, PALETTE.roofStairs().id());
+    }
+
+    @Test
+    void exposedBlacksmithEavesKeepBothCompiledRows() {
+        long seed = -3934944786247713502L;
+        var ctx = new GenerationContext("blacksmith", "blacksmith", "plains", seed,
+                new GridPos(756, -61, -1548), Direction.NORTH, new PlainsStyleProfile());
+        var house = HouseGenerator.assemble(ctx);
+        var floor = house.ground().floor();
+        var roof = RoofGenerator.generateRectangular(floor.rooms(), CsgBuilding.of(floor).solidXZ(),
+                CellSet.of(), floor.floorY() + 4, seed);
+        var data = new ReportedRoof(house, roof, ctx);
+        var world = BlockIntentCompiler.compile(house.plan(), ctx);
+        for (int z = 1; z <= 4; z++) {
+            var column = new RoofPlan.Column(12, z);
+            var rows = roof.layersAt(12, z);
+            assertEquals(2, rows.size());
+            assertEquals(69 + z, rows.getLast().y());
+            assertTrue(rows.getFirst().y() > rows.getLast().y());
+            assertFalse(rows.getFirst().owner().equals(rows.getLast().owner()));
+            for (var row : rows) {
+                assertEquals(RoofPlan.Role.EAVE, row.role());
+                assertFinalBlock(data, world, column, row.y(), PALETTE.roofStairs().id());
+                assertFinalStairFacing(data, world, column, row.y(), row.facing());
+            }
+        }
+    }
+
+    @Test
     void lowerGableEavesStayOutOfRoofInterior() {
         ReportedRoof data = reportedRoof();
         assertFalse(data.roof().underRoofs().isEmpty(), "fixture needs lower roof layers");
@@ -873,11 +998,11 @@ class RoofGeneratorTest {
             }
             lowerEaves++;
             RoofPlan.RoofCell top = data.roof().cells().get(entry.getKey());
-            // A lower gable eave only exists at the roof edge, stacked under an
-            // upper EAVE row; it is never buried under a RIDGE/SLOPE interior.
-            assertNotNull(top, "lower gable eave has no upper roof edge at " + entry.getKey());
-            assertEquals(RoofPlan.Role.EAVE, top.role(),
-                    "lower gable eave stays at the roof edge at " + entry.getKey());
+            assertNotNull(top);
+            assertTrue(top.role() == RoofPlan.Role.EAVE || top.role() == RoofPlan.Role.RIDGE_OVERHANG,
+                    "only an exposed stair or slab overhang can shelter this lower eave at " + entry.getKey());
+            assertNotNull(top.owner());
+            assertFalse(RoofEaves.isStrictInterior(top.owner(), entry.getKey()));
             assertTrue(under.y() < top.y(),
                     "lower eave lies below the top eave at " + entry.getKey());
             assertNotNull(under.facing(), "lower eave keeps its stair facing at " + entry.getKey());
@@ -957,37 +1082,23 @@ class RoofGeneratorTest {
 
     @Test
     void oneWidthRidgeSlabsCloseAdjacentValleys() {
-        ReportedRoof data = reportedRoof(769036190853567255L);
-        List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
-        for (int x : new int[]{-2, -1}) {
-            RoofPlan.Column column = new RoofPlan.Column(x, 1);
-            assertValleySolid(data, world, column, 72, false);
-            assertFinalBlock(data, world, column, 72, PALETTE.roof().id());
-        }
-        int ridgeSlabs = 0;
-        for (RoofPlan.Piece piece : data.roof().pieces()) {
-            if (piece.ridgeWidth() != 1) {
-                continue;
-            }
-            for (var entry : data.roof().cells().entrySet()) {
-                RoofPlan.Column column = entry.getKey();
-                RoofPlan.RoofCell cell = entry.getValue();
-                if (piece.domain().contains(column.x(), column.z())
-                        && piece.isRidge(column.x(), column.z())
-                        && cell.role() == RoofPlan.Role.RIDGE && cell.y() == piece.ridgeY()) {
-                    ridgeSlabs++;
-                    assertFinalBlock(data, world, column, cell.y(), PALETTE.roofSlab().id());
-                }
-            }
-        }
-        assertTrue(ridgeSlabs > 0, "one-width ridge ends keep their roof slab");
-        RoofPlan.Column ordinary = new RoofPlan.Column(0, 1);
-        RoofPlan.RoofCell ordinaryCell = data.roof().cells().get(ordinary);
-        assertNotNull(ordinaryCell, "ordinary slope next to the closed valley stays planned");
-        assertEquals(RoofPlan.Role.SLOPE, ordinaryCell.role(),
-                "an ordinary stair leading beside the valley is not a valley");
-        assertFinalBlock(data, world, ordinary, ordinaryCell.y(), PALETTE.roofStairs().id());
+        var roof = pairedRoof(room("wing", 6, 9, 4, 7));
+        var world = compileRoof(roof);
+        var bottom = roof.cellAt(5, 4).orElseThrow();
+        assertEquals(RoofPlan.Role.SOLID, bottom.role());
+        assertEquals(67, bottom.y());
+        assertTrue(roof.tripwires().contains(5, 4));
+        assertEquals(PALETTE.roofSeamBlock().id(), world.get(new GridPos(5, 67, 4)).id());
+        assertEquals(PALETTE.valleyMarker().id(), world.get(new GridPos(5, 68, 4)).id());
+        var ridge = roof.cellAt(5, 5).orElseThrow();
+        assertEquals(RoofPlan.Role.RIDGE, ridge.role());
+        assertEquals(1, ridge.owner().ridgeWidth());
+        assertNull(ridge.facing());
+        assertEquals(PALETTE.roofSlab().id(), world.get(new GridPos(5, 68, 5)).id());
+        var slope = roof.cellAt(5, 3).orElseThrow();
+        assertEquals(RoofPlan.Role.SLOPE, slope.role());
+        assertEquals(Direction.NORTH, slope.facing());
+        assertEquals(PALETTE.roofStairs().id(), world.get(new GridPos(5, 68, 3)).id());
     }
 
     @Test
@@ -1005,12 +1116,13 @@ class RoofGeneratorTest {
                 RoofPlan.RoofCell cell = entry.getValue();
                 if (!piece.domain().contains(column.x(), column.z())
                         || !piece.isRidge(column.x(), column.z())
-                        || cell.owner() != null && cell.owner() != piece) {
+                        || cell.role() != RoofPlan.Role.EAVE && cell.owner() != piece) {
                     continue;
                 }
                 if (cell.role() == RoofPlan.Role.EAVE) {
                     crossings++;
-                    assertNull(cell.owner());
+                    assertNotNull(cell.owner(), "a replacement stair retains its source eave piece");
+                    assertTrue(data.roof().pieces().contains(cell.owner()));
                     assertNotNull(cell.facing(), "the ridge stair takes the eave facing");
                     assertFinalBlock(data, world, column, cell.y(), PALETTE.roofStairs().id());
                     assertFinalStairFacing(data, world, column, cell.y(), cell.facing());
@@ -1046,75 +1158,78 @@ class RoofGeneratorTest {
 
     @Test
     void exteriorPerpendicularEavesAtANotchKeepTheirStairs() {
-        ReportedRoof data = reportedRoof();
-        RoofPlan plan = data.roof();
-        RoofPlan.Column column = new RoofPlan.Column(-6, 4);
-
-        RoofPlan.RoofCell top = plan.cells().get(column);
-        RoofPlan.RoofCell under = plan.underRoofs().get(column);
-        assertNotNull(top);
-        assertNotNull(under);
-        assertEquals(RoofPlan.Role.EAVE, top.role());
-        assertEquals(71, top.y());
-        assertEquals(Direction.EAST, top.facing());
-        assertEquals(RoofPlan.Role.EAVE, under.role());
-        assertEquals(70, under.y());
-        assertEquals(Direction.NORTH, under.facing());
-        assertFalse(plan.tripwires().contains(column.x(), column.z()));
-        List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
-        assertFinalBlock(data, world, column, 70, PALETTE.roofStairs().id());
-        assertFinalStairFacing(data, world, column, 70, Direction.NORTH);
-        assertFinalBlock(data, world, column, 71, PALETTE.roofStairs().id());
-        assertFinalStairFacing(data, world, column, 71, Direction.EAST);
-        assertNoFinalBlock(data, world, column, 72, "minecraft:tripwire");
+        var roof = pairedRoof(room("wing", 3, 6, 8, 12));
+        var world = compileRoof(roof);
+        assertFalse(roof.pieces().stream().anyMatch(p -> p.rect().contains(2, 6)));
+        for (int y : new int[]{65, 66}) {
+            var stair = world.get(new GridPos(2, y, 6));
+            assertEquals(PALETTE.roofStairs().id(), stair.id());
+            assertEquals(y == 65 ? "south" : "east", stair.property("facing").orElseThrow());
+        }
+        assertNull(world.get(new GridPos(2, 67, 6)));
     }
 
     @Test
     void perpendicularLowerSlopesAdoptTheReportedEaveFacings() {
-        ReportedRoof data = reportedRoof(769036190853567255L);
-        List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
+        // Fix the two crossing geometries independently of the room program.
+        // The wing ends at the crossing and the main gable overhangs it.
         Map<RoofPlan.Column, Direction> expected = Map.of(
                 new RoofPlan.Column(0, -1), Direction.SOUTH,
                 new RoofPlan.Column(11, 8), Direction.NORTH);
 
-        for (var entry : expected.entrySet()) {
+        assertAll("reported eave crossings", expected.entrySet().stream().map(entry -> () -> {
             RoofPlan.Column column = entry.getKey();
             Direction facing = entry.getValue();
-            RoofPlan.RoofCell top = data.roof().cells().get(column);
-            RoofPlan.RoofCell under = data.roof().underRoofs().get(column);
-            assertNotNull(top);
-            assertNotNull(under);
-            assertEquals(RoofPlan.Role.EAVE, top.role());
-            assertEquals(72, top.y());
-            assertEquals(facing, top.facing());
-            assertEquals(RoofPlan.Role.VALLEY, under.role());
-            assertEquals(71, under.y());
-            assertEquals(facing, under.facing(), "lower stair at " + column);
-            assertNotNull(under.owner(), "the original slope keeps its piece");
-            assertFinalBlock(data, world, column, 71, PALETTE.roofStairs().id());
-            assertFinalStairFacing(data, world, column, 71, facing);
-        }
+            int x = column.x(), z = column.z();
+            int low = facing == Direction.SOUTH ? z - 2 : z - 5;
+            var main = room("main", x + 2, x + 16, low + 1, low + 7);
+            var wing = room("wing", x - 3, x + 1, z - 6, z);
+            var footprint = CellSet.of(main.projectionCube()).union(CellSet.of(wing.projectionCube()));
+            var roof = RoofGenerator.generateRectangular(List.of(main, wing), footprint,
+                    CellSet.of(), 68, 0L);
+            var blocks = compileRoof(roof);
+            var top = roof.cells().get(column);
+            var under = roof.underRoofs().get(column);
+            var lowerBlock = blocks.get(new GridPos(x, 71, z));
+            assertAll(column.toString(),
+                    () -> {
+                        assertNotNull(top);
+                        assertEquals(RoofPlan.Role.EAVE, top.role());
+                        assertEquals(72, top.y());
+                        assertEquals(facing, top.facing());
+                    },
+                    () -> {
+                        assertNotNull(under);
+                        assertAll(() -> assertEquals(RoofPlan.Role.VALLEY, under.role(), "lower role"),
+                                () -> assertEquals(71, under.y(), "lower height"),
+                                () -> assertEquals(facing, under.facing(), "lower facing"),
+                                () -> assertNotNull(under.owner(), "lower piece"));
+                    },
+                    () -> assertEquals(PALETTE.roofStairs().id(), lowerBlock.id()),
+                    () -> assertEquals(Orientation.of(Direction.NORTH).toWorldDirection(facing).getName(),
+                            lowerBlock.property("facing").orElseThrow()));
+        }));
     }
 
     @Test
     void studyRoofUsesTheProjectionAfterCornerAlignment() {
-        ReportedRoof data = reportedRoof(769036190853567255L);
-        RoomPlan study = data.assembly().ground().floor().roomById("study").orElseThrow();
-        assertEquals(new RectInt(-6, -1, -2, 3), study.bounds().orElseThrow());
-        assertEquals(new RectInt(-7, 0, -3, 4), study.projectionCube());
-
-        RoofPlan.Piece wing = data.roof().pieces().stream()
+        var main = room("main", 0, 16, 0, 8);
+        var original = room("study", 18, 26, 2, 12);
+        var study = original.withCells(rect(16, 24, 2, 12));
+        assertEquals(new RectInt(15, 25, 1, 13), study.projectionCube());
+        var roofPlan = RoofGenerator.generateRectangular(List.of(main, study),
+                CellSet.of(main.projectionCube()).union(CellSet.of(study.projectionCube())), CellSet.of(), WALL_TOP, 0L);
+        assertFalse(roofPlan.pieces().stream().anyMatch(p -> p.rect().equals(original.projectionCube())));
+        RoofPlan.Piece wing = roofPlan.pieces().stream()
                 .filter(piece -> piece.rect().equals(study.projectionCube()))
                 .findFirst().orElseThrow(() -> new AssertionError(
-                        "study wing does not use the moved cube: " + data.roof().pieces()));
-        assertEquals(RoofPlan.RidgeAxis.X, wing.ridgeAxis());
+                        "study wing does not use the moved cube: " + roofPlan.pieces()));
+        assertEquals(RoofPlan.RidgeAxis.Z, wing.ridgeAxis());
         // Every column of the moved cube is covered by the study wing's own roof.
         for (int x = study.projectionCube().x0(); x < study.projectionCube().x1(); x++) {
             for (int z = study.projectionCube().z0(); z < study.projectionCube().z1(); z++) {
                 RoofPlan.Column column = new RoofPlan.Column(x, z);
-                RoofPlan.RoofCell roof = data.roof().cells().get(column);
+                RoofPlan.RoofCell roof = roofPlan.cells().get(column);
                 assertNotNull(roof, "study wing roof missing at " + column);
             }
         }

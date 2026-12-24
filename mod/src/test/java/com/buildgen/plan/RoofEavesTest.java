@@ -22,6 +22,46 @@ class RoofEavesTest {
             RoofPlan.PieceRole.MAIN, CellSet.of(new RectInt(0, 2, 0, 2)));
 
     @Test
+    void orthogonalEavesChooseAbsoluteRidgeHeightRegardlessOfSourceOrder() {
+        var a = new RectInt(0, 1, -4, 1);
+        var b = new RectInt(1, 6, -1, 0);
+        for (int height : List.of(68, 70, 72)) {
+            var west = new RoofPlan.Piece(a, RoofPlan.RidgeAxis.X, -2, 2, height - 2, 1,
+                    RoofPlan.PieceRole.MAIN, CellSet.of(a));
+            var north = new RoofPlan.Piece(b, RoofPlan.RidgeAxis.Z, 3, 1, 69, 1,
+                    RoofPlan.PieceRole.WING, CellSet.of(b));
+            var cells = new TreeMap<RoofPlan.Column, RoofPlan.RoofCell>();
+            cells.put(new RoofPlan.Column(0, 0), new RoofPlan.RoofCell(67, RoofPlan.Role.SLOPE, west, Direction.NORTH));
+            cells.put(new RoofPlan.Column(1, -1), new RoofPlan.RoofCell(67, RoofPlan.Role.SLOPE, north, Direction.EAST));
+            RoofEaves.addOutside(CellSet.of(new RectInt(0, 1, 0, 1)).union(CellSet.of(new RectInt(1, 2, -1, 0))),
+                    CellSet.of(), CellSet.of(), 67, cells, new java.util.HashMap<>(),
+                    new java.util.HashSet<>(), java.util.Set.of(), new java.util.HashSet<>());
+            var winner = cells.get(COLUMN);
+            assertSame(height <= 70 ? west : north, winner.owner());
+            assertEquals(height <= 70 ? Direction.NORTH : Direction.EAST, winner.facing());
+            assertEquals(67, winner.y());
+            assertEquals(height <= 70, RoofGenerator.prefers(west, north, 1, 0, 67));
+            assertEquals(height > 70, RoofGenerator.prefers(north, west, 1, 0, 67));
+        }
+    }
+
+    @Test
+    void opposingEavesStillSealAndDifferentElevationsDoNotCompete() {
+        var cells = new TreeMap<RoofPlan.Column, RoofPlan.RoofCell>();
+        cells.put(new RoofPlan.Column(0, 0), new RoofPlan.RoofCell(67, RoofPlan.Role.SLOPE, OWNER, Direction.WEST));
+        cells.put(new RoofPlan.Column(2, 0), new RoofPlan.RoofCell(67, RoofPlan.Role.SLOPE, EVEN_OWNER, Direction.EAST));
+        var markers = new java.util.HashSet<RoofPlan.Column>();
+        RoofEaves.addOutside(CellSet.of(new RectInt(0, 1, 0, 1)).union(CellSet.of(new RectInt(2, 3, 0, 1))),
+                CellSet.of(), CellSet.of(), 67, cells, new java.util.HashMap<>(),
+                new java.util.HashSet<>(), java.util.Set.of(), markers);
+        assertEquals(RoofPlan.Role.SOLID, cells.get(COLUMN).role());
+        assertEquals(java.util.Set.of(COLUMN), markers);
+        var lower = new RoofPlan.RoofCell(65, RoofPlan.Role.EAVE, OWNER, Direction.NORTH);
+        var upper = new RoofPlan.RoofCell(66, RoofPlan.Role.SLOPE, EVEN_OWNER, Direction.EAST);
+        org.junit.jupiter.api.Assertions.assertFalse(lower.crosses(upper));
+    }
+
+    @Test
     void oneWidthRidgeEndEavesAreSlabOverhangs() {
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
         cells.put(COLUMN, new RoofPlan.RoofCell(

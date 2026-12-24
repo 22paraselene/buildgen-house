@@ -3,6 +3,7 @@
     "biomes": [],
     "components": [
         "attic_ladder",
+        "attic_lantern",
         "ceiling_light",
         "chimney",
         "dormer",
@@ -17,24 +18,51 @@
         "window_wall_1",
         "window_wall_2",
         "support_posts",
-        "shack_corner_posts",
         "terrace_railing_light",
         "wall_light",
-        "living_atrium"
+        "living_atrium",
+        "crop_plot",
+        "crop_field",
+        "paddock",
+        "horse_stalls",
+        "fish_pond",
+        "bell_square",
+        "stone_fountain",
+        "flower_garden"
     ],
     "roomStructures": [
         "default",
-        "annexes/shack"
+        "annexes/shack",
+        "stone_hall",
+        "timber_bay"
     ],
     "specialRooms": [
         "stair_room",
         "stair_room_spiral"
     ],
     "furniture": [
+        "attic_bedroom",
+        "attic_workshop",
+        "attic_storage",
+        "attic_crates",
         "bed_set",
         "desk_set",
         "dining_table_set",
-        "sofa_set"
+        "sofa_set",
+        "armor_hearth",
+        "smoke_counter",
+        "map_desk",
+        "fish_counter",
+        "bow_bench",
+        "reading_stand",
+        "cutting_bench",
+        "weaving_bench",
+        "vat_bench",
+        "altar",
+        "tool_bench",
+        "blade_bench",
+        "oak_pew",
+        "seed_counter"
     ],
     "shackFurniture": [
         "blacksmith/anvil",
@@ -47,7 +75,11 @@
         "kitchen_cabinet",
         "living_cabinet",
         "storage_cabinet",
-        "wardrobe"
+        "wardrobe",
+        "partition_shelf",
+        "produce_rack",
+        "dye_rack",
+        "metal_rack"
     ],
     "decorations": [
         "roof_foliage"

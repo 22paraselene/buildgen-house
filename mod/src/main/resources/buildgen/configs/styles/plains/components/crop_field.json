@@ -1,0 +1,85 @@
+{
+  "id": "crop_field",
+  "origin": [0, 0],
+  "tokens": {
+    "D": {"block": {"id": "minecraft:coarse_dirt"}},
+    "W": {"block": {"id": "minecraft:water"}},
+    "H": "HAY",
+    "L": "LANTERN",
+    "P": "CORNER_POST",
+    "T": "STRIPPEDA",
+    "C": {"block": {"id": "minecraft:composter"}},
+    "~": "AIR",
+    "A": {"block": {"id": "minecraft:farmland"}, "properties": {"moisture": "7"}},
+    "X": {"block": {"id": "minecraft:wheat"}, "properties": {"age": "7"}},
+    "Y": {"block": {"id": "minecraft:carrots"}, "properties": {"age": "5"}},
+    "Z": {"block": {"id": "minecraft:potatoes"}, "properties": {"age": "7"}}
+  },
+  "widths": [
+    {
+      "width": 11,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": [
+            "TDDDDDDDDDT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TAAAAWAAAAT",
+            "TTTTTTTTTTT"
+          ]
+        },
+        {
+          "offset": 1,
+          "grid": [
+            "P~~~~~~~~CP",
+            "~XXXX~YYYY~",
+            "~XXXX~YYYY~",
+            "~XXXX~YYYY~",
+            "~XXXX~YYYY~",
+            "~XXXX~ZZZZ~",
+            "~XXXX~ZZZZ~",
+            "~XXXX~ZZZZ~",
+            "~XXXX~ZZZZ~",
+            "H~~~~~~~~~H"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "L~~~~~~~~~L",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~",
+            "~~~~~~~~~~~"
+          ]
+        }
+      ]
+    }
+  ]
+}

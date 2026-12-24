@@ -178,7 +178,8 @@ class RoomCommitterTest {
 
     @Test
     void candidateWhoseEnvelopeOnlyTouchesAtCornerHasNoSharedWall() {
-        RoomPlan living = room("living", RoomType.LIVING, 4, 4, new RectInt(1, 5, 1, 5));
+        // Leave room for the diagonal corner cut so the test reaches the shared-wall check.
+        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(1, 5, 1, 5));
         FloorPlan base = floorWith(new RectInt(0, 16, 0, 16), living);
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 3, 3, new RectInt(5, 8, 5, 8));
 
@@ -188,6 +189,20 @@ class RoomCommitterTest {
         assertFalse(result.accepted());
         assertEquals(CommitFailure.NO_SHARED_WALL, result.failure());
         assertSame(base, result.plan());
+    }
+
+    @Test
+    void biteCannotSeparatePreviouslyOpenRooms() {
+        var a = room("living", RoomType.LIVING, 2, 2, new RectInt(0, 6, 0, 6));
+        var b = new RoomPlan("kitchen", new RoomSpec(RoomType.KITCHEN, 2, 2, true), true,
+                CellSet.of(new RectInt(6, 12, 0, 6)), EMPTY, Set.of());
+        var floor = new FloorPlan(0, 64, CellSet.of(new RectInt(-3, 15, -3, 10)),
+                List.of(a.withOpenRoom(b.id()), b.withOpenRoom(a.id())), EMPTY);
+        var cut = room("bed", RoomType.BEDROOM, 2, 2, new RectInt(5, 7, 0, 6));
+        var result = RoomCommitter.tryCommit(floor, cut, null);
+        assertEquals(CommitFailure.NO_SHARED_WALL, result.failure());
+        assertTrue(result.detail().contains("open edge"), result.detail());
+        assertSame(floor, result.plan());
     }
 
     @Test

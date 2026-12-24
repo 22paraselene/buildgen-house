@@ -18,12 +18,9 @@
     {"floors": 1, "weight": 50},
     {"floors": 2, "weight": 50}
   ],
-  "sizes": [
-    {"size": "SMALL", "weight": 65},
-    {"size": "MEDIUM", "weight": 35}
-  ],
   "roomStructure": {"kind": "rectangle", "profile": "default"},
   "rules": {
+    "shack": {"mode": "CORE", "workDoor": true},
     "slabMode": "CEILING",
     "upperSupport": {"enabled": true, "kind": "poles", "reach": 2, "braces": true},
     "layout": {
@@ -56,10 +53,7 @@
         "id": "stockroom_1f",
         "type": "LIVING",
         "targetFloors": [1],
-        "dimensions": {
-          "SMALL": {"width": 9, "depth": 8},
-          "MEDIUM": {"width": 12, "depth": 10}
-        },
+        "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 12, "depth": 10, "weight": 35}],
         "components": {
           "storage_cabinet": {"enabled": true, "chance": 100, "count": 1},
           "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
@@ -69,10 +63,7 @@
         "id": "stockroom_2f",
         "type": "LIVING",
         "targetFloors": [2],
-        "dimensions": {
-          "SMALL": {"width": 9, "depth": 8},
-          "MEDIUM": {"width": 12, "depth": 10}
-        },
+        "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 12, "depth": 10, "weight": 35}],
         "components": {
           "storage_cabinet": {"enabled": true, "chance": 100, "count": 1},
           "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
@@ -83,10 +74,7 @@
         "type": "KITCHEN",
         "targetFloors": [1],
         "publicSpace": true,
-        "dimensions": {
-          "SMALL": {"width": 7, "depth": 6},
-          "MEDIUM": {"width": 8, "depth": 6}
-        },
+        "dimensions": [{"width": 7, "depth": 6, "weight": 65}, {"width": 8, "depth": 6, "weight": 35}],
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1, "required": true},
           "kitchen_cabinet": {"enabled": true, "chance": 100, "count": 1},
@@ -99,51 +87,16 @@
         "type": "KITCHEN",
         "targetFloors": [2],
         "publicSpace": true,
-        "dimensions": {
-          "SMALL": {"width": 7, "depth": 6},
-          "MEDIUM": {"width": 8, "depth": 6}
-        },
+        "dimensions": [{"width": 7, "depth": 6, "weight": 65}, {"width": 8, "depth": 6, "weight": 35}],
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1, "required": true},
           "kitchen_cabinet": {"enabled": true, "chance": 100, "count": 1},
           "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
         }
       },
-      {
-        "id": "bedroom_1f",
-        "type": "BEDROOM",
-        "targetFloors": [1],
-        "dimensions": {
-          "SMALL": {"width": 5, "depth": 5},
-          "MEDIUM": {"width": 6, "depth": 6}
-        },
-        "components": {
-          "wardrobe": {"enabled": true, "chance": 100, "count": 1},
-          "bed_set": {"enabled": true, "chance": 100, "count": 1},
-          "bookcase": {"enabled": true, "chance": 35, "count": 1},
-          "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
-        }
-      }
+      {"id": "bedroom_1f", "preset": "bedroom_small", "targetFloors": [1]}
     ],
-    "optional": [
-      {
-        "id": "bedroom_1f_2",
-        "type": "BEDROOM",
-        "targetFloors": [1],
-        "chance": 50,
-        "maxCount": 1,
-        "dimensions": {
-          "SMALL": {"width": 5, "depth": 5},
-          "MEDIUM": {"width": 6, "depth": 6}
-        },
-        "components": {
-          "wardrobe": {"enabled": true, "chance": 100, "count": 1},
-          "bed_set": {"enabled": true, "chance": 100, "count": 1},
-          "bookcase": {"enabled": true, "chance": 35, "count": 1},
-          "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
-        }
-      }
-    ],
+    "optional": [{"id": "bedroom_1f_2", "preset": "bedroom_small", "targetFloors": [1], "chance": 50, "maxCount": 1}],
     "upperLiving": {
       "id": "upper_dining",
       "type": "DINING",
@@ -153,41 +106,8 @@
         "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
       }
     },
-    "upperRequired": [
-      {
-        "id": "bedroom",
-        "type": "BEDROOM",
-        "count": 2,
-        "dimensions": {
-          "SMALL": {"width": 5, "depth": 5},
-          "MEDIUM": {"width": 6, "depth": 6}
-        },
-        "components": {
-          "wardrobe": {"enabled": true, "chance": 100, "count": 1},
-          "bed_set": {"enabled": true, "chance": 100, "count": 1},
-          "bookcase": {"enabled": true, "chance": 35, "count": 1},
-          "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
-        }
-      }
-    ],
-    "upperOptional": [
-      {
-        "id": "bedroom_3",
-        "type": "BEDROOM",
-        "chance": 50,
-        "maxCount": 1,
-        "dimensions": {
-          "SMALL": {"width": 5, "depth": 5},
-          "MEDIUM": {"width": 6, "depth": 6}
-        },
-        "components": {
-          "wardrobe": {"enabled": true, "chance": 100, "count": 1},
-          "bed_set": {"enabled": true, "chance": 100, "count": 1},
-          "bookcase": {"enabled": true, "chance": 35, "count": 1},
-          "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
-        }
-      }
-    ]
+    "upperRequired": [{"id": "bedroom", "preset": "bedroom_small", "count": 2}],
+    "upperOptional": [{"id": "bedroom_3", "preset": "bedroom_small", "chance": 50, "maxCount": 1}]
   },
   "components": {
     "stair_rooms": {"enabled": true, "chance": 100, "count": 1},

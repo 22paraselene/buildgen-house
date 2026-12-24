@@ -53,12 +53,10 @@ final class RoofEaves {
         Map<RoofPlan.Column, RoofPlan.RoofCell> originalCells = new TreeMap<>(cells);
         for (CellSet.Cell cell : sources) {
             RoofPlan.Column sourceColumn = new RoofPlan.Column(cell.x(), cell.z());
-            RoofPlan.RoofCell surface = cells.get(sourceColumn);
-            RoofPlan.RoofCell original = originalCells.get(sourceColumn);
-            if (surface != null && (surface.role() == RoofPlan.Role.EAVE
-                    || surface.role() == RoofPlan.Role.SOLID
-                    || surface.role() == RoofPlan.Role.RIDGE_OVERHANG)
-                    && (original == null || original.role() != RoofPlan.Role.EAVE)) {
+            RoofPlan.RoofCell surface = originalCells.get(sourceColumn);
+            RoofPlan.RoofCell current = cells.get(sourceColumn);
+            if (current != surface && current != null && (current.role() == RoofPlan.Role.SOLID
+                    || current.role() == RoofPlan.Role.RIDGE_OVERHANG)) {
                 continue;
             }
             for (Direction side : Direction.Plane.HORIZONTAL) {
@@ -79,6 +77,7 @@ final class RoofEaves {
                         ? side.getOpposite()
                         : surface.facing();
                 boolean gableEnd = surface != null && surface.owner() != null
+                        && surface.owner().role() != RoofPlan.PieceRole.LOWER
                         && isGableEndSide(surface.owner(), cell.x(), cell.z(), side);
                 if (sources.contains(nx, nz)) {
                     // Over an occupied column only two cases keep the eave:
@@ -87,6 +86,14 @@ final class RoofEaves {
                     // contact along the eave side gets nothing, otherwise every
                     // seam would grow an extra stair.
                     RoofPlan.RoofCell below = cells.get(column);
+                    if (below != null && below.y() == y && surface != null && surface.owner() != null
+                            && (gableEnd || downslope) && !surface.owner().rect().contains(nx, nz)) {
+                        var claim = outsideCell(surface, y, facing, gableEnd);
+                        if (claim.crosses(below) && claim.owner().precedesAtCrossing(below.owner())) {
+                            cells.put(column, claim);
+                            eaveCols.add(column);
+                        }
+                    }
                     if (below == null || below.y() >= y) {
                         // Provisional lower layer under a higher surface.
                         // The caller keeps it only when the finished top layer
@@ -94,8 +101,8 @@ final class RoofEaves {
                         // or ridges would create fake eaves at every seam.
                         if (below != null && below.y() > y
                                 && below.role() == RoofPlan.Role.EAVE) {
-                            pendingLowerEaves.putIfAbsent(column,
-                                    outsideCell(surface, y, facing, gableEnd));
+                            pendingLowerEaves.merge(column, outsideCell(surface, y, facing, gableEnd),
+                                    RoofEaves::lowerLayer);
                         }
                         continue;
                     }
@@ -124,6 +131,14 @@ final class RoofEaves {
                 if (cells.containsKey(column)) {
                     RoofPlan.RoofCell existing = cells.get(column);
                     if (existing.y() == y) {
+                        if (outside.crosses(existing)) {
+                            if (outside.owner().precedesAtCrossing(existing.owner())) {
+                                cells.put(column, outside);
+                                eaveCols.add(column);
+                            }
+                            continue;
+                        }
+                        if (existing.role() == RoofPlan.Role.SOLID) continue;
                         if (outside.role() == RoofPlan.Role.RIDGE_OVERHANG
                                 || existing.role() != RoofPlan.Role.EAVE) {
                             // Eave priority: when a roof block and an eave want
@@ -146,9 +161,9 @@ final class RoofEaves {
                     }
                     eaveCols.add(column);
                     if (existing.y() > y) {
-                        underRoofs.putIfAbsent(column, outside);
+                        underRoofs.merge(column, outside, RoofEaves::lowerLayer);
                     } else {
-                        underRoofs.putIfAbsent(column, existing);
+                        underRoofs.merge(column, existing, RoofEaves::lowerLayer);
                         cells.put(column, outside);
                     }
                     continue;
@@ -159,6 +174,11 @@ final class RoofEaves {
         }
     }
 
+    static RoofPlan.RoofCell lowerLayer(RoofPlan.RoofCell existing, RoofPlan.RoofCell candidate) {
+        return candidate.crosses(existing) && candidate.owner().precedesAtCrossing(existing.owner())
+                ? candidate : existing;
+    }
+
     /** The end of a one-width ridge continues as a slab, not an eave stair. */
     private static RoofPlan.RoofCell outsideCell(
             RoofPlan.RoofCell surface, int y, Direction facing, boolean gableEnd) {
@@ -167,7 +187,7 @@ final class RoofEaves {
             return new RoofPlan.RoofCell(
                     y, RoofPlan.Role.RIDGE_OVERHANG, surface.owner(), null);
         }
-        return new RoofPlan.RoofCell(y, RoofPlan.Role.EAVE, null, facing);
+        return new RoofPlan.RoofCell(y, RoofPlan.Role.EAVE, surface == null ? null : surface.owner(), facing);
     }
 
     /**
@@ -185,7 +205,8 @@ final class RoofEaves {
             RoofPlan.Column source = entry.getKey();
             RoofPlan.RoofCell surface = entry.getValue();
             RoofPlan.Piece owner = surface.owner();
-            if (owner == null || owner.leanShape() != RoofPlan.LeanShape.GABLE
+            if (owner == null || surface.role() == RoofPlan.Role.EAVE
+                    || owner.leanShape() != RoofPlan.LeanShape.GABLE
                     || surface.role() == RoofPlan.Role.RIDGE_OVERHANG) {
                 continue;
             }
@@ -221,11 +242,15 @@ final class RoofEaves {
         }
     }
 
-    private static boolean isStrictInterior(
+    static boolean isStrictInterior(
             RoofPlan.Piece piece, RoofPlan.Column column) {
         RectInt rect = piece.rect();
-        return column.x() > rect.x0() && column.x() < rect.x1() - 1
-                && column.z() > rect.z0() && column.z() < rect.z1() - 1;
+        if (!rect.contains(column.x(), column.z()) || !piece.domain().contains(column.x(), column.z())) return false;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            int x = column.x() + side.getStepX(), z = column.z() + side.getStepZ();
+            if (!rect.contains(x, z) || !piece.domain().contains(x, z)) return false;
+        }
+        return true;
     }
 
     /**
@@ -282,6 +307,7 @@ final class RoofEaves {
                     continue;
                 }
                 RoofPlan.RoofCell lower = first.y() <= second.y() ? first : second;
+                if (second.crosses(first) && second.owner().precedesAtCrossing(first.owner())) lower = second;
                 if (lower.facing() == null) {
                     // A solid seam has no facing: the corner takes the other
                     // eave's direction instead of hanging a faceless stair.
@@ -291,7 +317,7 @@ final class RoofEaves {
                     continue;
                 }
                 cells.put(corner, new RoofPlan.RoofCell(
-                        lower.y(), RoofPlan.Role.EAVE, null, lower.facing()));
+                        lower.y(), RoofPlan.Role.EAVE, lower.owner(), lower.facing()));
                 eaveCols.add(corner);
             }
         }

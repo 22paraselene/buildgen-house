@@ -20,9 +20,8 @@ public enum RoomType {
     PORCH(false, false),
     BALCONY(false, false),
     /**
-     * Detached open annex authored as a rectangular room plan outside the
-     * house's clear-room set (currently the blacksmith shack). It never
-     * receives a room door, copy-to-upper or ordinary ceiling volume.
+     * Open annex outside the main room graph. An optional work door does not
+     * make this a circulation node or give it an upper-storey copy.
      */
     SHACK(false, false);
 
@@ -47,5 +46,12 @@ public enum RoomType {
     /** True for annex-only rooms stored in {@code FloorPlan.annexes()}. */
     public boolean isAnnex() {
         return this == SHACK;
+    }
+
+    public boolean isProgramRoom() {
+        return switch (this) {
+            case ENTRY_HALL, CORRIDOR, STAIR_ROOM, SPIRAL_STAIR_ROOM, PORCH, BALCONY, SHACK -> false;
+            default -> true;
+        };
     }
 }

@@ -1,0 +1,56 @@
+{
+  "id": "toolsmith",
+  "category": "trade",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
+  "floors": [
+    {"floors": 1, "weight": 75},
+    {"floors": 2, "weight": 25}
+  ],
+  "specialRooms": {
+    "stair_straight": {"template": "stair_room", "chance": 100, "count": 1},
+    "stair_spiral": {"template": "stair_room_spiral", "chance": 100, "count": 1}
+  },
+  "rooms": {
+    "required": [
+      {
+        "id": "workshop",
+        "type": "LIVING",
+        "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 11, "depth": 9, "weight": 35}],
+        "components": {"tool_bench": {"required": true, "count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}},
+        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+      },
+      {
+        "id": "parts",
+        "type": "STORAGE",
+        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+        "components": {"metal_rack": {"count": 1}, "storage_cabinet": {"count": 1}}
+      },
+      {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
+    ],
+    "upperLiving": {
+      "id": "gallery",
+      "type": "DINING",
+      "publicSpace": true,
+      "components": {
+        "dining_table_set": {"count": 1, "widthPriority": [4]},
+        "living_cabinet": {"count": 1},
+        "ceiling_light": {"count": 1}
+      }
+    },
+    "upperRequired": [{"id": "bedroom", "preset": "bedroom", "count": 1}]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "stair_rooms": {"count": 1},
+    "support_posts": {"enabled": true, "allowOutsideProjection": true},
+    "terrace_railing_light": {"count": 3},
+    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "dormer": {"chance": 80},
+    "attic_ladder": {"count": 1}
+  }
+}

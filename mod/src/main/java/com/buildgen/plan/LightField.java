@@ -108,7 +108,7 @@ final class LightField {
             int y = cell.y() - minY;
             int z = cell.z() - minZ;
             int index = ((y * depth) + z) * width + x;
-            if (!"minecraft:air".equals(cell.state().id())) {
+            if (!"minecraft:air".equals(cell.state().id()) && !"minecraft:torch".equals(cell.state().id())) {
                 blocked[index] = true;
             }
             if (cell.emission() > 0) {

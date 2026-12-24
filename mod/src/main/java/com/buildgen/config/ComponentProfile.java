@@ -436,8 +436,21 @@ public enum GlyphFamily {
         }
     }
 
-    /** Inclusive length range of one modular cabinet run, including a reserved corner column. */
-    public record LengthRange(int min, int max) {
+    /** Repeat the top body token up to the available ceiling or the optional height cap. */
+    public record CabinetStack(char token, Integer maxHeight) {
+        public CabinetStack {
+            if (maxHeight != null && maxHeight < 1) {
+                throw new ConfigException("cabinet stack.maxHeight must be positive");
+            }
+        }
+    }
+
+    /** Inclusive length of a modular cabinet run, including any reserved corner. */
+    public record LengthRange(int min, int max, boolean perpendicular, CabinetStack stack) {
+        public LengthRange(int min, int max) {
+            this(min, max, false, null);
+        }
+
         public LengthRange {
             if (min < 1 || max < min) {
                 throw new ConfigException(
@@ -608,7 +621,26 @@ public enum GlyphFamily {
                         + " cannot use wall.distance/corner; only wall.line applies");
             }
         }
-        tokens = Map.copyOf(new LinkedHashMap<>(tokens));
+        if (kind == TemplateKind.FURNITURE && !"shack".equals(placement)) {
+            tokens = new LinkedHashMap<>(tokens);
+            for (WidthProfile variant : widths) {
+                for (SectionSpec section : variant.sections()) {
+                    for (String row : section.grid()) {
+                        for (char marker : new char[]{'~', '@', '!'}) {
+                            if (row.indexOf(marker) < 0) continue;
+                            if (marker != '~' && section.offset() != 1) {
+                                throw new ConfigException("furniture marker " + marker + " needs FLOOR+1 in " + id);
+                            }
+                            var prior = tokens.putIfAbsent(marker, TokenAction.air());
+                            if (prior != null && prior.kind() != TokenKind.AIR) {
+                                throw new ConfigException("reserved furniture marker " + marker + " in " + id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tokens = Map.copyOf(tokens);
         java.util.EnumMap<GlyphFamily, MaterialSlot> resolvedGlyphSlots =
                 new java.util.EnumMap<>(GlyphFamily.class);
         resolvedGlyphSlots.putAll(glyphSlots == null ? Map.of() : glyphSlots);
@@ -746,8 +778,7 @@ public enum GlyphFamily {
                         + " cannot use replaceModes; it is placed into empty cells");
             }
             for (TokenAction action : tokens.values()) {
-                // AIR is accepted as an empty placeholder in room templates (it
-                // writes nothing and occupies no cell); DOOR has no room form.
+                // Interior AIR reserves clearance without writing an air block.
                 if (action.kind() == TokenKind.DOOR && !cabinet) {
                     throw new ConfigException("furniture template " + id
                             + " cannot use DOOR tokens");

@@ -47,7 +47,11 @@ public abstract class ProfiledHouseComponent implements HouseComponent {
 
     @Override
     public void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out) {
-        ComponentWorld world = ComponentWorld.of(out, context.floorY());
+        attach(context, setting, out, ComponentWorld.of(out, context.floorY()));
+    }
+
+    final void attach(ComponentContext context, ComponentSetting setting, List<BlockIntent> out,
+            ComponentWorld world) {
         for (RenderTask task : planRenders(context, setting, world)) {
             ComponentPlacement placement = task.placement();
             ComponentProfileRenderer.render(

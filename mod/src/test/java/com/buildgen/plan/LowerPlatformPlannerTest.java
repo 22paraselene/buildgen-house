@@ -211,6 +211,22 @@ class LowerPlatformPlannerTest {
     }
 
     @Test
+    void longOneCellStripContinuesTheLowEdgeInsteadOfClimbingTowardsItsTip() {
+        var body = CellSet.of(new RectInt(-7, -1, 7, 18));
+        var strip = CellSet.of(new RectInt(-1, 0, 13, 18));
+        var walls = CellSet.of(new RectInt(-1, 0, 12, 13));
+        var lower = LowerPlatformPlanner.roof(body.union(strip), walls, CellSet.of(),
+                CellSet.of(), 69, 74, 0, 0);
+        for (var c : strip) {
+            var at = lower.cells().get(new RoofPlan.Column(c.x(), c.z()));
+            var adjacent = lower.cells().get(new RoofPlan.Column(c.x() - 1, c.z()));
+            assertEquals(Direction.WEST, at.facing());
+            assertEquals(adjacent.y() - 1, at.y());
+            assertEquals(RoofPlan.Role.EAVE, at.role());
+        }
+    }
+
+    @Test
     void lowerRoofStaysInItsBandAndDoesNotCoverUpperFloor() {
         for (long seed : SEEDS) {
             LowerPlatformPlanner.PlatformPlan plan = plan(seed);
@@ -232,10 +248,19 @@ class LowerPlatformPlannerTest {
 
     @Test
     void shedWallsAreInsetFromTheEave() {
-        LowerPlatformPlanner.PlatformPlan plan = plan(12L);
-        assertNotNull(plan.lowerRoof().gableFills());
-        assertFalse(plan.lowerRoof().gableFills().isEmpty(),
-                "the lower roof needs side/gable wall fills");
+        // An exposed 8 x 4 strip along a full upper wall produces a real shed.
+        var body = CellSet.of(new RectInt(0, 8, 0, 4));
+        var wall = CellSet.of(new RectInt(0, 8, -1, 0));
+        var roof = LowerPlatformPlanner.roof(body, wall, CellSet.of(), CellSet.of(), 69, 74, 0, 0);
+        assertNotNull(roof.gableFills());
+        assertFalse(roof.gableFills().isEmpty(), "the lower roof needs side/gable wall fills");
+        for (var fill : roof.gableFills()) {
+            var column = fill.column();
+            assertTrue(column.x() == 0 || column.x() == 7);
+            assertEquals(roof.cells().get(column).y() - 1, fill.toY());
+            assertEquals(RoofPlan.Role.EAVE,
+                    roof.cellAt(column.x() == 0 ? -1 : 8, column.z()).orElseThrow().role());
+        }
     }
 
     /**
@@ -406,9 +431,9 @@ class LowerPlatformPlannerTest {
     }
 
     private static TwoStoreyFeedback twoStoreyFeedback() {
-        long seed = 3570044403054191509L;
+        long seed = 3L;
         GenerationContext context = new GenerationContext(
-                "house_chimney", "residential", "plains", seed,
+                "house", "residential", "plains", seed,
                 new GridPos(1391, -61, 1745), Direction.NORTH, new PlainsStyleProfile());
         HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(context);
         UpperFloorPlan upper = assembly.upper().orElseThrow();
@@ -428,82 +453,65 @@ class LowerPlatformPlannerTest {
         return new TwoStoreyFeedback(assembly, platform, upperRoof, context);
     }
 
-    private static GridPos feedbackPosition(
-            TwoStoreyFeedback data, RoofPlan.Column column, int y) {
-        return data.context().orientation().toWorld(data.context().origin(),
-                new LocalPos(column.x(), y - data.assembly().ground().floor().floorY(),
-                        column.z() + HouseBlockPlanner.FORWARD_OFFSET));
-    }
-
-    private static void assertFeedbackBlock(
-            TwoStoreyFeedback data, java.util.Collection<WorldIntent> world,
-            RoofPlan.Column column, int y, String blockId) {
-        GridPos position = feedbackPosition(data, column, y);
-        assertTrue(world.stream().anyMatch(candidate -> candidate.pos().equals(position)
-                        && candidate.state().id().equals(blockId)),
-                "expected " + blockId + " at " + position);
-    }
-
-    private static void assertNoFeedbackBlock(
-            TwoStoreyFeedback data, java.util.Collection<WorldIntent> world,
-            RoofPlan.Column column, int y, String blockId) {
-        GridPos position = feedbackPosition(data, column, y);
-        assertTrue(world.stream().noneMatch(candidate -> candidate.pos().equals(position)
-                        && candidate.state().id().equals(blockId)),
-                "unexpected " + blockId + " at " + position);
-    }
-
     @Test
     void generatedEavesAreNotReusedAsMainRoofSources() {
-        TwoStoreyFeedback data = twoStoreyFeedback();
-        RoofPlan.Column column = new RoofPlan.Column(15, 6);
-        RoofPlan.RoofCell cell = data.upperRoof().cells().get(column);
-        assertNotNull(cell);
-        assertEquals(RoofPlan.Role.EAVE, cell.role(),
-                "the main ridge contributes its own eave, not an eave grown from another eave");
-        assertEquals(81, cell.y());
-        assertEquals(Direction.NORTH, cell.facing());
-        assertFalse(data.upperRoof().tripwires().contains(15, 6));
-        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
-        assertFeedbackBlock(data, world, column, 81, PALETTE.roofStairs().id());
-        assertNoFeedbackBlock(data, world, column, 82, "minecraft:tripwire");
+        var room = new RectInt(0, 12, 0, 8);
+        var roof = RoofGenerator.generateRectangular(CellSet.of(room), CellSet.of(), 74, 0L);
+        var body = roof.pieces().getFirst().rect();
+        var world = RoofGeneratorTest.compileRoof(roof);
+        int checked = 0;
+        for (var entry : roof.cells().entrySet()) {
+            var k = entry.getKey();
+            var cell = entry.getValue();
+            assertTrue(body.expand(1).contains(k.x(), k.z()), "no second eave ring");
+            if (cell.role() != RoofPlan.Role.EAVE) continue;
+            assertEquals(roof.pieces().getFirst(), cell.owner());
+            assertFalse(body.contains(k.x(), k.z()));
+            assertFalse(roof.tripwires().contains(k.x(), k.z()));
+            var block = world.get(new GridPos(k.x(), cell.y(), k.z()));
+            assertEquals(PALETTE.roofStairs().id(), block.id());
+            assertEquals(Orientation.of(Direction.NORTH).toWorldDirection(cell.facing()).getName(),
+                    block.property("facing").orElseThrow());
+            assertNull(world.get(new GridPos(k.x(), cell.y() + 1, k.z())));
+            checked++;
+        }
+        assertTrue(checked > 0);
+    }
+
+    private static RoofPlan cappedShed() {
+        return LowerPlatformPlanner.roof(CellSet.of(new RectInt(5, 11, -1, 7)),
+                CellSet.of(new RectInt(4, 5, -1, 7)), CellSet.of(), CellSet.of(), 69, 74, 8, 3);
     }
 
     @Test
     void shedCapBoundaryKeepsHalfSlabTopContinuous() {
-        TwoStoreyFeedback data = twoStoreyFeedback();
-        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
-        for (int z : new int[]{6, 11}) {
-            RoofPlan.Column column = new RoofPlan.Column(17, z);
-            RoofPlan.RoofCell cell = data.platform().lowerRoof().cells().get(column);
-            assertNotNull(cell);
-            assertEquals(RoofPlan.Role.FLAT_COVER, cell.role(),
-                    "the row before a capped high side must not drop from stair to slab");
-            assertEquals(73, cell.y());
-            assertFeedbackBlock(data, world, column, 73, PALETTE.roofSlab().id());
+        var roof = cappedShed();
+        var world = RoofGeneratorTest.compileRoof(roof);
+        for (int z = -1; z < 7; z++) {
+            for (int x = 5; x <= 7; x++) {
+                var cap = roof.cellAt(x, z).orElseThrow();
+                assertEquals(RoofPlan.Role.FLAT_COVER, cap.role());
+                assertEquals(73, cap.y());
+                assertEquals(PALETTE.roofFlatSlab().id(), world.get(new GridPos(x, 73, z)).id());
+            }
+            var slope = roof.cellAt(8, z).orElseThrow();
+            assertEquals(RoofPlan.Role.SLOPE, slope.role());
+            assertEquals(72, slope.y());
+            assertEquals(Direction.WEST, slope.facing());
+            assertEquals(PALETTE.roofStairs().id(), world.get(new GridPos(8, 72, z)).id());
         }
-        RoofPlan.Column slope = new RoofPlan.Column(18, 6);
-        RoofPlan.RoofCell cell = data.platform().lowerRoof().cells().get(slope);
-        assertNotNull(cell);
-        assertEquals(RoofPlan.Role.SLOPE, cell.role());
-        assertEquals(72, cell.y());
-        assertEquals(Direction.WEST, cell.facing());
-        assertFeedbackBlock(data, world, slope, 72, PALETTE.roofStairs().id());
     }
 
     @Test
     void flatCoverCapsDoNotGetEaveStrings() {
-        TwoStoreyFeedback data = twoStoreyFeedback();
-        assertFalse(data.platform().lowerRoof().flatCovers().isEmpty());
-        assertTrue(data.assembly().plan().localIntents().stream()
-                        .noneMatch(intent -> intent.owner().equals("roof.lower.eave-string")),
-                "a half-slab cap is a roof surface, not a tripwire line");
-        java.util.List<WorldIntent> world = BlockIntentCompiler.compile(
-                data.assembly().plan(), data.context());
-        assertFeedbackBlock(data, world, new RoofPlan.Column(15, 6), 73,
-                PALETTE.roofSlab().id());
+        var roof = cappedShed();
+        var world = RoofGeneratorTest.compileRoof(roof);
+        assertEquals(24, roof.flatCovers().size());
+        for (var c : roof.flatCovers()) {
+            var cap = world.get(new GridPos(c.x(), 73, c.z()));
+            assertEquals("bottom", cap.property("type").orElseThrow());
+            assertFalse(roof.tripwires().contains(c.x(), c.z()));
+            assertNull(world.get(new GridPos(c.x(), 74, c.z())));
+        }
     }
-
 }

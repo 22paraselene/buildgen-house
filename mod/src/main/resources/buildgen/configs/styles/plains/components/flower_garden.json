@@ -1,0 +1,38 @@
+{
+  "id": "flower_garden",
+  "origin": [0, 0],
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stone_bricks"}},
+    "G": {"block": {"id": "minecraft:grass_block"}},
+    "L": "LANTERN",
+    "P": "CORNER_POST",
+    "T": "STRIPPEDA",
+    "~": "AIR",
+    "X": {"block": {"id": "minecraft:poppy"}},
+    "Y": {"block": {"id": "minecraft:dandelion"}},
+    "O": {"block": {"id": "minecraft:oxeye_daisy"}}
+  },
+  "widths": [
+    {
+      "width": 9,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": ["TTTSSSTTT", "TGGSSSGGT", "TGGSSSGGT", "TGGSSSGGT", "TGGSSSGGT", "TTTSSSTTT"]
+        },
+        {
+          "offset": 1,
+          "grid": ["P~~~~~~~P", "~XO~~~YX~", "~YY~~~OO~", "~OX~~~XY~", "~YO~~~OY~", "P~~~~~~~P"]
+        },
+        {
+          "offset": 2,
+          "grid": ["L~~~~~~~L", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "L~~~~~~~L"]
+        },
+        {
+          "offset": 3,
+          "grid": ["~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~"]
+        }
+      ]
+    }
+  ]
+}

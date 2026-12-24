@@ -17,6 +17,21 @@ public interface BlockCatalog extends MaterialTags {
     /** True when the block id is registered/available in this catalog. */
     boolean available(String blockId);
 
+    /** Conservative offline estimate for planned attic floors. */
+    default boolean supportsFloorTorch(BlockSpec state) {
+        if (state.id().endsWith("_stairs")) return state.property("half").orElse("").equals("top");
+        if (state.id().endsWith("_slab")) return !state.property("type").orElse("bottom").equals("bottom");
+        return state.id().endsWith("_planks") || state.id().endsWith("_log")
+                || state.id().endsWith("_wood") || state.id().equals("minecraft:barrel");
+    }
+
+    /** Offline roof shapes with a known solid underside. Live catalogs query the block state. */
+    default boolean supportsHangingLantern(BlockSpec state) {
+        if (state.id().endsWith("_stairs")) return state.property("half").orElse("").equals("bottom");
+        if (state.id().endsWith("_slab")) return !state.property("type").orElse("top").equals("top");
+        return state.id().endsWith("_planks") || state.id().endsWith("_log");
+    }
+
     /** Block ids of one block tag, sorted by id; empty when the tag is unknown or empty. */
     List<String> tagIds(String tag);
 

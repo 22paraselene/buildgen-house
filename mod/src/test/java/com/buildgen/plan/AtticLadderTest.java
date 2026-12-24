@@ -24,8 +24,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Integration rules for the attic ladder: wall-adjacent column, ceiling opening,
  * solid wall run behind every ladder block, slope-boundary distance, door
- * clearance, at most two ladders in different rooms, and the second ladder only
- * under the main roof piece.
+ * clearance, at most two ladders in different rooms, and a clear lateral exit.
  */
 class AtticLadderTest {
     private static final MaterialPalette PALETTE =
@@ -61,7 +60,7 @@ class AtticLadderTest {
                 assertLadderColumn(house, ladder, label);
                 assertSlopeDistance(house, ladder, label);
                 assertDoorClearance(house, ladder, label);
-                assertNoSecondLadderOutsideMain(house, ladder, mainPiece, label);
+                assertLanding(house, ladder, label);
             }
             if (house.ladders().size() == 2) {
                 assertNotEquals(house.ladders().get(0).roomId(),
@@ -160,15 +159,21 @@ class AtticLadderTest {
         }
     }
 
-    private static void assertNoSecondLadderOutsideMain(
-            House house, Ladder ladder, RoofPlan.Piece main, String label) {
-        RoofPlan.RoofCell surface = house.roof().cells().get(
-                new RoofPlan.Column(ladder.x(), ladder.z()));
-        assertNotNull(surface, label);
-        if (ladder == house.ladders().get(house.ladders().size() - 1)
-                && house.ladders().size() == 2) {
-            assertEquals(main, surface.owner(), label + " second ladder not under the main piece");
+    private static void assertLanding(House house, Ladder ladder, String label) {
+        int floor = house.ceilingY() - house.intentFloorY();
+        int forward = ladder.z() + HouseBlockPlanner.FORWARD_OFFSET;
+        var blocks = house.byPosition();
+        assertFalse(blocks.containsKey(new LocalPos(ladder.x(), floor + 2, forward)), label);
+        Direction lateral = ladder.wall().getClockWise();
+        for (Direction side : List.of(lateral, lateral.getOpposite())) {
+            int x = ladder.x() + side.getStepX(), z = forward + side.getStepZ();
+            if (blocks.containsKey(new LocalPos(x, floor, z))
+                    && !blocks.containsKey(new LocalPos(x, floor + 1, z))
+                    && !blocks.containsKey(new LocalPos(x, floor + 2, z))) {
+                return;
+            }
         }
+        org.junit.jupiter.api.Assertions.fail(label + " no lateral landing");
     }
 
     private static List<String> columns(List<Ladder> ladders) {

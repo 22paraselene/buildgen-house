@@ -7,7 +7,6 @@ import com.buildgen.config.WallSpec;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialSlot;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -25,7 +24,7 @@ import net.minecraft.core.Direction;
  * <p>All room templates share this one mechanism; the template's {@code wall}
  * decides free versus wall-anchored placement (and optional corner contact),
  * its sections anchor the grid layers at storey rows (standing layer or above),
- * and only tokens at the standing layer block walking. Rooms are processed
+ * and standing blocks and private clearance exclude public paths. Rooms are processed
  * smallest first; templates follow the room {@code components} order; every
  * placement keeps the room's doors, stair landings, attic ladder and open
  * public edges mutually reachable.</p>
@@ -47,8 +46,47 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         }
     }
 
+    /** Per room and storey. Trial cabinet rows work on copies, never on committed claims. */
+    static final class Reservations {
+        final Set<Long> solid = new HashSet<>();
+        final Set<Long> clear = new HashSet<>();
+        final Set<Long> blocked = new HashSet<>();
+        CellSet access = CellSet.of();
+        AtticSpace attic;
+        CellSet low = CellSet.of();
+        int usableArea;
+
+        void include(Reservations part) {
+            solid.addAll(part.solid);
+            clear.addAll(part.clear);
+            blocked.addAll(part.blocked);
+            access = access.union(part.access);
+        }
+
+        boolean occupied(long xyz) {
+            return solid.contains(xyz) || clear.contains(xyz);
+        }
+
+        boolean accepts(long xyz, boolean clearance) {
+            return !solid.contains(xyz) && (clearance || !clear.contains(xyz));
+        }
+
+        boolean reachable(RoomPlan room, CellSet terminals, Reservations part) {
+            var targets = terminals.union(access).union(part.access);
+            if (terminals.isEmpty()) return targets.isEmpty();
+            var remaining = CellSet.builder();
+            for (var c : room.cells()) {
+                long column = key(c.x(), c.z());
+                if (!blocked.contains(column) && !part.blocked.contains(column)) {
+                    remaining.add(new RectInt(c.x(), c.x() + 1, c.z(), c.z() + 1));
+                }
+            }
+            return terminalsReachable(room, remaining.build(), targets);
+        }
+    }
+
     private record LayoutResult(
-            List<BlockIntent> intents, Set<Long> usedKeys, Set<Long> blockedKeys,
+            List<BlockIntent> intents, Reservations claims,
             int startX, int startZ, int width, Direction inward, Direction tangent) {
     }
 
@@ -73,16 +111,39 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     @Override
     public void plan(
             ComponentContext context, List<ComponentSetting> settings, List<BlockIntent> out) {
-        out.addAll(plan(context, ComponentWorld.of(out, context.floorY()), type));
+        planInterior(context, Map.of(type, settings), out);
     }
 
-    static List<BlockIntent> plan(ComponentContext context, ComponentWorld world) {
-        return plan(context, world, "room");
+    static ComponentWorld planInterior(ComponentContext context, Map<String, List<ComponentSetting>> groups,
+            List<BlockIntent> out) {
+        ComponentWorld world = ComponentWorld.of(out, context.floorY());
+        Map<RoomPlan, Reservations> rooms = new java.util.IdentityHashMap<>();
+        // A work position must get a chance before even a long optional cabinet run.
+        if (groups.containsKey("room") && TemplatePlacements.require("room") instanceof RoomTemplatePlanner planner
+                && groups.get("room").stream().anyMatch(setting -> requiresFurniture(context, setting.id()))) {
+            planner.place(context, world, rooms, out, true);
+        }
+        for (var group : groups.entrySet()) {
+            var strategy = TemplatePlacements.require(group.getKey());
+            if (strategy instanceof RoomTemplatePlanner planner) {
+                planner.place(context, world, rooms, out, false);
+            } else {
+                strategy.plan(context, group.getValue(), out);
+            }
+        }
+        for (Reservations state : rooms.values()) world.reserveInterior(state.clear);
+        return world;
     }
 
-    static List<BlockIntent> plan(
-            ComponentContext context, ComponentWorld world, String placementType) {
-        List<BlockIntent> out = new ArrayList<>();
+    static boolean requiresFurniture(ComponentContext context, String id) {
+        return context.ground().floor().rooms().stream().anyMatch(r -> context.rule(r, id, 1).required())
+                || context.upper().stream().flatMap(u -> u.rooms().rooms().stream())
+                        .anyMatch(r -> context.rule(r, id, 2).required());
+    }
+
+    private void place(ComponentContext context, ComponentWorld world,
+            Map<RoomPlan, Reservations> rooms, List<BlockIntent> out, boolean requiredPass) {
+        String placementType = type;
         boolean cabinet = "cabinet".equals(placementType);
         Map<String, ComponentProfile> catalog = cabinet
                 ? context.style().cabinetTemplates() : context.style().furnitureTemplates();
@@ -92,9 +153,9 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             Set<Long> standingOccupied = standingOccupied(world, context,
                     view.storeyFloor() + STANDING_OFFSET);
             for (RoomPlan room : view.rooms()) {
-                Set<Long> usedKeys = new HashSet<>();
-                Set<Long> blockedXZ = RoomInteriorSupport.blockedForRoom(
-                        standingOccupied, room, view.terminals().get(room));
+                Reservations state = rooms.computeIfAbsent(room, ignored -> new Reservations());
+                state.blocked.addAll(RoomInteriorSupport.blockedForRoom(
+                        standingOccupied, room, view.terminals().get(room)));
                 List<String> templates = RoomInteriorSupport.orderedTemplates(
                         context, room, id -> {
                             ComponentProfile candidate =
@@ -102,74 +163,35 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                             return candidate != null && placementType.equals(candidate.placement());
                         });
                 for (String templateId : templates) {
+                    var rule = context.rule(room, templateId, storey);
+                    if (rule.required() != requiredPass) continue;
                     ComponentProfile template = catalog.get(templateId);
-                    if (template == null || !placementType.equals(template.placement())) {
-                        continue;
-                    }
                     int maxCopies = RoomInteriorSupport.maxCopiesIfTriggered(
                             context, room, templateId, storey);
-                    if (maxCopies <= 0) {
-                        continue;
+                    int copy = 0;
+                    for (; copy < maxCopies; copy++) {
+                        if (!placeLayout(context, world, out, room, template, view.storeyAnchor(),
+                                view.storeyFloor(), view.ceiling(), view.wallCells(),
+                                view.terminals().get(room), state)) break;
                     }
-                    for (int copy = 0; copy < maxCopies; copy++) {
-                        if (template.length() != null) {
-                            CabinetRow row = planCabinetRow(context, world, room, template,
-                                    view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
-                                    view.wallCells(), view.terminals().get(room),
-                                    usedKeys, blockedXZ);
-                            if (row == null) {
-                                break;
-                            }
-                            for (LayoutResult part : row.parts()) {
-                                commitResult(part, out, world, usedKeys, blockedXZ);
-                            }
-                            continue;
-                        }
-                        LayoutResult result = placeTemplate(context, world, room, template,
-                                view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
-                                view.wallCells(), view.terminals().get(room),
-                                usedKeys, blockedXZ, null, false, 0, Integer.MAX_VALUE);
-                        if (result == null) {
-                            break;
-                        }
-                        commitResult(result, out, world, usedKeys, blockedXZ);
-                        if (tilesCabinetRow(template)) {
-                            LayoutResult previous = result;
-                            for (int step = 1; ; step++) {
-                                int nextX = previous.startX()
-                                        + previous.tangent().getStepX() * previous.width();
-                                int nextZ = previous.startZ()
-                                        + previous.tangent().getStepZ() * previous.width();
-                                Orientation cursor = new Orientation(nextX, nextZ,
-                                        previous.inward(), previous.tangent(), 0);
-                                LayoutResult next = placeTemplate(context, world, room, template,
-                                        view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
-                                        view.wallCells(), view.terminals().get(room),
-                                        usedKeys, blockedXZ, cursor, true, step,
-                                        Integer.MAX_VALUE);
-                                if (next == null) {
-                                    break;
-                                }
-                                commitResult(next, out, world, usedKeys, blockedXZ);
-                                previous = next;
-                            }
-                        }
+                    if (requiredPass && copy < rule.count().min()) {
+                        throw new PlanValidationException("required_furniture", "room " + room.configRoomId()
+                                + " on storey " + storey + " placed " + copy + "/" + rule.count().min()
+                                + " required '" + templateId + "'");
                     }
                 }
             }
         }
-        return out;
     }
 
     private static void commitResult(
             LayoutResult result, List<BlockIntent> out, ComponentWorld world,
-            Set<Long> used, Set<Long> blockedWalk) {
+            Reservations state) {
         for (BlockIntent intent : result.intents()) {
             out.add(intent);
             world.put(intent);
         }
-        used.addAll(result.usedKeys());
-        blockedWalk.addAll(result.blockedKeys());
+        state.include(result.claims());
     }
 
     /**
@@ -198,22 +220,26 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
-            Set<Long> used, Set<Long> blockedWalk) {
+            Reservations state) {
         ColorPlan colorPlan = context.colorPlan();
         ColorPlan.Snapshot base = colorPlan.snapshot();
         CabinetRow best = null;
         ColorPlan.Snapshot bestColors = null;
         for (Orientation start : cabinetStarts(context, world, room, wallCells,
-                storeyFloor, used)) {
-            boolean placeholder = template.cornerTurn()
+                storeyFloor, ceiling, state, template)) {
+            boolean placeholder = !template.length().perpendicular() && template.cornerTurn()
                     && template.cornerPlaceholder() != null;
             boolean[] modes = placeholder ? new boolean[] {false, true}
                     : new boolean[] {false};
             for (boolean reserveCorner : modes) {
                 CabinetRow row = buildCabinetRow(context, world, room, template,
                         storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
-                        used, blockedWalk, start, reserveCorner, base);
+                        state, start, reserveCorner, base);
                 if (row != null) {
+                    // A straight divider cannot turn or touch a wall at its reserved tip.
+                    // No equal-length candidate can contain more than one module per column.
+                    if (template.length().perpendicular() && row.length() == template.length().max()
+                            && row.parts().size() == row.length()) return row;
                     if (betterCabinetRow(row, best)) {
                         best = row;
                         bestColors = colorPlan.snapshot();
@@ -253,13 +279,25 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
      */
     private static List<Orientation> cabinetStarts(
             ComponentContext context, ComponentWorld world, RoomPlan room,
-            CellSet wallCells, int storeyFloor, Set<Long> used) {
+            CellSet wallCells, int storeyFloor, int ceiling, Reservations state,
+            ComponentProfile template) {
         List<Orientation> starts = new ArrayList<>();
         for (CellSet.Cell cell : room.cells()) {
             for (Direction wallDir : HORIZONTAL) {
                 int behindX = cell.x() - wallDir.getStepX();
                 int behindZ = cell.z() - wallDir.getStepZ();
                 if (!wallCells.contains(behindX, behindZ)) {
+                    continue;
+                }
+                if (template.length().perpendicular()) {
+                    Direction side = wallDir.getClockWise();
+                    // A divider leaves the wall between two sides of the room.
+                    if (!room.cells().contains(cell.x() + side.getStepX(), cell.z() + side.getStepZ())
+                            || !room.cells().contains(cell.x() - side.getStepX(), cell.z() - side.getStepZ())
+                            || (template.windowPolicy() == ComponentProfile.WindowPolicy.AVOID
+                                && windowAt(world, behindX, behindZ, storeyFloor, ceiling))) continue;
+                    starts.add(new Orientation(cell.x(), cell.z(), side, wallDir, 0));
+                    starts.add(new Orientation(cell.x(), cell.z(), side.getOpposite(), wallDir, 0));
                     continue;
                 }
                 for (Direction tangent : new Direction[] {
@@ -271,7 +309,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                                     pz - wallDir.getStepZ());
                     boolean previousFree = previousWall
                             && world.get(local(context, px, storeyFloor + 1, pz)) == null
-                            && !used.contains(key3(px, storeyFloor + 1, pz));
+                            && !state.occupied(key3(px, storeyFloor + 1, pz));
                     if (previousFree) {
                         continue;
                     }
@@ -286,11 +324,12 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceiling, CellSet wallCells, CellSet terminals,
-            Set<Long> used, Set<Long> blockedWalk, Orientation start,
+            Reservations state, Orientation start,
             boolean reserveCorner, ColorPlan.Snapshot base) {
         ColorPlan colorPlan = context.colorPlan();
-        int[] corner = wallRunEnd(room, wallCells, start);
-        boolean turnEligible = template.cornerTurn()
+        boolean divider = template.length().perpendicular();
+        int[] corner = divider ? null : wallRunEnd(room, wallCells, start);
+        boolean turnEligible = !divider && template.cornerTurn()
                 && canTurn(room, wallCells, start, corner);
         if (reserveCorner && !turnEligible) {
             colorPlan.restore(base);
@@ -302,14 +341,22 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         String owner = "component." + template.id();
         List<ComponentPlacement.StoreySpan> spans = List.of(
                 new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceiling));
-        Set<Long> usedCum = new HashSet<>(used);
-        Set<Long> blockedCum = new HashSet<>(blockedWalk);
+        Reservations trial = new Reservations();
+        trial.include(state);
+        trial.attic = state.attic;
+        trial.low = state.low;
+        trial.usableArea = state.usableArea;
         if (reserve) {
             for (int y = storeyFloor + 1; y < ceiling; y++) {
-                usedCum.add(key3(corner[0], y, corner[1]));
+                long position = key3(corner[0], y, corner[1]);
+                if (trial.occupied(position)) {
+                    colorPlan.restore(base);
+                    return null;
+                }
+                trial.solid.add(position);
             }
             // The placeholder always writes at least the standing row.
-            blockedCum.add(key(corner[0], corner[1]));
+            trial.blocked.add(key(corner[0], corner[1]));
         }
         List<LayoutResult> modules = new ArrayList<>();
         Direction startInward = start.wallDir();
@@ -327,14 +374,13 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             int remaining = maxLength - (reserve ? 1 : 0);
             LayoutResult first = placeTemplate(context, world, room, template,
                     storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
-                    usedCum, blockedCum, start, false, 0, remaining);
+                    trial, start, divider || state.attic != null, 0, remaining);
             if (first == null) {
                 colorPlan.restore(base);
                 return null;
             }
             modules.add(first);
-            usedCum.addAll(first.usedKeys());
-            blockedCum.addAll(first.blockedKeys());
+            trial.include(first.claims());
             previous = first;
             moduleColumns += first.width();
             step = 1;
@@ -353,11 +399,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         frameInward, frameTangent, 0);
                 LayoutResult straight = placeTemplate(context, world, room, template,
                         storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
-                        usedCum, blockedCum, cursor, true, step, remaining);
+                        trial, cursor, true, step, remaining);
                 if (straight != null) {
                     modules.add(straight);
-                    usedCum.addAll(straight.usedKeys());
-                    blockedCum.addAll(straight.blockedKeys());
+                    trial.include(straight.claims());
                     previous = straight;
                     moduleColumns += straight.width();
                     step++;
@@ -405,7 +450,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             int afterRemaining = maxLength - (moduleColumns + (reserve ? 1 : 0));
             LayoutResult after = placeTemplate(context, world, room, template,
                     storeyAnchor, storeyFloor, ceiling, wallCells, terminals,
-                    usedCum, blockedCum, afterCursor, true, step, afterRemaining);
+                    trial, afterCursor, true, step, afterRemaining);
             if (after == null) {
                 if (reserve) {
                     colorPlan.restore(base);
@@ -414,8 +459,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 break;
             }
             modules.add(after);
-            usedCum.addAll(after.usedKeys());
-            blockedCum.addAll(after.blockedKeys());
+            trial.include(after.claims());
             previous = after;
             moduleColumns += after.width();
             step++;
@@ -436,7 +480,8 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         if (placeholderWritten) {
             placeholder = cornerPlaceholderResult(context, world, template, room, corner,
                     startInward, startTangent, modules, storeyAnchor, storeyFloor,
-                    ceiling, spans, owner);
+                    storeyFloor + 1 + columnHeight(state, corner[0], corner[1],
+                            ceiling - storeyFloor - 1, template.length().stack()), spans, owner);
             if (placeholder == null) {
                 colorPlan.restore(base);
                 return null;
@@ -456,6 +501,14 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     endZ + previous.tangent().getStepZ())) {
                 corners++;
             }
+        }
+        if (divider) {
+            int x = start.x() + startTangent.getStepX() * moduleColumns;
+            int z = start.z() + startTangent.getStepZ() * moduleColumns;
+            var passage = modules.getLast().claims();
+            passage.clear.add(key3(x, storeyFloor + 1, z));
+            passage.clear.add(key3(x, storeyFloor + 2, z));
+            if (!terminals.isEmpty()) passage.access = passage.access.union(unit(x, z));
         }
         List<LayoutResult> parts = new ArrayList<>(modules);
         if (placeholder != null) {
@@ -501,6 +554,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             List<LayoutResult> modules, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceiling, List<ComponentPlacement.StoreySpan> spans,
             String owner) {
+        if (ceiling <= storeyFloor + 1) return null;
         java.util.TreeSet<Integer> rows = new java.util.TreeSet<>();
         rows.add(storeyFloor + 1);
         if (template.cornerFill()) {
@@ -522,8 +576,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 spans, false, "", owner);
         TokenStateResolver resolver = new TokenStateResolver(context, template);
         List<BlockIntent> intents = new ArrayList<>();
-        Set<Long> used = new HashSet<>();
-        Set<Long> blocking = new HashSet<>();
+        Reservations claims = new Reservations();
         if (!room.cells().contains(corner[0], corner[1])) {
             return null;
         }
@@ -558,33 +611,148 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             }
             intents.add(new BlockIntent(local(context, corner[0], y, corner[1]),
                     state, owner, HouseBlockPlanner.COMPONENT_PRIORITY));
-            used.add(key3(corner[0], y, corner[1]));
+            claims.solid.add(key3(corner[0], y, corner[1]));
             if (y == storeyFloor + STANDING_OFFSET) {
-                blocking.add(key(corner[0], corner[1]));
+                claims.blocked.add(key(corner[0], corner[1]));
             }
         }
-        return new LayoutResult(intents, used, blocking,
+        return new LayoutResult(intents, claims,
                 corner[0], corner[1], 1, inward, tangent);
+    }
+
+    /** Pick the first fitting purpose, then share all access and clearance claims with its extras. */
+    static void furnishAttic(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
+            AtticSpace space, CellSet region, CellSet landings, int ceilingLimit) {
+        CellSet.Cell start = region.iterator().next();
+        String name = "attic_" + start.x() + "_" + start.z();
+        RoomSpec spec = new RoomSpec(RoomType.STORAGE, 1, 1);
+        RoomPlan room = new RoomPlan(name, spec, false, region, landings, Set.of(), CellSet.of());
+        Reservations state = new Reservations();
+        state.attic = space;
+        state.usableArea = region.size() - landings.size();
+        for (var cell : region) {
+            if (space.columns().get(new RoofPlan.Column(cell.x(), cell.z())).step()
+                    && !landings.contains(cell.x(), cell.z())) state.usableArea--;
+        }
+        var anchor = context.twoStorey() ? ComponentProfile.Anchor.STOREY_2 : ComponentProfile.Anchor.STOREY_1;
+        for (var purpose : context.config().roof().atticRooms()) {
+            var template = atticTemplate(context, purpose.template());
+            if (!placeLayout(context, world, out, room, template, anchor, context.roofY(),
+                    ceilingLimit, CellSet.of(), landings, state)) continue;
+            if (purpose.furniture().isEmpty()) break;
+
+            // The one-high fringe can hold objects but must never join the walking graph.
+            CellSet.Builder low = CellSet.builder();
+            for (var cell : region.ring4()) {
+                var column = space.columns().get(new RoofPlan.Column(cell.x(), cell.z()));
+                if (column != null && column.clearance() == 1) {
+                    low.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
+                    state.blocked.add(key(cell.x(), cell.z()));
+                }
+            }
+            state.low = low.build();
+            RoomPlan expanded = new RoomPlan(name, spec, false, region.union(state.low),
+                    landings, Set.of(), CellSet.of());
+            for (var extra : purpose.furniture()) {
+                int copies = Math.min(extra.count(), state.usableArea / extra.areaPerCopy());
+                if (copies == 0 || !RoomInteriorSupport.rollTokenChance(context, extra.chance(),
+                        name + "." + purpose.template() + "." + extra.template())) continue;
+                var profile = atticTemplate(context, extra.template());
+                for (int i = 0; i < copies; i++) {
+                    if (!placeLayout(context, world, out, extra.allowLow() ? expanded : room,
+                            profile, anchor, context.roofY(), ceilingLimit, CellSet.of(), landings, state)) break;
+                }
+            }
+            break;
+        }
+        world.reserveInterior(state.clear);
+    }
+
+    private static ComponentProfile atticTemplate(ComponentContext context, String id) {
+        var profile = context.style().furnitureTemplates().get(id);
+        if (profile == null) profile = context.style().cabinetTemplates().get(id);
+        if (profile == null) {
+            throw new com.buildgen.config.ConfigException("missing roof.atticRooms template: " + id);
+        }
+        return profile;
+    }
+
+    private static boolean placeLayout(ComponentContext context, ComponentWorld world,
+            List<BlockIntent> out, RoomPlan room, ComponentProfile template,
+            ComponentProfile.Anchor anchor, int floor, int ceiling, CellSet walls,
+            CellSet terminals, Reservations state) {
+        if (template.length() == null) {
+            LayoutResult result = placeTemplate(context, world, room, template, anchor, floor,
+                    ceiling, walls, terminals, state, null, false, 0, Integer.MAX_VALUE);
+            if (result == null) return false;
+            commitResult(result, out, world, state);
+            if (tilesCabinetRow(template)) {
+                LayoutResult previous = result;
+                for (int step = 1; ; step++) {
+                    int nextX = previous.startX()
+                            + previous.tangent().getStepX() * previous.width();
+                    int nextZ = previous.startZ()
+                            + previous.tangent().getStepZ() * previous.width();
+                    Orientation cursor = new Orientation(nextX, nextZ,
+                            previous.inward(), previous.tangent(), 0);
+                    LayoutResult next = placeTemplate(context, world, room, template,
+                            anchor, floor, ceiling,
+                            walls, terminals,
+                            state, cursor, true, step,
+                            Integer.MAX_VALUE);
+                    if (next == null) {
+                        break;
+                    }
+                    commitResult(next, out, world, state);
+                    previous = next;
+                }
+            }
+            return true;
+        }
+        if (state.attic != null) {
+            // A region can also end at a hatch, chimney or void. Only anchor to real roof blocks.
+            var boundary = CellSet.builder();
+            for (var cell : room.cells().ring4()) {
+                int x = cell.x(), z = cell.z();
+                for (int dy = 1; dy <= 2; dy++) {
+                    var block = world.get(local(context, x, floor + dy, z));
+                    if (block != null && (block.owner().equals("roof") || block.owner().equals("roof.upper"))) {
+                        boundary.add(new RectInt(x, x + 1, z, z + 1));
+                        break;
+                    }
+                }
+            }
+            walls = boundary.build();
+        }
+        CabinetRow row = planCabinetRow(context, world, room, template, anchor, floor,
+                ceiling, walls, terminals, state);
+        if (row == null) return false;
+        for (LayoutResult part : row.parts()) commitResult(part, out, world, state);
+        return true;
     }
 
     private static LayoutResult placeTemplate(
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
             int storeyFloor, int ceilingLimit, CellSet wallCells, CellSet terminals,
-            Set<Long> used, Set<Long> blockedWalk, Orientation forcedOrientation,
+            Reservations state, Orientation forcedOrientation,
             boolean alignToCursor, int variantRoundOffset, int maxWidth) {
         int standingY = storeyFloor + STANDING_OFFSET;
         CellSet doorColumns = world.doorColumns(storeyFloor, ceilingLimit);
         String owner = "component." + template.id();
         WallSpec wall = template.wall();
-        boolean anchored = wall != null && wall.anchored();
+        boolean divider = template.length() != null && template.length().perpendicular();
+        boolean anchored = !divider && wall != null && wall.anchored();
         List<Integer> distances = anchored ? wall.distanceCandidates() : List.of(0);
         List<WallSpec.CornerGap> corners = anchored ? wall.corner() : List.of();
         List<Orientation> orientations = forcedOrientation == null
                 ? orientations(room) : List.of(forcedOrientation);
         List<ComponentPlacement.StoreySpan> stateSpans = List.of(
                 new ComponentPlacement.StoreySpan(storeyAnchor, storeyFloor, ceilingLimit));
-        int roomArea = room.cells().size();
+        int roomArea = state.attic == null ? room.cells().size() : state.usableArea;
+        if (!state.low.isEmpty() && forcedOrientation == null) {
+            orientations.sort(Comparator.comparing(o -> !state.low.contains(o.x(), o.z())));
+        }
         ColorPlan colorPlan = context.colorPlan();
         ColorPlan.Snapshot colorStart = colorPlan.snapshot();
         colorPlan.beginGroup();
@@ -611,7 +779,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             TokenStateResolver resolver = new TokenStateResolver(context, template);
             List<ComponentProfile.SectionSpec> sections =
                     storeySections(width, storeyAnchor);
-            if (sections.isEmpty() || hasAbortingToken(template, sections, resolver)) {
+            if (sections.isEmpty() || ComponentProfileRenderer.hasAbortingToken(sections, resolver)) {
                 colorPlan.restore(widthStart);
                 continue;
             }
@@ -646,7 +814,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     ComponentProfile.TokenAction action = template.actionAt(cell.glyph());
                     if (action.kind() == ComponentProfile.TokenKind.DOOR
                             && action.half() == null) {
-                if (storeyFloor + cell.offset() + 1 >= ceilingLimit) {
+                        if (storeyFloor + cell.offset() + 1 >= ceilingLimit) {
                             roomForUpper = false;
                             break;
                         }
@@ -699,9 +867,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         }
                         LayoutResult result = tryCandidate(context, world, room, template,
                                 width, cells, tangentRange, originCol, target, gap,
-                                cornerNeed, wall.cornerSide(), anchored, storeyAnchor,
-                                storeyFloor, standingY, ceilingLimit, wallCells, terminals, used,
-                                blockedWalk, doorColumns, resolver, boxShapes, autoProps,
+                                cornerNeed, anchored ? wall.cornerSide() : WallSpec.CornerSide.EITHER,
+                                anchored, storeyAnchor,
+                                storeyFloor, standingY, ceilingLimit, wallCells, terminals, state,
+                                doorColumns, resolver, boxShapes, autoProps,
                                 stateSpans, owner);
                         if (result != null) {
                             return result;
@@ -715,12 +884,6 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         return null;
     }
 
-    /**
-     * Resolves box-glyph cells of one width variant with neighbour detection:
-     * a corner glyph with a perpendicular continuation is an inner/outer corner
-     * piece, without one it is an armrest end (left/right), and straight glyphs
-     * take left/middle/right/single from their neighbours.
-     */
     private static List<ComponentProfile.WidthProfile> orderedVariants(
             ComponentContext context, RoomPlan room, ComponentProfile template,
             ComponentProfile.Anchor anchor, int storeyFloor, int roomArea, boolean cabinet,
@@ -740,7 +903,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 return false;
             }
             List<ComponentProfile.SectionSpec> sections = storeySections(width, anchor);
-            return !sections.isEmpty() && !hasAbortingToken(template, sections, resolver);
+            return !sections.isEmpty() && !ComponentProfileRenderer.hasAbortingToken(sections, resolver);
         };
         List<ComponentProfile.WidthProfile> normal = template.widths().stream()
                 .filter(width -> !width.fallback()).filter(usable).toList();
@@ -787,6 +950,16 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         return glyphs.isEmpty() ? Map.of() : ComponentProfile.resolveBoxShapes(glyphs);
     }
 
+    private static int columnHeight(Reservations state, int x, int z, int height,
+            ComponentProfile.CabinetStack stack) {
+        if (state.attic != null) {
+            var column = state.attic.columns().get(new RoofPlan.Column(x, z));
+            if (column == null || column.step()) return 0;
+            height = Math.min(height, column.clearance());
+        }
+        return stack == null || stack.maxHeight() == null ? height : Math.min(height, stack.maxHeight());
+    }
+
     private static LayoutResult tryCandidate(
             ComponentContext context, ComponentWorld world, RoomPlan room,
             ComponentProfile template, ComponentProfile.WidthProfile width,
@@ -794,7 +967,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             Orientation orientation, int gap, WallSpec.CornerGap cornerNeed,
             WallSpec.CornerSide cornerSide, boolean anchored,
             ComponentProfile.Anchor storeyAnchor, int storeyFloor, int standingY,
-            int ceilingLimit, CellSet wallCells, CellSet terminals, Set<Long> used, Set<Long> blockedWalk,
+            int ceilingLimit, CellSet wallCells, CellSet terminals, Reservations previous,
             CellSet doorColumns, TokenStateResolver resolver,
             Map<Long, ComponentProfile.BoxShape> boxShapes,
             Map<Long, Map<String, String>> autoProps,
@@ -821,7 +994,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     int x = anchorX + tangent.getStepX() * c - inward.getStepX() * k;
                     int z = anchorZ + tangent.getStepZ() * c - inward.getStepZ() * k;
                     long key3 = key3(x, standingY, z);
-                    if (!room.cells().contains(x, z) || used.contains(key3)
+                    if (!room.cells().contains(x, z) || previous.solid.contains(key3)
                             || !gapKeys.add(key3) || nearDoor(doorColumns, x, z)
                             || world.get(local(context, x, standingY, z)) != null) {
                         return null;
@@ -854,8 +1027,9 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         }
         List<int[]> placed = new ArrayList<>();
         Set<Long> placedKeys = new HashSet<>();
-        Set<Long> layoutUsed = new HashSet<>();
-        Set<Long> blocking = new HashSet<>();
+        Reservations claims = new Reservations();
+        var length = template.length();
+        var stack = length == null ? null : length.stack();
         List<TokenCell> placedCells = new ArrayList<>();
         for (TokenCell cell : cells) {
             int tangentOffset = cell.column() - originCol;
@@ -863,46 +1037,71 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             int x = anchorX + tangent.getStepX() * tangentOffset + inward.getStepX() * depth;
             int z = anchorZ + tangent.getStepZ() * tangentOffset + inward.getStepZ() * depth;
             int y = storeyFloor + cell.offset();
+            if (previous.attic != null || stack != null) {
+                int height = columnHeight(previous, x, z, ceilingLimit - storeyFloor - 1, stack);
+                if (height < 1 || cell.offset() < 1) return null;
+                if (cell.offset() > height) {
+                    var kind = template.actionAt(cell.glyph()).kind();
+                    if (length == null || kind == ComponentProfile.TokenKind.DOOR
+                            || kind == ComponentProfile.TokenKind.AIR) return null;
+                    continue;
+                }
+            }
             if (!rollTokenChance(context, room, template, cell, x, y, z)) {
+                if (template.actionAt(cell.glyph()).required()) return null;
                 continue;
             }
             long key3 = key3(x, y, z);
-            if (!room.cells().contains(x, z) || used.contains(key3)
+            boolean clearance = template.actionAt(cell.glyph()).kind() == ComponentProfile.TokenKind.AIR;
+            if (!room.cells().contains(x, z) || !previous.accepts(key3, clearance)
+                    || !claims.accepts(key3, clearance)
                     || gapKeys.contains(key3) || !placedKeys.add(key3)
                     || world.get(local(context, x, y, z)) != null
                     || (template.windowPolicy() == ComponentProfile.WindowPolicy.AVOID
                             && windowAt(world, x, z, storeyFloor, ceilingLimit))) {
                 return null;
             }
-            boolean standing = y == standingY
-                    && template.actionAt(cell.glyph()).kind() != ComponentProfile.TokenKind.AIR
-                    && template.actionAt(cell.glyph()).kind() != ComponentProfile.TokenKind.NONE;
-            if (standing) {
-                if (terminals.contains(x, z) || nearDoor(doorColumns, x, z)) {
-                    return null;
+            if (clearance) {
+                claims.clear.add(key3);
+                if (cell.glyph() == '@' && y == standingY) {
+                    long head = key3(x, standingY + 1, z);
+                    if (previous.solid.contains(head) || claims.solid.contains(head)
+                            || world.get(local(context, x, standingY + 1, z)) != null) return null;
+                    claims.clear.add(head);
+                    claims.access = claims.access.union(unit(x, z));
+                } else if (cell.glyph() == '!' && y == standingY) {
+                    claims.blocked.add(key(x, z));
                 }
-                blocking.add(key(x, z));
+            } else {
+                claims.solid.add(key3);
+                if (y == standingY || (previous.attic != null && y == standingY + 1)) {
+                    if (terminals.contains(x, z) || nearDoor(doorColumns, x, z)) return null;
+                    claims.blocked.add(key(x, z));
+                }
             }
             placed.add(new int[] {x, y, z});
             placedCells.add(cell);
-            layoutUsed.add(key3);
         }
         if (cornerNeed != null
                 && !cornerMatches(room, wallCells, placed, tangent, cornerNeed, cornerSide)) {
             return null;
         }
-        // Reachability: only standing-layer furniture blocks walking.
-        Set<Long> walkBlocked = new HashSet<>(blockedWalk);
-        walkBlocked.addAll(blocking);
-        CellSet remaining = room.cells();
-        for (long key : walkBlocked) {
-            int x = (int) (key >> 32);
-            int z = (int) key;
-            remaining = remaining.difference(CellSet.of(new RectInt(x, x + 1, z, z + 1)));
-        }
-        if (!terminalsReachable(room, remaining, terminals)) {
-            return null;
-        }
+        if (previous.attic != null && length == null && claims.access.isEmpty()
+                && placed.stream().anyMatch(p -> previous.low.contains(p[0], p[2]))) return null;
+        if (length != null && length.perpendicular()) {
+            // Test the passage after each module, reserve only the final one.
+            int end = tangentRange[0] + width.width();
+            int x = anchorX + tangent.getStepX() * end;
+            int z = anchorZ + tangent.getStepZ() * end;
+            if (!room.cells().contains(x, z) || previous.blocked.contains(key(x, z))
+                    || columnHeight(previous, x, z, ceilingLimit - storeyFloor - 1, null) < 2) return null;
+            for (int y = standingY; y <= standingY + 1; y++) {
+                if (previous.solid.contains(key3(x, y, z))
+                        || world.get(local(context, x, y, z)) != null) return null;
+            }
+            CellSet targets = terminals.isEmpty() ? terminals : terminals.union(unit(x, z));
+            if (!previous.reachable(room, targets, claims)) return null;
+        } else if (!previous.reachable(room, terminals, claims)) return null;
         ComponentPlacement placement = new ComponentPlacement(room, anchorX, anchorZ,
                 inward, tangent, inward.getOpposite(), width.width(), stateSpans,
                 false, "", owner);
@@ -910,6 +1109,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         int index = 0;
         for (TokenCell cell : placedCells) {
             int[] xyz = placed.get(index++);
+            if (template.actionAt(cell.glyph()).kind() == ComponentProfile.TokenKind.AIR) continue;
             long cellKey = ComponentProfile.boxCellKey(
                     cell.offset(), cell.row(), cell.column());
             Map<String, String> auto = autoProps.getOrDefault(cellKey, Map.of());
@@ -928,18 +1128,33 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 state = null;
             }
             if (state == null) {
+                if (template.actionAt(cell.glyph()).required()) return null;
                 continue;
             }
             intents.add(new BlockIntent(
                     local(context, xyz[0], xyz[1], xyz[2]), state, owner,
                     HouseBlockPlanner.COMPONENT_PRIORITY));
+            if (stack != null && cell.glyph() == stack.token()
+                    && placedCells.stream().noneMatch(other -> other.column() == cell.column()
+                            && other.row() == cell.row() && other.offset() > cell.offset())) {
+                int x = xyz[0], z = xyz[2];
+                int height = columnHeight(previous, x, z, ceilingLimit - storeyFloor - 1, stack);
+                for (int y = xyz[1] + 1; y <= storeyFloor + height; y++) {
+                    long pos = key3(x, y, z);
+                    if (previous.occupied(pos) || claims.occupied(pos) || gapKeys.contains(pos)
+                            || world.get(local(context, x, y, z)) != null) break;
+                    claims.solid.add(pos);
+                    intents.add(new BlockIntent(local(context, x, y, z), state, owner,
+                            HouseBlockPlanner.COMPONENT_PRIORITY));
+                }
+            }
         }
+        if (intents.isEmpty()) return null;
         if ("cabinet".equals(template.placement())) {
             connectShelves(context, intents, owner);
         }
-        Set<Long> usedKeys = new HashSet<>(layoutUsed);
-        usedKeys.addAll(gapKeys);
-        return new LayoutResult(intents, usedKeys, blocking,
+        claims.clear.addAll(gapKeys);
+        return new LayoutResult(intents, claims,
                 anchorX + tangent.getStepX() * tangentRange[0],
                 anchorZ + tangent.getStepZ() * tangentRange[0],
                 width.width(), inward, tangent);
@@ -1035,21 +1250,6 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             }
         }
         return sections;
-    }
-
-    private static boolean hasAbortingToken(
-            ComponentProfile template, List<ComponentProfile.SectionSpec> sections,
-            TokenStateResolver resolver) {
-        for (ComponentProfile.SectionSpec section : sections) {
-            for (String row : section.grid()) {
-                for (int column = 0; column < row.length(); column++) {
-                    if (resolver.aborts(row.charAt(column))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     private static int[] tangentRange(List<TokenCell> cells, int originCol) {
@@ -1350,7 +1550,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         return CellSet.columnKey(x, z);
     }
 
-    private static long key3(int x, int y, int z) {
+    static long key3(int x, int y, int z) {
         long k = x + 100000L;
         k = (k << 21) | (z + 100000L);
         return (k << 17) | (y + 1000L);

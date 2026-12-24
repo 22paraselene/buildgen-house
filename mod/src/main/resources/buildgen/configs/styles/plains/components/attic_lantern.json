@@ -1,0 +1,11 @@
+{
+  "id": "attic_lantern",
+  "origin": [1, 1],
+  "tokens": {
+    "L": {"slot": "LANTERN", "properties": {"hanging": "true"}},
+    ".": "NONE"
+  },
+  "widths": [
+    {"width": 3, "sections": [{"offset": 1, "grid": ["...", ".L.", "..."]}]}
+  ]
+}

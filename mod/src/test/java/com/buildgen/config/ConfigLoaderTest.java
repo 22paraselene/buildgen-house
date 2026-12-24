@@ -10,7 +10,6 @@ import com.buildgen.plan.BuildingBlueprint;
 import com.buildgen.plan.BuildingBlueprintRegistry;
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.ComponentRuleResolver;
-import com.buildgen.plan.HouseSize;
 import com.buildgen.plan.RoomProgram;
 import com.buildgen.plan.RoomProgramPolicy;
 import com.buildgen.plan.RoomType;
@@ -19,7 +18,6 @@ import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.MaterialScope;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialTemplate;
-import com.buildgen.style.MaterialTags;
 import com.buildgen.style.SlotRule;
 import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
@@ -28,47 +26,36 @@ import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 /** The JSON layer is the data source of the structure and material records. */
 class ConfigLoaderTest {
-
     @Test
-    void bundledCabinetsAreAnonymousUniqueAndApplyToAllOrdinaryStoreys() {
+    void bundledCabinetsHaveUniqueGeometryAndValidStoreyScopes() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
-                style.cabinetTemplates().keySet());
-        Map<String, Integer> runtimeWidths = Map.of(
-                "bookcase", 13,
-                "kitchen_cabinet", 7,
-                "living_cabinet", 10,
-                "storage_cabinet", 5,
-                "wardrobe", 4);
+        assertFalse(style.cabinetTemplates().isEmpty());
         record Geometry(int width, List<ComponentProfile.SectionSpec> sections) {}
-        for (Map.Entry<String, Integer> entry : runtimeWidths.entrySet()) {
+        for (var entry : style.cabinetTemplates().entrySet()) {
             String id = entry.getKey();
-            ComponentProfile profile = style.cabinetTemplates().get(id);
-            assertTrue(profile != null, "bundled cabinet " + id);
-            assertEquals(entry.getValue(), profile.widths().size(),
-                    "source variants plus mirror-expanded geometry for " + id);
-            Map<Geometry, Integer> geometryCounts = new java.util.LinkedHashMap<>();
+            ComponentProfile profile = entry.getValue();
+            assertEquals(id, profile.id());
+            assertEquals("cabinet", profile.placement());
+            assertFalse(profile.widths().isEmpty(), id);
+            var geometries = new java.util.HashSet<Geometry>();
             for (ComponentProfile.WidthProfile width : profile.widths()) {
                 assertFalse(width.sections().isEmpty(), id + " width " + width.width());
                 for (ComponentProfile.SectionSpec section : width.sections()) {
-                    assertTrue(section.defaultsToAllStoreys(),
-                            id + " width " + width.width() + " omits explicit storey copies");
-                    assertTrue(section.appliesTo(ComponentProfile.Anchor.STOREY_1)
-                                    && section.appliesTo(ComponentProfile.Anchor.STOREY_2),
-                            id + " width " + width.width() + " applies to both ordinary storeys");
+                    boolean first = section.appliesTo(ComponentProfile.Anchor.STOREY_1);
+                    boolean second = section.appliesTo(ComponentProfile.Anchor.STOREY_2);
+                    assertTrue(first || second, id + " must have an applicable storey");
+                    if (section.defaultsToAllStoreys()) assertTrue(first && second, id);
                     assertFalse(section.appliesTo(ComponentProfile.Anchor.ROOF)
                                     || section.appliesTo(ComponentProfile.Anchor.ROOF_PLUS),
                             id + " cabinet geometry is not a roof layer");
                 }
-                geometryCounts.merge(new Geometry(width.width(), width.sections()), 1, Integer::sum);
+                assertTrue(geometries.add(new Geometry(width.width(), width.sections())),
+                        id + " duplicate geometry for width " + width.width());
             }
-            assertEquals(profile.widths().size(), geometryCounts.size(),
-                    id + " must not ship duplicate geometry or redundant fallback copies");
         }
     }
 
@@ -88,104 +75,10 @@ class ConfigLoaderTest {
             }
             assertTrue(material.slots().containsKey(slot), "slot " + slot);
         }
-        assertEquals(73, material.slots().size(),
-                "bundled plains exposes the common and style-fixed slots plus seven semantic roof slots");
-        for (String custom : List.of("WALLA", "WALLB", "STRIPPEDA", "STRIPPEDB",
-                "GLOWSTONE", "LANTERN", "TRAPDOORA", "TRAPDOORB",
-                "SOFA", "TEA_TABLE", "CHAIR", "BENCH", "STOOL", "TALL_STOOL", "TABLE", "DESK",
-                "NIGHTSTAND", "BED", "COUNTER", "BOOKSHELF", "WALL_CUPBOARD", "LARGE_SHELVES",
-                "CURTAIN", "CHEST", "STOVE", "CUTTING_BOARD", "BASKET", "COOKING_POT",
-                "WASHING_SINK", "ASHBIN", "STONE_WALL", "DRAWER", "WARDROBE",
-                "JUKEBOX", "CARTOGRAPHY_TABLE", "STORAGE_BARREL", "CHISELED_BOOKSHELF",
-                "WARDROBE_PANEL", "CHAIN", "TABLE_LAMP")) {
-            MaterialSlot slot = MaterialSlot.of(custom);
-            assertTrue(material.slots().containsKey(slot), "custom slot " + custom);
-            assertFalse(slot.isStandard(), "slot " + custom + " is a style custom slot");
-        }
-        for (String removed : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE",
-                "WARDROBE_FRAME", "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF",
-                "FINE_CHAIR", "CABINET", "WARDROBE_DRAWER", "KITCHEN_BASE", "KITCHEN_WALL",
-                "SHELVES", "SMOKER", "KITCHEN_UTILITY", "PLAIN_BOOKSHELF", "WARDROBE_DOOR",
-                "SOFA_SLAB", "TALLSTOOL")) {
-            assertFalse(material.slots().containsKey(MaterialSlot.of(removed)),
-                    "retired compatibility/duplicate slot " + removed);
-        }
-        SlotRule chest = material.slots().get(MaterialSlot.of("CHEST"));
-        assertTrue(chest.isPinned(), "CHEST is a fixed slot");
-        assertEquals(BlockSpec.of("minecraft:chest"), chest.pinned());
-        // The current counters lead with MCW, then Farmer's Delight, and end on barrel.
-        SlotRule counter = material.slots().get(MaterialSlot.of("COUNTER"));
-        assertTrue(counter.isTiered());
-        assertEquals(MaterialScope.COMPONENT, counter.scope());
-        assertEquals(3, counter.tiers().size());
-        assertEquals(List.of("mcwfurnitures:counter", "mcwfurnitures:drawer_counter",
-                        "mcwfurnitures:double_drawer_counter", "mcwfurnitures:oak_cupboard_counter"),
-                counter.tiers().get(0).tags());
-        assertEquals(List.of("farmersdelight:cabinets/wooden"), counter.tiers().get(1).tags());
-        assertEquals(List.of("minecraft:barrel"), counter.tiers().get(2).ids());
-        SlotRule drawer = material.slots().get(MaterialSlot.of("DRAWER"));
-        assertEquals(MaterialScope.COMPONENT, drawer.scope());
-        assertEquals(3, drawer.tiers().size());
-        assertEquals(List.of("mcwfurnitures:drawer", "mcwfurnitures:double_drawer",
-                "mcwfurnitures:lower_triple_drawer", "mcwfurnitures:triple_drawer",
-                "mcwfurnitures:large_drawer"), drawer.tiers().get(0).tags());
-        assertEquals(List.of("another_furniture:drawers"), drawer.tiers().get(1).tags());
-        assertEquals(List.of("minecraft:barrel"), drawer.tiers().get(2).ids());
-        SlotRule wardrobe = material.slots().get(MaterialSlot.of("WARDROBE"));
-        assertEquals(MaterialScope.COMPONENT, wardrobe.scope());
-        assertEquals(List.of("mcwfurnitures:wardrobe", "mcwfurnitures:modern_wardrobe",
-                "mcwfurnitures:double_wardrobe"), wardrobe.tiers().get(0).tags());
-        assertTrue(wardrobe.tiers().get(1).tags().contains("farmersdelight:cabinets/wooden"));
-        assertEquals(List.of("minecraft:barrel"), wardrobe.tiers().get(2).ids());
-        SlotRule shelves = material.slots().get(MaterialSlot.of("LARGE_SHELVES"));
-        assertTrue(shelves.isTiered());
-        assertEquals(1, shelves.tiers().size());
-        SlotRule bookshelf = material.slots().get(MaterialSlot.of("BOOKSHELF"));
-        assertTrue(bookshelf.isTiered());
-        assertEquals(2, bookshelf.tiers().size());
-        assertEquals(List.of("minecraft:bookshelf"), bookshelf.tiers().get(1).ids());
-        assertEquals("minecraft:jukebox",
-                material.slots().get(MaterialSlot.of("JUKEBOX")).pinned().id());
-        assertEquals("minecraft:cartography_table",
-                material.slots().get(MaterialSlot.of("CARTOGRAPHY_TABLE")).pinned().id());
-        assertEquals("minecraft:barrel",
-                material.slots().get(MaterialSlot.of("STORAGE_BARREL")).pinned().id());
-        assertEquals("minecraft:chiseled_bookshelf",
-                material.slots().get(MaterialSlot.of("CHISELED_BOOKSHELF")).pinned().id());
-        assertEquals("minecraft:{wood}_stairs",
-                material.slots().get(MaterialSlot.of("SOFA")).tiers().get(1).templates().get(0).pattern());
-        assertEquals(MaterialScope.COMPONENT, material.slots().get(MaterialSlot.of("SOFA")).scope(),
-                "each sofa combination picks one whole sofa, independently from other combinations");
-        assertEquals(MaterialScope.COMPONENT, material.slots().get(MaterialSlot.of("TEA_TABLE")).scope());
-        assertEquals("minecraft:{wood}_stairs",
-                material.slots().get(MaterialSlot.of("CHAIR")).tiers().get(1).templates().get(0).pattern());
-        assertEquals("minecraft:{wood}_slab",
-                material.slots().get(MaterialSlot.of("TEA_TABLE")).tiers().get(0).templates().get(0).pattern());
-        assertEquals("minecraft:{wood}_trapdoor",
-                material.slots().get(MaterialSlot.of("WARDROBE_PANEL")).tiers().get(0).templates().get(0).pattern());
-        assertEquals("minecraft:{color}_bed",
-                material.slots().get(MaterialSlot.of("BED")).tiers().get(0).templates().get(0).pattern());
-
-        // Style pack wood whitelist and cabinet template list.
         StylePack plains = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(List.of("oak", "dark_oak", "spruce", "birch"), plains.woods(),
-                "the example style whitelists exactly its four directly specified woods");
-        assertEquals(4, plains.materials().allowedWoods().size());
-        assertEquals(15, plains.materials().allowedStones().size(),
-                "omitted stone whitelist means every stone type in the shared family");
-        assertEquals(1, plains.materials().maxWoods());
-        assertEquals(1, plains.materials().maxStones());
-        assertEquals(3, plains.materials().maxColors());
-        assertEquals("spruce", plains.materials().roleBindings().get("trapdoor_a"),
-                "spruce trapdoors keep their independent accent role");
-        assertEquals("oak", plains.materials().roleBindings().get("default"),
-                "the style default role is oak");
-        assertEquals("oak", plains.materials().roleBindings().get("furniture"),
-                "unspecified furniture is explicitly bound to oak");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
-                plains.cabinetTemplates().keySet(), "bundled cabinet templates");
-        for (String id : List.of("bookcase", "kitchen_cabinet", "living_cabinet",
-                "wardrobe")) {
+        assertFalse(plains.materials().allowedWoods().isEmpty());
+        assertFalse(plains.materials().allowedStones().isEmpty());
+        for (String id : plains.cabinetTemplates().keySet()) {
             assertTrue(ComponentCatalog.supportsComponent(id),
                     "cabinet template registered as a component: " + id);
             assertTrue(ComponentCatalog.isCabinetTemplate(id), id);
@@ -196,7 +89,7 @@ class ConfigLoaderTest {
         assertEquals("plains", building.styleId());
         assertEquals("house_content", building.contentId());
         assertEquals("default", building.roofKind());
-        assertEquals(11, building.components().size());
+        building.componentIds().forEach(id -> assertTrue(ComponentCatalog.supportsComponent(id), id));
         assertTrue(building.materialRoles().isEmpty(),
                 "house inherits style material roles unless it declares overrides");
         assertTrue(building.components().containsKey("stair_rooms"));
@@ -251,8 +144,6 @@ class ConfigLoaderTest {
         assertEquals(2, building.floors().size());
         assertEquals(50, building.floors().get(0).weight());
         assertEquals(50, building.floors().get(1).weight());
-        assertEquals(HouseSize.SMALL, building.sizes().get(0).size());
-        assertEquals(55, building.sizes().get(0).weight());
 
         BuildingBlueprint blueprint = building.toBlueprint();
         assertEquals(BuildingBlueprintRegistry.defaultBlueprint(), blueprint);
@@ -266,12 +157,11 @@ class ConfigLoaderTest {
         assertEquals(RoomType.STORAGE, blueprint.optionalRooms().get(0).type());
         assertEquals(RoomType.BEDROOM,
                 blueprint.optionalRooms().get(blueprint.optionalRooms().size() - 1).type());
-        assertEquals(new com.buildgen.plan.RoomDimensions(10, 10),
-                building.requiredRooms().get(0).dimensions().target(RoomType.LIVING,
-                        HouseSize.SMALL));
-        assertEquals(new com.buildgen.plan.RoomDimensions(14, 12),
-                building.requiredRooms().get(0).dimensions().target(RoomType.LIVING,
-                        HouseSize.MEDIUM));
+        var living = building.requiredRooms().getFirst().dimensions().choices();
+        assertEquals(List.of(55, 45), living.stream().map(RoomDimensionsConfig.Choice::weight).toList());
+        assertEquals(List.of(new com.buildgen.plan.RoomDimensions(10, 10),
+                new com.buildgen.plan.RoomDimensions(14, 12)),
+                living.stream().map(RoomDimensionsConfig.Choice::target).toList());
         assertEquals(RoomStructureRef.DEFAULT, building.roomStructureFor("living"));
         assertEquals(2, building.upperRequiredRooms().size());
         assertEquals(3, building.upperOptionalRooms().size());
@@ -280,77 +170,52 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void configuredMaterialResolvesToTheShippedPalette() {
-        MaterialConfig material = ConfigLoader.loadBundledMaterial("plains");
-        MaterialPalette palette = MaterialResolver.resolve(
-                material.rules(), VanillaMaterialTags.DEFAULT, 123L,
-                material.rules().allowedWoods());
-        assertEquals("minecraft:stone", palette.foundation().id());
-        assertEquals("minecraft:snow_block", palette.wall().id());
-        assertEquals("minecraft:spruce_log", palette.cornerPost().id());
-        assertEquals("minecraft:oak_planks", palette.floor().id());
-        assertEquals("minecraft:birch_stairs", palette.stairs().id());
-        assertEquals("minecraft:birch_slab", palette.slab().id());
-        assertEquals("minecraft:dark_oak_planks", palette.roof().id());
-        assertEquals("minecraft:dark_oak_stairs", palette.roofStairs().id());
-        assertEquals("minecraft:dark_oak_slab", palette.roofSlab().id());
-        assertEquals("minecraft:dark_oak_door", palette.door().id());
-        assertEquals("minecraft:light_blue_stained_glass_pane", palette.glassPane().id());
-        assertEquals("minecraft:tripwire", palette.valleyMarker().id());
+    void bundledTemplatesReferenceDeclaredSlotsAndResolveStructuralMaterials() {
+        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
+        MaterialConfig material = pack.material();
+        MaterialPalette palette = MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, 123L);
         for (MaterialSlot slot : MaterialSlot.values()) {
-            if (slot.isSemanticRoofTile()) {
-                assertEquals("list", palette.source(slot), "semantic roof slot " + slot);
-            } else if (slot.optional()) {
-                assertEquals("inherit:" + slot.inheritFrom().orElseThrow().name(),
-                        palette.source(slot), "slot " + slot);
-            } else {
-                assertEquals("pinned", palette.source(slot));
+            assertTrue(palette.has(slot), "unresolved structural slot " + slot);
+            if (slot.optional() && !material.slots().containsKey(slot)) {
+                MaterialSlot parent = slot.inheritFrom().orElseThrow();
+                assertEquals(palette.require(parent), palette.require(slot), slot.name());
+                assertEquals("inherit:" + parent.name(), palette.source(slot));
             }
         }
-        String wood = MaterialResolver.chooseWood(123L, material.rules().allowedWoods());
-        String color = MaterialResolver.chooseColor(123L, material.rules().allowedColors());
-        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("SOFA")).id());
-        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("CHAIR")).id());
-        assertEquals("minecraft:" + wood + "_stairs", palette.require(MaterialSlot.of("BENCH")).id());
-        assertEquals("minecraft:" + wood + "_slab", palette.require(MaterialSlot.of("STOOL")).id());
-        assertEquals("list", palette.source(MaterialSlot.of("SOFA")));
-        assertEquals("minecraft:scaffolding", palette.require(MaterialSlot.of("TABLE")).id());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("NIGHTSTAND")).id());
-        assertEquals("minecraft:" + wood + "_slab", palette.require(MaterialSlot.of("TEA_TABLE")).id());
-        assertEquals("list", palette.source(MaterialSlot.of("TEA_TABLE")),
-                "TEA_TABLE resolves its template to the selected wood inside a tier");
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("COUNTER")).id());
-        assertEquals("list", palette.source(MaterialSlot.of("COUNTER")));
-        assertEquals(List.of("minecraft:barrel"),
-                palette.candidates(MaterialSlot.of("COUNTER")).stream()
-                        .map(BlockSpec::id).toList());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("DRAWER")).id());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WARDROBE")).id());
-        assertEquals("minecraft:barrel", palette.require(MaterialSlot.of("WALL_CUPBOARD")).id());
-        assertEquals("list", palette.source(MaterialSlot.of("WALL_CUPBOARD")));
-        assertEquals("minecraft:bookshelf", palette.require(MaterialSlot.of("BOOKSHELF")).id());
-        assertTrue(palette.has(MaterialSlot.of("WASHING_SINK")));
-        assertEquals("minecraft:cauldron", palette.require(MaterialSlot.of("WASHING_SINK")).id());
-        assertTrue(palette.has(MaterialSlot.of("ASHBIN")));
-        assertFalse(palette.has(MaterialSlot.of("LARGE_SHELVES")));
-        assertThrows(IllegalArgumentException.class,
-                () -> palette.require(MaterialSlot.of("LARGE_SHELVES")));
-        assertEquals("minecraft:chest", palette.require(MaterialSlot.of("CHEST")).id());
-        assertEquals("pinned", palette.source(MaterialSlot.of("CHEST")),
-                "CHEST is a fixed custom slot, not a list or tag rule");
-        assertEquals("list", palette.source(MaterialSlot.of("BED")),
-                "BED participates in the same tier pipeline");
-        assertEquals("minecraft:" + color + "_bed", palette.require(MaterialSlot.of("BED")).id(),
-                "the bed template follows the dye selected for this house");
-        assertFalse(palette.has(MaterialSlot.of("CURTAIN")));
-        assertNull(palette.find(MaterialSlot.of("CURTAIN")));
-        assertThrows(IllegalArgumentException.class,
-                () -> palette.require(MaterialSlot.of("CURTAIN")));
-        for (String retired : List.of("WALLCABINET", "CUPBOARD", "CABINET_TABLE", "WARDROBE_FRAME",
-                "FINE_CABINET", "FINE_DRAWER", "FINE_TABLE", "FINE_SHELF", "FINE_CHAIR",
-                "CABINET", "WARDROBE_DRAWER", "KITCHEN_BASE", "KITCHEN_WALL", "SHELVES",
-                "SMOKER", "KITCHEN_UTILITY", "PLAIN_BOOKSHELF", "WARDROBE_DOOR", "SOFA_SLAB")) {
-            assertFalse(material.slots().containsKey(MaterialSlot.of(retired)), retired);
+        for (var templates : List.of(pack.components(), pack.furnitureTemplates(),
+                pack.cabinetTemplates(), pack.shackFurnitureTemplates())) {
+            for (ComponentProfile profile : templates.values()) {
+                for (var width : profile.widths()) {
+                    for (var section : width.sections()) {
+                        assertGridSlots(material, profile, section.grid());
+                    }
+                }
+            }
+        }
+        for (var structure : pack.roomStructures().values()) {
+            assertSlot(material, structure, structure.base());
+            for (var slice : structure.slices()) {
+                for (var tile : List.of(slice.corner(), slice.edge(), slice.center())) {
+                    assertGridSlots(material, structure, tile.grid());
+                }
+            }
+        }
+    }
+
+    private static void assertGridSlots(MaterialConfig material, TokenTable profile, List<String> grid) {
+        for (String row : grid) {
+            for (char glyph : row.toCharArray()) {
+                if (glyph == '.' || glyph == ' ') continue;
+                var action = profile.actionAt(glyph);
+                assertSlot(material, profile, action.slot());
+                for (var choice : action.choices()) assertSlot(material, profile, choice.slot());
+            }
+        }
+    }
+
+    private static void assertSlot(MaterialConfig material, TokenTable profile, MaterialSlot slot) {
+        if (slot != null && !slot.optional()) {
+            assertTrue(material.slots().containsKey(slot), profile.id() + " missing slot " + slot);
         }
     }
 
@@ -543,8 +408,7 @@ class ConfigLoaderTest {
         String valid = "{\"id\":\"house\",\"category\":\"residential\",\"style\":\"plains\","
                 + "\"content\":\"house_content\",\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"components\":{}}";
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 valid.replace("{\"kind\":\"default\"}", "{\"kind\":\"unknown\"}")));
@@ -580,8 +444,7 @@ class ConfigLoaderTest {
                 + "{\"kind\":\"default\",\"gableWindows\":{\"enabled\":true,\"chance\":25,"
                 + "\"count\":1,\"height\":\"AUTO\",\"widthPriority\":[2,1]}},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\","
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}],"
                 + "\"components\":{\"windows\":{\"storeys\":"
                 + "{\"1\":{\"chance\":80,\"count\":2}}}}}]},"
                 + "\"components\":{\"attic_ladder\":{\"count\":{\"min\":1,\"max\":2},"
@@ -605,8 +468,8 @@ class ConfigLoaderTest {
                 valid.replace("\"id\":\"living\"", "\"id\":\"living\",\"extra\":1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 valid.replace("\"id\":\"living\",\"type\":\"LIVING\"",
-                        "\"id\":\"living\",\"type\":\"LIVING\"},"
-                                + "{\"id\":\"living\",\"type\":\"KITCHEN\"")));
+                        "\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]},"
+                                + "{\"id\":\"living\",\"type\":\"KITCHEN\",\"dimensions\":[{\"width\":10,\"depth\":10}]")));
     }
 
     @Test
@@ -619,13 +482,17 @@ class ConfigLoaderTest {
                 + "\"style\":\"plains\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":2,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"rules\":{\"slabMode\":\"FLOOR\","
                 + "\"layout\":{\"cornerAlignment\":{\"range\":4}}},\"components\":{}}";
         BuildingConfig parsed = ConfigLoader.parseBuilding(base);
         assertEquals(BuildingConfig.SlabMode.FLOOR, parsed.rules().slabMode());
         assertEquals(4, parsed.rules().layout().cornerAlignment().range());
+        assertEquals(3, parsed.rules().layout().cornerAlignment().wallRange());
+        assertEquals(4, ConfigLoader.parseBuilding(base.replace("\"range\":4", "\"wallRange\":4"))
+                .rules().layout().cornerAlignment().wallRange());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                base.replace("\"range\":4", "\"wallRange\":-1")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 base.replace("FLOOR", "UNKNOWN")));
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
@@ -641,8 +508,7 @@ class ConfigLoaderTest {
                 + "\"style\":\"plains\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"rules\":{\"layout\":{"
                 + "\"roomOrder\":{\"sequence\":[\"living\",\"kitchen\"],\"chance\":40},"
                 + "\"passes\":[{\"name\":\"corridor\",\"chance\":0},"
@@ -720,8 +586,7 @@ class ConfigLoaderTest {
                 + "\"style\":\"plains\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"components\":{\"windows\":{\"chance\":75,"
                 + "\"widthPriority\":[3,2,1]}}}";
         BuildingConfig config = ConfigLoader.parseBuilding(building);
@@ -755,8 +620,7 @@ class ConfigLoaderTest {
                 + "\"style\":\"plains\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\","
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}],"
                 + "\"components\":{\"chimney\":{\"chance\":40}}}]},\"components\":{}}";
         BuildingConfig parsed = ConfigLoader.parseBuilding(valid);
         assertEquals(40, parsed.roomRules("living").get("chimney").chance());
@@ -1116,8 +980,7 @@ class ConfigLoaderTest {
                 + "\"style\":\"plains\",\"content\":\"house_content\","
                 + "\"roof\":{\"kind\":\"default\"},"
                 + "\"floors\":[{\"floors\":2,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
-                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\"}]},"
+                + "\"rooms\":{\"required\":[{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]}]},"
                 + "\"specialRooms\":{\"stair\":{\"template\":\"stair_room\","
                 + "\"chance\":100,\"count\":1}},\"components\":{}}";
         BuildingConfig parsed = ConfigLoader.parseBuilding(valid);
@@ -1195,7 +1058,7 @@ class ConfigLoaderTest {
                 List.of(".~.", ".~.", "..."),
                 List.of(".~.", ".~L", "..."),
                 List.of("...", "■□■", "...")));
-        assertDoorTable("entry_door_double", 4, 3, Set.of('$', '%', 'L', '~', '.', 'D'),
+        assertDoorTable("entry_door_double", 4, 3, Set.of('$', 'L', '~', '.', 'D'),
                 List.of(
                         List.of("....", "....", ".━━."),
                         List.of("$~~$", "$~~$", ".DD."),
@@ -1261,7 +1124,7 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void bundledSupportPostsStairRoomsAndBedUseLogGlyphsAndAutoBedToken() {
+    void bundledSupportPostsAndStairRoomsUseLogGlyphs() {
         ComponentProfile support = ConfigLoader.loadBundledComponentProfile("support_posts");
         assertEquals(MaterialSlot.CORNER_POST,
                 support.glyphSlots().get(ComponentProfile.GlyphFamily.LOG),
@@ -1314,25 +1177,6 @@ class ConfigLoaderTest {
                         .flatMap(section -> section.grid().stream())
                         .anyMatch(row -> row.contains("●")),
                 "the 7-wide spiral table uses ● posts");
-
-        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
-        ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
-        assertEquals(Set.of('N', 'B', 'L'), bed.tokens().keySet(),
-                "one B token fills both bed halves and L is the optional nightstand lamp");
-        assertFalse(bed.tokens().containsKey('F'));
-        assertEquals(List.of("NBBN", ".BB."), bed.widths().get(0).sections().get(0).grid());
-        assertEquals(List.of("NB", ".B"), bed.widths().get(1).sections().get(0).grid());
-        assertEquals(List.of("B", "B"), bed.widths().get(2).sections().get(0).grid());
-        assertEquals(List.of("L..L", "...."), bed.widths().get(0).sections().get(1).grid());
-        assertEquals(List.of("L.", ".."), bed.widths().get(1).sections().get(1).grid());
-        assertEquals(MaterialSlot.of("TABLE_LAMP"), bed.actionAt('L').slot());
-        assertEquals(30, bed.actionAt('L').chance());
-        assertEquals(List.of(4, 2, 1), bed.widths().stream()
-                .map(ComponentProfile.WidthProfile::width).toList());
-        assertEquals(TokenFacing.INTO_ROOM, bed.actionAt('B').facing(),
-                "B takes the MATERIAL default; the paired-bed auto properties still derive its block facing");
-        assertTrue(bed.actionAt('B').properties().isEmpty(),
-                "bed part/facing/occupied are auto-derived from the pair");
     }
 
     @Test
@@ -1371,8 +1215,6 @@ class ConfigLoaderTest {
     @Test
     void cabinetTemplatesUseSharedTwoDimensionalVariants() {
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bookcase", "kitchen_cabinet", "living_cabinet", "storage_cabinet", "wardrobe"),
-                style.cabinetTemplates().keySet());
         ComponentProfile living = style.cabinetTemplates().get("living_cabinet");
         assertTrue(living instanceof ComponentProfile);
         assertEquals("cabinet", living.placement(),

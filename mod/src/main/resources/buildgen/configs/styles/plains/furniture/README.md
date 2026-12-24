@@ -2,31 +2,27 @@
 
 > 状态：现行摘要 · 2026-12-21。详细字段契约以 `docs/配置指南-风格包与建筑.md` 为唯一现行权威；改 Java 规划/渲染代码前请先读 `docs/代码底座与复用清单.md`。
 
-本目录的 `*.json` 由 `styles/plains/pack.json` 的 `furniture` 清单显式登记，只含**普通房间家具**，与 `components/*.json` 使用同一套 `ComponentProfile` 模板格式；每个文件本身就是一个可在 building 房间 `components` 中引用的模板 id。模板只写 `glyphSlots`、`tokens`（`slot` 引用）与字形网格，**内置模板不写 `block` 选择器**。
+`pack.json.furniture` 登记本目录的普通房间模板，建筑房间规则按 ID 引用。模板可使用材料槽或显式 `block` 选择器。
 
 **棚屋专用家具不在本目录**：`anvil`/`forging_furnace`/`smelting_furnace`/`smithing_table` 位于 `../annex_templates/blacksmith/`，由 `pack.json` 的 **`shackFurniture`** 清单以 `blacksmith/<id>` 登记并经 `StylePack.shackFurnitureTemplates()` 读取，不出现在 `furnitureTemplates()`；由 `shack` 组件统一放置。详见 `../annex_templates/blacksmith/README.md`。
 
-**柜子模板不在本目录**：4 个内置柜子（`kitchen_cabinet`、`living_cabinet`、`bookcase`、`wardrobe`）位于 `../cabinets/`，和本目录家具一样是 `ComponentProfile`，使用 `widths[].layers` 墙面视角完整变体（`view:"wall"`，加载期规范化为既有 `sections`），只是 `placement.type="COUNTER"`、按完整宽度加权抽取，由同一个 `RoomTemplatePlanner` 在家具之前落位。完整配置见 `docs/配置指南-风格包与建筑.md` 第 11 节。
+柜子在 `../cabinets/` 单独登记，先于普通家具落位。
 
-## 内置模板
+## 四个参考模板（其他模板见清单）
 
 | 模板 id | 形状（grid，按 `widths` 顺序回退） | 组成与材料槽 | `wall` / `origin` | 启用房间 |
 |---|---|---|---|---|
-| `dining_table_set` | 5 宽 `["~~~~~","~↓↓↓~","~TTT~","~TTT~","~↑↑↑~","~~~~~"]` → 4 宽 `["~~~~","~↓↓~","~TT~","~↑↑~","~~~~"]`；桌面仍为 3/2 格，外圈 AIR 保持通行 | 椅：字形 `↓`（INTO_ROOM）/`↑`（TOWARD_WALL），`glyphSlots.STAIR=CHAIR`；桌 `T` 是 `MATERIAL` 槽 `TABLE`；`~`=AIR | `distance: [1]`；`origin: [0,1]` | `dining`、`upper_dining` 按 `widthPriority:[4]` 固定小餐组 |
-| `sofa_set` | 5 宽 `["┌───┐","│....","└.■■■"]` → 4 宽 `["┌──┐","│...","└.■■"]` → 3 宽 `["┌─┐","└.."]` | L 形沙发：方块字形 `┌───┐/│/└`，`glyphSlots.STAIR=SOFA`；茶几 `■`（下半砖），`glyphSlots.SLAB=TEA_TABLE`；`tokens:{}`。实际方块由用户当前材料配置与实现决定 | `distance: [0]`、`corner: [0, "2+"]`、`cornerSide: "start"`；`origin: [0,1]` | `living`（含 2F `upper_living`） |
-| `bed_set` | 4 宽 `["NBBN",".BB."]` → 2 宽 `["NB",".B"]` → 1 宽 `["B","B"]` | 床 `B`=`"BED"`（材料槽名字符串，等价 `{"slot":"BED"}`；省略默认 `kind` 与语义朝向 `INTO_ROOM`，无 `properties`；沿进深成对时自动 `part: head/foot`、`facing: TOWARD_WALL`、`occupied: false`）；床头柜 `N` 对象只写 `slot:"NIGHTSTAND"` 与显式 `properties`（`facing: INTO_ROOM`、`open: false`），省略默认 `kind` 与语义朝向 | `distance: [0]`；`origin: [0,1]` | `bedroom`、`bedroom_2`（1F 与 upper 条目） |
-| `desk_set` | 3 宽 `["DDD",".↑."]` → 2 宽 `["DD",".↑"]` | 站立层书桌 `D`=`TABLE`、椅 `↑`=`CHAIR`；高层 `L`=`TABLE_LAMP`（可选 chance40）、`B`=`LARGE_SHELVES` | `distance: [0]`；`origin: [0,0]` | 保留参考模板；`house.json` 默认不启用（学习桌已整合进 `bookcase` 的 `study_desk`） |
+| `dining_table_set` | 宽 5 / 4，含外圈净空 | 椅和餐桌 | 距墙 1 | 按房间的 `widthPriority` 过滤 |
+| `sofa_set` | 宽 7 / 5 / 3 | 轮廓字形、茶几及 `~` | 侧列贴墙或留至少两格 | 客厅等 |
+| `bed_set` | 宽 4 / 2 / 1 | `B` 床、`N` 床头柜、可选灯和 `~` | 贴墙 | 卧室等 |
+| `desk_set` | 宽 3 / 2 | 桌椅及可选灯、搁架 | 贴墙 | 工具匠等 |
 
-## 材料引用（只读用户配置）
-
-- `configs/materials/common.json` 由用户亲自维护，是个人配置基线。AI 只读：不修改、格式化、重排、迁移、补充、删除、恢复旧版或代为调参；历史槽表、数量、模式、优先级、保底、候选池、过滤或抽样口径均不得作为当前依据。
-- 风格侧 `material.json`、本目录模板的 `tokens`/`glyphSlots` 中出现的名称是对用户当前配置的引用；是否存在该槽、候选是什么、缺槽/空池时如何处理，只以磁盘上的实际配置与当前代码为准。`SOFA`、`TEA_TABLE`、`CHAIR`、`BENCH`、`STOOL`、`TABLE`、`BED` 等名称不保证具有某种固定候选或默认方块。
-- 需要为其他 MOD 扩充材料时，仅在用户明确指示范围内，先读实际公共/风格材料文件及当前实现，按用户磁盘上已写结构和写法参考补充；不按旧文档或 git 历史复制旧版。具体语法边界见 `docs/配置指南-风格包与建筑.md` 的 3.11 节。
+材料授权见工作区纪律。槽、状态映射与实际回退以当前配置和代码为准，不从历史清单还原。
 
 ## 约定
 
 - 根级：`id`、`kind: "furniture"`、`placement: {"type": "room"}`、`origin`、`wall`、`tokens`（可为 `{}`）、`glyphSlots`、`widths[]`。内置参考模板仍写旧式 `sections[]`；模板变体也可选用 `view:"wall"` + 可选 `anchors`（省略即全部普通楼层）+ `layers[]`（`depth>=0`，0 贴墙，各层顶行在上、底行对齐地面上一格），加载期规范化为同一 `sections`。旧式 `sections` 的 `anchors` 可省略：省略时默认适用每个普通楼层（当前 1F/2F，未来新增楼层也自动包含，不含屋顶），只用 `offset`（相对该层地面；站立层为 `1`，火把等壁挂件可用 `2`/更高）指定 Y 层；只有屋顶层（`ROOF`/`ROOF_PLUS`）或多层有差异时才显式写 `anchors`。同一宽度下同层的所有 section 同时渲染。
-- `windowPolicy`（可选根级，仅 `kind:"furniture"` 的普通家具/柜子模板；构件层表写该键会被拒绝）：`"allow"`（缺省）保持原行为，可在已选窗户下方/前方安放；`"avoid"` 在窗位已选定后规划家具时，淘汰占用窗内窗帘/玻璃格或背墙落在已选窗列的候选，继续尝试其他墙段、朝向、宽度回退或更短柜子行；无可行候选则该模板让位。未知值加载期 `ConfigException`。目前仅 `../cabinets/wardrobe.json` 显式 `"avoid"`，其余普通家具与柜子（含 `bookcase`/`kitchen_cabinet`/`living_cabinet`）保持 `allow`；棚屋家具可省略。
+- `windowPolicy` 默认 `allow`；`avoid` 淘汰占用已选窗列或背墙窗列的候选，衣柜及三个村庄料柜使用。
 - `tokens` 默认（t1042）：对象省略 `kind` 默认 `MATERIAL`；材料槽字符串 `"BED"` 是 `{"slot":"BED"}` 的简写。`MATERIAL` 省略 `facing` 默认语义 `INTO_ROOM`；写显式 `properties.facing` 时按原规则不写语义 `facing` 字段并保留该状态。`STAIR`/`SLAB`/`DOOR`/`RANDOM` 对象仍必须写 `kind`。内置模板与新增配置不再重复写 `kind:"MATERIAL"` 和默认 `facing:"INTO_ROOM"`。
 - `widths` 按声明顺序从大到小退让：每个变体有自己的 `sections`（网格行数=深度、行宽=`width` 切向列数）；变体可加 `"roomArea": {"min": 28, "max": 60}`（房间净格数，闭区间，可只写一边）按面积分档：大组合限大房间、小组合兜底，区间重叠时仍按顺序退让；规划器另有 bbox 足迹预筛，明显放不下的变体会直接跳过（不枚举候选）。
 - 网格行 0 贴墙、行号增大朝向房间，列沿切向排列。房间模板首选切向是 plan 的 `wallDir.getCounterClockWise()`（preferred 帧）；plan→world 是镜像，所以实机 preferred 帧里 col 0 在**面向墙的观察者右侧**、列增大向左（AF `type=left` 落在观察者左端）；回退切向 `wallDir.getClockWise()`（mirror 帧）col 0 在观察者左侧。`TokenStateResolver` 只对 `kind: furniture` 的房间模板在 mirror 帧自动把 `connection` 与显式 stair `shape` 左右互换（`LEFT↔RIGHT`、`INNER_*↔`、`OUTER_*↔`），并对自动识别的箱子 `type` 交换 `left/right`；组件不参与；模板按 preferred 帧书写一次即可。一 token 一方块：床只写一个 `B` token（`*_bed` 沿进深成对时自动 `part=head/foot`，不再拆 `F` token，也不再逐格写 `properties`）；`~`（AIR）不写入方块，参与候选占用与净空校验，但不计入终结点通行阻挡；`.` 是 NONE，也用作轮廓空位。
@@ -37,16 +33,7 @@
 
 `glyphSlots` 把字形族绑定到 `material.json` 的槽：键只接受 `STAIR`、`SLAB`、`LOG`，缺省 `STAIR→STAIRS`、`SLAB→SLAB`、`LOG→CORNER_POST`。`tokens` 里显式映射的同字符**覆盖**内置字形。
 
-**箭头楼梯（`STAIR` 族）**：`↑↓←→` 正（bottom）楼梯、`⇑⇓⇒⇐` 倒置（top）楼梯；箭头方向统一等于坡面/正面方向（语义 facing）。写方块状态：bottom 楼梯 `facing`=语义反向；top（倒置）楼梯 `facing`=语义同向；`$facing` 始终为语义世界方向；`shape` 缺省 `straight`。
-
-| 字形 | 语义 facing | half | bottom 方块 facing | top 方块 facing |
-|---|---|---|---|---|
-| `↑` / `⇑` | `TOWARD_WALL` | bottom / top | `INTO_ROOM` | `TOWARD_WALL` |
-| `↓` / `⇓` | `INTO_ROOM` | bottom / top | `TOWARD_WALL` | `INTO_ROOM` |
-| `→` / `⇒` | `ALONG_TANGENT` | bottom / top | `AGAINST_TANGENT` | `ALONG_TANGENT` |
-| `←` / `⇐` | `AGAINST_TANGENT` | bottom / top | `ALONG_TANGENT` | `AGAINST_TANGENT` |
-
-**旧三角 `▲▼▶◀△▽▷◁` 已删除、不再识别**（网格里出现会报 `has no mapping for token`）。迁移按保持原方块状态：bottom `▲→↑ ▼→↓ ▶→→ ◀→←`；top `△→⇓ ▽→⇑ ▷→⇐ ◁→⇒`。
+单线为 bottom，双线为 top。同一视觉方向的单双线语义相反，方块 facing 则相同；映射表见配置指南 3.3。
 
 **半砖**：`■` 下半砖、`□` 上半砖，材质取 `glyphSlots.SLAB`。
 
@@ -61,7 +48,7 @@
 - `╔╗╚╝` 固定：`╔` INTO_ROOM/OUTER_RIGHT、`╗` INTO_ROOM/OUTER_LEFT、`╚` TOWARD_WALL/OUTER_LEFT、`╝` TOWARD_WALL/OUTER_RIGHT（无论邻居）。
 - 构件层表与房间结构不做邻居推断，按孤立件解析（`╔╗╚╝` 保留固定外转角，其余 `SINGLE`）。
 
-`sofa_set` 5 宽网格（同一 offset、preferred 帧；一行为深度、列为切向）：
+`sofa_set` 最大变体（宽 7，含两列外侧净空；一行为深度、列为切向）：
 
 | 位置（行,列） | 字形 | facing | connection |
 |---|---|---|---|
@@ -79,7 +66,7 @@
 自动识别分两处，均以 placement/模板帧定向，**显式 token `properties` 始终覆盖自动值**：
 
 - **门（组件层表）**：由 `ComponentProfileRenderer` 在 `components/*.json`（当前四张门表）里处理。`DOOR` 省略 `half` 即自动门叶：本格写 `half=lower`，并在 y+1 自动补 `half=upper`（同 `facing`/同 `hinge`，覆盖墙）；`hinge` 省略时单叶 `left`，同一 depth 行相邻的自动门叶成组——双扇第 1 列 `right`、第 2 列 `left`（与旧 `.dD.` 一致），>2 列时末列 `left`、其余 `right`；`facing` 仍由 placement 推导。显式 `half`（`LOWER`/`UPPER`）与 `hinge`（`LEFT`/`RIGHT`）保留旧行为、覆盖自动值。当前四张门表只写一个 `D={"kind":"DOOR","slot":"DOOR"}`（无 U/u/d/half/hinge），门楣 `━` 走 `LOG=STRIPPEDA`；房间模板不允许 `DOOR`。网格见配置指南 3.4。
-- **床（房间/家具模板）**：`RoomTemplatePlanner` 解析模板时经 `AutoBlockProperties` 对同一 `offset` 网格的 `*_bed` 格自动识别：`row+1` 有床（靠墙格）→ `part=head`，`row-1` 有床（内侧格）→ `part=foot`；自动 `facing=TOWARD_WALL`（世界方向由 placement 定向）、`occupied=false`。必须沿进深成对；横排或孤立床不自动，需显式写 `properties`。`bed_set` 的 `B` 只写 `"BED"`（等价 `{"slot":"BED"}`；省略默认 `MATERIAL` 与语义朝向 `INTO_ROOM`，后者不是床自动生成的方块 `facing`；无 `properties`，原 `F` token 已删），网格 `["NBBN",".BB."]` / `["NB",".B"]` / `["B","B"]`。
+- **床**：同层 `B` 沿进深成对，靠墙格为 head，内侧为 foot。床头柜与预留空气见 `bed_set.json`，不能只按床体算占地。
 - **箱子（房间/家具模板）**：`blockId` 以 `chest` 结尾的 `MATERIAL` token 使用语义 `facing`，省略时默认 `INTO_ROOM`，非默认朝向才写 `facing`；若只写显式 `properties.facing` 而没有语义 `facing`，不自动识别、需自行写全状态。`AutoBlockProperties` 按同 `offset` 相邻箱子格自动写 `facing`（世界方向）与 `type`：邻格在语义 `facing` 的顺时针侧 → `left`，逆时针侧 → `right`，两侧无 → `single`（对应 `ChestBlock.getConnectedDirection`）；mirror 帧由 `TokenStateResolver` 交换 `left/right`。显式 `properties` 可覆盖自动值（但 `MATERIAL` 不能同时写语义 `facing` 字段与 `properties.facing`）。`CHEST` 槽的实际方块只以用户配置为准；内置模板当前未放箱子。朝房间的语法示例：
 
   ```json
@@ -91,14 +78,13 @@
 
 ## 柜子模板（`../cabinets/`）
 
-柜子与房间家具共用 `ComponentProfile`：`../cabinets/*.json` 由 `pack.json` 的 `cabinets` 登记（当前 `bookcase`、`kitchen_cabinet`、`living_cabinet`、`storage_cabinet`、`wardrobe`），各自完整，不保留 `_common.json` 或继承。`storage_cabinet` 第二层使用 `LARGE_SHELVES` 而非原木，篮子以 `properties.facing:"up"` 朝上。`placement.type="COUNTER"`、`wall:{"distance":[0]}`；`widths[]` 每一项是匿名完整候选（无变体 `id`），写 `width`、`view:"wall"`、`layers[]` 与可选正整数 `weight`、`roomArea`、`mirror:true`、`fallback:true`；`anchors` 可省略（默认全部普通楼层，只有不同楼层网格有差异时才显式写一个普通楼层）。`layers[]` 每项 `{depth,grid}`：`depth` 决定进深（0 贴墙、正值朝内），各层 `grid` 顶行在上、底行对齐地面上一格，行数是高度，列是切向且宽度精确等于 `width`；`layers` 内可使用与旧 `sections` 相同的显式 token 和内置字形（含方向箭头，配合 `glyphSlots`）。加载期由 `normalizeWallView` 展平成既有 `sections`；`mirror:true` 仅当反向几何不同才匿名追加镜像，几何相同、仅权重不同或冗余 fallback 的重复候选只保留一项。`extends`/`use` 共享复用与旧独立 `CabinetPlanner` 的 `modules/layouts/fill/rows/front` 已删除；柜子行长度/转角字段 `length/cornerTurn/cornerPlaceholder/cornerFill` 已恢复；新的模板级 `windowPolicy:"avoid"`（当前仅 `wardrobe`）让柜子看到先选定的窗位并避让，`allow` 保持原行为，见 `../cabinets/柜子配置说明-逐行注释.md`。
+柜子按 `pack.json.cabinets` 单独登记，`COUNTER` 和 `cabinet` 均规范为 `cabinet`。沿墙组合行、转角、镜像和匿名候选见 `../cabinets/柜子配置说明-逐行注释.md`。
 
 `RoomTemplatePlanner` 用与普通家具相同的墙距、朝向、材料、自动门、状态映射、占位与终结点 BFS 放置柜子；执行顺序为 `shack → windows → 其他已注册组件 → cabinets → room furniture`，所以柜子能看到已选窗位。`windowPolicy:"avoid"` 的柜子在候选校验中拒绝占用窗玻璃/窗帘格或背墙落在窗列的整行/模块/占位候选，再尝试其他墙段、长度、宽度或 fallback；`allow` 不做此额外过滤。模板取块、候选、优先级和抽样行为全部只以用户当前材料配置与实现为准；本文不保证哪些槽逐格变化、哪些全屋统一，也不规定固定块或缺失处理。`properties.horizontal:"auto"` 的搁架在候选落定后按同 owner/同层/同方块/同 facing 的切向邻格写 `single/left/middle/right`。完整结构、组合/转角/长度字段和逐行注释见 `../cabinets/柜子配置说明-逐行注释.md` 与 `docs/配置指南-风格包与建筑.md` 第 11 节。
 
 ## 沙发卡座写法（`sofa_set`）
 
-- `tokens: {}`、`glyphSlots: {"STAIR":"SOFA","SLAB":"TEA_TABLE"}`、`wall: {"distance":[0],"corner":[0,"2+"],"cornerSide":"start"}`、`origin: [0,1]`；三档 5/4/3 宽见上表。
-- 轮廓自动推导整组 `facing`/`connection`，无需手写 `CMMXXX/V~~~~/R~TTT` 之类的逐字符 token（该旧写法已移除）。茶几 `■` 位于侧列转向内侧（列 2..W-1、行 2），3 宽无茶几。
+- 变体宽度包括空气预留；`~` 不能换成忽略格 `.`。茶几只在前两档出现。
 - AF 沙发 `type` 在放置/邻居更新时由 `SofaBlock.getConnection` 按世界邻居重算：`facing` 是坐者面朝方向，`type` 必须与整组 `facing` 布局自洽；因此轮廓要连续、空位用 `.` 隔开。AF 映射 `another_furniture:*_sofa` = `facing: $facing` + `type: {"var":"$connection","map":{8 项一一对应}}`；MCW couch 映射 `mcwfurnitures:*_couch` 为独立六形态映射，`facing` 是家具正面/坐者背后，不是 AF 的坐向。
 - 候选如何根据木种、染色或形态筛选，抽到 AF 还是 MCW、缺某个形态时如何替代或退让，都只以用户当前材料配置与实际实现为准；本文不规定默认方块、优先级或保底，也不承诺整栋、组合或逐格的变化频率。
 - `wall` 的 `cornerSide:"start"` 让侧列（列 0）而不是顶行远端量垂直侧墙；`corner:[0,"2+"]` 先贴侧墙，否则离侧墙 ≥2 格，排除 1 格通道。

@@ -15,19 +15,18 @@ class ComponentRuleResolverTest {
             {"id":"policy_test","category":"residential","style":"plains",
             "content":"house_content","roof":{"kind":"default"},
             "floors":[{"floors":1,"weight":100}],
-            "sizes":[{"size":"SMALL","weight":100}],
             "rooms":{
               "required":[
-                {"id":"living","type":"LIVING","components":{
+                {"id":"living","type":"LIVING","dimensions":[{"width":10,"depth":10}],"components":{
                   "windows":{"storeys":{"1":{"chance":100,"count":3}}},
                   "chimney":{"enabled":true,"chance":100,"count":2}
                 }},
-                {"id":"kitchen","type":"KITCHEN","components":{
+                {"id":"kitchen","type":"KITCHEN","dimensions":[{"width":10,"depth":10}],"components":{
                   "windows":{"enabled":false}
                 }}
               ],
               "optional":[
-                {"id":"storage","type":"STORAGE","chance":100,"maxCount":1}
+                {"id":"storage","type":"STORAGE","dimensions":[{"width":10,"depth":10}],"chance":100,"maxCount":1}
               ]
             },
             "components":{

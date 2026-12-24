@@ -3,8 +3,6 @@ package com.buildgen.config;
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.DoorKind;
 import com.buildgen.plan.DoorProfile;
-import com.buildgen.plan.HouseSize;
-import com.buildgen.plan.RoomCatalog;
 import com.buildgen.plan.RoomDimensions;
 import com.buildgen.plan.RoomType;
 import com.buildgen.plan.TemplatePlacements;
@@ -990,7 +988,7 @@ public final class ConfigLoader {
     public static RoomStructureProfile parseRoomStructureProfile(String json) {
         JsonObject root = object(json, "room structure profile");
         strictKeys(root, Set.of("id", "base", "tokens", "glyphSlots", "sections",
-                        "center"),
+                        "center", "textures"),
                 "room structure profile");
         String id = requiredString(root, "id", "room structure profile");
         com.buildgen.style.MaterialSlot base = root.has("base")
@@ -1000,13 +998,26 @@ public final class ConfigLoader {
                 parseGlyphSlots(root, "room structure '" + id + "'");
         Map<Character, ComponentProfile.TokenAction> tokens = parseTokens(
                 root, "room structure", id, glyphSlots, false);
+        Map<Character, RoomStructureProfile.Texture> textures = new LinkedHashMap<>();
+        if (root.has("textures")) {
+            for (var entry : requiredObject(root, "textures", "room structure").entrySet()) {
+                String what = "texture '" + entry.getKey() + "' in " + id;
+                char symbol = singleChar(entry.getKey(), what);
+                JsonObject value = object(entry.getValue(), what);
+                strictKeys(value, Set.of("pattern", "random"), what);
+                boolean random = value.has("random");
+                if (random == value.has("pattern")) throw new ConfigException(what + " requires pattern or random, not both");
+                var tile = new RoomStructureProfile.Tile(grid(requiredArray(value, random ? "random" : "pattern", what)));
+                textures.put(symbol, new RoomStructureProfile.Texture(tile, random));
+            }
+        }
         List<RoomStructureProfile.Slice> slices = new ArrayList<>();
         if (root.has("sections")) {
             for (JsonElement element : requiredArray(root, "sections",
                     "room structure '" + id + "'")) {
                 JsonObject section = object(element, "room structure section");
                 strictKeys(section, Set.of("anchors", "offset", "from",
-                        "corner", "edge", "center", "region"), "room structure section");
+                        "corner", "edge", "center", "region", "innerCorner"), "room structure section");
                 List<ComponentProfile.Anchor> anchors = parseAnchors(
                         section, "room structure section", "unknown room structure anchor");
                 int offset = section.has("offset")
@@ -1031,14 +1042,16 @@ public final class ConfigLoader {
                                 + "'; supported: FLOOR, POSTS, ROOF_MAIN, EAVE_LIP");
                     }
                 }
+                var inner = section.has("innerCorner") ? new RoomStructureProfile.Tile(
+                        grid(requiredArray(section, "innerCorner", "room structure section"))) : null;
                 slices.add(new RoomStructureProfile.Slice(
-                        anchors, offset, from, corner, edge, center, region));
+                        anchors, offset, from, corner, edge, center, region, inner));
             }
         }
         boolean centerWorldTiled = root.has("center")
                 && optionalBoolean(root, "center", false);
         return new RoomStructureProfile(id, base, tokens, glyphSlots, slices,
-                centerWorldTiled);
+                centerWorldTiled, textures);
     }
 
     /** Parses one cabinet template. Cabinets now use the shared two-dimensional template model. */
@@ -1189,6 +1202,9 @@ public final class ConfigLoader {
         List<ComponentProfile.WidthProfile> widths = new ArrayList<>();
         JsonArray rootWidths = requiredArray(root, "widths", "template '" + id + "'");
         boolean furniture = kind == ComponentProfile.TemplateKind.FURNITURE;
+        boolean interior = furniture && !"shack".equals(placement);
+        Set<Character> gridSymbols = new LinkedHashSet<>(tokens.keySet());
+        if (interior) gridSymbols.addAll(Set.of('~', '@', '!'));
         boolean wallView = false;
         for (JsonElement element : rootWidths) {
             wallView |= object(element, "width variant").has("view");
@@ -1227,33 +1243,18 @@ public final class ConfigLoader {
             for (ParsedComponentWidth item : parsed) {
                 ComponentProfile.WidthProfile base = shiftWidthRows(
                         item.profile(), targetLine - item.usedWallLine());
-                widths.add(base);
-                if (item.mirror()) {
-                    ComponentProfile.WidthProfile reversed = mirrorWidth(base);
-                    if (!reversed.sections().equals(base.sections())) {
-                        widths.add(reversed);
-                    }
-                }
+                addWidth(widths, base, item.mirror());
             }
         } else {
             for (JsonElement element : rootWidths) {
                 JsonObject variant = object(element, "width variant");
-                ComponentProfile.WidthProfile base;
-                boolean mirror;
                 if (variant.has("use")) {
                     throw new ConfigException("template '" + id
                             + "' cannot reference shared width variants");
                 }
-                base = furniture ? parseFurnitureWidth(variant, id, tokens.keySet())
+                var base = furniture ? parseFurnitureWidth(variant, id, gridSymbols)
                         : parseLegacyCompleteWidth(variant, id);
-                mirror = optionalBoolean(variant, "mirror", false);
-                widths.add(base);
-                if (mirror) {
-                    ComponentProfile.WidthProfile reversed = mirrorWidth(base);
-                    if (!reversed.sections().equals(base.sections())) {
-                        widths.add(reversed);
-                    }
-                }
+                addWidth(widths, base, optionalBoolean(variant, "mirror", false));
             }
         }
         Map<Character, Integer> replaceModes = new LinkedHashMap<>();
@@ -1295,14 +1296,28 @@ public final class ConfigLoader {
         if (cabinet) {
             if (root.has("length")) {
                 JsonObject value = requiredObject(root, "length", "template '" + id + "'");
-                strictKeys(value, Set.of("min", "max"), "template '" + id + "' length");
+                strictKeys(value, Set.of("min", "max", "perpendicular", "stack"), "template '" + id + "' length");
                 if (!value.has("min") || !value.has("max")) {
                     throw new ConfigException("template '" + id
                             + "' length needs both min and max");
                 }
+                ComponentProfile.CabinetStack stack = null;
+                if (value.has("stack")) {
+                    String where = "cabinet '" + id + "' length.stack";
+                    JsonObject spec = requiredObject(value, "stack", where);
+                    strictKeys(spec, Set.of("token", "maxHeight"), where);
+                    char token = singleChar(requiredString(spec, "token", where), where);
+                    var action = tokens.get(token);
+                    if (action == null || action.kind() != ComponentProfile.TokenKind.MATERIAL) {
+                        throw new ConfigException(where + " needs a declared cabinet body material");
+                    }
+                    stack = new ComponentProfile.CabinetStack(token, spec.has("maxHeight")
+                            ? intValue(spec.get("maxHeight"), where + ".maxHeight") : null);
+                }
                 length = new ComponentProfile.LengthRange(
                         intValue(value.get("min"), "template '" + id + "' length.min"),
-                        intValue(value.get("max"), "template '" + id + "' length.max"));
+                        intValue(value.get("max"), "template '" + id + "' length.max"),
+                        optionalBoolean(value, "perpendicular", false), stack);
             }
             cornerTurn = optionalBoolean(root, "cornerTurn", false);
             if (root.has("cornerPlaceholder")) {
@@ -1554,6 +1569,14 @@ public final class ConfigLoader {
         }
         return new WallViewWidth(new ComponentProfile.WidthProfile(width, sections,
                 area.min(), area.max(), weight, fallback), usedWallLine);
+    }
+
+    private static void addWidth(List<ComponentProfile.WidthProfile> widths,
+            ComponentProfile.WidthProfile base, boolean mirror) {
+        widths.add(base);
+        if (!mirror) return;
+        var reversed = mirrorWidth(base);
+        if (!reversed.sections().equals(base.sections())) widths.add(reversed);
     }
 
     private static RoomAreaLimits parseRoomArea(JsonObject variant) {
@@ -1976,7 +1999,7 @@ public final class ConfigLoader {
         return content;
     }
 
-    /** Cross-checks the three references and validates rooms against the catalog. */
+    /** Cross-checks bundled references. */
     public static Bundle loadBundle(
             MaterialConfig material, BuildingConfig building, ContentConfig content) {
         if (!material.id().equals(building.styleId())) {
@@ -1987,24 +2010,7 @@ public final class ConfigLoader {
             throw new ConfigException("building '" + building.id() + "' references content '"
                     + building.contentId() + "' but the loaded content is '" + content.id() + "'");
         }
-        validateRooms(building);
         return new Bundle(material, building, content);
-    }
-
-    private static void validateRooms(BuildingConfig building) {
-        for (BuildingConfig.RoomCount room : building.requiredRooms()) {
-            requireSizedRoom(building, room.type(), "required");
-        }
-        for (BuildingConfig.OptionalRoom room : building.optionalRooms()) {
-            requireSizedRoom(building, room.type(), "optional");
-        }
-    }
-
-    private static void requireSizedRoom(BuildingConfig building, RoomType type, String kind) {
-        if (!RoomCatalog.DEFAULT.has(type)) {
-            throw new ConfigException("building '" + building.id() + "' names " + kind
-                    + " room type " + type + " that the room catalog does not size");
-        }
     }
 
     private static List<String> grid(JsonArray array) {
@@ -2147,7 +2153,7 @@ public final class ConfigLoader {
         JsonObject root = object(json, "building config");
         strictKeys(root, Set.of(
                 "id", "category", "style", "content", "roof",
-                "floors", "sizes", "rooms", "components", "specialRooms",
+                "floors", "rooms", "components", "specialRooms",
                 "roomStructure", "storeyHeight", "rules", "doors", "materialRoles"),
                 "building config");
         String id = requiredString(root, "id", "building config");
@@ -2156,6 +2162,11 @@ public final class ConfigLoader {
         Set<String> furnitureIds = furnitureTemplateIds(style);
         String content = requiredString(root, "content", "building config '" + id + "'");
         RoofConfig roof = parseRoof(requiredObject(root, "roof", "building config '" + id + "'"));
+        for (String template : roof.atticTemplates()) {
+            if (!furnitureIds.contains(template) && !ComponentCatalog.isCabinetTemplate(template)) {
+                throw new ConfigException("building '" + id + "' roof.atticRooms unknown template: " + template);
+            }
+        }
         RoomStructureRef roomStructure = root.has("roomStructure")
                 ? parseRoomStructureRef(requiredObject(root, "roomStructure", "building config"))
                 : RoomStructureRef.DEFAULT;
@@ -2173,46 +2184,22 @@ public final class ConfigLoader {
                     intValue(floor.get("floors"), "floors"),
                     intValue(floor.get("weight"), "floor weight")));
         }
-        List<BuildingConfig.SizeChoice> sizes = new ArrayList<>();
-        for (JsonElement element : requiredArray(root, "sizes", "building config '" + id + "'")) {
-            JsonObject size = object(element, "size choice");
-            strictKeys(size, Set.of("size", "weight"), "size choice");
-            sizes.add(new BuildingConfig.SizeChoice(
-                    houseSize(requiredString(size, "size", "size choice")),
-                    intValue(size.get("weight"), "size weight")));
-        }
-
         JsonObject rooms = requiredObject(root, "rooms", "building config '" + id + "'");
         strictKeys(rooms, Set.of("required", "optional", "upperRequired", "upperOptional",
                         "upperLiving"),
                 "rooms of '" + id + "'");
-        List<BuildingConfig.RoomCount> required = new ArrayList<>();
-        for (JsonElement element : requiredArray(rooms, "required", "rooms of '" + id + "'")) {
-            required.add(parseRequiredRoom(object(element, "required room"), furnitureIds));
-        }
-        List<BuildingConfig.OptionalRoom> optional = new ArrayList<>();
-        if (rooms.has("optional")) {
-            for (JsonElement element : requiredArray(rooms, "optional", "rooms of '" + id + "'")) {
-                optional.add(parseOptionalRoom(object(element, "optional room"), furnitureIds));
-            }
-        }
-        List<BuildingConfig.RoomCount> upperRequired = new ArrayList<>();
-        if (rooms.has("upperRequired")) {
-            for (JsonElement element : requiredArray(rooms, "upperRequired", "rooms of '" + id + "'")) {
-                upperRequired.add(parseRequiredRoom(
-                        object(element, "upper required room"), furnitureIds));
-            }
-        }
-        List<BuildingConfig.OptionalRoom> upperOptional = new ArrayList<>();
-        if (rooms.has("upperOptional")) {
-            for (JsonElement element : requiredArray(rooms, "upperOptional", "rooms of '" + id + "'")) {
-                upperOptional.add(parseOptionalRoom(
-                        object(element, "upper optional room"), furnitureIds));
-            }
-        }
+        String roomScope = "rooms of '" + id + "'";
+        var required = parseRoomList(rooms, "required", roomScope, "required room",
+                room -> parseRequiredRoom(room, furnitureIds, false));
+        var optional = parseRoomList(rooms, "optional", roomScope, "optional room",
+                room -> parseOptionalRoom(room, furnitureIds));
+        var upperRequired = parseRoomList(rooms, "upperRequired", roomScope, "upper required room",
+                room -> parseRequiredRoom(room, furnitureIds, false));
+        var upperOptional = parseRoomList(rooms, "upperOptional", roomScope, "upper optional room",
+                room -> parseOptionalRoom(room, furnitureIds));
         BuildingConfig.RoomCount upperLiving = rooms.has("upperLiving")
-                ? parseRequiredRoom(requiredObject(rooms, "upperLiving", "rooms of '" + id + "'"),
-                        furnitureIds) : null;
+                ? parseRequiredRoom(requiredObject(rooms, "upperLiving", roomScope),
+                        furnitureIds, true) : null;
 
         Map<String, ComponentRule> components = componentRules(root, furnitureIds);
         Map<String, BuildingConfig.SpecialRoomRule> specialRooms = parseSpecialRooms(root, id);
@@ -2229,7 +2216,7 @@ public final class ConfigLoader {
             }
         }
 
-        return new BuildingConfig(id, category, style, content, roof, floors, sizes,
+        return new BuildingConfig(id, category, style, content, roof, floors,
                 required, optional, components, specialRooms, roomStructure, storeyHeight, rules,
                 upperRequired, upperOptional, doors, materialRoles, upperLiving);
     }
@@ -2278,15 +2265,24 @@ public final class ConfigLoader {
         return rules;
     }
 
-    /**
-     * Cross-checks a building's special-room references against the loaded style
-     * pack: the template must exist in that pack (no implicit cross-pack
-     * fallback) and its fixed size must match a registered handler variant.
-     */
-    public static void validateSpecialRoomReferences(StylePack pack, BuildingConfig building) {
+    private static void requireBuildingStyle(StylePack pack, BuildingConfig building) {
         if (!pack.id().equals(building.styleId())) {
             throw new ConfigException("building '" + building.id() + "' references style '"
                     + building.styleId() + "' but the loaded style pack is '" + pack.id() + "'");
+        }
+    }
+
+    public static void validateSpecialRoomReferences(StylePack pack, BuildingConfig building) {
+        requireBuildingStyle(pack, building);
+        for (String id : building.roof().atticTemplates()) {
+            var cabinet = pack.cabinetTemplates().get(id);
+            if (cabinet != null && cabinet.length() != null) continue;
+            ComponentProfile profile = pack.furnitureTemplates().get(id);
+            if (profile == null || !"room".equals(profile.placement())
+                    || (profile.wall() != null && profile.wall().anchored())) {
+                throw new ConfigException("building '" + building.id()
+                        + "' roof.atticRooms requires free-standing furniture or a modular cabinet: " + id);
+            }
         }
         for (Map.Entry<String, BuildingConfig.SpecialRoomRule> entry
                 : building.specialRooms().entrySet()) {
@@ -2308,10 +2304,7 @@ public final class ConfigLoader {
      * the list it appears in. There is no cross-pack fallback.
      */
     public static void validateDoorReferences(StylePack pack, BuildingConfig building) {
-        if (!pack.id().equals(building.styleId())) {
-            throw new ConfigException("building '" + building.id() + "' references style '"
-                    + building.styleId() + "' but the loaded style pack is '" + pack.id() + "'");
-        }
+        requireBuildingStyle(pack, building);
         for (DoorKind use : DoorKind.values()) {
             for (BuildingConfig.DoorEntry entry : building.doors().forUse(use)) {
                 DoorProfile profile = DoorProfile.find(entry.profileId()).orElseThrow(
@@ -2354,38 +2347,77 @@ public final class ConfigLoader {
         }
     }
 
+    private static <T> List<T> parseRoomList(JsonObject rooms, String field, String scope,
+            String label, java.util.function.Function<JsonObject, T> parse) {
+        if (!field.equals("required") && !rooms.has(field)) return List.of();
+        List<T> entries = new ArrayList<>();
+        for (var element : requiredArray(rooms, field, scope)) {
+            entries.add(parse.apply(object(element, label)));
+        }
+        return entries;
+    }
+
+    /** Expand once before typed parsing. Replacing an existing component keeps its position. */
+    private static JsonObject expandRoom(JsonObject entry) {
+        if (!entry.has("preset")) return entry;
+        String name = requiredString(entry, "preset", "room");
+        if (!name.matches("[a-z0-9_][a-z0-9_-]*")) {
+            throw new ConfigException("invalid room preset id: " + name);
+        }
+        String what = "room preset '" + name + "'";
+        JsonObject room = object(readResource(ROOT + "rooms/" + name + ".json"), what);
+        strictKeys(room, Set.of("id", "type", "dimensions", "components", "roomStructure", "publicSpace"), what);
+        if (!name.equals(requiredString(room, "id", what))) {
+            throw new ConfigException(what + " must match its file name");
+        }
+        requiredString(entry, "id", "room using " + what);
+        if (entry.has("type")) throw new ConfigException("room type is defined by " + what);
+        for (var field : entry.entrySet()) {
+            String key = field.getKey();
+            if (key.equals("preset")) continue;
+            if (key.equals("components") && room.has(key)) {
+                var defaults = requiredObject(room, key, what);
+                requiredObject(entry, key, "room").entrySet().forEach(e -> defaults.add(e.getKey(), e.getValue()));
+            } else {
+                room.add(key, field.getValue());
+            }
+        }
+        return room;
+    }
+
     private static BuildingConfig.RoomCount parseRequiredRoom(
-            JsonObject room, Set<String> extraComponents) {
+            JsonObject entry, Set<String> extraComponents, boolean copied) {
+        if (copied && (entry.has("dimensions") || entry.has("preset"))) {
+            throw new ConfigException("upperLiving copies ground dimensions; it cannot declare dimensions or preset");
+        }
+        JsonObject room = expandRoom(entry);
         strictKeys(room, Set.of("id", "type", "count", "components",
                 "dimensions", "roomStructure", "targetFloors", "publicSpace"), "required room");
-        RoomType type = roomType(requiredString(room, "type", "required room"));
-        String roomId = room.has("id")
-                ? requiredString(room, "id", "required room")
-                : type.name().toLowerCase(java.util.Locale.ROOT);
+        RoomType type = programRoomType(room);
+        String roomId = requiredString(room, "id", "required room");
         int count = room.has("count") ? intValue(room.get("count"), "room count") : 1;
         return new BuildingConfig.RoomCount(
                 roomId, type, count, componentRules(room, extraComponents),
-                optionalRoomStructure(room), optionalDimensions(room),
+                optionalRoomStructure(room), copied ? null : parseRoomDimensions(room, roomId),
                 targetFloorFilter(room), optionalPublicSpace(room));
     }
 
     private static BuildingConfig.OptionalRoom parseOptionalRoom(
-            JsonObject room, Set<String> extraComponents) {
+            JsonObject entry, Set<String> extraComponents) {
+        JsonObject room = expandRoom(entry);
         strictKeys(room, Set.of(
-                "id", "type", "chance", "maxCount", "sizes", "components",
+                "id", "type", "chance", "maxCount", "components",
                 "dimensions", "roomStructure", "targetFloors", "publicSpace"),
                 "optional room");
-        RoomType type = roomType(requiredString(room, "type", "optional room"));
-        String roomId = room.has("id")
-                ? requiredString(room, "id", "optional room")
-                : type.name().toLowerCase(java.util.Locale.ROOT);
+        RoomType type = programRoomType(room);
+        String roomId = requiredString(room, "id", "optional room");
         return new BuildingConfig.OptionalRoom(
                 roomId, type,
                 room.has("chance")
                         ? intValue(room.get("chance"), "optional room chance") : 100,
                 room.has("maxCount") ? intValue(room.get("maxCount"), "maxCount") : 1,
-                sizeFilter(room), componentRules(room, extraComponents),
-                optionalRoomStructure(room), optionalDimensions(room),
+                componentRules(room, extraComponents),
+                optionalRoomStructure(room), parseRoomDimensions(room, roomId),
                 targetFloorFilter(room), optionalPublicSpace(room));
     }
 
@@ -2404,7 +2436,7 @@ public final class ConfigLoader {
     }
 
     private static BuildingRules parseBuildingRules(JsonObject rules) {
-        strictKeys(rules, Set.of("upperSupport", "layout", "slabMode"), "building rules");
+        strictKeys(rules, Set.of("upperSupport", "layout", "slabMode", "shack"), "building rules");
         UpperSupportConfig support = UpperSupportConfig.DEFAULT;
         if (rules.has("upperSupport")) {
             JsonObject value = requiredObject(rules, "upperSupport", "building rules");
@@ -2429,7 +2461,22 @@ public final class ConfigLoader {
                         + "'; supported: CEILING, FLOOR, DOUBLE");
             }
         }
-        return new BuildingRules(support, layout, slabMode);
+        BuildingRules.ShackMode mode = BuildingRules.ShackMode.ADAPTIVE;
+        boolean workDoor = false;
+        if (rules.has("shack")) {
+            var shack = requiredObject(rules, "shack", "building rules");
+            strictKeys(shack, Set.of("mode", "workDoor"), "rules.shack");
+            if (shack.has("mode")) {
+                String name = requiredString(shack, "mode", "rules.shack");
+                try {
+                    mode = BuildingRules.ShackMode.valueOf(name);
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("rules.shack.mode requires ADAPTIVE or CORE: " + name);
+                }
+            }
+            workDoor = optionalBoolean(shack, "workDoor", false);
+        }
+        return new BuildingRules(support, layout, slabMode, mode, workDoor);
     }
 
     private static LayoutConfig parseLayout(JsonObject layout) {
@@ -2487,10 +2534,10 @@ public final class ConfigLoader {
         LayoutConfig.CornerAlignment cornerAlignment = LayoutConfig.DEFAULT.cornerAlignment();
         if (layout.has("cornerAlignment")) {
             JsonObject value = requiredObject(layout, "cornerAlignment", "layout");
-            strictKeys(value, Set.of("range"), "layout cornerAlignment");
+            strictKeys(value, Set.of("range", "wallRange"), "layout cornerAlignment");
             cornerAlignment = new LayoutConfig.CornerAlignment(
-                    value.has("range")
-                            ? intValue(value.get("range"), "range") : 2);
+                    value.has("range") ? intValue(value.get("range"), "range") : cornerAlignment.range(),
+                    value.has("wallRange") ? intValue(value.get("wallRange"), "wallRange") : cornerAlignment.wallRange());
         }
         LayoutConfig.FinalAlign finalAlign = LayoutConfig.DEFAULT.finalAlign();
         if (layout.has("finalAlign")) {
@@ -2520,11 +2567,6 @@ public final class ConfigLoader {
                 : null;
     }
 
-    private static RoomDimensionsConfig optionalDimensions(JsonObject room) {
-        return room.has("dimensions")
-                ? parseRoomDimensions(requiredObject(room, "dimensions", "room rule"))
-                : null;
-    }
 
     private static RoomStructureRef parseRoomStructureRef(JsonObject ref) {
         strictKeys(ref, Set.of("kind", "profile"), "roomStructure");
@@ -2533,37 +2575,57 @@ public final class ConfigLoader {
                 requiredString(ref, "profile", "roomStructure"));
     }
 
-    private static RoomDimensionsConfig parseRoomDimensions(JsonObject dimensions) {
-        strictKeys(dimensions, Set.of("SMALL", "MEDIUM", "minWidth", "minDepth"),
-                "room dimensions");
-        Map<HouseSize, RoomDimensions> values = new java.util.EnumMap<>(HouseSize.class);
-        for (Map.Entry<String, JsonElement> entry : dimensions.entrySet()) {
-            if (entry.getKey().equals("minWidth") || entry.getKey().equals("minDepth")) {
-                continue;
+    private static RoomDimensionsConfig parseRoomDimensions(JsonObject room, String roomId) {
+        String what = "dimensions of room " + roomId;
+        var choices = new ArrayList<RoomDimensionsConfig.Choice>();
+        for (JsonElement element : requiredArray(room, "dimensions", what)) {
+            JsonObject value = object(element, what);
+            strictKeys(value, Set.of("width", "depth", "weight"), what);
+            int width = intValue(value.get("width"), what + " width");
+            int depth = intValue(value.get("depth"), what + " depth");
+            if (width < 1 || depth < 1 || (long) width * depth > Integer.MAX_VALUE) {
+                throw new ConfigException(what + " requires positive width and depth with valid area");
             }
-            HouseSize size = houseSize(entry.getKey());
-            JsonObject value = object(entry.getValue(), "room dimensions " + size);
-            strictKeys(value, Set.of("width", "depth"), "room dimensions " + size);
-            values.put(size, new RoomDimensions(
-                    intValue(value.get("width"), "room width"),
-                    intValue(value.get("depth"), "room depth")));
+            int weight = value.has("weight") ? intValue(value.get("weight"), what + " weight") : 1;
+            choices.add(new RoomDimensionsConfig.Choice(new RoomDimensions(width, depth), weight));
         }
-        Integer minWidth = dimensions.has("minWidth")
-                ? intValue(dimensions.get("minWidth"), "minWidth") : null;
-        Integer minDepth = dimensions.has("minDepth")
-                ? intValue(dimensions.get("minDepth"), "minDepth") : null;
-        return new RoomDimensionsConfig(values, minWidth, minDepth);
+        return new RoomDimensionsConfig(choices);
     }
 
     private static RoofConfig parseRoof(JsonObject roof) {
-        strictKeys(roof, Set.of("kind", "gableWindows"), "roof");
+        strictKeys(roof, Set.of("kind", "gableWindows", "atticRooms"), "roof");
         String kind = requiredString(roof, "kind", "roof");
         GableWindowRule gable = GableWindowRule.disabled();
         if (roof.has("gableWindows")) {
             JsonObject object = requiredObject(roof, "gableWindows", "roof");
             gable = parseGableWindows(object);
         }
-        return new RoofConfig(kind, gable);
+        List<RoofConfig.AtticRoom> rooms = new ArrayList<>();
+        if (roof.has("atticRooms")) {
+            for (JsonElement entry : requiredArray(roof, "atticRooms", "roof")) {
+                if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
+                    rooms.add(new RoofConfig.AtticRoom(entry.getAsString(), List.of()));
+                    continue;
+                }
+                JsonObject room = object(entry, "roof.atticRooms entry");
+                strictKeys(room, Set.of("template", "furniture"), "roof.atticRooms entry");
+                List<RoofConfig.Extra> extras = new ArrayList<>();
+                if (room.has("furniture")) {
+                    for (var item : requiredObject(room, "furniture", "attic room").entrySet()) {
+                        String where = "attic furniture " + item.getKey();
+                        JsonObject rule = object(item.getValue(), where);
+                        strictKeys(rule, Set.of("chance", "count", "areaPerCopy", "allowLow"), where);
+                        extras.add(new RoofConfig.Extra(item.getKey(),
+                                rule.has("chance") ? intValue(rule.get("chance"), where) : 100,
+                                rule.has("count") ? intValue(rule.get("count"), where) : 1,
+                                rule.has("areaPerCopy") ? intValue(rule.get("areaPerCopy"), where) : 1,
+                                optionalBoolean(rule, "allowLow", false)));
+                    }
+                }
+                rooms.add(new RoofConfig.AtticRoom(requiredString(room, "template", "attic room"), extras));
+            }
+        }
+        return new RoofConfig(kind, gable, rooms);
     }
 
     private static GableWindowRule parseGableWindows(JsonObject windows) {
@@ -2575,15 +2637,9 @@ public final class ConfigLoader {
                 ? intValue(windows.get("chance"), "gable window chance") : 25;
         CountSpec count = windows.has("count")
                 ? parseCount(windows.get("count"), "gable window count") : CountSpec.ONE;
-        List<Integer> widths = new ArrayList<>();
-        if (windows.has("widthPriority")) {
-            for (JsonElement element : requiredArray(windows, "widthPriority",
-                    "gableWindows")) {
-                widths.add(intValue(element, "gable window width"));
-            }
-        } else {
-            widths.addAll(List.of(2, 1));
-        }
+        List<Integer> widths = windows.has("widthPriority")
+                ? intList(requiredArray(windows, "widthPriority", "gableWindows"), "gable window width")
+                : List.of(2, 1);
         int maxTotal = windows.has("maxTotal")
                 ? intValue(windows.get("maxTotal"), "gable window maxTotal") : 0;
         if (windows.has("height")) {
@@ -2610,18 +2666,33 @@ public final class ConfigLoader {
                 throw new ConfigException("unknown component '" + id
                         + "'; supported: " + ComponentCatalog.componentIds());
             }
-            rules.put(id, parseComponentRule(id, object(entry.getValue(),
-                    "component rule '" + id + "'"), false));
+            boolean roomFurniture = holder.has("type") && ComponentCatalog.isFurnitureTemplate(id);
+            var rule = parseComponentRule(id, object(entry.getValue(),
+                    "component rule '" + id + "'"), false, roomFurniture);
+            if (roomFurniture && Boolean.TRUE.equals(rule.required())) {
+                validateRequiredFurniture(id, rule);
+                for (var override : rule.storeys().values()) validateRequiredFurniture(id, override);
+            }
+            rules.put(id, rule);
         }
         return rules;
     }
 
+    private static void validateRequiredFurniture(String id, ComponentRule rule) {
+        if (Boolean.FALSE.equals(rule.enabled()) || rule.chance() != null && rule.chance() != 100
+                || rule.count() != null && rule.count().min() == 0) {
+            throw new ConfigException("required room furniture '" + id
+                    + "' must be enabled with chance 100 and positive count");
+        }
+    }
+
     private static ComponentRule parseComponentRule(
-            String id, JsonObject rule, boolean storeyRule) {
+            String id, JsonObject rule, boolean storeyRule, boolean roomFurniture) {
         Set<String> allowed = new java.util.LinkedHashSet<>(
                 Set.of("enabled", "chance", "count", "storeys"));
         if (!storeyRule) {
             allowed.addAll(componentSpecificKeys(id));
+            if (roomFurniture) allowed.add("required");
         }
         strictKeys(rule, allowed, "component rule '" + id + "'");
         Boolean enabled = rule.has("enabled")
@@ -2639,7 +2710,7 @@ public final class ConfigLoader {
                     rule, "storeys", "component rule '" + id + "'").entrySet()) {
                 int storey = parseIntKey(entry.getKey(), "component storey");
                 storeys.put(storey, parseComponentRule(id,
-                        object(entry.getValue(), "storey rule"), true));
+                        object(entry.getValue(), "storey rule"), true, roomFurniture));
             }
         }
         List<Integer> widthPriority = null;
@@ -2650,11 +2721,8 @@ public final class ConfigLoader {
         Boolean required = null;
         if (!storeyRule) {
             if (rule.has("widthPriority")) {
-                widthPriority = new ArrayList<>();
-                for (JsonElement element : requiredArray(rule, "widthPriority",
-                        "component rule '" + id + "'")) {
-                    widthPriority.add(intValue(element, "widthPriority value"));
-                }
+                widthPriority = intList(requiredArray(rule, "widthPriority",
+                        "component rule '" + id + "'"), "widthPriority value");
             }
             if (rule.has("storeyLimit")) {
                 storeyLimit = intValue(rule.get("storeyLimit"), "storeyLimit");
@@ -2711,22 +2779,10 @@ public final class ConfigLoader {
         }
     }
 
-    private static Set<HouseSize> sizeFilter(JsonObject room) {
-        Set<HouseSize> sizes = new LinkedHashSet<>();
-        if (room.has("sizes")) {
-            for (String name : stringList(requiredArray(room, "sizes", "optional room"))) {
-                sizes.add(houseSize(name));
-            }
-        }
-        return sizes;
-    }
-
-    private static HouseSize houseSize(String name) {
-        try {
-            return HouseSize.valueOf(name);
-        } catch (IllegalArgumentException failure) {
-            throw new ConfigException("unknown house size '" + name + "'");
-        }
+    private static RoomType programRoomType(JsonObject room) {
+        RoomType type = roomType(requiredString(room, "type", "room"));
+        if (!type.isProgramRoom()) throw new ConfigException("not a program room: " + type);
+        return type;
     }
 
     private static RoomType roomType(String name) {

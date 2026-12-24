@@ -1,0 +1,91 @@
+{
+  "id": "bell_square",
+  "origin": [0, 0],
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stone_bricks"}},
+    "M": {"block": {"id": "minecraft:mossy_cobblestone"}},
+    "L": "LANTERN",
+    "P": "CORNER_POST",
+    "R": "SLAB:BOTTOM:ROOF_SLAB",
+    "T": "STRIPPEDA",
+    "B": {"block": {"id": "minecraft:bell"}, "properties": {"attachment": "ceiling", "facing": "north"}},
+    "~": "AIR"
+  },
+  "widths": [
+    {
+      "width": 9,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": [
+            "MSSSSSSSM",
+            "SSSSSSSSS",
+            "SSMMMMMSS",
+            "SSMSSSMSS",
+            "SSMSSSMSS",
+            "SSMSSSMSS",
+            "SSMMMMMSS",
+            "SSSSSSSSS",
+            "MSSSSSSSM"
+          ]
+        },
+        {
+          "offset": 1,
+          "grid": [
+            "M~~~~~~~M",
+            "~P~~~~~P~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~P~~~P~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~P~~~~~P~",
+            "M~~~~~~~M"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "~~~~~~~~~",
+            "~L~~~~~L~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~P~B~P~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~L~~~~~L~",
+            "~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~TTTTT~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~RRRRRRR~",
+            "~RRRRRRR~",
+            "~RRRRRRR~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "produce_rack",
+  "placement": {"type": "COUNTER"},
+  "wall": {"distance": [0]},
+  "windowPolicy": "avoid",
+  "tokens": {
+    "D": "DRAWER",
+    "L": "LANTERN",
+    "H": "HAY",
+    "M": {"block": {"id": "minecraft:melon"}},
+    "P": {"block": {"id": "minecraft:pumpkin"}}
+  },
+  "widths": [
+    {"width": 3, "mirror": true, "view": "wall", "layers": [{"depth": 0, "grid": ["L.P", "HMD"]}]},
+    {"width": 2, "fallback": true, "view": "wall", "layers": [{"depth": 0, "grid": [".P", "DH"]}]}
+  ]
+}

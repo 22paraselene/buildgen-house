@@ -68,8 +68,8 @@ public final class ShackComponent {
 
     /**
      * Template-derived footprint. {@code depth} is the actual furniture body
-     * depth; {@code reservedDepth} includes the authored clearance depth layers
-     * (the two trailing all-AIR {@code ~} layers), and {@code height} is the
+     * depth; {@code reservedDepth} includes at least two clear rows even when
+     * the grid omits trailing AIR, and {@code height} is the
      * highest real token row above the world floor.
      */
     record FurniturePiece(String id, ComponentProfile profile, int width, int depth,

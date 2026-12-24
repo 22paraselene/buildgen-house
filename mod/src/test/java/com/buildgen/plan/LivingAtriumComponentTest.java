@@ -9,7 +9,6 @@ import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ComponentRule;
-import com.buildgen.config.WoodTypes;
 import com.buildgen.geom.CellSet;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.MaterialResolver;
@@ -41,7 +40,7 @@ class LivingAtriumComponentTest {
         enabled.put("living_atrium", ComponentRule.defaults());
         BuildingConfig testHouse = new BuildingConfig(bundledHouse.id(),
                 bundledHouse.category(), bundledHouse.styleId(), bundledHouse.contentId(),
-                bundledHouse.roof(), bundledHouse.floors(), bundledHouse.sizes(),
+                bundledHouse.roof(), bundledHouse.floors(),
                 bundledHouse.requiredRooms(), bundledHouse.optionalRooms(), enabled,
                 bundledHouse.specialRooms(), bundledHouse.roomStructure(),
                 bundledHouse.storeyHeight(), bundledHouse.rules(),

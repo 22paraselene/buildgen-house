@@ -27,14 +27,17 @@ class FurnitureTemplateConfigTest {
     @Test
     void bundledStylePackShipsUnifiedReferenceTemplates() {
         StylePack pack = ConfigLoader.loadBundledStylePack("plains");
-        assertEquals(Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set"),
-                pack.furnitureTemplates().keySet());
-        assertEquals(Set.of("anvil", "forging_furnace", "smelting_furnace", "smithing_table"),
-                pack.shackFurnitureTemplates().keySet(),
-                "shack furniture lives in its own list/directory, separate from ordinary room furniture");
+        assertTrue(pack.furnitureTemplates().keySet().containsAll(
+                Set.of("bed_set", "desk_set", "dining_table_set", "sofa_set")));
+        assertFalse(pack.shackFurnitureTemplates().isEmpty());
+        assertTrue(java.util.Collections.disjoint(pack.furnitureTemplates().keySet(),
+                pack.shackFurnitureTemplates().keySet()));
+        pack.furnitureTemplates().forEach((id, profile) -> {
+            assertEquals(id, profile.id());
+            assertEquals(ComponentProfile.TemplateKind.FURNITURE, profile.kind(), id);
+            assertEquals("room", profile.placement(), id);
+        });
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
-        assertEquals(ComponentProfile.TemplateKind.FURNITURE, bed.kind());
-        assertEquals("room", bed.placement());
         assertEquals(List.of(0), bed.wall().distance());
         ComponentProfile.SectionSpec bedSection = bed.widths().get(0).sections().get(0);
         assertTrue(bedSection.defaultsToAllStoreys(),
@@ -43,13 +46,8 @@ class FurnitureTemplateConfigTest {
         assertTrue(bedSection.appliesTo(ComponentProfile.Anchor.STOREY_2));
         assertFalse(bedSection.appliesTo(ComponentProfile.Anchor.ROOF));
         assertEquals(1, bed.widths().get(0).sections().get(0).offset());
-        assertEquals(List.of("NBBN", "~BB~", "~~~~"),
-                bed.widths().get(0).sections().get(0).grid());
-        assertEquals(List.of("NB", ".B"), bed.widths().get(1).sections().get(0).grid());
-        assertEquals(List.of("B", "B"), bed.widths().get(2).sections().get(0).grid());
-        assertEquals(List.of(4, 2, 1), List.of(bed.widths().get(0).width(),
-                        bed.widths().get(1).width(), bed.widths().get(2).width()),
-                "double bed falls back to single, then a narrow single bed");
+        assertTrue(bed.widths().stream().map(ComponentProfile.WidthProfile::width).toList()
+                .containsAll(List.of(4, 2, 1)), "double, single and narrow bed variants");
         assertEquals(Integer.valueOf(1), bed.originColumn(),
                 "the width-1 fallback clamps origin col 1 to its only column at placement");
         assertEquals(Map.of(), bed.glyphSlots(), "the bed fills its slots with explicit tokens");
@@ -57,12 +55,45 @@ class FurnitureTemplateConfigTest {
         // part=head/foot, facing=TOWARD_WALL and occupied=false from the paired
         // cells at placement time, so B itself carries no authored properties.
         // The old F foot token is gone.
-        assertEquals(Set.of('N', 'B', 'L', '~'), bed.tokens().keySet());
+        assertEquals(1, bed.tokens().values().stream().filter(t -> MaterialSlot.of("BED").equals(t.slot())).count());
         assertEquals(ComponentProfile.TokenKind.AIR, bed.actionAt('~').kind());
         ComponentProfile.TokenAction lamp = bed.actionAt('L');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, lamp.kind());
         assertEquals(MaterialSlot.of("TABLE_LAMP"), lamp.slot());
-        assertTrue(lamp.chance() > 0, "the optional lamp is sampled per bed placement");
+        assertTrue(lamp.chance() > 0 && lamp.chance() < 100, "optional nightstand lamp");
+        for (var width : bed.widths()) {
+            var floor = width.sections().stream().filter(row -> row.offset() == 1)
+                    .findFirst().orElseThrow().grid();
+            int pairs = 0;
+            for (int col = 0; col < width.width(); col++) {
+                boolean headCell = floor.get(0).charAt(col) == 'B';
+                assertEquals(headCell, floor.get(1).charAt(col) == 'B', "paired bed at " + col);
+                if (headCell) pairs++;
+            }
+            assertTrue(pairs > 0, "bed variant without a bed");
+            if (width.width() == 4) {
+                assertEquals(2, pairs);
+                assertEquals("NBBN", floor.getFirst());
+                assertEquals("~BB~", floor.get(1));
+                assertEquals("~~~~", floor.get(2));
+            }
+            if (floor.getFirst().contains("N")) {
+                assertTrue(width.sections().stream().anyMatch(row -> row.offset() == 2),
+                        "missing lamp layer above nightstand");
+            }
+            for (var light : width.sections().stream().filter(row -> row.offset() == 2).toList()) {
+                for (int col = 0; col < width.width(); col++) {
+                    assertEquals(floor.get(0).charAt(col) == 'N', light.grid().get(0).charAt(col) == 'L',
+                            "lamp must align with its nightstand");
+                }
+                if (pairs == 2) {
+                    assertEquals(floor.size(), light.grid().size());
+                    for (int row = 1; row < floor.size(); row++) {
+                        assertEquals("~".repeat(width.width()), light.grid().get(row), "double bed clearance");
+                    }
+                }
+            }
+        }
         ComponentProfile.TokenAction head = bed.actionAt('B');
         assertEquals(ComponentProfile.TokenKind.MATERIAL, head.kind());
         assertEquals(MaterialSlot.of("BED"), head.slot());
@@ -81,21 +112,20 @@ class FurnitureTemplateConfigTest {
                 "properties.facing pins the fixed direction instead of receiving the semantic default");
         assertEquals("INTO_ROOM", nightstand.properties().get("facing"));
         assertEquals("false", nightstand.properties().get("open"));
-        assertEquals("minecraft:barrel",
-                MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, 7L)
-                        .require(MaterialSlot.of("NIGHTSTAND")).id(),
-                "without Another Furniture the nightstand falls back to the vanilla barrel");
+        var palette = MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, 7L);
+        assertTrue(palette.candidates(nightstand.slot()).contains(palette.require(nightstand.slot())),
+                "the reference nightstand must resolve without furniture mods");
 
         ComponentProfile sofa = pack.furnitureTemplates().get("sofa_set");
-        assertEquals(Set.of('~'), sofa.tokens().keySet(),
-                "box glyphs draw the sofa and ~ declares its AIR clearance");
+        assertEquals(Set.of('~', '!'), sofa.tokens().keySet());
+        assertEquals(ComponentProfile.TokenKind.AIR, sofa.actionAt('!').kind());
         assertEquals(ComponentProfile.TokenKind.AIR, sofa.actionAt('~').kind());
         assertEquals(Map.of(ComponentProfile.GlyphFamily.STAIR, MaterialSlot.of("SOFA"),
                         ComponentProfile.GlyphFamily.SLAB, MaterialSlot.of("TEA_TABLE")),
                 sofa.glyphSlots());
-        assertEquals(List.of("┌───┐~~", "│~~~~~~", "└~■■■~~"),
+        assertEquals(List.of("┌───┐~~", "│!!!!~~", "└!■■■~~"),
                 sofa.widths().get(0).sections().get(0).grid());
-        assertEquals(List.of("┌──┐~", "│~~~~", "└~■■~"),
+        assertEquals(List.of("┌──┐~", "│!!!~", "└!■■~"),
                 sofa.widths().get(1).sections().get(0).grid());
         assertEquals(List.of("┌─┐", "└~~"),
                 sofa.widths().get(2).sections().get(0).grid());

@@ -11,7 +11,8 @@ import com.buildgen.plan.GridPos;
 import com.buildgen.plan.HouseGenerator;
 import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StyleRegistry;
-import java.util.Set;
+import com.buildgen.config.ConfigLoader;
+import java.util.HashSet;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
@@ -37,28 +38,31 @@ class BuildTargetTest {
 
     @Test
     void completionRegistriesIncludeAllBuildingsAndStyles() {
-        assertEquals(Set.of("house", "residence", "blacksmith"),
-                BuildingBlueprintRegistry.blueprintIds());
-        assertTrue(StyleRegistry.ids().contains("plains"));
-        for (String id : BuildingBlueprintRegistry.blueprintIds()) {
-            assertEquals(id, BuildTarget.resolve(id).blueprintId());
-            assertEquals("plains", BuildTarget.resolve(id).styleId());
+        var discovered = new HashSet<String>();
+        for (var config : ConfigLoader.loadBundledBuildings()) {
+            assertTrue(discovered.add(config.id()), "duplicate building " + config.id());
+            BuildTarget target = BuildTarget.resolve(config.id());
+            assertEquals(config.id(), target.blueprintId());
+            assertEquals(config.category(), target.categoryId(), config.id());
+            assertEquals(config.styleId(), target.styleId(), config.id());
+            assertTrue(StyleRegistry.ids().contains(target.styleId()), config.id());
         }
+        assertFalse(discovered.isEmpty());
+        assertEquals(discovered, BuildingBlueprintRegistry.blueprintIds());
     }
 
     @Test
     void unknownBuildingsAndStylesListTheAvailableIds() {
         IllegalArgumentException building = assertThrows(IllegalArgumentException.class,
-                () -> BuildTarget.resolve("smithy"));
+                () -> BuildTarget.resolve("!unknown-building!"));
         assertTrue(building.getMessage().contains("未知建筑"), building.getMessage());
-        assertTrue(building.getMessage().contains("house"), building.getMessage());
-        assertTrue(building.getMessage().contains("residence"), building.getMessage());
-        assertTrue(building.getMessage().contains("blacksmith"), building.getMessage());
+        assertTrue(building.getMessage().endsWith(String.join(", ", BuildingBlueprintRegistry.blueprintIds())),
+                building.getMessage());
 
         IllegalArgumentException style = assertThrows(IllegalArgumentException.class,
-                () -> BuildTarget.resolve("house", "desert"));
+                () -> BuildTarget.resolve("house", "!unknown-style!"));
         assertTrue(style.getMessage().contains("未知风格"), style.getMessage());
-        assertTrue(style.getMessage().contains("plains"), style.getMessage());
+        assertTrue(style.getMessage().endsWith(String.join(", ", StyleRegistry.ids())), style.getMessage());
     }
 
     @Test

@@ -100,8 +100,6 @@ class SpecializedBuildingTest {
 
         for (String id : List.of("residence", "blacksmith")) {
             BuildingConfig config = BuildingBlueprintRegistry.configFor(id);
-            assertEquals(65, config.sizes().get(0).weight());
-            assertEquals(35, config.sizes().get(1).weight());
             assertNotNull(config.upperLiving());
             assertEquals(RoomType.DINING, config.upperLiving().type());
             assertTrue(config.upperLiving().publicSpace());
@@ -112,9 +110,10 @@ class SpecializedBuildingTest {
         BuildingConfig residence = BuildingBlueprintRegistry.configFor("residence");
         BuildingConfig.RoomCount living = residence.requiredRooms().stream()
                 .filter(room -> room.id().equals("living_1f")).findFirst().orElseThrow();
-        assertEquals(8, living.dimensions().target(RoomType.LIVING, HouseSize.SMALL).width());
-        assertEquals(12, living.dimensions().target(RoomType.LIVING, HouseSize.MEDIUM).width());
-        assertEquals(10, living.dimensions().target(RoomType.LIVING, HouseSize.MEDIUM).height());
+        var choices = living.dimensions().choices();
+        assertEquals(8, choices.getFirst().target().width());
+        assertEquals(new RoomDimensions(12, 10), choices.getLast().target());
+        assertEquals(List.of(65, 35), choices.stream().map(c -> c.weight()).toList());
         assertEquals(List.of(4), ComponentRuleResolver.resolve(
                 residence, "dining_table_set", "living_1f", 0, 1).widthPriority());
         BuildingConfig blacksmith = BuildingBlueprintRegistry.configFor("blacksmith");

@@ -1,0 +1,33 @@
+{
+  "id": "weaving_bench",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "origin": [0, 0],
+  "wall": {"distance": [0]},
+  "tokens": {
+    "A": {"block": {"id": "minecraft:white_wool"}},
+    "C": {"block": {"id": "minecraft:yellow_wool"}},
+    "L": "LANTERN",
+    "W": {"required": true, "block": {"id": "minecraft:loom"}, "properties": {"facing": "south"}},
+    "P": {"block": {"id": "minecraft:potted_fern"}}
+  },
+  "widths": [
+    {
+      "width": 3,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["P.L", "AWC"]},
+        {"depth": 1, "grid": [".@."]}
+      ]
+    },
+    {
+      "width": 2,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["L.", "AW"]},
+        {"depth": 1, "grid": [".@"]}
+      ]
+    },
+    {"width": 1, "view": "wall", "layers": [{"depth": 0, "grid": ["W"]}, {"depth": 1, "grid": ["@"]}]}
+  ]
+}

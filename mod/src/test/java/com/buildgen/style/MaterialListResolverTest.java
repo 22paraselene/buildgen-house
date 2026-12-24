@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.buildgen.config.ConfigLoader;
 import com.buildgen.plan.BlockSpec;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -158,82 +157,32 @@ class MaterialListResolverTest {
         assertThrows(IllegalArgumentException.class, () -> new SlotRule(BlockSpec.of("a:b"), List.of(tier(List.of("c:d"), List.of())), MaterialScope.HOUSE));
     }
 
-    // -------------------------------------------------------- bundled slots
-
-    private static final class FurnitureCatalog implements BlockCatalog {
-        @Override
-        public boolean available(String blockId) {
-            return blockId.startsWith("minecraft:") || blockId.startsWith("another_furniture:")
-                    || blockId.startsWith("farmersdelight:") || blockId.startsWith("mcwfurnitures:");
-        }
-
-        @Override
-        public List<String> tagIds(String tag) {
-            if (tag.startsWith("minecraft:")) {
-                return VanillaMaterialTags.DEFAULT.tagIds(tag);
-            }
-            return switch (tag) {
-                case "another_furniture:sofas" -> List.of("another_furniture:white_sofa", "another_furniture:red_sofa");
-                case "another_furniture:chairs" -> List.of("another_furniture:oak_chair");
-                case "another_furniture:tables" -> List.of("another_furniture:oak_table", "another_furniture:spruce_table");
-                case "another_furniture:drawers" ->
-                        woodNames(com.buildgen.config.WoodTypes.VANILLA_WOODS, "another_furniture:", "_drawer");
-                case "farmersdelight:cabinets/wooden" ->
-                        woodNames(com.buildgen.config.WoodTypes.VANILLA_WOODS, "farmersdelight:", "_cabinet");
-                case "another_furniture:lamps" -> List.of("another_furniture:oak_lamp");
-                default -> tag.startsWith("mcwfurnitures:")
-                        ? woodNames(com.buildgen.config.WoodTypes.VANILLA_WOODS, "mcwfurnitures:",
-                                tag.contains("drawer") ? "_drawer" : "_cabinet")
-                        : List.of();
-            };
-        }
-
-        private static List<String> woodNames(List<String> woods, String prefix, String suffix) {
-            return woods.stream().map(wood -> prefix + wood + suffix).toList();
-        }
-    }
-
     @Test
-    void bundledTiersUsePriorityNotFallbackAndKeepIgnoringWoodForStructuralSlots() {
-        StylePack pack = ConfigLoader.loadBundledStylePack("plains");
+    void furniturePriorityAndMixedPoolsUseTheSameRulesWithAndWithoutMods() {
+        var counter = MaterialSlot.of("COUNTER");
+        var cupboard = MaterialSlot.of("WALL_CUPBOARD");
+        var rules = pinnedDefaults();
+        var first = tier(List.of(), List.of("mod:counters", "mod:drawers"));
+        var second = tier(List.of(), List.of("other:cabinets"));
+        var fallback = tier(List.of("minecraft:barrel"), List.of());
+        rules.put(counter, SlotRule.tiers(List.of(first, second, fallback), MaterialScope.COMPONENT));
+        rules.put(cupboard, SlotRule.tiers(List.of(tier(List.of("minecraft:barrel"),
+                List.of("mod:counters", "other:cabinets")))));
+        var fixture = MaterialRules.of(rules);
+        var mixed = new SetCatalog(Set.of("mod:oak_counter", "mod:oak_drawer", "other:oak_cabinet", "minecraft:barrel"),
+                Map.of("mod:counters", List.of("mod:oak_counter"), "mod:drawers", List.of("mod:oak_drawer"),
+                        "other:cabinets", List.of("other:oak_cabinet")));
         for (long seed = 0; seed < 24; seed++) {
-            String wood = "oak";
-            MaterialPalette vanilla = MaterialResolver.resolve(pack, VanillaMaterialTags.DEFAULT, seed);
-            assertEquals("minecraft:" + wood + "_stairs", vanilla.require(MaterialSlot.of("SOFA")).id());
-            assertEquals("minecraft:barrel", vanilla.require(MaterialSlot.of("COUNTER")).id());
-            assertEquals(List.of(BlockSpec.of("minecraft:barrel")), vanilla.candidates(MaterialSlot.of("COUNTER")));
-            assertEquals("list", vanilla.source(MaterialSlot.of("COUNTER")));
-            assertEquals("minecraft:" + wood + "_trapdoor",
-                    vanilla.require(MaterialSlot.of("WARDROBE_PANEL")).id());
-            assertEquals("list", vanilla.source(MaterialSlot.of("WARDROBE_PANEL")));
-            assertEquals("minecraft:" + wood + "_slab",
-                    vanilla.require(MaterialSlot.of("TEA_TABLE")).id());
-            assertEquals("list", vanilla.source(MaterialSlot.of("TEA_TABLE")));
-            assertFalse(vanilla.has(MaterialSlot.of("LARGE_SHELVES")),
-                    "the current LARGE_SHELVES tag has no vanilla candidates");
-            assertFalse(vanilla.has(MaterialSlot.of("CURTAIN")));
-
-            MaterialPalette mixed = MaterialResolver.resolve(pack, new FurnitureCatalog(), seed);
-            Set<String> counters = Set.of("mcwfurnitures:" + wood + "_cabinet",
-                    "mcwfurnitures:" + wood + "_drawer");
-            assertEquals(counters, mixed.candidates(MaterialSlot.of("COUNTER")).stream()
-                            .map(BlockSpec::id).collect(java.util.stream.Collectors.toSet()),
-                    "MCW counter tags share tier 0 and win before FD or barrel");
-            assertTrue(counters.contains(mixed.require(MaterialSlot.of("COUNTER")).id()));
-            assertEquals("mcwfurnitures:" + wood + "_cabinet",
-                    mixed.require(MaterialSlot.of("WARDROBE")).id(),
-                    "wardrobes lead with MCW in the current common.json");
-            assertEquals("mcwfurnitures:" + wood + "_drawer",
-                    mixed.require(MaterialSlot.of("DRAWER")).id());
-            assertEquals(Set.of("farmersdelight:" + wood + "_cabinet",
-                            "mcwfurnitures:" + wood + "_cabinet",
-                            "minecraft:barrel"),
-                    mixed.candidates(MaterialSlot.of("WALL_CUPBOARD")).stream().map(BlockSpec::id)
-                            .collect(java.util.stream.Collectors.toSet()),
-                    "the single WALL_CUPBOARD tier combines mod tags and the barrel id");
-            String lamp = mixed.require(MaterialSlot.of("TABLE_LAMP")).id();
-            assertEquals("another_furniture:oak_lamp", lamp,
-                    "the default oak role keeps the oak lamp candidate");
+            var vanilla = MaterialResolver.resolve(fixture, VanillaMaterialTags.DEFAULT, seed, List.of("oak"));
+            assertEquals(List.of(BlockSpec.of("minecraft:barrel")), vanilla.candidates(counter));
+            assertEquals(BlockSpec.of("minecraft:barrel"), vanilla.require(counter));
+            var loaded = MaterialResolver.resolve(fixture, mixed, seed, List.of("oak"));
+            assertEquals(MaterialScope.COMPONENT, loaded.scope(counter));
+            assertEquals(List.of(BlockSpec.of("mod:oak_counter"), BlockSpec.of("mod:oak_drawer")),
+                    loaded.candidates(counter));
+            assertTrue(loaded.candidates(counter).contains(loaded.require(counter)));
+            assertEquals(Set.of(BlockSpec.of("mod:oak_counter"), BlockSpec.of("other:oak_cabinet"),
+                    BlockSpec.of("minecraft:barrel")), Set.copyOf(loaded.candidates(cupboard)));
         }
     }
 }

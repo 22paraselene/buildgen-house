@@ -1,0 +1,38 @@
+{
+  "id": "fisher_cottage",
+  "category": "trade",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rooms": {
+    "required": [
+      {
+        "id": "workshop",
+        "type": "LIVING",
+        "dimensions": [{"width": 7, "depth": 7, "weight": 65}, {"width": 9, "depth": 8, "weight": 35}],
+        "components": {
+          "fish_counter": {"required": true, "count": 1},
+          "dining_table_set": {"count": 1, "widthPriority": [4]},
+          "ceiling_light": {"count": 1}
+        },
+        "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
+      },
+      {
+        "id": "tackle",
+        "type": "STORAGE",
+        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+        "components": {"storage_cabinet": {"count": 1}}
+      },
+      {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "fish_pond": {"count": 1}
+  }
+}

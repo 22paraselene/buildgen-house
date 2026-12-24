@@ -16,10 +16,8 @@ import net.minecraft.core.Direction;
  * {@code minecraft:ladder} blocks against a room wall, climbing from the storey
  * floor through a one-cell ceiling opening into the attic under the top roof.
  *
- * <p>Search order is fixed: the largest top-roof piece (see
- * {@link #mainPiece(RoofPlan)}) first, then the other pieces in case the main
- * attic admits no legal spot. With one ladder placed, the seed decides whether a
- * second ladder is attempted under the main piece in a different room.</p>
+ * <p>Rank entrances by usable connected area. Cover another region before
+ * rolling for a redundant entrance under the main roof.</p>
  *
  * <p>Only geometry is planned here. Profile tokens own every ladder, ceiling
  * opening and decorative block; missing ladder support is added on demand.</p>
@@ -101,8 +99,8 @@ public final class AtticLadderPlanner {
 
     /**
      * Rule-aware variant: only {@code eligibleRoomIds} may host a ladder,
-     * {@code requestedCount} caps the total and {@code secondChance} replaces
-     * the historical fixed 50 percent.
+     * {@code requestedCount} caps the total and {@code secondChance} applies only
+     * when no legal entrance can reach a different region.
      */
     public static LadderPlan plan(
             List<RoomPlan> rooms,
@@ -119,133 +117,84 @@ public final class AtticLadderPlanner {
         Objects.requireNonNull(roof, "roof");
         Objects.requireNonNull(owners, "owners");
         Objects.requireNonNull(doorColumns, "doorColumns");
-        CellSet cornerColumns = cornerColumns(rooms);
-        Ladder first = mainPiece(roof).map(piece -> firstLadder(
-                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
-                        eligibleRoomIds, cornerColumns))
-                .orElse(null);
-        if (first == null) {
-            // The main piece failed: try the remaining pieces in roof order.
-            for (RoofPlan.Piece piece : roof.pieces()) {
-                if (piece == mainPiece(roof).orElse(null)) {
-                    continue;
-                }
-                Ladder candidate = firstLadder(
-                        rooms, roof, piece, owners, doorColumns, floorY, ceilingY, seed,
-                        eligibleRoomIds, cornerColumns);
-                if (candidate != null) {
-                    first = candidate;
-                    break;
-                }
-            }
-        }
-        if (first == null) {
+        if (requestedCount <= 0) {
             return LadderPlan.empty();
         }
-        Optional<Ladder> second = requestedCount >= 2
-                ? secondLadder(rooms, roof, first, owners, doorColumns, floorY, ceilingY,
-                        seed, eligibleRoomIds, secondChance, cornerColumns)
-                : Optional.empty();
+        AtticSpace attic = AtticSpace.of(roof, owners, ceilingY);
+        List<Entrance> entrances = candidates(rooms, attic, owners, doorColumns,
+                floorY, ceilingY, eligibleRoomIds);
+        if (entrances.isEmpty()) {
+            return LadderPlan.empty();
+        }
+        CellSet corners = cornerColumns(rooms);
+        List<Entrance> primary = largest(entrances);
+        List<Entrance> other = requestedCount < 2 ? List.of() : entrances.stream()
+                .filter(e -> e.region() != primary.getFirst().region()).toList();
+        // Avoid spending the first entrance on a spot that precludes a legal pair.
+        List<Entrance> paired = other.isEmpty() ? List.of()
+                : primary.stream().filter(a -> other.stream()
+                        .anyMatch(b -> compatible(a.ladder(), b.ladder()))).toList();
+        Ladder first = pick(paired.isEmpty() ? primary : paired, corners, seed, "attic.ladder.first");
+        Optional<Ladder> second = Optional.empty();
+        if (requestedCount >= 2) {
+            List<Entrance> choices = other.stream().filter(e -> compatible(first, e.ladder())).toList();
+            if (!choices.isEmpty()) {
+                choices = largest(choices);
+            } else if (Math.floorMod(SeedResolver.derive(seed, "attic.ladder.second"), 100) < secondChance) {
+                choices = primary.stream().filter(e -> e.main() && compatible(first, e.ladder())).toList();
+            }
+            if (!choices.isEmpty()) {
+                second = Optional.of(pick(choices, corners, seed, "attic.ladder.second.pick"));
+            }
+        }
         return new LadderPlan(Optional.of(first), second);
     }
 
-    /**
-     * The main roof piece. {@code RoofGenerator} sorts the merged projection
-     * rectangles by area descending and builds the first piece from
-     * {@code candidates.get(0)}, so the first piece is the largest rectangle and
-     * is used directly instead of searching the piece list.
-     */
-    static Optional<RoofPlan.Piece> mainPiece(RoofPlan roof) {
-        if (roof.pieces().isEmpty()) {
-            return Optional.empty();
-        }
-        RoofPlan.Piece first = roof.pieces().get(0);
-        return first.role() == RoofPlan.PieceRole.MAIN
-                ? Optional.of(first) : Optional.empty();
-    }
+    private record Entrance(Ladder ladder, int region, int area, boolean main) {}
 
-    private static Ladder firstLadder(
-            List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
-            Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
-            CellSet cornerColumns) {
-        List<Ladder> candidates = candidates(
-                rooms, roof, piece, owners, doorColumns, floorY, ceilingY, null,
-                eligibleRoomIds, null);
-        if (candidates.isEmpty()) {
-            return null;
-        }
-        candidates = preferAwayFromCorners(candidates, cornerColumns);
-        long pick = SeedResolver.derive(seed, "attic.ladder.first");
-        return candidates.get((int) Math.floorMod(pick, candidates.size()));
-    }
-
-    private static Optional<Ladder> secondLadder(
-            List<RoomPlan> rooms, RoofPlan roof, Ladder first,
-            Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, long seed, Set<String> eligibleRoomIds,
-            int secondChance, CellSet cornerColumns) {
-        long roll = Math.floorMod(SeedResolver.derive(seed, "attic.ladder.second"), 100);
-        if (secondChance <= 0 || roll >= secondChance) {
-            return Optional.empty();
-        }
-        Optional<RoofPlan.Piece> main = mainPiece(roof);
-        if (main.isEmpty()) {
-            return Optional.empty();
-        }
-        List<Ladder> candidates = candidates(
-                rooms, roof, main.orElseThrow(), owners, doorColumns,
-                floorY, ceilingY, first.roomId(), eligibleRoomIds, first);
-        if (candidates.isEmpty()) {
-            return Optional.empty();
-        }
-        candidates = preferAwayFromCorners(candidates, cornerColumns);
-        long pick = SeedResolver.derive(seed, "attic.ladder.second.pick");
-        return Optional.of(candidates.get((int) Math.floorMod(pick, candidates.size())));
-    }
-
-    /**
-     * All legal ladder columns under one roof piece, in deterministic room/cell
-     * order. {@code excludedRoomId} drops the first ladder's room for the second
-     * ladder.
-     */
-    private static List<Ladder> candidates(
-            List<RoomPlan> rooms, RoofPlan roof, RoofPlan.Piece piece,
-            Map<GridPos, String> owners, CellSet doorColumns,
-            int floorY, int ceilingY, String excludedRoomId,
-            Set<String> eligibleRoomIds, Ladder avoid) {
-        List<Ladder> out = new ArrayList<>();
-        RectInt rect = piece.rect();
-        for (RoomPlan room : rooms) {
-            if (room.id().equals(excludedRoomId)) {
-                continue;
+    private static List<Entrance> largest(List<Entrance> choices) {
+        Entrance best = choices.getFirst();
+        for (Entrance e : choices) {
+            if (e.area() > best.area() || (e.area() == best.area() && e.main() && !best.main())) {
+                best = e;
             }
+        }
+        int region = best.region();
+        return choices.stream().filter(e -> e.region() == region).toList();
+    }
+
+    private static boolean compatible(Ladder a, Ladder b) {
+        return !a.roomId().equals(b.roomId()) && Math.max(Math.abs(a.x() - b.x()),
+                Math.abs(a.z() - b.z())) >= MIN_LADDER_DISTANCE;
+    }
+
+    private static Ladder pick(List<Entrance> choices, CellSet corners, long seed, String key) {
+        List<Ladder> preferred = preferAwayFromCorners(
+                choices.stream().map(Entrance::ladder).toList(), corners);
+        return preferred.get(Math.floorMod(SeedResolver.derive(seed, key), preferred.size()));
+    }
+
+    private static List<Entrance> candidates(
+            List<RoomPlan> rooms, AtticSpace attic, Map<GridPos, String> owners,
+            CellSet doorColumns, int floorY, int ceilingY, Set<String> eligibleRoomIds) {
+        List<Entrance> out = new ArrayList<>();
+        for (RoomPlan room : rooms) {
             if (eligibleRoomIds != null && !eligibleRoomIds.contains(room.id())) {
                 continue;
             }
             for (CellSet.Cell cell : room.cells()) {
-                int x = cell.x();
-                int z = cell.z();
-                if (edgeDistance(rect, x, z) < MIN_PIECE_EDGE_DISTANCE) {
+                int x = cell.x(), z = cell.z();
+                AtticSpace.Column column = attic.columns().get(new RoofPlan.Column(x, z));
+                if (column == null || column.region() < 0
+                        || edgeDistance(column.piece().rect(), x, z) < MIN_PIECE_EDGE_DISTANCE
+                        || nearDoor(doorColumns, x, z)) {
                     continue;
                 }
-                RoofPlan.RoofCell surface = roof.cells().get(new RoofPlan.Column(x, z));
-                if (surface == null || surface.owner() != piece) {
-                    // The attic above this column belongs to another piece (or
-                    // there is no slope to reach); a ladder here would open into
-                    // the wrong roof.
-                    continue;
-                }
-                if (nearDoor(doorColumns, x, z)) {
-                    continue;
-                }
-                if (avoid != null && Math.max(Math.abs(x - avoid.x()),
-                        Math.abs(z - avoid.z())) < MIN_LADDER_DISTANCE) {
-                    continue;
-                }
-                Direction wall = supportingWall(owners, x, z, floorY, ceilingY);
+                CellSet region = attic.regions().get(column.region());
+                Direction wall = supportingWall(owners, x, z, floorY, ceilingY, region);
                 if (wall != null) {
-                    out.add(new Ladder(x, z, wall, room.id()));
+                    out.add(new Entrance(new Ladder(x, z, wall, room.id()), column.region(),
+                            region.size(), column.piece().role() == RoofPlan.PieceRole.MAIN));
                 }
             }
         }
@@ -311,7 +260,7 @@ public final class AtticLadderPlanner {
      * A column without a beam gets a support block from the writer.
      */
     private static Direction supportingWall(
-            Map<GridPos, String> owners, int x, int z, int floorY, int ceilingY) {
+            Map<GridPos, String> owners, int x, int z, int floorY, int ceilingY, CellSet region) {
         for (Direction side : WALL_SIDES) {
             int wallX = x + side.getStepX();
             int wallZ = z + side.getStepZ();
@@ -321,7 +270,12 @@ public final class AtticLadderPlanner {
             if (!ladderColumnFree(owners, x, z, floorY, ceilingY)) {
                 return null;
             }
-            return side;
+            // Keep a lateral step clear of the hatch hinge and opposite slab.
+            Direction lateral = side.getClockWise();
+            if (region.contains(x + lateral.getStepX(), z + lateral.getStepZ())
+                    || region.contains(x - lateral.getStepX(), z - lateral.getStepZ())) {
+                return side;
+            }
         }
         return null;
     }

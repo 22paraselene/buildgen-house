@@ -1,0 +1,33 @@
+{
+  "id": "smoke_counter",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "origin": [0, 0],
+  "wall": {"distance": [0]},
+  "tokens": {
+    "A": {"block": {"id": "minecraft:smooth_stone"}},
+    "C": {"block": {"id": "minecraft:stripped_oak_log"}},
+    "L": "LANTERN",
+    "W": {"required": true, "block": {"id": "minecraft:smoker"}, "properties": {"facing": "south"}},
+    "B": {"block": {"id": "minecraft:potted_azure_bluet"}}
+  },
+  "widths": [
+    {
+      "width": 3,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["L.B", "AWC"]},
+        {"depth": 1, "grid": [".@."]}
+      ]
+    },
+    {
+      "width": 2,
+      "view": "wall",
+      "layers": [
+        {"depth": 0, "grid": ["L.", "AW"]},
+        {"depth": 1, "grid": [".@"]}
+      ]
+    },
+    {"width": 1, "view": "wall", "layers": [{"depth": 0, "grid": ["W"]}, {"depth": 1, "grid": ["@"]}]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "attic_crates",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "tokens": {
+    "S": {"slot": "STORAGE_BARREL", "required": true, "properties": {"facing": "INTO_ROOM"}},
+    "W": {"slot": "STRIPPEDA", "properties": {"axis": "x"}}
+  },
+  "widths": [
+    {"width": 2, "sections": [{"offset": 1, "grid": ["WS", "@@"]}]}
+  ]
+}

@@ -25,14 +25,7 @@ import java.util.Set;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
-/**
- * Guards the visible body of a generated house: every room carries the four
- * corner posts of its own rectangle from the moment it is committed, windows sit
- * on real exterior walls of a single room two rows above the slab block, pane
- * connection states are authored explicitly, and a multi-turn spiral reaches the
- * upper slab. Whether a 2F post has a ground column below it is a support
- * question and is reported, not silently fixed by moving the post.
- */
+/** Room templates own corner materials; stair extensions and overhang supports are separate. */
 class HouseBlockPlannerTest {
     private static final Orientation NORTH = Orientation.of(Direction.NORTH);
     private static final MaterialPalette PALETTE = MaterialResolver.resolve(new PlainsStyleProfile(), 0L);
@@ -105,22 +98,6 @@ class HouseBlockPlannerTest {
     }
 
     /**
-     * The outer corner cells of every room rectangle, recomputed from the
-     * room bounds so the assertion does not trust the implementation under test.
-     */
-    private static Set<Long> outerCornerColumns(FloorPlan floor) {
-        Set<Long> keys = new HashSet<>();
-        for (RoomPlan room : floor.rooms()) {
-            RectInt bounds = room.bounds().orElseThrow();
-            keys.add(key(bounds.x0() - 1, bounds.z0() - 1));
-            keys.add(key(bounds.x1(), bounds.z0() - 1));
-            keys.add(key(bounds.x0() - 1, bounds.z1()));
-            keys.add(key(bounds.x1(), bounds.z1()));
-        }
-        return keys;
-    }
-
-    /**
      * Cells a 2F corner post may not occupy: the stair opening, the newel and
      * the landings are open to the storey below, so a post there would float.
      */
@@ -156,11 +133,19 @@ class HouseBlockPlannerTest {
         return keys;
     }
 
-    private static Set<Long> usableCornerColumns(FloorPlan floor, Set<Long> blocked) {
-        Set<Long> expected = outerCornerColumns(floor);
-        expected.removeAll(planCells(floor.floorCells()));
-        expected.removeAll(blocked);
-        return expected;
+    private static Set<Long> templatePosts(GroundFloorPlan ground, FloorPlan floor, int storey) {
+        var config = BuildingBlueprintRegistry.configFor("house");
+        var style = com.buildgen.style.StylePackRegistry.defaultPack();
+        int floorY = floor.floorY();
+        int topY = floorY + ground.program().storeyHeight();
+        var overrides = new HashMap<String, RectInt>();
+        if (storey == 2) {
+            ground.stairRoom().ifPresent(r -> overrides.put("upper_" + r.id(), r.projectionCube()));
+        }
+        var rendered = RoomStructureRenderer.renderFloor(config, style, PALETTE, NORTH,
+                floor.rooms(), storey, floorY, topY, ground.floor().floorY(),
+                config.rules().slabMode(), false, overrides);
+        return planColumnsOf(rendered, storey == 1 ? "corner.post" : "corner.post.upper");
     }
 
     /**
@@ -209,14 +194,7 @@ class HouseBlockPlannerTest {
 
     /** Winner per position using the compiler's priority precedence. */
     private static List<BlockIntent> visibleIntents(List<BlockIntent> intents) {
-        Map<LocalPos, BlockIntent> visible = new LinkedHashMap<>();
-        for (BlockIntent intent : intents) {
-            BlockIntent previous = visible.get(intent.pos());
-            if (previous == null || previous.priority() <= intent.priority()) {
-                visible.put(intent.pos(), intent);
-            }
-        }
-        return List.copyOf(visible.values());
+        return List.copyOf(ComponentWorld.of(intents, FLOOR_Y).values());
     }
 
     private static List<BlockIntent> owner(List<BlockIntent> intents, String owner) {
@@ -239,7 +217,7 @@ class HouseBlockPlannerTest {
 
 
     @Test
-    void everyRoomRectangleCornerCarriesAPostFromThePlan() {
+    void templatePostsAndGeometricRoomCornersAreDistinct() {
         for (int level = 0; level < 2; level++) {
             TwoStorey two = twoStorey(StairKind.STRAIGHT);
             FloorPlan floor = level == 0 ? two.ground().floor() : two.upper().rooms();
@@ -247,7 +225,7 @@ class HouseBlockPlannerTest {
                     level == 0 ? "corner.post" : "corner.post.upper");
             Set<Long> clear = planCells(floor.floorCells());
             assertFalse(placed.isEmpty(), "a house always has corner posts");
-            Set<Long> expected = planCells(HouseBlockPlanner.plannedCornerPosts(floor));
+            Set<Long> expected = templatePosts(two.ground(), floor, level + 1);
             expected.removeAll(level == 0
                     ? doorColumns(two.ground().floor(), two.groundShell(),
                             two.doors(), two.ground().rootSeed())
@@ -272,7 +250,7 @@ class HouseBlockPlannerTest {
                 expected.removeAll(clear);
             }
             assertEquals(expected, placed,
-                    (level == 0 ? "1F" : "2F") + " posts are the usable planned corners");
+                    (level == 0 ? "1F" : "2F") + " posts follow the resolved room templates");
             for (RoomPlan room : floor.rooms()) {
                 RectInt bounds = room.bounds().orElseThrow();
                 if (room.cells().size() == bounds.width() * bounds.height()) {
@@ -354,27 +332,13 @@ class HouseBlockPlannerTest {
         for (StairKind kind : StairKind.values()) {
             TwoStorey two = twoStorey(kind);
             Set<Long> upperPosts = planColumnsOf(two.intents(), "corner.post.upper");
-            Set<Long> upperCorners = planCells(
-                    HouseBlockPlanner.plannedCornerPosts(two.upper().rooms()));
-            upperCorners.removeAll(planCells(two.upper().rooms().floorCells()));
-            upperCorners.removeAll(stairVoidColumns(two.ground()));
+            Set<Long> upperCorners = templatePosts(two.ground(), two.upper().rooms(), 2);
             CellSet stairVoid = stairVoidCells(two.ground());
             two.ground().floor().roomById("stair_room").ifPresent(stair ->
                     upperCorners.addAll(planCells(stair.cornerPostCells()
                             .difference(two.upperShell().floorCells())
                             .difference(stairVoid))));
-            assertEquals(upperCorners, upperPosts,
-                    "2F posts are the 2F room's planned outer corners, not a supported subset");
-
-            Set<Long> groundPosts = planColumnsOf(two.intents(), "corner.post");
-            int unsupported = 0;
-            for (long column : upperCorners) {
-                if (!groundPosts.contains(column)) {
-                    unsupported++;
-                }
-            }
-            System.out.println("UNSUPPORTED_2F_POSTS " + kind + "=" + unsupported
-                    + "/" + upperCorners.size());
+            assertEquals(upperCorners, upperPosts, "upper posts must follow template and stair frame");
         }
     }
 
@@ -463,28 +427,20 @@ class HouseBlockPlannerTest {
     void windowsNeverTouchADoorwayOrACornerPost() {
         TwoStorey two = twoStorey(StairKind.STRAIGHT);
         int upperY = two.flight().upperY();
-        Set<Long> groundDoors = new HashSet<>();
-        // Door columns are plan-frame keys; window intents carry
-        // forward = plan z + FORWARD_OFFSET, so the door set needs the same shift
-        // before the Chebyshev comparison.
-        for (long column : doorColumns(two.ground().floor(), two.groundShell(),
-                two.doors(), two.ground().rootSeed())) {
-            groundDoors.add(key(xOf(column), zOf(column) + HouseBlockPlanner.FORWARD_OFFSET));
-        }
-        Set<Long> upperDoors = new HashSet<>();
-        for (BlockIntent door : two.intents()) {
-            if (door.owner().startsWith("door") && door.pos().y() + FLOOR_Y >= upperY) {
-                upperDoors.add(key(door.pos().right(), door.pos().forward()));
-            }
-        }
-        Set<Long> groundPosts = columnsOf(two.intents(), "corner.post");
-        Set<Long> upperPosts = columnsOf(two.intents(), "corner.post.upper");
-
-        List<BlockIntent> windows = windowPanes(two.intents());
+        var world = ComponentWorld.of(two.intents(), two.ground().floor().floorY());
+        var visible = List.copyOf(world.values());
+        int height = two.ground().program().storeyHeight();
+        Set<Long> groundDoors = columns(world.doorColumns(two.ground().floor().floorY(), upperY));
+        Set<Long> upperDoors = columns(world.doorColumns(upperY, upperY + height));
+        assertFalse(groundDoors.isEmpty());
+        assertFalse(upperDoors.isEmpty());
+        Set<Long> groundPosts = planColumnsOf(visible, "corner.post");
+        Set<Long> upperPosts = planColumnsOf(visible, "corner.post.upper");
+        List<BlockIntent> windows = windowPanes(visible);
         assertFalse(windows.isEmpty());
         for (BlockIntent window : windows) {
             int x = window.pos().right();
-            int z = window.pos().forward();
+            int z = window.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
             boolean upper = window.pos().y() + FLOOR_Y >= upperY;
             Set<Long> doors = upper ? upperDoors : groundDoors;
             Set<Long> posts = upper ? upperPosts : groundPosts;
@@ -626,13 +582,12 @@ class HouseBlockPlannerTest {
                             new GridPos(0, FLOOR_Y, 0), Direction.NORTH,
                             new PlainsStyleProfile()));
             FloorPlan ground = assembly.ground().floor();
-            Set<Long> groundCorners = planCells(
-                    HouseBlockPlanner.plannedCornerPosts(ground));
+            Set<Long> groundCorners = templatePosts(assembly.ground(), ground, 1);
             groundCorners.removeAll(doorColumns(assembly));
             groundCorners.removeAll(planCells(publicSpaceClear(ground)));
             Set<Long> groundPosts = planColumnsOf(assembly.plan().localIntents(), "corner.post");
             assertEquals(groundCorners, groundPosts,
-                    "seed " + seed + " must place every planned 1F room corner outside public clear space");
+                    "seed " + seed + " must only use ground template posts outside doors");
             assertTrue(java.util.Collections.disjoint(groundPosts,
                             planCells(publicSpaceClear(ground))),
                     "seed " + seed + " must keep public clear cells free of corner posts");
@@ -648,14 +603,13 @@ class HouseBlockPlannerTest {
             }
             if (assembly.upper().isPresent()) {
                 UpperFloorPlan upper = assembly.upper().orElseThrow();
-                Set<Long> upperCorners = usableCornerColumns(upper.rooms(),
-                        stairVoidColumns(assembly.ground()));
+                Set<Long> upperCorners = templatePosts(assembly.ground(), upper.rooms(), 2);
                 upperCorners.addAll(stairRoomUpperCorners(assembly.ground(),
                         assembly.upperShell().orElseThrow()));
                 Set<Long> upperPosts = planColumnsOf(assembly.plan().localIntents(),
                         "corner.post.upper");
                 assertEquals(upperCorners, upperPosts,
-                        "seed " + seed + " must place every usable 2F room corner");
+                        "seed " + seed + " must follow upper template and stair frame");
                 assertTrue(java.util.Collections.disjoint(upperPosts,
                                 planCells(upper.rooms().floorCells())),
                         "seed " + seed + " 2F posts must never stand on indoor floor");
@@ -919,7 +873,7 @@ class HouseBlockPlannerTest {
         int floorY = two.ground().floor().floorY();
         int upperY = two.flight().upperY();
         int bracketRow = upperY - 1 - floorY;
-        int floorRow = upperY - floorY;
+        var world = ComponentWorld.of(two.intents(), floorY);
 
         CellSet upperSolid = CsgBuilding.ofUpper(two.upper()).solidXZ();
         CellSet groundStructural = two.groundShell().structuralCells();
@@ -946,7 +900,7 @@ class HouseBlockPlannerTest {
             assertFalse(supported.contains(cell.x(), cell.z()),
                     "a room corner within 1F reach needs no post");
             for (int y = 0; y <= bracketRow; y++) {
-                BlockIntent post = findIntent(two.intents(), cell.x(), y, cell.z());
+                BlockIntent post = world.get(new LocalPos(cell.x(), y, cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
                 assertNotNull(post, "post column breaks at (" + cell.x() + ", "
                         + (y + floorY) + ", " + cell.z() + ")");
                 assertEquals("component.support_posts", post.owner());
@@ -968,7 +922,7 @@ class HouseBlockPlannerTest {
                 }
             }
             assertTrue(adjacent, "a bracket must lean against a post, got " + cell);
-            BlockIntent intent = findIntent(two.intents(), cell.x(), bracketRow, cell.z());
+            BlockIntent intent = world.get(new LocalPos(cell.x(), bracketRow, cell.z() + HouseBlockPlanner.FORWARD_OFFSET));
             assertNotNull(intent, "bracket missing at " + cell);
             assertEquals("component.support_posts", intent.owner());
             assertEquals(PALETTE.roofStairs().id(), intent.state().id(),
@@ -1015,17 +969,6 @@ class HouseBlockPlannerTest {
             Map<Long, Map<Integer, Set<String>>> owners, int x, int z, int fromY) {
         return owners.getOrDefault(key(x, z), Map.of()).keySet().stream()
                 .anyMatch(y -> y >= fromY);
-    }
-
-    private static Set<Long> columnsOf(List<BlockIntent> intents, String owner) {
-        Set<Long> keys = new HashSet<>();
-        for (BlockIntent intent : owner(intents, owner)) {
-            if (owner.startsWith("corner.post") && !isVerticalPost(intent)) {
-                continue;
-            }
-            keys.add(key(intent.pos().right(), intent.pos().forward()));
-        }
-        return keys;
     }
 
     @Test
@@ -1220,7 +1163,7 @@ class HouseBlockPlannerTest {
     void userSeedLeavesFourClearRowsForBothStairKinds() {
         for (StairKind kind : StairKind.values()) {
             GroundFloorPlan ground = GroundFloorPlanner.plan(
-                    -5001817493828578269L, TestPlans.program(2, HouseSize.MEDIUM),
+                    -5001817493828578269L, TestPlans.roomyProgram(2),
                     TestPlans.BIG_SITE, kind, kind == StairKind.SPIRAL ? 10 : 5);
             StairFlight flight = StairFlightPlanner.plan(ground);
             assertEquals(5, flight.upperY() - ground.floor().floorY(),

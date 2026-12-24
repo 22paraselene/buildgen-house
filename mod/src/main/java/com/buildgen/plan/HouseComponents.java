@@ -37,6 +37,10 @@ public final class HouseComponents {
         register(components, new WallLightComponent());
         register(components, new RoofFoliageComponent());
         register(components, new ShackFurnitureComponent());
+        for (String id : List.of("crop_plot", "crop_field", "paddock", "horse_stalls",
+                "fish_pond", "bell_square", "stone_fountain", "flower_garden")) {
+            register(components, new SideYardComponent(id));
+        }
         return Map.copyOf(components);
     }
 
@@ -69,7 +73,10 @@ public final class HouseComponents {
                 cabinets.add(setting);
             } else if ((ComponentCatalog.isFurnitureTemplate(id)
                     || ComponentCatalog.isCabinetTemplate(id)) && find(id).isEmpty()) {
-                // The chosen style pack does not ship this template.
+                if (phase == HouseComponent.Phase.AFTER_OPENINGS && RoomTemplatePlanner.requiresFurniture(context, id)) {
+                    throw new com.buildgen.config.ConfigException("missing required furniture '" + id
+                            + "' in style '" + context.style().id() + "'");
+                }
                 continue;
             } else {
                 ordered.add(setting);
@@ -106,19 +113,13 @@ public final class HouseComponents {
                 component.attach(context, setting, out);
             }
         }
-        if (phase == HouseComponent.Phase.AFTER_OPENINGS && !cabinets.isEmpty()) {
-            // Cabinets are the first non-structural pass inside AFTER_OPENINGS:
-            // after chimney (BEFORE_OPENINGS), doors, windows, ladders, dormers
-            // and lights, but before every room furniture template so furniture
-            // can avoid the cabinet cells (and their standing-row occupancy).
-            TemplatePlacements.require("cabinet")
-                    .plan(context, cabinets, out);
-        }
-        if (phase == HouseComponent.Phase.AFTER_OPENINGS && !furniture.isEmpty()) {
+        ComponentWorld interior = null;
+        if (phase == HouseComponent.Phase.AFTER_OPENINGS && (!cabinets.isEmpty() || !furniture.isEmpty())) {
             // Dynamic templates are matched to their placement strategy by the
             // template's placement.type; wall-mounted furniture and torches use
             // the same "room" strategy.
             Map<String, List<ComponentSetting>> byType = new LinkedHashMap<>();
+            if (!cabinets.isEmpty()) byType.put("cabinet", cabinets);
             for (ComponentSetting setting : furniture) {
                 ComponentProfile template =
                         context.style().furnitureTemplates().get(setting.id());
@@ -128,12 +129,13 @@ public final class HouseComponents {
                 byType.computeIfAbsent(template.placement(), ignored -> new ArrayList<>())
                         .add(setting);
             }
-            for (Map.Entry<String, List<ComponentSetting>> entry : byType.entrySet()) {
-                TemplatePlacements.require(entry.getKey())
-                        .plan(context, entry.getValue(), out);
-            }
+            interior = RoomTemplatePlanner.planInterior(context, byType, out);
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
+            if (interior == null) {
+                interior = ComponentWorld.of(out, context.floorY());
+            }
+            AtticInterior.apply(context, interior, out);
             // Furniture and LightField are complete. Roof foliage is forced last
             // so its canopy and hanging leaves observe every opening and light.
             List<ComponentSetting> afterFurniture = new ArrayList<>();
@@ -148,7 +150,12 @@ public final class HouseComponents {
             afterFurniture.sort(Comparator.comparingInt(setting ->
                     setting.id().equals(RoofFoliageComponent.ID) ? 1 : 0));
             for (ComponentSetting setting : afterFurniture) {
-                find(setting.id()).orElseThrow().attach(context, setting, out);
+                var component = find(setting.id()).orElseThrow();
+                if (component instanceof WallLightComponent light) {
+                    light.attach(context, setting, out, interior);
+                } else {
+                    component.attach(context, setting, out);
+                }
             }
         }
     }

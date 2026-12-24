@@ -22,7 +22,7 @@ class WindowPolicyTest {
     void aRoomRuleActivatesWindowsWhenTheHouseRuleIsDisabled() {
         BuildingConfig config = config("""
                 "components":{"windows":{"enabled":false,"chance":0,"count":1,"widthPriority":[2,1]}},
-                "rooms":{"required":[{"id":"living","type":"LIVING","components":{
+                "rooms":{"required":[{"id":"living","type":"LIVING","dimensions":[{"width":10,"depth":10}],"components":{
                   "windows":{"widthPriority":[2,1],"storeys":{"1":{"chance":100,"count":1}}}}}]}
                 """);
         assertTrue(wallPanes(config) > 0,
@@ -34,7 +34,7 @@ class WindowPolicyTest {
         BuildingConfig config = config("""
                 "components":{"windows":{"enabled":true,"chance":100,"count":1,"widthPriority":[2,1],
                   "storeys":{"1":{"chance":100,"count":1}}}},
-                "rooms":{"required":[{"id":"living","type":"LIVING"}]}
+                "rooms":{"required":[{"id":"living","type":"LIVING","dimensions":[{"width":10,"depth":10}]}]}
                 """);
         assertTrue(wallPanes(config) >= 2,
                 "a house-level rule is the default for every actual room");
@@ -44,7 +44,7 @@ class WindowPolicyTest {
     void aStoreyTwoOnlyRuleIsIgnoredOnASingleStoreyHouse() {
         BuildingConfig config = config("""
                 "components":{"windows":{"enabled":false,"chance":0,"count":1,"widthPriority":[2,1]}},
-                "rooms":{"required":[{"id":"living","type":"LIVING","components":{
+                "rooms":{"required":[{"id":"living","type":"LIVING","dimensions":[{"width":10,"depth":10}],"components":{
                   "windows":{"storeys":{"2":{"chance":100,"count":3}}}}}]}
                 """);
         assertEquals(0, wallPanes(config));
@@ -68,7 +68,6 @@ class WindowPolicyTest {
                 + "\"roof\":{\"kind\":\"default\",\"gableWindows\":{\"enabled\":false,"
                 + "\"chance\":0,\"count\":1}},"
                 + "\"floors\":[{\"floors\":1,\"weight\":100}],"
-                + "\"sizes\":[{\"size\":\"SMALL\",\"weight\":100}],"
                 + body + "}";
         return ConfigLoader.parseBuilding(json);
     }

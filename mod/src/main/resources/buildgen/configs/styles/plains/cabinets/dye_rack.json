@@ -1,0 +1,17 @@
+{
+  "id": "dye_rack",
+  "placement": {"type": "COUNTER"},
+  "wall": {"distance": [0]},
+  "windowPolicy": "avoid",
+  "tokens": {
+    "D": "DRAWER",
+    "L": "LANTERN",
+    "A": {"block": {"id": "minecraft:cyan_wool"}},
+    "B": {"block": {"id": "minecraft:white_wool"}},
+    "P": {"block": {"id": "minecraft:potted_poppy"}}
+  },
+  "widths": [
+    {"width": 3, "mirror": true, "view": "wall", "layers": [{"depth": 0, "grid": ["P.L", "ABD", "DDB"]}]},
+    {"width": 2, "fallback": true, "view": "wall", "layers": [{"depth": 0, "grid": ["LP", "DA"]}]}
+  ]
+}

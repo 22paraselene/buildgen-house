@@ -1,0 +1,16 @@
+{
+  "id": "partition_shelf",
+  "length": {
+    "min": 2,
+    "max": 5,
+    "perpendicular": true,
+    "stack": {"token": "B", "maxHeight": 3}
+  },
+  "placement": {"type": "COUNTER"},
+  "wall": {"distance": [0]},
+  "windowPolicy": "avoid",
+  "tokens": {"B": "BOOKSHELF"},
+  "widths": [
+    {"width": 1, "view": "wall", "layers": [{"depth": 0, "grid": ["B", "B"]}]}
+  ]
+}

@@ -11,16 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Registered building blueprints and the category-to-blueprint mapping. Adding
- * a building function is one blueprint entry here plus, at most, new room
- * catalog rows; the category planner and generator stay unchanged.
- *
- * <p>The current residential category maps to the {@code house} blueprint. The
- * house numbers are the tuning that B1 shipped with: floors 50/40/10, size
- * 55/45 SMALL/MEDIUM, four required rooms, storage always attempted, dining and
- * study on every size, the second bedroom only on medium.</p>
- */
+/** Registers expanded building configs by id and selects the first blueprint per category. */
 public final class BuildingBlueprintRegistry {
     private static final List<BuildingConfig> CONFIGS =
             ConfigLoader.loadBundledBuildings();

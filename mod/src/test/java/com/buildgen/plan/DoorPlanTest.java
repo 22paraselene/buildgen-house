@@ -4,13 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -102,29 +100,6 @@ class DoorPlanTest {
     private static GroundFloorPlan plan(
             long seed, int targetFloors, List<RoomRequest> optional) {
         return GroundFloorPlanner.plan(
-                seed, program(targetFloors, HouseSize.SMALL, optional), SITE);
-    }
-
-    private static RoomProgram program(
-            int targetFloors, HouseSize size, List<RoomRequest> optional) {
-        return new RoomProgram(targetFloors, size, requiredRequests(size), optional);
-    }
-
-    private static List<RoomRequest> requiredRequests(HouseSize size) {
-        return List.of(
-                request(RoomType.LIVING, size),
-                request(RoomType.KITCHEN, size),
-                request(RoomType.BATHROOM, size),
-                request(RoomType.BEDROOM, size));
-    }
-
-    private static RoomRequest request(RoomType type, HouseSize size) {
-        RoomDimensions target = GroundFloorSizing.target(type, size);
-        return new RoomRequest(
-                type,
-                GroundFloorSizing.spec(type, size),
-                target.width(),
-                target.height(),
-                true);
+                seed, new RoomProgram(targetFloors, TestPlans.program(targetFloors).required(), optional), SITE);
     }
 }

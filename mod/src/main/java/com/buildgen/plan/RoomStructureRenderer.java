@@ -20,30 +20,12 @@ import net.minecraft.core.Direction;
  * Y slices and 9-slice corner/edge/center scaling.
  */
 final class RoomStructureRenderer {
-    private enum Role { BASE, CENTER, EDGE, CORNER }
+    private enum Role { CENTER, EDGE, CORNER }
 
     private record Key(int x, int y, int z) {
     }
 
-    private record Candidate(BlockSpec state, String owner, int priority,
-                             int ownPriority, int interiorPriority,
-                             int rolePriority, int orderPriority) {
-        boolean betterThan(Candidate other) {
-            if (other == null) {
-                return true;
-            }
-            if (ownPriority != other.ownPriority) {
-                return ownPriority > other.ownPriority;
-            }
-            if (interiorPriority != other.interiorPriority) {
-                return interiorPriority > other.interiorPriority;
-            }
-            if (orderPriority != other.orderPriority) {
-                return orderPriority > other.orderPriority;
-            }
-            return rolePriority > other.rolePriority;
-        }
-    }
+    private record Candidate(BlockSpec state, String owner, int priority) {}
 
     private RoomStructureRenderer() {
     }
@@ -61,7 +43,7 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling) {
         return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
-                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of(), Map.of());
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of(), Map.of(), 0L);
     }
 
     /**
@@ -81,6 +63,14 @@ final class RoomStructureRenderer {
             int houseFloorY,
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling) {
+        return renderFloor(config, style, palette, orientation, floor, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, 0L);
+    }
+
+    static List<BlockIntent> renderFloor(BuildingConfig config, StylePack style,
+            MaterialPalette palette, Orientation orientation, FloorPlan floor, int storeyNumber,
+            int floorY, int ceilingY, int houseFloorY, BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling, long seed) {
         Map<String, AnnexPlan> annexById = new HashMap<>();
         List<RoomPlan> all = new ArrayList<>(floor.rooms());
         for (AnnexPlan annex : floor.annexPlans()) {
@@ -89,7 +79,7 @@ final class RoomStructureRenderer {
         }
         return renderFloorInternal(config, style, palette, orientation, all, storeyNumber,
                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
-                Map.of(), annexById);
+                Map.of(), annexById, seed);
     }
 
     static List<BlockIntent> renderFloor(
@@ -105,9 +95,17 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling,
             Map<String, RectInt> cubeOverrides) {
+        return renderFloor(config, style, palette, orientation, rooms, storeyNumber,
+                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, cubeOverrides, 0L);
+    }
+
+    static List<BlockIntent> renderFloor(BuildingConfig config, StylePack style,
+            MaterialPalette palette, Orientation orientation, List<RoomPlan> rooms, int storeyNumber,
+            int floorY, int ceilingY, int houseFloorY, BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling, Map<String, RectInt> cubeOverrides, long seed) {
         return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
-                cubeOverrides, Map.of());
+                cubeOverrides, Map.of(), seed);
     }
 
     private static List<BlockIntent> renderFloorInternal(
@@ -123,23 +121,21 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling,
             Map<String, RectInt> cubeOverrides,
-            Map<String, AnnexPlan> annexById) {
-        // Preserve placement order: a later room that bites into an earlier room
-        // must own the overlapping ceiling/wall-band cells.
-        List<RoomPlan> ordered = new ArrayList<>(rooms);
+            Map<String, AnnexPlan> annexById, long seed) {
+        // Net cells belong to their surviving room. For shared structural cells the
+        // later room writes last, regardless of whether its profile was inherited.
         Map<Key, Candidate> winners = new LinkedHashMap<>();
         Map<Long, String> clearOwners = new HashMap<>();
-        for (RoomPlan room : ordered) {
+        for (RoomPlan room : rooms) {
             if (room.spec().type().isAnnex()) {
                 continue;
             }
-        for (com.buildgen.geom.CellSet.Cell cell : room.cells()) {
+            for (CellSet.Cell cell : room.cells()) {
                 clearOwners.put(CellSet.columnKey(cell.x(), cell.z()), room.id());
             }
         }
-        CellSet openWalls = openWallCells(ordered);
-        for (int order = 0; order < ordered.size(); order++) {
-            RoomPlan room = ordered.get(order);
+        CellSet openWalls = openWallCells(rooms);
+        for (RoomPlan room : rooms) {
             RoomStructureProfile profile = profile(config, style, room);
             if (room.spec().type().isAnnex()) {
                 AnnexPlan annex = annexById.get(room.id());
@@ -148,22 +144,17 @@ final class RoomStructureRenderer {
                             + room.id());
                 }
                 renderAnnexRoom(profile, palette, orientation, room, annex,
-                        floorY, ceilingY, winners, order);
+                        floorY, ceilingY, winners);
                 continue;
             }
             int effectiveCeiling = ceilingY;
-            if (slabMode == BuildingConfig.SlabMode.DOUBLE
-                    && storeyNumber == 1) {
+            if (sharedCeiling && slabMode == BuildingConfig.SlabMode.DOUBLE && storeyNumber == 1) {
                 // Double slab: 1F ceiling sits below the shared upper floor row.
                 effectiveCeiling = ceilingY - 1;
             }
-            boolean own = room.roomStructure() != null
-                    || config.hasExplicitRoomStructure(room.configRoomId());
-            int ownPriority = own ? 1 : 0;
             renderRoom(profile, palette, orientation, room, storeyNumber,
-                    floorY, effectiveCeiling, houseFloorY, slabMode,
-                     ownPriority, order, winners, clearOwners, sharedCeiling,
-                     cubeOverrides.getOrDefault(room.id(), room.projectionCube()), openWalls);
+                    floorY, effectiveCeiling, slabMode, winners, clearOwners,
+                    cubeOverrides.getOrDefault(room.id(), room.projectionCube()), openWalls, seed);
         }
         List<BlockIntent> out = new ArrayList<>(winners.size());
         for (Map.Entry<Key, Candidate> entry : winners.entrySet()) {
@@ -194,8 +185,7 @@ final class RoomStructureRenderer {
             AnnexPlan annex,
             int floorY,
             int ceilingY,
-            Map<Key, Candidate> winners,
-            int order) {
+            Map<Key, Candidate> winners) {
         CellSet posts = room.cornerPostCells();
         CellSet roofMain = annex.roofMain();
         CellSet eaveLip = annex.eaveLip();
@@ -206,9 +196,7 @@ final class RoomStructureRenderer {
         String roofOwner = "component." + profile.id() + ".roof";
         int structurePriority = HouseBlockPlanner.COMPONENT_PRIORITY + 25;
         int roofPriority = HouseBlockPlanner.COMPONENT_PRIORITY + 20;
-        List<RoomStructureProfile.Slice> slices = profile.slices();
-        for (int index = 0; index < slices.size(); index++) {
-            RoomStructureProfile.Slice slice = slices.get(index);
+        for (RoomStructureProfile.Slice slice : profile.slices()) {
             RoomStructureProfile.Region region = slice.region();
             if (region == RoomStructureProfile.Region.ROOM) {
                 continue;
@@ -229,21 +217,19 @@ final class RoomStructureRenderer {
             };
             RectInt cube = region == RoomStructureProfile.Region.EAVE_LIP
                     ? rectangle.expand(1) : rectangle;
-            // Each region slice keeps its own row claims: slices sharing a row
-            // (floor + post base, or posts + eave rim) cover disjoint masks or
-            // compete through the normal Candidate order, never by skipping.
+            // The annex mask owns its region. Later slices can replace its floor at post bases.
             List<Key> rowClaimed = new ArrayList<>();
             renderSlice(profile, palette, orientation, room, cube,
                     cube.width(), cube.height(), y, floorY, ceilingY, 1,
-                    BuildingConfig.SlabMode.CEILING, 1, order * 1000 + index, slice,
-                    winners, rowClaimed, Map.of(), true, room.cells(), CellSet.of(),
+                    BuildingConfig.SlabMode.CEILING, slice,
+                    winners, rowClaimed, Map.of(), room.cells(), CellSet.of(),
                     false, mask, CellSet.of(),
                     roofLayer ? roofOwner : structureOwner,
-                    roofLayer ? roofPriority : structurePriority);
+                    roofLayer ? roofPriority : structurePriority, 0L);
         }
     }
 
-    private static RoomStructureProfile profile(
+    static RoomStructureProfile profile(
             BuildingConfig config, StylePack style, RoomPlan room) {
         com.buildgen.config.RoomStructureRef ref = room.roomStructure() != null
                 ? room.roomStructure() : config.roomStructureFor(room.configRoomId());
@@ -258,25 +244,16 @@ final class RoomStructureRenderer {
             int storeyNumber,
             int floorY,
             int ceilingY,
-            int houseFloorY,
             BuildingConfig.SlabMode slabMode,
-            int ownPriority,
-            int order,
             Map<Key, Candidate> winners,
             Map<Long, String> clearOwners,
-            boolean sharedCeiling,
             RectInt cube,
-            CellSet openWalls) {
+            CellSet openWalls, long seed) {
         int width = cube.width();
         int height = cube.height();
         CellSet cells = room.cells();
-        // A room carved by a later commit keeps the bounding rectangle as its
-        // cube, but its walls moved inward to the carve line. Boundary cells and
-        // wall-band cells from that shape need shape-aware trim/beam tokens;
-        // rectangular rooms keep the plain bbox 9-slice.
         boolean carved = cells.size() != cells.bounds().orElseThrow().area();
-        CellSet cornerPosts = carved ? RoomPlan.cornerCellsOf(cells)
-                : CellSet.builder().build();
+        CellSet cornerPosts = room.cornerPostCells();
         BlockSpec baseState = palette.require(profile.base());
         // Base hollow cube: floor and ceiling full, middle rows perimeter only.
         for (int z = cube.z0(); z < cube.z1(); z++) {
@@ -302,13 +279,7 @@ final class RoomStructureRenderer {
                     }
                     String baseOwner = baseOwner(y, floorY, ceilingY, storeyNumber, x, z, cube);
                     int priority = basePriority(y, floorY, ceilingY);
-                    Candidate c = new Candidate(baseState, baseOwner, priority,
-                            ownPriority, room.cells().contains(x, z) ? 1 : 0,
-                            Role.BASE.ordinal(), order);
-                    Key key = new Key(x, y, z);
-                    if (c.betterThan(winners.get(key))) {
-                        winners.put(key, c);
-                    }
+                    winners.put(new Key(x, y, z), new Candidate(baseState, baseOwner, priority));
                 }
             }
         }
@@ -326,7 +297,6 @@ final class RoomStructureRenderer {
                 active.add(slice);
             }
         }
-        int span = ceilingY - floorY;
         Map<Integer, List<RoomStructureProfile.Slice>> explicit = new HashMap<>();
         for (RoomStructureProfile.Slice slice : active) {
             int y = slice.from() == ComponentProfile.OffsetFrom.TOP
@@ -342,10 +312,8 @@ final class RoomStructureRenderer {
             rowClaimed.clear();
             for (RoomStructureProfile.Slice slice : row.getValue()) {
                 renderSlice(profile, palette, orientation, room, cube, width, height,
-                         y, floorY, ceilingY, storeyNumber, slabMode,
-                         ownPriority, order, slice, winners, rowClaimed,
-                         clearOwners, sharedCeiling, cells, cornerPosts, carved,
-                         null, openWalls, null, null);
+                        y, floorY, ceilingY, storeyNumber, slabMode, slice, winners, rowClaimed,
+                        clearOwners, cells, cornerPosts, carved, null, openWalls, null, null, seed);
             }
         }
     }
@@ -364,7 +332,7 @@ final class RoomStructureRenderer {
 
     private static int basePriority(int y, int floorY, int ceilingY) {
         if (y == ceilingY) {
-            return HouseBlockPlanner.ROOF_PRIORITY - 2;
+            return HouseBlockPlanner.ROOF_PRIORITY - 1;
         }
         return 1;
     }
@@ -382,24 +350,28 @@ final class RoomStructureRenderer {
             int ceilingY,
             int storeyNumber,
             BuildingConfig.SlabMode slabMode,
-            int ownPriority,
-            int order,
             RoomStructureProfile.Slice slice,
             Map<Key, Candidate> winners,
             List<Key> rowClaimed,
             Map<Long, String> clearOwners,
-            boolean sharedCeiling,
             CellSet cells,
-             CellSet cornerPosts,
-             boolean carved,
-             CellSet allowedMask,
-             CellSet openWalls,
-             String forcedOwner,
-             Integer forcedPriority) {
+            CellSet cornerPosts,
+            boolean carved,
+            CellSet allowedMask,
+            CellSet openWalls,
+            String forcedOwner,
+            Integer forcedPriority, long seed) {
         int cornerW = Math.max(1, Math.min(slice.corner().width(), width / 2));
         int cornerH = Math.max(1, Math.min(slice.corner().height(), height / 2));
         int mw = width - 2 * cornerW;
         int mh = height - 2 * cornerH;
+        boolean surface = y == floorY || y == ceilingY;
+        boolean followWalls = allowedMask == null && surface && (carved || !room.openRoomIds().isEmpty());
+        // A copied stair can omit shaft/landing cells inside its ground-storey frame.
+        // Those holes are not new walls. The explicit projection still defines its border.
+        boolean copiedFrame = followWalls && !cube.equals(room.projectionCube());
+        var insets = carved && surface && !copiedFrame && slice.innerCorner() != null
+                ? innerCorners(room, slice.innerCorner(), clearOwners) : Map.<Long, Look>of();
         for (int z = cube.z0(); z < cube.z1(); z++) {
             for (int x = cube.x0(); x < cube.x1(); x++) {
                 Key key = new Key(x, y, z);
@@ -421,36 +393,51 @@ final class RoomStructureRenderer {
                 int dxE = cube.x1() - 1 - x;
                 int dzN = z - cube.z0();
                 int dzS = cube.z1() - 1 - z;
-                boolean west = dxW < cornerW;
-                boolean east = dxE < cornerW;
-                boolean north = dzN < cornerH;
-                boolean south = dzS < cornerH;
+                // Only perpendicular depth follows the new walls. Keep the along-wall
+                // pattern anchored in the original cube so adjacent rows stay in phase.
+                int left = dxW, right = dxE, top = dzN, bottom = dzS;
+                if (followWalls && cells.contains(x, z)) {
+                    left = wallDepth(room, clearOwners, x, z, -1, 0, cornerW, copiedFrame ? dxW : 0);
+                    right = wallDepth(room, clearOwners, x, z, 1, 0, cornerW, copiedFrame ? dxE : 0);
+                    top = wallDepth(room, clearOwners, x, z, 0, -1, cornerH, copiedFrame ? dzN : 0);
+                    bottom = wallDepth(room, clearOwners, x, z, 0, 1, cornerH, copiedFrame ? dzS : 0);
+                } else if (carved && !surface && cells.contains(x, z)) {
+                    // Vertical slices only follow the immediately adjacent wall, not the slab border.
+                    if (cornerW > 1 && !cells.contains(x - 1, z)) left = 1;
+                    if (cornerW > 1 && !cells.contains(x + 1, z)) right = 1;
+                    if (cornerH > 1 && !cells.contains(x, z - 1)) top = 1;
+                    if (cornerH > 1 && !cells.contains(x, z + 1)) bottom = 1;
+                }
+                boolean west = left < cornerW && left <= right;
+                boolean east = right < cornerW && right < left;
+                boolean north = top < cornerH && top <= bottom;
+                boolean south = bottom < cornerH && bottom < top;
                 Role role;
                 char token;
                 Transform transform;
                 if ((west || east) && (north || south)) {
                     role = Role.CORNER;
-                    int row = north ? dzN : dzS;
-                    int col = west ? dxW : dxE;
+                    int row = north ? top : bottom;
+                    int col = west ? left : right;
                     token = tileChar(slice.corner(), row, col);
                     int sx = west ? 1 : -1;
                     int sz = north ? 1 : -1;
                     transform = (dx, dz) -> new int[] {dx * sx, dz * sz};
                 } else if (north || south) {
                     role = Role.EDGE;
-                    int depth = north ? dzN : dzS;
+                    int depth = north ? top : bottom;
                     int len = dxW - cornerW;
                     int row = scaleIndex(depth, cornerH, slice.edge().height());
-                    int col = scaleIndex(len, mw, slice.edge().width());
+                    int col = alongCol(len, mw, slice.edge().width());
                     token = tileChar(slice.edge(), row, col);
                     transform = north
                             ? (dx, dz) -> new int[] {dx, dz}
                             : (dx, dz) -> new int[] {dx, -dz};
                 } else if (west || east) {
                     role = Role.EDGE;
-                    int depth = west ? dxW : dxE;
+                    int depth = west ? left : right;
                     int len = dzN - cornerH;
-                    int col = scaleIndex(len, mh, slice.edge().width());
+                    int col = alongCol(len, mh, slice.edge().width());
                     int row = scaleIndex(depth, cornerW, slice.edge().height());
                     token = tileChar(slice.edge(), row, col);
                     transform = west
@@ -467,14 +454,14 @@ final class RoomStructureRenderer {
                         row = Math.floorMod(z, slice.center().height());
                         col = Math.floorMod(x, slice.center().width());
                     } else {
-                        row = scaleIndex(tz, mh, slice.center().height());
-                        col = scaleIndex(tx, mw, slice.center().width());
+                        row = alongCol(tz, mh, slice.center().height());
+                        col = alongCol(tx, mw, slice.center().width());
                     }
                     token = tileChar(slice.center(), row, col);
                     transform = (dx, dz) -> new int[] {dx, dz};
                 }
-                if (carved) {
-                    Look look = carvedLook(slice, cells, cornerPosts, cube,
+                if (carved && !cells.contains(x, z)) {
+                    Look look = carvedWall(slice, cells, cornerPosts, cube,
                             x, z, cornerW, cornerH, mw, mh, dxW, dzN);
                     if (look != null) {
                         role = look.role();
@@ -482,10 +469,21 @@ final class RoomStructureRenderer {
                         transform = look.transform();
                     }
                 }
-                renderCell(profile, palette, orientation, room, y, floorY,
-                        ceilingY, storeyNumber, slabMode, ownPriority, order,
-                        key, role, token, transform, winners, rowClaimed,
-                        sharedCeiling, forcedOwner, forcedPriority);
+                if (!insets.isEmpty()) {
+                    Look inset = insets.get(CellSet.columnKey(x, z));
+                    if (inset != null) {
+                        token = inset.token();
+                        transform = inset.transform();
+                    }
+                }
+                var texture = profile.textures().get(token);
+                if (texture != null) {
+                    // A floor slice can be carried into unspecified wall rows. Do not paint those.
+                    if (!surface) continue;
+                    token = texture.sample(seed, token, x, z);
+                }
+                renderCell(profile, palette, orientation, y, floorY, ceilingY, storeyNumber,
+                        slabMode, key, role, token, transform, winners, rowClaimed, forcedOwner, forcedPriority);
             }
         }
     }
@@ -515,76 +513,53 @@ final class RoomStructureRenderer {
     private record Look(Role role, char token, Transform transform) {
     }
 
-    /**
-     * Re-derives one column's tile from the room's current clear cells for a
-     * carved (L/T) room. A later room's wall band cuts into the older room's
-     * cells; the older room's cube stays its bounding rectangle, so bbox
-     * anchored beams and trim would stop following the walls the carve left
-     * behind. Boundary cells take the edge/corner inner trim and wall-band cells
-     * interior to the cube take the outer beam; columns on the cube boundary and
-     * the four rectangle corners keep the plain bbox 9-slice, so rectangular
-     * rooms and corner posts are unchanged.
-     */
-    private static Look carvedLook(
-            RoomStructureProfile.Slice slice,
-            CellSet cells,
-            CellSet cornerPosts,
-            RectInt cube,
-            int x,
-            int z,
-            int cornerW,
-            int cornerH,
-            int mw,
-            int mh,
-            int dxW,
-            int dzN) {
-        if (cells.contains(x, z)) {
-            boolean wallN = !cells.contains(x, z - 1);
-            boolean wallS = !cells.contains(x, z + 1);
-            boolean wallW = !cells.contains(x - 1, z);
-            boolean wallE = !cells.contains(x + 1, z);
-            int walls = (wallN ? 1 : 0) + (wallS ? 1 : 0)
-                    + (wallW ? 1 : 0) + (wallE ? 1 : 0);
-            if (walls == 0) {
-                return null;
+    /** A re-entrant turn has three clear quadrants. The missing one anchors tile (0,0). */
+    private static Map<Long, Look> innerCorners(RoomPlan room, RoomStructureProfile.Tile tile,
+            Map<Long, String> owners) {
+        var result = new HashMap<Long, Look>();
+        CellSet cells = room.cells();
+        for (var edge : cells.boundaryEdges()) {
+            int sx = -edge.side().dx();
+            if (sx == 0) continue; // Visit each turn from its horizontal neighbour only.
+            int x = edge.x() - sx, z = edge.z();
+            String neighbor = owners.get(CellSet.columnKey(x, z));
+            if (neighbor != null && room.openRoomIds().contains(neighbor)) continue;
+            for (int sz : new int[]{1, -1}) {
+                if (!cells.contains(x, z + sz) || !cells.contains(x + sx, z + sz)) continue;
+                Transform facing = (dx, dz) -> new int[]{dx * sx, dz * sz};
+                for (int row = 0; row < tile.height(); row++) {
+                    int tz = z + row * sz;
+                    if (row > 0 && !cells.contains(x, tz)) break;
+                    for (int col = row == 0 ? 1 : 0; col < tile.width(); col++) {
+                        int tx = x + col * sx;
+                        if (!cells.contains(tx, tz)) break;
+                        char token = tile.grid().get(row).charAt(col);
+                        if (token != '.') result.putIfAbsent(CellSet.columnKey(tx, tz),
+                                new Look(Role.CORNER, token, facing));
+                    }
+                }
             }
-            boolean vertical = wallN || wallS;
-            boolean horizontal = wallW || wallE;
-            if (vertical && horizontal && cornerW >= 2 && cornerH >= 2) {
-                // Convex corner of the carved shape: the cell sits one step
-                // inside both walls and takes the corner tile's inner cell.
-                char token = tileChar(slice.corner(), 1, 1);
-                int sx = wallW ? 1 : -1;
-                int sz = wallN ? 1 : -1;
-                return new Look(Role.CORNER, token,
-                        (dx, dz) -> new int[] {dx * sx, dz * sz});
-            }
-            // One wall (or a corner tile too small for an inner cell): take the
-            // edge tile's innermost row/column for the wall side.
-            if (vertical && cornerH >= 2) {
-                int row = scaleIndex(Math.min(1, cornerH - 1), cornerH,
-                        slice.edge().height());
-                int col = alongCol(dxW - cornerW, mw, slice.edge().width());
-                boolean north = wallN;
-                return new Look(Role.EDGE,
-                        tileChar(slice.edge(), row, col),
-                        north
-                                ? (dx, dz) -> new int[] {dx, dz}
-                                : (dx, dz) -> new int[] {dx, -dz});
-            }
-            if (horizontal && cornerW >= 2) {
-                int row = scaleIndex(Math.min(1, cornerW - 1), cornerW,
-                        slice.edge().height());
-                int col = alongCol(dzN - cornerH, mh, slice.edge().width());
-                boolean west = wallW;
-                return new Look(Role.EDGE,
-                        tileChar(slice.edge(), row, col),
-                        west
-                                ? (dx, dz) -> new int[] {dz, dx}
-                                : (dx, dz) -> new int[] {-dz, dx});
-            }
-            return null;
         }
+        return result;
+    }
+
+    /** Positive depth starts at the first clear row. An opening ends the ray without a trim. */
+    private static int wallDepth(RoomPlan room, Map<Long, String> owners,
+            int x, int z, int dx, int dz, int span, int frameDepth) {
+        for (int depth = 1; depth < span; depth++) {
+            x += dx;
+            z += dz;
+            if (room.cells().contains(x, z)) continue;
+            String neighbor = owners.get(CellSet.columnKey(x, z));
+            if (neighbor != null && room.openRoomIds().contains(neighbor)) return span;
+            return frameDepth > 0 ? frameDepth : depth;
+        }
+        return span;
+    }
+
+    private static Look carvedWall(RoomStructureProfile.Slice slice, CellSet cells,
+            CellSet cornerPosts, RectInt cube, int x, int z, int cornerW, int cornerH,
+            int mw, int mh, int dxW, int dzN) {
         boolean onBoundary = x == cube.x0() || x == cube.x1() - 1
                 || z == cube.z0() || z == cube.z1() - 1;
         if (onBoundary || cornerPosts.contains(x, z)) {
@@ -662,21 +637,17 @@ final class RoomStructureRenderer {
             RoomStructureProfile profile,
             MaterialPalette palette,
             Orientation orientation,
-            RoomPlan room,
             int y,
             int floorY,
             int ceilingY,
             int storeyNumber,
             BuildingConfig.SlabMode slabMode,
-            int ownPriority,
-            int order,
             Key key,
             Role role,
             char token,
             Transform transform,
             Map<Key, Candidate> winners,
             List<Key> rowClaimed,
-            boolean sharedCeiling,
             String forcedOwner,
             Integer forcedPriority) {
         ComponentProfile.TokenAction action = profile.actionAt(token);
@@ -694,12 +665,7 @@ final class RoomStructureRenderer {
                 : ownerFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
         int priority = forcedPriority != null ? forcedPriority
                 : priorityFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
-        Candidate c = new Candidate(state, owner, priority, ownPriority,
-                room.cells().contains(key.x(), key.z()) ? 1 : 0,
-                role.ordinal(), order);
-        if (c.betterThan(winners.get(key))) {
-            winners.put(key, c);
-        }
+        winners.put(key, new Candidate(state, owner, priority));
     }
 
     private static BlockSpec blockState(
@@ -828,9 +794,7 @@ final class RoomStructureRenderer {
             if (role == Role.CORNER
                     && action.kind() == ComponentProfile.TokenKind.MATERIAL
                     && action.slot() == MaterialSlot.CORNER_POST) {
-                // Ceiling-skin corner log: distinct from the structural
-                // corner.post columns raised by HouseBlockPlanner, so keeping
-                // the 1F ceiling skin never masquerades as a wall/footprint post.
+                // Ceiling skin is not a vertical wall post, even at the same column.
                 return "ceiling.post";
             }
             if (action.kind() == ComponentProfile.TokenKind.STAIR) {

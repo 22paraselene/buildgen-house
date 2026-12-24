@@ -1,0 +1,33 @@
+{
+  "id": "attic_workshop",
+  "kind": "furniture",
+  "placement": {
+    "type": "room"
+  },
+  "tokens": {
+    "W": {
+      "block": {
+        "id": "minecraft:crafting_table"
+      },
+      "required": true
+    },
+    "S": "STORAGE_BARREL"
+  },
+  "widths": [
+    {
+      "width": 2,
+      "roomArea": {
+        "min": 12
+      },
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "WS",
+            "@@"
+          ]
+        }
+      ]
+    }
+  ]
+}

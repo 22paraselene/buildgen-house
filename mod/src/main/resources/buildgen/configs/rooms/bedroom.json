@@ -1,0 +1,6 @@
+{
+  "id": "bedroom",
+  "type": "BEDROOM",
+  "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+  "components": {"bed_set": {"count": 1}, "wardrobe": {"count": 1}, "ceiling_light": {"count": 1}}
+}

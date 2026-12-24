@@ -1,0 +1,16 @@
+{
+  "id": "metal_rack",
+  "placement": {"type": "COUNTER"},
+  "wall": {"distance": [0]},
+  "windowPolicy": "avoid",
+  "tokens": {
+    "D": "DRAWER",
+    "L": "LANTERN",
+    "I": {"block": {"id": "minecraft:iron_block"}},
+    "C": {"block": {"id": "minecraft:copper_block"}}
+  },
+  "widths": [
+    {"width": 3, "mirror": true, "view": "wall", "layers": [{"depth": 0, "grid": ["L.C", "DID"]}]},
+    {"width": 2, "fallback": true, "view": "wall", "layers": [{"depth": 0, "grid": ["L.", "DC"]}]}
+  ]
+}

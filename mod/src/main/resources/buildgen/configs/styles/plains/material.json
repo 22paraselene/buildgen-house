@@ -4,6 +4,10 @@
             "mode": "fixed",
             "id": "minecraft:stone"
         },
+        "ATTIC_TORCH": {
+            "mode": "fixed",
+            "id": "minecraft:torch"
+        },
         "GLOWSTONE": {
             "mode": "fixed",
             "id": "minecraft:glowstone"

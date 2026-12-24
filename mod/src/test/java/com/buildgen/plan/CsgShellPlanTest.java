@@ -45,7 +45,7 @@ class CsgShellPlanTest {
     }
 
     private static Fixture fixture(long seed) {
-        RoomProgram program = TestPlans.program(2, HouseSize.SMALL, 5);
+        RoomProgram program = TestPlans.program(2, 5);
         GroundFloorPlan ground = GroundFloorPlanner.plan(
                 seed, program, TestPlans.SITE, StairKind.STRAIGHT, 5);
         BuildingShell shell = ShellBuilder.build(ground);

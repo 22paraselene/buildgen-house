@@ -413,6 +413,57 @@ class RoomStructureRendererTest {
     }
 
     @Test
+    void anEarlierExplicitProfileCannotOverrideALaterDefaultRoom() {
+        var stone = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"stone_test","base":"FOUNDATION","tokens":{"S":"FOUNDATION"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                 "corner":["S"],"edge":["S"],"center":["."]}]}
+                """);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        var style = styleWith(stone);
+        var palette = MaterialResolver.resolve(style, 0L);
+        var first = room("first", new RectInt(0, 6, 0, 6), "stone_test");
+        var second = new RoomPlan("second", new RoomSpec(RoomType.BEDROOM, 2, 2), true,
+                CellSet.of(new RectInt(7, 12, 0, 6)), CellSet.of(), Set.of());
+        var north = Orientation.of(Direction.NORTH);
+        var mode = BuildingConfig.SlabMode.CEILING;
+        var both = RoomStructureRenderer.renderFloor(config, style, palette, north,
+                List.of(first, second), 1, 64, 69, 64, mode, false);
+        var reversed = RoomStructureRenderer.renderFloor(config, style, palette, north,
+                List.of(second, first), 1, 64, 69, 64, mode, false);
+        var onlySecond = RoomStructureRenderer.renderFloor(config, style, palette, north,
+                List.of(second), 1, 64, 69, 64, mode, false);
+        for (int y = 0; y <= 5; y++) {
+            assertEquals(at(onlySecond, 6, y, 2), at(both, 6, y, 2), "shared row " + y);
+            assertEquals(palette.foundation(), at(reversed, 6, y, 2).state());
+        }
+    }
+
+    @Test
+    void solidStoneRoomCornersDoNotAcquireWoodenPostsInBlockPlanner() {
+        var stone = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"default","base":"WALL","tokens":{"S":"FOUNDATION"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                 "corner":["S"],"edge":["S"],"center":["."]}]}
+                """);
+        var style = styleWith(stone);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        var palette = MaterialResolver.resolve(style, 0L);
+        var program = new RoomProgram(1, List.of(TestPlans.request(RoomType.LIVING, 10, 10)), List.of());
+        var ground = GroundFloorPlanner.plan(0L, program, TestPlans.SITE);
+        var out = HouseBlockPlanner.singleFloor(ground, ShellBuilder.build(ground), DoorPlanner.plan(ground),
+                palette, Orientation.of(Direction.NORTH), List.of(), config, style);
+        var corners = ground.floor().roomById("living").orElseThrow().cornerPostCells();
+        assertEquals(4, corners.size());
+        assertTrue(out.stream().noneMatch(i -> i.owner().startsWith("corner.post")));
+        var world = ComponentWorld.of(out, ground.floor().floorY());
+        for (var c : corners) {
+            assertEquals(palette.foundation(), world.get(new LocalPos(c.x(), 1,
+                    c.z() + HouseBlockPlanner.FORWARD_OFFSET)).state());
+        }
+    }
+
+    @Test
     void ceilingCornerPostStaysBelowRoofPriority() {
         String json = """
                 {"id":"nine_test","base":"WALL","tokens":{
@@ -493,6 +544,228 @@ class RoomStructureRendererTest {
         BlockIntent center = at(out, 1, 5, 3);
         assertTrue(center != null);
         assertEquals("ceiling.fill", center.owner());
+    }
+
+    private static StylePack multiRowStyle() {
+        return styleWith(ConfigLoader.parseRoomStructureProfile("""
+                {"id":"nine_test","base":"WALL","tokens":{"W":"WALL","A":"FOUNDATION",
+                  "B":"FLOOR","C":"GLASS_PANE","K":"CORNER_POST"},
+                 "sections":[
+                   {"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                    "corner":["WWW","WAA","WAK"],"edge":["W","A","B"],"center":["C"]},
+                   {"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+                    "corner":["W"],"edge":["W"],"center":["."]},
+                   {"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                    "corner":["WWW","WBB","WBK"],"edge":["W","B","A"],"center":["C"]}]}
+                """));
+    }
+
+    @Test
+    void bothSurfacesRebuildEveryTrimRowAlongTheCut() {
+        var style = multiRowStyle();
+        var palette = MaterialResolver.resolve(style, 0L);
+        var cut = CellSet.of(new RectInt(0, 14, 0, 15))
+                .difference(CellSet.of(new RectInt(7, 14, 0, 7)));
+        var out = RoomStructureRenderer.renderFloor(ConfigLoader.loadBundledBuilding("house"),
+                style, palette, Orientation.of(Direction.NORTH), List.of(roomCells("cut", cut, "nine_test")),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int y : new int[]{0, 5}) {
+            var first = y == 0 ? palette.foundation() : palette.require(MaterialSlot.FLOOR);
+            var second = y == 0 ? palette.require(MaterialSlot.FLOOR) : palette.foundation();
+            assertEquals(first, at(out, 6, y, 4).state());
+            assertEquals(second, at(out, 5, y, 4).state());
+            assertEquals(first, at(out, 10, y, 7).state());
+            assertEquals(second, at(out, 10, y, 8).state());
+            assertEquals(palette.cornerPost(), at(out, 5, y, 1).state());
+            assertEquals(palette.require(MaterialSlot.GLASS_PANE), at(out, 4, y, 4).state());
+        }
+    }
+
+    @Test
+    void partialOpenEdgeSkipsBothBordersButKeepsThePerpendicularWall() {
+        var style = multiRowStyle();
+        var palette = MaterialResolver.resolve(style, 0L);
+        var left = room("left", new RectInt(0, 9, 0, 12)).withOpenRoom("right");
+        var right = room("right", new RectInt(9, 16, 3, 10)).withOpenRoom("left");
+        var out = RoomStructureRenderer.renderFloor(ConfigLoader.loadBundledBuilding("house"),
+                style, palette, Orientation.of(Direction.NORTH), List.of(left, right),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int y : new int[]{0, 5}) {
+            for (int x = 7; x <= 10; x++) {
+                assertEquals(palette.require(MaterialSlot.GLASS_PANE), at(out, x, y, 6).state());
+            }
+            var border = y == 0 ? palette.foundation() : palette.require(MaterialSlot.FLOOR);
+            assertEquals(border, at(out, 8, y, 2).state());
+            assertEquals(border, at(out, 9, y, 3).state());
+        }
+    }
+
+    @Test
+    void aCutKeepsPatternPhaseAndDoesNotBridgeDisconnectedSegments() {
+        var style = styleWith(ConfigLoader.parseRoomStructureProfile("""
+                {"id":"nine_test","base":"WALL","center":true,"tokens":{
+                 "W":"WALL","A":"FOUNDATION","B":"FLOOR","K":"CORNER_POST"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                 "corner":["WWW","WKK","WKK"],"edge":["WWW","ABA","BAB"],"center":["AB","BA"]}]}
+                """));
+        var palette = MaterialResolver.resolve(style, 0L);
+        var cells = CellSet.of(new RectInt(-10, 6, -8, 9))
+                .difference(CellSet.of(new RectInt(-2, 6, -5, 5)));
+        var out = RoomStructureRenderer.renderFloor(ConfigLoader.loadBundledBuilding("house"),
+                style, palette, Orientation.of(Direction.NORTH), List.of(roomCells("cut", cells, "nine_test")),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int z = -4; z < 4; z++) {
+            var a = palette.foundation();
+            var b = palette.require(MaterialSlot.FLOOR);
+            int col = RoomStructureRenderer.scaleIndex(z + 6, 13, 3);
+            assertEquals(col == 1 ? b : a, at(out, -3, 0, z).state());
+            assertEquals(col == 1 ? a : b, at(out, -4, 0, z).state());
+            assertEquals(Math.floorMod(-5 + z, 2) == 0 ? a : b, at(out, -5, 0, z).state());
+        }
+    }
+
+    @Test
+    void copiedStairFrameDoesNotTreatShaftCutoutAsAnExtraWall() {
+        var style = multiRowStyle();
+        var palette = MaterialResolver.resolve(style, 0L);
+        var room = room("upper_stair_room", new RectInt(0, 6, 0, 9)).withOpenRoom("upper_living");
+        var living = room("upper_living", new RectInt(-5, 0, 0, 9)).withOpenRoom(room.id());
+        var frame = new RectInt(-1, 10, -1, 10);
+        var out = RoomStructureRenderer.renderFloor(ConfigLoader.loadBundledBuilding("house"),
+                style, palette, Orientation.of(Direction.NORTH), List.of(living, room),
+                2, 69, 74, 64, BuildingConfig.SlabMode.CEILING, false, Map.of(room.id(), frame));
+        for (int y : new int[]{5, 10}) {
+            assertEquals(palette.require(MaterialSlot.GLASS_PANE), at(out, 5, y, 4).state());
+            assertEquals(palette.require(MaterialSlot.GLASS_PANE), at(out, 0, y, 4).state());
+        }
+    }
+
+    @Test
+    void baseCeilingSurvivesUpperDecoratedFloorAtSharedRow() {
+        var style = multiRowStyle();
+        var palette = MaterialResolver.resolve(style, 0L);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        var plain = new RoomStructureProfile("plain");
+        var lower = room("lower", new RectInt(0, 9, 0, 9), "plain");
+        var upper = room("upper", new RectInt(0, 9, 0, 9));
+        var single = RoomStructureRenderer.renderFloor(config, styleWith(plain), palette,
+                Orientation.of(Direction.NORTH), List.of(lower), 1, 64, 69, 64,
+                BuildingConfig.SlabMode.DOUBLE, false);
+        assertEquals("ceiling.fill", at(single, 4, 5, 4).owner());
+        assertTrue(at(single, 4, 4, 4) == null, "no upper slab: keep four clear rows");
+        for (var mode : BuildingConfig.SlabMode.values()) {
+            var out = new java.util.ArrayList<>(RoomStructureRenderer.renderFloor(config, styleWith(plain),
+                    palette, Orientation.of(Direction.NORTH), List.of(lower), 1, 64, 69, 64, mode, true));
+            out.addAll(RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.NORTH),
+                    List.of(upper), 2, 69, 74, 64, mode, false));
+            var world = ComponentWorld.of(out, 64);
+            boolean separate = mode == BuildingConfig.SlabMode.DOUBLE;
+            assertEquals(palette.wall(), world.get(new LocalPos(4, separate ? 4 : 5,
+                    4 + HouseBlockPlanner.FORWARD_OFFSET)).state());
+            if (separate) assertEquals(palette.require(MaterialSlot.GLASS_PANE),
+                    world.get(new LocalPos(4, 5, 4 + HouseBlockPlanner.FORWARD_OFFSET)).state());
+        }
+    }
+
+    private static final String TEXTURED = """
+            {"id":"nine_test","base":"WALL","tokens":{"W":"WALL","A":"FOUNDATION","B":"FLOOR"},
+             "textures":{"X":{"pattern":["AB","BA"]},"Z":{"random":["A","B","B"]}},
+             "sections":[
+               {"anchors":["STOREY_1"],"from":"FLOOR","offset":0,
+                "corner":["X"],"edge":["W"],"center":["X"],"innerCorner":["...",".WB",".AX"]},
+               {"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+                "corner":["W"],"edge":["W"],"center":["."]},
+               {"anchors":["STOREY_1"],"from":"TOP","offset":0,
+                "corner":["W"],"edge":["W"],"center":["Z"],"innerCorner":["..",".X"]}]}
+            """;
+
+    @Test
+    void textureLeavesAreOrdinarySymbolsAndNeverRecursive() {
+        var profile = ConfigLoader.parseRoomStructureProfile(TEXTURED);
+        assertTrue(profile.hasCornerPosts());
+        for (var invalid : List.of("\"A\":{\"pattern\":[\"B\"]}", "\"●\":{\"pattern\":[\"B\"]}",
+                "\".\":{\"random\":[\"A\"]}", "\"X\":{\"random\":[\"AB\"]}",
+                "\"X\":{\"pattern\":[\"AA\",\"B\"]}", "\"X\":{\"pattern\":[\"Z\"]}",
+                "\"X\":{\"pattern\":[\"X\"]}", "\"X\":{\"random\":[]}",
+                "\"X\":{\"pattern\":[\"?\"]}", "\"X\":{\"pattern\":[\"A\"],\"random\":[\"B\"]}")) {
+            var json = TEXTURED.replace("\"X\":{\"pattern\":[\"AB\",\"BA\"]}", invalid);
+            org.junit.jupiter.api.Assertions.assertThrows(com.buildgen.config.ConfigException.class,
+                    () -> ConfigLoader.parseRoomStructureProfile(json), invalid);
+        }
+        for (String invalid : List.of(TEXTURED.replace(".WB", ".?B"),
+                TEXTURED.replace(".WB", ".W"), TEXTURED.replace("\"offset\":0", "\"offset\":2"))) {
+            org.junit.jupiter.api.Assertions.assertThrows(com.buildgen.config.ConfigException.class,
+                    () -> ConfigLoader.parseRoomStructureProfile(invalid));
+        }
+    }
+
+    @Test
+    void textureCoordinatesSurviveSplittingRotationAndNegativePositions() {
+        var style = styleWith(ConfigLoader.parseRoomStructureProfile(TEXTURED));
+        var palette = MaterialResolver.resolve(style, 0L);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        var left = room("west", new RectInt(-7, 0, -4, 4)).withOpenRoom("east");
+        var right = room("east", new RectInt(0, 6, -4, 4)).withOpenRoom("west");
+        var whole = room("whole", new RectInt(-7, 6, -4, 4));
+        var split = RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.EAST),
+                List.of(right, left), 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false, Map.of(), 11L);
+        var original = RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.NORTH),
+                List.of(whole), 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false, Map.of(), 11L);
+        var otherSeed = RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.NORTH),
+                List.of(whole), 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false, Map.of(), 12L);
+        int changed = 0;
+        for (var c : whole.cells()) {
+            int x = c.x(), z = c.z();
+            assertEquals((x + z) % 2 == 0 ? palette.foundation() : palette.require(MaterialSlot.FLOOR),
+                    at(split, x, 0, z).state());
+            assertEquals(at(original, x, 5, z).state(), at(split, x, 5, z).state());
+            if (!at(original, x, 5, z).state().equals(at(otherSeed, x, 5, z).state())) changed++;
+        }
+        assertTrue(changed > 0 && changed < whole.cells().size());
+    }
+
+    @Test
+    void blockPlannerPassesTheHouseSeedToSurfaceTextures() {
+        var profile = ConfigLoader.parseRoomStructureProfile(TEXTURED.replace("nine_test", "default"));
+        var style = styleWith(profile);
+        var palette = MaterialResolver.resolve(style, 0L);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        var program = new RoomProgram(1, List.of(TestPlans.request(RoomType.LIVING, 10, 10)), List.of());
+        var ground = GroundFloorPlanner.plan(13L, program, TestPlans.SITE);
+        var out = HouseBlockPlanner.singleFloor(ground, ShellBuilder.build(ground), DoorPlanner.plan(ground),
+                palette, Orientation.of(Direction.NORTH), List.of(), config, style);
+        var random = profile.textures().get('Z');
+        int different = 0;
+        for (int z = 2; z < 8; z++) for (int x = 2; x < 8; x++) {
+            char choice = random.sample(13L, 'Z', x, z);
+            if (choice != random.sample(0L, 'Z', x, z)) different++;
+            assertEquals(palette.require(profile.actionAt(choice).slot()), at(out, x, 5, z).state());
+        }
+        assertTrue(different > 0);
+    }
+
+    @Test
+    void innerCornerMirrorsIntoRemainingCellsAndLeavesOpenTurnsAlone() {
+        var style = styleWith(ConfigLoader.parseRoomStructureProfile(TEXTURED));
+        var palette = MaterialResolver.resolve(style, 0L);
+        var config = ConfigLoader.loadBundledBuilding("house");
+        for (int sx : new int[]{-1, 1}) for (int sz : new int[]{-1, 1}) {
+            var notch = CellSet.of(new RectInt(sx == 1 ? -5 : 0, sx == 1 ? 1 : 6,
+                    sz == 1 ? -5 : 0, sz == 1 ? 1 : 6));
+            var cut = roomCells("cut", CellSet.of(new RectInt(-5, 6, -5, 6)).difference(notch), "nine_test");
+            var out = RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.NORTH),
+                    List.of(cut), 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+            assertEquals(palette.wall(), at(out, sx, 0, sz).state());
+            assertEquals(palette.require(MaterialSlot.FLOOR), at(out, sx, 0, 0).state(),
+                    "a transparent entry must preserve the checkerboard");
+            assertEquals(palette.require(MaterialSlot.FLOOR), at(out, 2 * sx, 0, sz).state());
+            assertEquals(palette.foundation(), at(out, sx, 0, 2 * sz).state());
+            assertEquals(palette.foundation(), at(out, sx, 5, sz).state());
+            var open = RoomStructureRenderer.renderFloor(config, style, palette, Orientation.of(Direction.NORTH),
+                    List.of(cut.withOpenRoom("peer"), roomCells("peer", notch, "nine_test").withOpenRoom("cut")),
+                    1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+            assertEquals(palette.foundation(), at(open, sx, 0, sz).state());
+        }
     }
 
     private static MaterialSlot paletteSlot(

@@ -20,19 +20,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import net.minecraft.core.Direction;
 
-/**
- * Builds a top gable roof from the projected room rectangles.
- *
- * <p>Each room wall ring is expanded by one cell on XZ, the expansions are
- * unioned, and the union is partitioned by three rules: the largest rectangle
- * is the main roof, a rectangle sharing a full axis span with it is merged, and
- * the residual is split at the union concavities. Residual gables follow their
- * long axis; a gable over the main ridge is cut into two back-to-back sheds;
- * narrow leftovers lean on a neighbouring slope or stay flat.</p>
- *
- * <p>All thresholds and tie-breaks are fixed. The same footprint and wall top
- * therefore always produce the same plan.</p>
- */
+/** Top roofs preserve the room projections; intersecting faces compete per column. */
 public final class RoofGenerator {
     static final int EAVES = 1;
     static final double PITCH = 1.0;
@@ -51,12 +39,7 @@ public final class RoofGenerator {
     private RoofGenerator() {
     }
 
-    /**
-     * Top roof from a wall projection. Kept for simple fixtures and for code
-     * that only has the wall cells: the projection is split into rectangles,
-     * each rectangle is expanded once, and the union is split again. Production
-     * uses the room overload below.
-     */
+    /** Outline-only entry; production supplies room projections. */
     public static RoofPlan generateRectangular(
             CellSet outline, CellSet atticHoles, int wallTopY, long rootSeed) {
         Objects.requireNonNull(outline, "outline");
@@ -64,20 +47,12 @@ public final class RoofGenerator {
         if (outline.isEmpty()) {
             return emptyPlan(wallTopY);
         }
-        return generateFromProjections(decompose(outline, Integer.MAX_VALUE),
-                outline, atticHoles, wallTopY, rootSeed, null,
+        return generateFromProjections(decompose(outline),
+                outline, atticHoles, wallTopY, rootSeed,
                 GableWindowRule.legacy());
     }
 
-    /**
-     * Top roof from the room rectangles. A room contributes its wall ring
-     * ({@code bounds + 1}); structural cells outside every wall ring (stair
-     * core, posts, floor slivers) contribute their own maximal rectangles. Each
-     * projection rectangle is expanded exactly once by XZ -1/+1, the union is the
-     * roof footprint, and that union is split again. A room is therefore never a
-     * roof face: the faces come from the projected union, so an L of two
-     * neighbouring rooms becomes one rectangle where the union is complete.
-     */
+    /** Room cubes already include their wall bands and corners. */
     public static RoofPlan generateRectangular(
             List<RoomPlan> rooms, CellSet structural, CellSet atticHoles,
             int wallTopY, long rootSeed) {
@@ -89,13 +64,10 @@ public final class RoofGenerator {
      * Same as the room overload, plus one room envelope that is not part of
      * {@code rooms}.
      *
-     * <p>The upper floor has no stair room: the stair shaft is structural. If
-     * the roof only consumes wall rings, the structural shaft cells are split
-     * into a cross and each arm becomes its own face. The stair room's
-     * current corner-aligned rectangle is the projection envelope instead, so the roof
-     * sees one rectangle exactly like a normal room. The envelope is added to
-     * the room projection too, so structural cells inside it are not appended
-     * again.</p>
+     * <p>The ground stair envelope keeps structural shaft cells from being
+     * decomposed into separate roof fragments. An upper landing may also have
+     * a room projection. Only discard a contained wing after its contact and
+     * extended domain are known.
      */
     public static RoofPlan generateRectangular(
             List<RoomPlan> rooms, CellSet structural, CellSet atticHoles,
@@ -104,13 +76,6 @@ public final class RoofGenerator {
                 rootSeed, extraRoomBounds, null, GableWindowRule.legacy());
     }
 
-    /**
-     * Same as the room overload, plus the projected wall cells that may carry
-     * a gable face. {@code structural} includes floor overhangs and posts, so
-     * using it as the gable wall would build a face one cell outside the real
-     * wall. {@code gableWalls} is the shell's wall projection; when null the
-     * outline itself is the wall plane, which keeps the CellSet fixtures valid.
-     */
     public static RoofPlan generateRectangular(
             List<RoomPlan> rooms, CellSet structural, CellSet atticHoles,
             int wallTopY, long rootSeed, RectInt extraRoomBounds,
@@ -136,75 +101,44 @@ public final class RoofGenerator {
         if (extraRoomBounds != null) {
             baseRects.add(extraRoomBounds.expand(1));
         }
-        // The main merge runs on the original room-projections, before any
-        // residual is cut. Merging only decomposed leftovers cannot rebuild a
-        // large opposed rectangle once the cut has split it.
-        List<RectInt> mergedRects = mergeRectangles(baseRects);
+        List<RectInt> projections = mergeRectangles(baseRects);
         CellSet.Builder roomProjection = CellSet.builder();
-        List<RectInt> projections = new ArrayList<>();
-        for (RectInt rect : mergedRects) {
-            projections.add(rect);
+        for (RectInt rect : projections) {
             roomProjection.add(rect);
         }
         CellSet leftover = structural.difference(roomProjection.build());
-        projections.addAll(decompose(leftover, Integer.MAX_VALUE));
+        projections.addAll(decompose(leftover));
         return generateFromProjections(projections, structural, atticHoles,
-                wallTopY, rootSeed, gableWalls, gableWindows);
+                wallTopY, rootSeed, gableWindows);
     }
 
-    /**
-     * Shared production path for the top roof.
-     *
-     * <p>The expanded projections are partitioned by three rules. The largest
-     * rectangle is the main roof. A rectangle that shares a full axis span with
-     * the main rectangle is merged while their union is that rectangle. Every
-     * other column is split at the union's concavities into residual rectangles.
-     * A residual rectangle gets a gable on its long axis; when that gable would
-     * reach the main ridge the rectangle is cut across the long axis and becomes
-     * two back-to-back sheds whose ridges sit on the cut. A narrow residual
-     * leans one shed on a neighbouring slope at least two rows above the base,
-     * otherwise it keeps the flat cover.</p>
-     */
     private static RoofPlan generateFromProjections(
             List<RectInt> projections, CellSet wallProjection, CellSet atticHoles,
-            int wallTopY, long rootSeed, CellSet gableWalls,
-            GableWindowRule gableWindows) {
+            int wallTopY, long rootSeed, GableWindowRule gableWindows) {
         if (projections.isEmpty()) {
             return emptyPlan(wallTopY);
         }
-        // The cube keeps the wall row; the eave pass hangs the ring one row
-        // below. Starting pieces one row higher keeps the ridge height equal,
-        // because the cube is two cells shallower than the old footprint.
+        // The downslope eave hangs one row below the first slope row.
         int baseY = wallTopY + 2;
         Set<RectInt> unique = new HashSet<>();
         List<RectInt> candidates = new ArrayList<>();
         CellSet.Builder expandedBuilder = CellSet.builder();
         for (RectInt rect : projections) {
-            // The projection is the room cube already (§2.4): no second +1.
-            // Growing it again here made every piece one cell bigger than the
-            // cube and hid the eave inside the piece geometry.
-            expandedBuilder.add(rect);
             if (unique.add(rect)) {
+                expandedBuilder.add(rect);
                 candidates.add(rect);
             }
         }
         CellSet expanded = expandedBuilder.build();
         candidates.sort(Comparator.comparingInt(RectInt::area).reversed()
                 .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-        List<RoofPlan.Piece> pieces = buildPieces(
-                candidates, expanded, wallProjection, baseY);
-        return assemble(expanded, wallProjection, pieces,
-                atticHoles, wallTopY, rootSeed, gableWalls, gableWindows);
+        List<RoofPlan.Piece> pieces = buildPieces(candidates, wallProjection, baseY);
+        return assemble(expanded, pieces, atticHoles, wallTopY, rootSeed, gableWindows);
     }
 
-    /**
-     * Builds the piece partition. Rects never overlap: the main rectangle owns
-     * its cells, each residual rectangle is either one gable or two disjoint
-     * shed halves, and narrow leftovers only own their own rect when a lean-to
-     * is possible. Everything else stays outside the piece list and is flat.
-     */
+    /** Sorted by descending area; retain each wing's span until contact classification. */
     private static List<RoofPlan.Piece> buildPieces(
-            List<RectInt> candidates, CellSet expanded, CellSet outline, int baseY) {
+            List<RectInt> candidates, CellSet outline, int baseY) {
         RectInt main = candidates.get(0);
 
         RoofPlan.RidgeAxis mainAxis = mainAxis(main, outline);
@@ -213,28 +147,12 @@ public final class RoofGenerator {
         List<RoofPlan.Piece> pieces = new ArrayList<>();
         pieces.add(mainPiece);
 
-        CellSet covered = CellSet.of(main);
+        List<RectInt> narrow = new ArrayList<>();
         for (int i = 1; i < candidates.size(); i++) {
-            covered = covered.union(CellSet.of(candidates.get(i)));
-        }
-        List<RectInt> regions = new ArrayList<>();
-        for (int i = 1; i < candidates.size(); i++) {
-            RectInt candidate = candidates.get(i);
-            if (inside(candidate, main)) {
+            RectInt region = candidates.get(i);
+            if (inside(region, main)) {
                 continue;
             }
-            // Every non-main candidate keeps its whole rectangle so its ridge
-            // and classification stay intact. A candidate wholly inside the
-            // main rectangle has no outside contact; running it independently
-            // would raise a second plane over the main slope, so it is dropped.
-            regions.add(candidate);
-        }
-        CellSet uncovered = expanded.difference(covered);
-        regions.addAll(decompose(uncovered, Integer.MAX_VALUE));
-        regions.sort(Comparator.comparingInt(RectInt::area).reversed()
-                .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-        List<RectInt> narrow = new ArrayList<>();
-        for (RectInt region : regions) {
             if (!canSlope(region)) {
                 narrow.add(region);
                 continue;
@@ -281,47 +199,56 @@ public final class RoofGenerator {
         for (RectInt region : narrow) {
             addLeanToPiece(region, baseY, pieces);
         }
-        return pieces;
-    }
-
-    /**
-     * Repeatedly joins two original rectangles: the round starts from the
-     * largest remaining rectangle, prefers the longest shared edge, and only
-     * accepts a union that is itself a rectangle. This is the single merge
-     * stage; residual pieces are cut afterwards and are never merged again.
-     */
-    private static List<RectInt> mergeRectangles(List<RectInt> rects) {
-        // The main roof is the largest original rectangle. The merge stage only
-        // runs on the remaining rectangles outside the main roof.
-        List<RectInt> work = new ArrayList<>(rects);
-        work.sort(Comparator.comparingInt(RectInt::area).reversed()
-                .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-        if (work.isEmpty()) {
-            return work;
-        }
-        RectInt main = work.remove(0);
-        List<RectInt> merged = new ArrayList<>();
-        merged.add(main);
-        List<RectInt> residual = new ArrayList<>();
-        while (!work.isEmpty()) {
-            work.sort(Comparator.comparingInt(RectInt::area).reversed()
-                    .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-            RectInt candidate = work.get(0);
-            int hit = -1;
-            for (int i = 0; i < merged.size(); i++) {
-                if (mergeable(candidate, merged.get(i))) {
-                    hit = i;
+        // Cutting a room against the main roof can leave its entire end inside
+        // a different wing. A wing extending over the main slope can still
+        // own a ridge beyond the rectangle, so its domain must fit as well.
+        for (int i = pieces.size() - 1; i > 0; i--) {
+            RectInt rect = pieces.get(i).rect();
+            for (int j = 0; j < pieces.size(); j++) {
+                RectInt other = pieces.get(j).rect();
+                if ((j < i || other.area() > rect.area()) && inside(rect, other)
+                        && pieces.get(i).domain().difference(pieces.get(j).domain()).isEmpty()) {
+                    pieces.remove(i);
                     break;
                 }
             }
-            if (hit >= 0) {
-                merged.set(hit, union(merged.get(hit), candidate));
-            } else {
-                residual.add(candidate);
-            }
-            work.remove(0);
         }
-        merged.addAll(residual);
+        return pieces;
+    }
+
+    /** Grow the main projection first, then join overlapping, aligned wings. */
+    private static List<RectInt> mergeRectangles(List<RectInt> rects) {
+        List<RectInt> ordered = new ArrayList<>(rects);
+        ordered.sort(Comparator.comparingInt(RectInt::area).reversed()
+                .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
+        if (ordered.isEmpty()) {
+            return ordered;
+        }
+        RectInt main = ordered.getFirst();
+        List<RectInt> merged = new ArrayList<>();
+        merged.add(main);
+        for (int i = 1; i < ordered.size(); i++) {
+            RectInt candidate = ordered.get(i);
+            if (mergeable(candidate, main)) {
+                main = union(main, candidate);
+                merged.set(0, main);
+            } else {
+                // Two room envelopes can share a wall band. Merge only when
+                // the union is exactly rectangular, never across an open notch.
+                for (int j = 1; j < merged.size();) {
+                    RectInt wing = merged.get(j);
+                    if (candidate.intersects(wing) && mergeable(candidate, wing)
+                            && !inside(candidate, wing) && !inside(wing, candidate)) {
+                        candidate = union(candidate, wing);
+                        merged.remove(j);
+                        j = 1;
+                    } else {
+                        j++;
+                    }
+                }
+                merged.add(candidate);
+            }
+        }
         return merged;
     }
 
@@ -456,29 +383,7 @@ public final class RoofGenerator {
                 && inner.z0() >= outer.z0() && inner.z1() <= outer.z1();
     }
 
-    /**
-     * A main side perpendicular to the main ridge is a gable wall; a side
-     * parallel to it is an eave/slope. Only the gable wall can carry a lean-to.
-     */
-    private static boolean isGableWall(int edge,
-            RoofPlan.RidgeAxis mainAxis) {
-        boolean vertical = edge == WALL_EAST || edge == WALL_WEST;
-        return mainAxis == RoofPlan.RidgeAxis.X ? vertical : !vertical;
-    }
-
-    /**
-     * Leans a residual on a main gable wall as a rectangular two-sided roof.
-     *
-     * <p>The wing keeps the main ridge axis. Its short-axis centre line is the
-     * ridge, and both parallel sides fall one row per column; the far end is a
-     * gable closed by the piece-end fill pass. The contact region was already
-     * clipped at the main roof outline, so the boundary moves two cells: one
-     * returns to the outline, the second reaches the wall plane. The rect end
-     * is exclusive, so the moved rect covers the wall-plane cell; the roof base
-     * is above the wall top, so it never owns a wall cell. The contact end is
-     * marked so the fill pass leaves the main gable wall as the only face at
-     * that seam.
-     */
+    /** Extend one cell into the wall plane and suppress the internal gable face. */
     private static void addLeanAgainstMain(
             RectInt region, int edge, int baseY,
             RoofPlan.RidgeAxis mainAxis, List<RoofPlan.Piece> pieces) {
@@ -662,8 +567,6 @@ public final class RoofGenerator {
         int bestOverlap = -1;
         RoofPlan.RidgeAxis bestAxis = null;
         int bestEdge = NO_EDGE;
-        double bestRidge = 0;
-        int bestSpan = 0;
         for (RoofPlan.Piece piece : pieces) {
             RectInt wall = piece.rect();
             if (region.x0() == wall.x1()) {
@@ -678,8 +581,6 @@ public final class RoofGenerator {
                         bestWall = height;
                         bestOverlap = z1 - z0;
                         bestAxis = RoofPlan.RidgeAxis.Z;
-                        bestRidge = region.x0();
-                        bestSpan = region.width() - 1;
                         bestEdge = WALL_WEST;
                     }
                 }
@@ -696,8 +597,6 @@ public final class RoofGenerator {
                         bestWall = height;
                         bestOverlap = z1 - z0;
                         bestAxis = RoofPlan.RidgeAxis.Z;
-                        bestRidge = region.x1() - 1;
-                        bestSpan = region.width() - 1;
                         bestEdge = WALL_EAST;
                     }
                 }
@@ -714,8 +613,6 @@ public final class RoofGenerator {
                         bestWall = height;
                         bestOverlap = x1 - x0;
                         bestAxis = RoofPlan.RidgeAxis.X;
-                        bestRidge = region.z0();
-                        bestSpan = region.height() - 1;
                         bestEdge = WALL_NORTH;
                     }
                 }
@@ -732,8 +629,6 @@ public final class RoofGenerator {
                         bestWall = height;
                         bestOverlap = x1 - x0;
                         bestAxis = RoofPlan.RidgeAxis.X;
-                        bestRidge = region.z1() - 1;
-                        bestSpan = region.height() - 1;
                         bestEdge = WALL_SOUTH;
                     }
                 }
@@ -802,23 +697,6 @@ public final class RoofGenerator {
                 CellSet.of(), CellSet.of(), List.of(), List.of(), CellSet.of());
     }
 
-    /**
-     * Lower roof over the weather-required 1F rooms only. The clear cells that
-     * still need cover, plus the wall band directly touching them, are the roof
-     * area. One strict outer ring is the eave; no ring is grown around exposed
-     * structure under the 2F, the deck, or a non-weather wall.
-     */
-
-    /** Keeps the highest surface when two room segments overlap on a wall. */
-    private static void mergeCell(
-            TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells,
-            RoofPlan.Column column, RoofPlan.RoofCell candidate) {
-        RoofPlan.RoofCell existing = cells.get(column);
-        if (existing == null || candidate.y() > existing.y()) {
-            cells.put(column, candidate);
-        }
-    }
-
     /** The kept maximal rectangles: disjoint, each short side at least two. */
     static List<RectInt> mergedRectangles(CellSet cells) {
         return mergedRectangles(cells, false);
@@ -854,15 +732,13 @@ public final class RoofGenerator {
     }
 
     private static RoofPlan assemble(
-            CellSet footprint, CellSet core, List<RoofPlan.Piece> pieces,
-            CellSet atticHoles, int wallTopY, long rootSeed, CellSet gableWalls,
+            CellSet footprint, List<RoofPlan.Piece> pieces,
+            CellSet atticHoles, int wallTopY, long rootSeed,
             GableWindowRule gableWindows) {
         int baseY = wallTopY + 1;
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
 
-        // Every piece owns exactly the columns inside its own rect; the rects
-        // are disjoint by construction. Columns outside all pieces are the
-        // narrow leftovers and get the flat cover.
+        // Intersecting domains share columns. Unclaimed columns use flat cover.
         CellSet.Builder flatAreaBuilder = CellSet.builder();
         for (CellSet.Cell cell : footprint) {
             RoofPlan.Column column = new RoofPlan.Column(cell.x(), cell.z());
@@ -879,21 +755,14 @@ public final class RoofGenerator {
             }
         }
 
-        // The outermost slope row is the eave, one row above the wall top.
-        // Classifying after every column has a height lets a valley see its
-        // neighbours and keeps the ridge exactly on the ridge line.
+        // Read the same height snapshot for every valley classification.
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> rawCells = new TreeMap<>(cells);
         CellSet flatArea = flatAreaBuilder.build();
         for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry
                 : rawCells.entrySet()) {
-            if (entry.getValue().owner() == null) {
-                continue;
-            }
-            cells.put(entry.getKey(), describeCell(rawCells, footprint, wallTopY,
-                    entry.getKey(), entry.getValue()));
+            cells.put(entry.getKey(), describeCell(rawCells, entry.getKey(), entry.getValue()));
         }
         retargetValleyFacings(cells);
-        flatArea = flatArea.intersection(footprint);
 
         // A fragment that cannot form a complete gable face is a flat roof at
         // the roof base. It keeps exactly one layer: an eave stair on a straight
@@ -935,7 +804,10 @@ public final class RoofGenerator {
                     || top.y() <= entry.getValue().y();
         });
         addedEaveCols.addAll(pendingLowerEaves.keySet());
-        eaveUnder.putAll(pendingLowerEaves);
+        // A confirmed hanging eave keeps its own row, not a higher incidental under-surface.
+        pendingLowerEaves.forEach((column, cell) -> eaveUnder.merge(column, cell,
+                (existing, pending) -> RoofEaves.lowerLayer(pending, existing)));
+        extendWingEaves(pieces, cells, eaveUnder, addedEaveCols, atticHoles);
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,
@@ -947,11 +819,15 @@ public final class RoofGenerator {
         if (!eaveUnder.isEmpty()) {
             Map<RoofPlan.Column, RoofPlan.RoofCell> mergedUnder = new TreeMap<>(underRoofs);
             for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : eaveUnder.entrySet()) {
-                mergedUnder.putIfAbsent(entry.getKey(), entry.getValue());
+                mergedUnder.merge(entry.getKey(), entry.getValue(), RoofEaves::lowerLayer);
             }
             underRoofs = mergedUnder;
         }
         RoofEaves.addLowerGableEnds(cells, underRoofs);
+        // The visible owner can be a third, crossing piece. Test the actual volume
+        // of every other body before a buried stair can influence valley detection.
+        underRoofs.entrySet().removeIf(entry -> entry.getValue().role() == RoofPlan.Role.EAVE
+                && insideOtherRoof(pieces, entry.getKey(), entry.getValue()));
         markValleyConflicts(cells, underRoofs, tripwireCols);
         underRoofs = dropPerpendicularEaveLayers(cells, underRoofs, footprint, tripwireCols);
         RoofEaves.alignPerpendicularSlopeLayers(cells, underRoofs);
@@ -976,6 +852,55 @@ public final class RoofGenerator {
         return new RoofPlan(footprintWithEaves, wallTopY, pieces, cells, underRoofs,
                 eaveBuilder.build(), flatCoverBuilder.build(), gableFills, windows,
                 tripwireCells.build());
+    }
+
+    private static boolean insideOtherRoof(List<RoofPlan.Piece> pieces, RoofPlan.Column column,
+            RoofPlan.RoofCell eave) {
+        for (var body : pieces) {
+            if (body != eave.owner() && RoofEaves.isStrictInterior(body, column)
+                    && surfaceHeight(body, column.x(), column.z()).orElse(Integer.MIN_VALUE) > eave.y()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The visible height field can hide a wing's source row. Sample both low edges
+     * from its own extended domain, not from the winner of that column. */
+    private static void extendWingEaves(List<RoofPlan.Piece> pieces,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            Map<RoofPlan.Column, RoofPlan.RoofCell> under, Set<RoofPlan.Column> eaves, CellSet holes) {
+        for (var piece : pieces) {
+            if (piece.contactEnd() == RoofPlan.Piece.NO_CONTACT_END
+                    || piece.leanShape() != RoofPlan.LeanShape.GABLE) continue;
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            RectInt rect = piece.rect();
+            var limits = piece.domain().bounds().orElseThrow();
+            int start = alongX ? limits.x0() : limits.z0();
+            int end = alongX ? limits.x1() : limits.z1();
+            for (int t = start; t < end; t++) {
+                for (int v : new int[]{alongX ? rect.z0() : rect.x0(), alongX ? rect.z1() - 1 : rect.x1() - 1}) {
+                    var source = new RoofPlan.Column(alongX ? t : v, alongX ? v : t);
+                    if (rect.contains(source.x(), source.z()) || !piece.domain().contains(source.x(), source.z())) continue;
+                    Direction rise = slopeFacing(piece, source);
+                    if (rise == null) continue;
+                    int x = source.x() - rise.getStepX(), z = source.z() - rise.getStepZ();
+                    if (holes.contains(x, z)) continue;
+                    var target = new RoofPlan.Column(x, z);
+                    int y = surfaceHeight(piece, source.x(), source.z()).orElseThrow() - 1;
+                    var claim = new RoofPlan.RoofCell(y, RoofPlan.Role.EAVE, piece, rise);
+                    var top = cells.get(target);
+                    if (top == null || top.y() < y || claim.crosses(top) && piece.precedesAtCrossing(top.owner())) {
+                        if (top != null && top.y() < y) under.merge(target, top, RoofEaves::lowerLayer);
+                        cells.put(target, claim);
+                        eaves.add(target);
+                    } else if (top.y() > y && top.role() == RoofPlan.Role.EAVE && top.owner() != piece
+                            && !insideOtherRoof(pieces, target, claim)) {
+                        under.merge(target, claim, RoofEaves::lowerLayer);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -1140,6 +1065,15 @@ public final class RoofGenerator {
                         && top.facing() != under.facing()
                         && top.facing().getOpposite() != under.facing()
                         && top.y() == under.y() + 1) {
+                    // A downslope step generated inside its own roof at the
+                    // original pitch is a buried slope, not an exposed eave.
+                    // Keep the continuous upper stair and discard the duplicate.
+                    var key = entry.getKey();
+                    if (under.owner() != null && RoofEaves.isStrictInterior(under.owner(), key)
+                            && surfaceHeight(under.owner(), key.x(), key.z()).orElse(Integer.MIN_VALUE)
+                                    == under.y()) {
+                        continue;
+                    }
                     // Only adjacent rows can form this crossing's valley bottom.
                     // Separated perpendicular eaves keep both stair layers.
                     // Two eave lines crossing at a valley bottom: the upper stair
@@ -1182,7 +1116,7 @@ public final class RoofGenerator {
                     continue;
                 }
                 cells.put(column, new RoofPlan.RoofCell(
-                        cell.y(), RoofPlan.Role.EAVE, null, neighbour.facing()));
+                        cell.y(), RoofPlan.Role.EAVE, neighbour.owner(), neighbour.facing()));
                 break;
             }
         }
@@ -1311,14 +1245,7 @@ public final class RoofGenerator {
         return OptionalInt.of(y);
     }
 
-    /**
-     * The highest surface over the column, or null for a leftover. A relative
-     * wing may extend its domain across the main rectangle until the planes
-     * meet; the higher plane owns each overlapping column, so the seam is a
-     * continuous diagonal instead of a vertical wall. Ties prefer a ridge
-     * column, then the smaller rectangle, then the earlier piece, which keeps
-     * the choice deterministic without ever throwing on a legal overlap.
-     */
+    /** Highest surface in the overlapping domains; prefers resolves equal heights. */
     private static RoofPlan.Piece ownerAt(
             List<RoofPlan.Piece> pieces, int x, int z) {
         RoofPlan.Piece best = null;
@@ -1341,42 +1268,30 @@ public final class RoofGenerator {
         return best;
     }
 
-    private static boolean prefers(RoofPlan.Piece candidate,
+    static boolean prefers(RoofPlan.Piece candidate,
             RoofPlan.Piece current, int x, int z, int y) {
-        // A relative wing whose gable has two ridge columns must keep the
-        // ridge column where it meets the main slope. Without this the tie
-        // goes to MAIN, the wing ridge stops one row short, and the stair at
-        // the contact keeps the main slope facing. The axis check separates a
-        // relative wing (perpendicular ridge) from a gable-side wing.
-        if (candidate.role() == RoofPlan.PieceRole.WING
-                && current.role() == RoofPlan.PieceRole.MAIN
-                && candidate.leanShape() == RoofPlan.LeanShape.GABLE
-                && candidate.contactEnd() != RoofPlan.Piece.NO_CONTACT_END
-                && candidate.ridgeWidth() == 2
-                && candidate.ridgeAxis() != current.ridgeAxis()
-                && candidate.isRidge(x, z) && y == candidate.ridgeY()
-                && !(current.isRidge(x, z) && y == current.ridgeY())) {
-            return true;
-        }
-        if (candidate.role() != current.role()) {
-            return candidate.role() == RoofPlan.PieceRole.MAIN;
-        }
         boolean candidateRidge = candidate.isRidge(x, z)
                 && y == candidate.ridgeY();
         boolean currentRidge = current.isRidge(x, z)
                 && y == current.ridgeY();
+        if (candidate.ridgeAxis() != current.ridgeAxis()) {
+            var column = new RoofPlan.Column(x, z);
+            Direction a = candidateRidge ? ridgeFacing(candidate, column, y) : slopeFacing(candidate, column);
+            Direction b = currentRidge ? ridgeFacing(current, column, y) : slopeFacing(current, column);
+            if (a != null && b != null) return candidate.precedesAtCrossing(current);
+        }
+        if (candidate.role() != current.role()) {
+            return candidate.role() == RoofPlan.PieceRole.MAIN;
+        }
         if (candidateRidge != currentRidge) {
             return candidateRidge;
         }
-        int candidateArea = candidate.rect().area();
-        int currentArea = current.rect().area();
-        return candidateArea != currentArea
-                ? candidateArea < currentArea : false;
+        return candidate.rect().area() < current.rect().area();
     }
 
     private static RoofPlan.RoofCell describeCell(
-            Map<RoofPlan.Column, RoofPlan.RoofCell> cells, CellSet footprint,
-            int wallTopY, RoofPlan.Column column, RoofPlan.RoofCell raw) {
+            Map<RoofPlan.Column, RoofPlan.RoofCell> cells,
+            RoofPlan.Column column, RoofPlan.RoofCell raw) {
         RoofPlan.Piece owner = raw.owner();
         if (owner == null) {
             return raw;
@@ -1402,10 +1317,7 @@ public final class RoofGenerator {
             // piece. Neighbour-driven facing is only the fallback for a column
             // that lies exactly on the ridge line.
             facing = slopeFacing(owner, column);
-            if (facing == null && role == RoofPlan.Role.EAVE) {
-                facing = eaveFacing(cells, footprint, column, y);
-            }
-            if (facing == null && role != RoofPlan.Role.EAVE) {
+            if (facing == null) {
                 facing = insideFacing(cells, column, y, role, owner);
             }
             if (facing == null) {
@@ -1576,23 +1488,6 @@ public final class RoofGenerator {
         }
     }
 
-    /** Direction from an eave cell toward the roof it supports. */
-    private static Direction eaveFacingPresence(int x, int z, CellSet footprint) {
-        if (footprint.contains(x, z + 1)) {
-            return Direction.SOUTH;
-        }
-        if (footprint.contains(x, z - 1)) {
-            return Direction.NORTH;
-        }
-        if (footprint.contains(x + 1, z)) {
-            return Direction.EAST;
-        }
-        if (footprint.contains(x - 1, z)) {
-            return Direction.WEST;
-        }
-        return Direction.NORTH;
-    }
-
     /**
      * Facing for a flat-boundary eave stair. The ring cell is outside the
      * footprint, so the stair's high side must point at the flat surface.
@@ -1615,22 +1510,20 @@ public final class RoofGenerator {
         if (footprint.contains(x - 1, z)) {
             return Direction.WEST;
         }
+        return diagonalFacing(footprint, x, z);
+    }
+
+    private static Direction diagonalFacing(CellSet footprint, int x, int z) {
         if (footprint.contains(x + 1, z + 1) || footprint.contains(x + 1, z - 1)) {
             return Direction.EAST;
         }
         if (footprint.contains(x - 1, z + 1) || footprint.contains(x - 1, z - 1)) {
             return Direction.WEST;
         }
-        return eaveFacingPresence(x, z, footprint);
+        return Direction.NORTH;
     }
 
-    /**
-     * Facing for a flat-roof eave stair, or null for a slab. Only a cell on a
-     * straight outer edge becomes a stair: exactly one orthogonal neighbour is
-     * outside the footprint, and its opposite is inside the run. Corners, a
-     * one-cell-wide strip and an enclosed seam stay slabs, so the run turns at
-     * the corner through a half block instead of two stairs sharing a corner.
-     */
+    /** Enclosed cells stay slabs; exposed corners point toward the diagonal roof. */
     private static Direction flatStairFacing(CellSet footprint, int x, int z) {
         int outside = 0;
         Direction open = null;
@@ -1646,19 +1539,7 @@ public final class RoofGenerator {
         if (outside == 1) {
             return open.getOpposite();
         }
-        // At a convex corner the orthogonal neighbour is inside the strip but
-        // the actual roof corner is diagonal. Climb toward that diagonal so
-        // the stair does not point back along the strip.
-        if (footprint.contains(x + 1, z + 1) || footprint.contains(x + 1, z - 1)) {
-            return Direction.EAST;
-        }
-        if (footprint.contains(x - 1, z + 1) || footprint.contains(x - 1, z - 1)) {
-            return Direction.WEST;
-        }
-        if (footprint.contains(x + 1, z + 1) || footprint.contains(x - 1, z + 1)) {
-            return Direction.SOUTH;
-        }
-        return Direction.NORTH;
+        return diagonalFacing(footprint, x, z);
     }
 
     /**
@@ -1926,15 +1807,11 @@ public final class RoofGenerator {
                 // when another piece owns the surface at that column. A wing
                 // face is only closed when it stays under an exposed eave; an
                 // interior column would become a pillar inside the upper roof.
-                // The shared eave pass writes eave cells without a piece owner,
-                // so a null owner counts as an exposed eave too.
                 if (piece.role() != RoofPlan.PieceRole.MAIN) {
                     RoofPlan.Piece primaryOwner = primary.owner();
-                    if (primary.y() <= wallTopY
-                            || (primaryOwner != null
-                                    && !isEaveColumn(primaryOwner, column))
-                            || (primaryOwner != null
-                                    && isGableFaceColumn(primaryOwner, column))) {
+                    boolean coveredByBody = primary.role() != RoofPlan.Role.EAVE && primaryOwner != null
+                            && (!isEaveColumn(primaryOwner, column) || isGableFaceColumn(primaryOwner, column));
+                    if (primary.y() <= wallTopY || coveredByBody) {
                         continue;
                     }
                     top = Math.min(top, primary.y() - 1);
@@ -1983,19 +1860,16 @@ public final class RoofGenerator {
                 role, domain);
     }
 
-    private static List<RectInt> decompose(CellSet clean, int limit) {
+    private static List<RectInt> decompose(CellSet clean) {
         CellSet remaining = clean;
         List<RectInt> rectangles = new ArrayList<>();
-        while (rectangles.size() < limit) {
+        while (!remaining.isEmpty()) {
             CellSet.Cell anchor = null;
             for (CellSet.Cell cell : remaining) {
                 if (anchor == null || cell.x() < anchor.x()
                         || (cell.x() == anchor.x() && cell.z() < anchor.z())) {
                     anchor = cell;
                 }
-            }
-            if (anchor == null) {
-                break;
             }
             int x0 = anchor.x();
             int z0 = anchor.z();
@@ -2088,5 +1962,4 @@ public final class RoofGenerator {
     private static RoofPlan.RidgeAxis longAxis(RectInt rect) {
         return rect.width() >= rect.height() ? RoofPlan.RidgeAxis.X : RoofPlan.RidgeAxis.Z;
     }
-
-    }
+}

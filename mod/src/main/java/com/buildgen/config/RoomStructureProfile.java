@@ -1,6 +1,7 @@
 package com.buildgen.config;
 
 import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.MaterialSampler;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,7 +16,15 @@ public record RoomStructureProfile(
         Map<Character, ComponentProfile.TokenAction> tokens,
         Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
         List<Slice> slices,
-        boolean centerWorldTiled) implements TokenTable {
+        boolean centerWorldTiled,
+        Map<Character, Texture> textures) implements TokenTable {
+
+    public RoomStructureProfile(String id, MaterialSlot base,
+            Map<Character, ComponentProfile.TokenAction> tokens,
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
+            List<Slice> slices, boolean centerWorldTiled) {
+        this(id, base, tokens, glyphSlots, slices, centerWorldTiled, Map.of());
+    }
 
     public RoomStructureProfile(String id) {
         this(id, MaterialSlot.WALL, Map.of(), Map.of(), List.of(), false);
@@ -37,12 +46,55 @@ public record RoomStructureProfile(
         base = base == null ? MaterialSlot.WALL : base;
         tokens = Map.copyOf(tokens);
         glyphSlots = Map.copyOf(glyphSlots);
+        textures = Map.copyOf(textures);
+        for (var entry : textures.entrySet()) {
+            char key = entry.getKey();
+            if (key == '.' || tokens.containsKey(key) || ComponentProfile.glyphAction(key, glyphSlots) != null) {
+                throw new ConfigException("texture conflicts with token '" + key + "' in " + id);
+            }
+            for (String row : entry.getValue().tile().grid()) {
+                for (int i = 0; i < row.length(); i++) {
+                    char symbol = row.charAt(i);
+                    if (textures.containsKey(symbol)) throw new ConfigException("nested texture: " + symbol);
+                    TokenTable.resolveAction("room texture", id, symbol, tokens, glyphSlots);
+                }
+            }
+        }
         slices = List.copyOf(slices);
         for (Slice slice : slices) {
             Objects.requireNonNull(slice, "room structure slice");
-            if (slice.corner().size() < 1) {
-                throw new ConfigException("room structure corner tile must be at least 1x1");
+            boolean surface = slice.region() == Region.ROOM && slice.offset() == 0;
+            if (slice.innerCorner() != null && !surface) {
+                throw new ConfigException("innerCorner requires a room floor or ceiling slice");
             }
+            if (textures.isEmpty() && slice.innerCorner() == null) continue;
+            for (Tile tile : new Tile[]{slice.corner(), slice.edge(), slice.center(), slice.innerCorner()}) {
+                if (tile == null) continue;
+                for (String row : tile.grid()) {
+                    for (int i = 0; i < row.length(); i++) {
+                        char symbol = row.charAt(i);
+                        if (!textures.containsKey(symbol)) {
+                            TokenTable.resolveAction("room structure", id, symbol, tokens, glyphSlots);
+                        } else if (!surface) {
+                            throw new ConfigException("texture requires a room floor or ceiling slice: " + symbol);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** A random pool stores one symbol per row; duplicates retain their weight. */
+    public record Texture(Tile tile, boolean random) {
+        public Texture {
+            if (random && tile.width() != 1) throw new ConfigException("random entries must be single symbols");
+        }
+
+        public char sample(long seed, char symbol, int x, int z) {
+            if (random) {
+                return MaterialSampler.pick(seed, tile.grid(), "surface." + symbol + "." + x + "." + z).charAt(0);
+            }
+            return tile.grid().get(Math.floorMod(z, tile.height())).charAt(Math.floorMod(x, tile.width()));
         }
     }
 
@@ -66,7 +118,13 @@ public record RoomStructureProfile(
             Tile corner,
             Tile edge,
             Tile center,
-            Region region) {
+            Region region,
+            Tile innerCorner) {
+
+        public Slice(List<ComponentProfile.Anchor> anchors, int offset,
+                ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center, Region region) {
+            this(anchors, offset, from, corner, edge, center, region, null);
+        }
 
         public Slice(List<ComponentProfile.Anchor> anchors, int offset,
                 ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center) {
@@ -136,19 +194,25 @@ public record RoomStructureProfile(
         return TokenTable.resolveAction("room structure", id, token, tokens, glyphSlots);
     }
 
-    /** True when any slice's corner tile writes a non-empty corner structure. */
+    /** Reserve geometry for corner treatments without assuming a full-height post. */
     public boolean hasCornerPosts() {
         for (Slice slice : slices) {
             for (String row : slice.corner().grid()) {
                 for (int i = 0; i < row.length(); i++) {
-                    ComponentProfile.TokenAction action = actionAt(row.charAt(i));
-                    if (action.kind() != ComponentProfile.TokenKind.NONE
-                            && action.kind() != ComponentProfile.TokenKind.AIR) {
-                        return true;
-                    }
+                    char symbol = row.charAt(i);
+                    Texture texture = textures.get(symbol);
+                    if (texture == null) {
+                        if (solid(symbol)) return true;
+                    } else if (texture.tile().grid().stream().flatMapToInt(String::chars)
+                            .anyMatch(c -> solid((char) c))) return true;
                 }
             }
         }
         return false;
+    }
+
+    private boolean solid(char symbol) {
+        var kind = actionAt(symbol).kind();
+        return kind != ComponentProfile.TokenKind.NONE && kind != ComponentProfile.TokenKind.AIR;
     }
 }

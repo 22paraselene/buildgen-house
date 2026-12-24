@@ -20,6 +20,20 @@ import net.minecraft.world.level.block.Blocks;
 public final class MinecraftBlockCatalog implements BlockCatalog {
     public static final MinecraftBlockCatalog INSTANCE = new MinecraftBlockCatalog();
 
+    @Override
+    public boolean supportsHangingLantern(com.buildgen.plan.BlockSpec spec) {
+        return HousePlacer.toBlockState(spec).isFaceSturdy(
+                net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.core.Direction.DOWN, net.minecraft.world.level.block.SupportType.CENTER);
+    }
+
+    @Override
+    public boolean supportsFloorTorch(com.buildgen.plan.BlockSpec spec) {
+        return HousePlacer.toBlockState(spec).isFaceSturdy(
+                net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.core.Direction.UP, net.minecraft.world.level.block.SupportType.CENTER);
+    }
+
     private MinecraftBlockCatalog() {
     }
 

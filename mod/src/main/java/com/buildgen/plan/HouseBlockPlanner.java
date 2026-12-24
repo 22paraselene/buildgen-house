@@ -57,17 +57,12 @@ public final class HouseBlockPlanner {
         return profile instanceof StylePack pack ? pack : StylePackRegistry.defaultPack();
     }
 
-    private static com.buildgen.config.RoomStructureProfile structure(
-            com.buildgen.config.BuildingConfig config, StyleProfile style, RoomPlan room) {
-        return config.roomStructureFor(room.configRoomId()).resolve(stylePack(style));
-    }
-
     /**
      * Door profiles come from the style pack and the two group weight lists from
      * the building; the catalog validates both against each other before any
      * door is planned, so a mismatched profile purpose fails at generation time.
      */
-    private static DoorVariantPlanner.Catalog doorCatalog(
+    static DoorVariantPlanner.Catalog doorCatalog(
             BuildingConfig config, StyleProfile style) {
         BuildingConfig.DoorRules rules = config.doors();
         return new DoorVariantPlanner.Catalog(
@@ -184,8 +179,9 @@ public final class HouseBlockPlanner {
         int storey = ground.program().storeyHeight();
         StoreyLevels levels = StoreyLevels.singleStorey(floorY, storey);
         int roofY = levels.roofBaseY();
-        CellSet posts = usableCornerPosts(ground.floor(),
-                doors.doorWallCells().union(doors.doorHeadCells()), config, styleProfile);
+        CellSet posts = plannedCornerPosts(ground.floor(), config, styleProfile)
+                .difference(ground.floor().floorCells())
+                .difference(doors.doorWallCells().union(doors.doorHeadCells()));
         DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
         DoorVariantPlanner.Plan doorVariants = DoorVariantPlanner.planGround(
                 ground.floor(), shell, doors, ground.rootSeed(), posts, doorCatalog);
@@ -195,11 +191,10 @@ public final class HouseBlockPlanner {
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 ground.floor(), 1, floorY, roofY, floorY,
-                config.rules().slabMode(), false));
+                config.rules().slabMode(), false, ground.rootSeed()));
         CellSet doorColumns = doors.doorWallCells().union(doors.doorHeadCells());
         groundStructure = replaceDoorCornerPosts(groundStructure, doorColumns, palette);
         out.addAll(groundStructure);
-        addPostColumns(out, posts, floorY, roofY, palette.cornerPost(), "corner.post", floorY);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
         RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
                 ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
@@ -207,22 +202,14 @@ public final class HouseBlockPlanner {
                 config.roof().gableWindows()));
         addRoofPlan(out, topRoof, palette, orientation, "roof", floorY, runtime.stateMappings());
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(topRoof);
-        ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
-                stylePack(styleProfile).maxColors(), ground.rootSeed(),
-                stylePack(styleProfile).woods());
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
                 Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
-                List.of(), CellSet.of(), lightEmission, runtime, colorPlan);
+                List.of(), CellSet.of(), lightEmission, runtime);
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
-        ComponentContext afterContext = new ComponentContext(
-                ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
-                palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
-                Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
-                doorSites, CellSet.of(), lightEmission, runtime, colorPlan);
-        HouseComponents.applyAll(afterContext, components, out,
+        HouseComponents.applyAll(context.withDoorSites(doorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
     }
@@ -342,30 +329,12 @@ public final class HouseBlockPlanner {
             terraceDoorColumns.add(key(column.x(), column.z()));
         }
 
-        // Posts are not derived from either outline: each committed room wrote the
-        // four corners of its own rectangle, and the 2F posts come from the 2F rooms
-        // alone. Whether a 2F post has a ground column under it is a support
-        // question handled separately, so nothing here moves a post to gain support.
         CellSet groundDoorCells = baseDoorCells
                 .union(groundDoorVariants.extraLeafCells());
-        // Public-space clear cells are open floor: no room's corner frame may
-        // remain inside them, including a stair annex that opens into living.
+        // Geometric corners reserve foundation cells; only templates write ordinary posts.
         CellSet groundPosts = plannedCornerPosts(ground.floor(), config, styleProfile)
-                .difference(publicSpaceClearCells(ground.floor()))
-                .difference(groundDoorCells);
-        // A 2F post may not stand on the stair opening, the newel or a landing
-        // cell: those cells are open to the storey below.
-        CellSet stairOpen = flight.openingCells()
-                .union(flight.centerColumn())
-                .union(flight.entryLanding())
-                .union(flight.exitLanding());
-        CellSet upperPosts = usableCornerPosts(upper.rooms(), stairOpen, config, styleProfile);
-        // The stair room is a ground room with no upper room above it, so its own
-        // outer corners would stop at the ground roof. Its outer corners stand
-        // one cell diagonally outside the upper structural ring, so they are not
-        // part of the upper structure; carry them to the 2F roof anyway unless a
-        // 2F floor or the stair void already owns the cell.
-        upperPosts = upperPosts.union(CsgShellPlan.stairCornerPosts(ground, upper, flight));
+                .difference(ground.floor().floorCells()).difference(groundDoorCells);
+        CellSet stairPosts = CsgShellPlan.stairCornerPosts(ground, upper, flight);
 
         // The deck follows the exposed ground projection and every eave cell,
         // including the cells over ground posts: a post that stops one row short
@@ -391,13 +360,9 @@ public final class HouseBlockPlanner {
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 ground.floor(), 1, floorY, upperY, floorY,
-                config.rules().slabMode(),
-                config.rules().slabMode() == BuildingConfig.SlabMode.DOUBLE
-                        ? false : true));
+                config.rules().slabMode(), true, ground.rootSeed()));
         groundStructure = replaceDoorCornerPosts(groundStructure, groundDoorCells, palette);
         out.addAll(groundStructure);
-        addPostColumns(out, groundPosts, floorY, upperY + 1,
-                palette.cornerPost(), "corner.post", floorY);
         // The stair room is one open shaft in plan terms, but only the tread
         // footprint actually has to stay open. Everything else in the shaft is
         // floored so the upper storey has a slab around the stair mouth; treads,
@@ -420,8 +385,9 @@ public final class HouseBlockPlanner {
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
                 upperShell.wallCells(), config.roof().gableWindows()));
-        int lowerBase = ROOF_PRIORITY + (roofPeak(lowerPlan) < roofPeak(upperPlan) ? 3 : 0);
-        int upperBase = ROOF_PRIORITY + (roofPeak(upperPlan) < roofPeak(lowerPlan) ? 3 : 0);
+        // The lower skin replaces its ceiling frame. Perpendicular stairs are
+        // resolved separately at their exact position, before material merging.
+        int lowerBase = ROOF_PRIORITY + 3;
         // Lowest roof row per column in local Y across both surface layers,
         // including the eave row that lands exactly on the ceiling row. Columns
         // are keyed in the intent frame (forward carries FORWARD_OFFSET).
@@ -491,7 +457,7 @@ public final class HouseBlockPlanner {
         List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 upper.rooms().rooms(), 2, upperY, roofY, floorY,
-                config.rules().slabMode(), false, upperCubeOverrides));
+                config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed()));
         CellSet upperStairOpen = flight.openingCells().union(flight.centerColumn());
         upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperStairOpen.contains(intent.pos().right(),
@@ -512,25 +478,21 @@ public final class HouseBlockPlanner {
                 && (intent.owner().equals("wall")
                         || intent.owner().startsWith("corner.post")));
         out.addAll(upperStructure);
-        addUpperPostColumns(out, upperPosts, upper.floorCells(), upperShell.wallCells(),
+        extendStairPosts(out, stairPosts, upper.floorCells(), upperShell.wallCells(),
                 upperY, roofY, palette.cornerPost(), floorY);
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
-                runtime.stateMappings(), upperBase);
+                runtime.stateMappings(), ROOF_PRIORITY, lowerPlan);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
-        ColorPlan colorPlan = new ColorPlan(runtime.colors(), stylePack(styleProfile).colors(),
-                stylePack(styleProfile).maxColors(), ground.rootSeed(),
-                stylePack(styleProfile).woods());
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
                 Optional.of(flight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
                 roofSurfaces, config, stylePack(styleProfile), List.of(),
-                platform.railing(), lightEmission, runtime, colorPlan);
-        // Chimney before the ground openings; upper doors/terrace doors already
-        // exist and the component keeps its distance from every opening intent.
+                platform.railing(), lightEmission, runtime);
+        // Terrace doors already exist. Upper room doors are selected after the chimney.
         HouseComponents.applyAll(componentContext, components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
-        Set<Long> componentRing = upperDoorComponentRing(out);
+        Set<Long> componentRing = ComponentWorld.componentRing(out, true);
         List<DoorSite> groundDoorSites = groundDoorSites(
                 ground, groundDoors, groundDoorVariants);
         // Upper doors are chosen now so they can yield to a chimney; when no wall
@@ -550,20 +512,16 @@ public final class HouseBlockPlanner {
             }
             // Only the chimney (the other BEFORE_OPENINGS component) may yield
             // to upper doors; the stair room component must survive the retry.
-            out.removeIf(intent -> intent.owner().startsWith("component.chimney"));
-            componentRing = new HashSet<>();
+            if (!out.removeIf(intent -> intent.owner().startsWith("component.chimney"))) {
+                throw noUpperDoor;
+            }
+            componentRing = ComponentWorld.componentRing(out, true);
             upperDoorSites = addUpperDoors(upper, upperShell, flight,
                     ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
         }
         List<DoorSite> allDoorSites = new ArrayList<>(groundDoorSites);
         allDoorSites.addAll(upperDoorSites);
-        ComponentContext afterContext = new ComponentContext(
-                ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
-                Optional.of(flight), palette, orientation, ground.rootSeed(),
-                floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
-                roofSurfaces, config, stylePack(styleProfile), allDoorSites,
-                platform.railing(), lightEmission, runtime, colorPlan);
-        HouseComponents.applyAll(afterContext, components, out,
+        HouseComponents.applyAll(componentContext.withDoorSites(allDoorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         return List.copyOf(out);
     }
@@ -575,11 +533,13 @@ public final class HouseBlockPlanner {
      */
     static CellSet upperFloorColumns(UpperFloorPlan upper) {
         Objects.requireNonNull(upper, "upper");
-        CellSet columns = CellSet.of();
-        for (RoomPlan room : upper.rooms().rooms()) {
-            columns = columns.union(CellSet.of(room.projectionCube()));
-        }
-        return columns;
+        return projectionColumns(upper.rooms());
+    }
+
+    static CellSet projectionColumns(FloorPlan floor) {
+        var columns = CellSet.builder();
+        for (RoomPlan room : floor.rooms()) columns.add(room.projectionCube());
+        return columns.build();
     }
 
     private static void addFoundation(
@@ -613,40 +573,8 @@ public final class HouseBlockPlanner {
         }
     }
 
-    /**
-     * A corner post is one column of the storey it belongs to; it never reaches
-     * into the next floor slab, or the slab and the post would fight for a cell.
-     */
-    private static void addPostColumns(
-            List<BlockIntent> out, CellSet posts, int baseY, int topExclusive,
-            BlockSpec material, String owner, int floorY) {
-        java.util.Set<LocalPos> occupiedCorner = new java.util.HashSet<>();
-        for (BlockIntent existing : out) {
-            if (existing.owner().startsWith("corner.post")) {
-                occupiedCorner.add(existing.pos());
-            }
-        }
-        for (CellSet.Cell cell : posts) {
-            for (int y = baseY; y < topExclusive; y++) {
-                LocalPos pos = new LocalPos(cell.x(), y - floorY,
-                        cell.z() + FORWARD_OFFSET);
-                if (occupiedCorner.contains(pos)) {
-                    continue;
-                }
-                out.add(intent(cell.x(), y, cell.z(), material, owner,
-                        CORNER_POST_PRIORITY, floorY));
-                occupiedCorner.add(pos);
-            }
-        }
-    }
-
-    /**
-     * An upper post on a room or wall column starts one row above the 2F slab;
-     * the slab itself owns that row, so the post never punches a hole in it. An
-     * overhang post has no slab under it: its lower end is the upper storey
-     * floor row, otherwise the 1F support ends and leaves an air gap at that row.
-     */
-    private static void addUpperPostColumns(
+    /** Extend only the stair frame into the upper storey, never through its landing. */
+    private static void extendStairPosts(
             List<BlockIntent> out, CellSet posts, CellSet upperFloor, CellSet upperWalls,
             int upperY, int roofY, BlockSpec material, int floorY) {
         java.util.Set<LocalPos> occupiedCorner = new java.util.HashSet<>();
@@ -719,18 +647,26 @@ public final class HouseBlockPlanner {
         addRoofPlan(out, plan, palette, orientation, owner, floorY, mappings, ROOF_PRIORITY);
     }
 
-    /** Highest occupied roof row; the lower ridge wins material collisions. */
-    private static int roofPeak(RoofPlan plan) {
-        int peak = Integer.MIN_VALUE;
-        for (RoofPlan.RoofCell cell : plan.cells().values()) peak = Math.max(peak, cell.y());
-        for (RoofPlan.RoofCell cell : plan.underRoofs().values()) peak = Math.max(peak, cell.y());
-        return peak;
+    static void addRoofPlan(
+            List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY, StateMappings mappings,
+            int basePriority) {
+        addRoofPlan(out, plan, palette, orientation, owner, floorY, mappings, basePriority, null);
+    }
+
+    private static int surfacePriority(RoofPlan lower, RoofPlan.Column column,
+            RoofPlan.RoofCell cell, int base) {
+        if (lower == null) return base;
+        RoofPlan.RoofCell earlier = lower.cells().get(column);
+        if (earlier == null || earlier.y() != cell.y()) earlier = lower.underRoofs().get(column);
+        return cell.crosses(earlier) && cell.owner().precedesAtCrossing(earlier.owner())
+                ? ROOF_PRIORITY + 7 : base;
     }
 
     static void addRoofPlan(
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY, StateMappings mappings,
-            int basePriority) {
+            int basePriority, RoofPlan lower) {
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Placed roof blocks from earlier plans (the lower roof is written
         // before the upper one). The crossing rule looks here for the cell.
@@ -749,7 +685,7 @@ public final class HouseBlockPlanner {
             RoofPlan.RoofCell cell = plan.cells().get(column);
             BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
-                    owner, basePriority, floorY);
+                    owner, surfacePriority(lower, column, cell, basePriority), floorY);
             BlockIntent crossing = oppositeEaveAt(placedRoof, cell, roof);
             if (crossing != null) {
                 // Rule 2: an eave landing on an opposite-facing eave at the
@@ -776,7 +712,7 @@ public final class HouseBlockPlanner {
             RoofPlan.RoofCell cell = plan.underRoofs().get(column);
             BlockSpec state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
-                    owner, basePriority, floorY);
+                    owner, surfacePriority(lower, column, cell, basePriority), floorY);
             cells.putIfAbsent(roof.pos(), roof);
             placedRoof.putIfAbsent(roof.pos(), roof);
         }
@@ -978,21 +914,14 @@ public final class HouseBlockPlanner {
      * unions those cells, it never inspects the building outline.
      */
     static CellSet plannedCornerPosts(FloorPlan floor) {
-        CellSet.Builder builder = CellSet.builder();
-        for (RoomPlan room : floor.rooms()) {
-            for (CellSet.Cell cell : room.cornerPostCells()) {
-                builder.add(new com.buildgen.geom.RectInt(
-                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-            }
-        }
-        return builder.build();
+        return plannedCornerPosts(floor, null, null);
     }
 
     static CellSet plannedCornerPosts(FloorPlan floor,
             com.buildgen.config.BuildingConfig config, StyleProfile style) {
         CellSet.Builder builder = CellSet.builder();
         for (RoomPlan room : floor.rooms()) {
-            if (!structure(config, style, room).hasCornerPosts()) {
+            if (config != null && !RoomStructureRenderer.profile(config, stylePack(style), room).hasCornerPosts()) {
                 continue;
             }
             for (CellSet.Cell cell : room.cornerPostCells()) {
@@ -1003,39 +932,6 @@ public final class HouseBlockPlanner {
         return builder.build();
     }
 
-    private static CellSet publicSpaceClearCells(FloorPlan floor) {
-        CellSet.Builder clear = CellSet.builder();
-        for (RoomPlan room : floor.rooms()) {
-            if (room.spec().publicSpace()) {
-                for (CellSet.Cell cell : room.cells()) {
-                    clear.add(new com.buildgen.geom.RectInt(
-                            cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-                }
-            }
-        }
-        return clear.build();
-    }
-
-    /**
-     * Corner posts that still make sense after the whole floor is carved.
-     *
-     * <p>A room writes its outer corner cells when it is committed, but a later
-     * room may claim the same cell as indoor floor, and a door may open on one.
-     * Such a post is dropped here; it is never moved to another cell, because
-     * the plan owns the position and support is a separate question.
-     */
-    private static CellSet usableCornerPosts(FloorPlan floor, CellSet blockedColumns) {
-        return plannedCornerPosts(floor)
-                .difference(floor.floorCells())
-                .difference(blockedColumns);
-    }
-
-    private static CellSet usableCornerPosts(FloorPlan floor, CellSet blockedColumns,
-            com.buildgen.config.BuildingConfig config, StyleProfile style) {
-        return plannedCornerPosts(floor, config, style)
-                .difference(floor.floorCells())
-                .difference(blockedColumns);
-    }
 
     /**
      * Blocks that must give way when a lower roof is the visible skin of their
@@ -1064,26 +960,8 @@ public final class HouseBlockPlanner {
             RoomPlan room = ground.floor().roomById(door.roomA()).orElse(null);
             sites.add(DoorSite.ground(door, room, layout));
         }
+        for (var annex : ground.floor().annexPlans()) annex.workDoor().ifPresent(sites::add);
         return List.copyOf(sites);
-    }
-
-    /** Upper-door clearance excludes the ground-only annex and its furniture. */
-    private static Set<Long> upperDoorComponentRing(List<BlockIntent> out) {
-        Set<Long> ring = new HashSet<>();
-        for (BlockIntent intent : out) {
-            if (!intent.owner().startsWith("component.")
-                    || intent.owner().startsWith("component.shack.")) {
-                continue;
-            }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - FORWARD_OFFSET;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    ring.add(key(x + dx, z + dz));
-                }
-            }
-        }
-        return ring;
     }
 
     /**
@@ -1217,7 +1095,7 @@ public final class HouseBlockPlanner {
                 continue;
             }
             // Face the door toward the corridor side; the hinge is cosmetic.
-            return new UpperDoorLocation(pos.x(), pos.z(), directionOf(publicSide));
+            return new UpperDoorLocation(pos.x(), pos.z(), Orientation.directionOf(publicSide));
         }
         return null;
     }
@@ -1273,25 +1151,8 @@ public final class HouseBlockPlanner {
         return keys;
     }
 
-    /**
-     * Adds the room's own ceiling cap at the upper floor row. The cap is the
-     * room envelope, not the upper shell: a room with no upper room above it
-     * still gets a full 2F floor, and the stair mouth stays open. The outer ring
-     * is horizontal log beams; the ring under it is the hanging ceiling trim.
-     * The cap floor uses a priority above the terrace slab so a real room floor
-     * wins over the slab fallback without changing the shell floor path.
-     */
-    /**
-     * The same ceiling cap for any storey's rooms at {@code ceilingY}: the outer
-     * ring is horizontal log beams, the ring under it is the hanging trim, the
-     * rest is a top slab; {@code stairOpen} keeps the stair mouth clear.
-     */
     private static long key(int x, int z) {
         return CellSet.columnKey(x, z);
-    }
-
-    private static Direction directionOf(Side side) {
-        return Orientation.directionOf(side);
     }
 
     private static BlockIntent intent(

@@ -14,6 +14,15 @@ final class ComponentWorld {
     private final Map<GridPos, String> owners = new HashMap<>();
     private final Map<Long, Set<Long>> windowColumnCache = new HashMap<>();
     private final int floorY;
+    private final Set<Long> interiorClearance = new HashSet<>();
+
+    void reserveInterior(Set<Long> positions) {
+        interiorClearance.addAll(positions);
+    }
+
+    boolean reserved(int x, int y, int z) {
+        return interiorClearance.contains(RoomTemplatePlanner.key3(x, y, z));
+    }
 
     private ComponentWorld(int floorY) {
         this.floorY = floorY;
@@ -72,6 +81,26 @@ final class ComponentWorld {
             }
             return columns;
         });
+    }
+
+    /** Door planning sees raw structural intents; windows see the merged world.
+     * Both exclude the ground-only shack from upper-storey clearance. */
+    static Set<Long> componentRing(Iterable<BlockIntent> intents, boolean upper) {
+        Set<Long> ring = new HashSet<>();
+        for (BlockIntent intent : intents) {
+            if (!intent.owner().startsWith("component.")
+                    || upper && intent.owner().startsWith("component.shack.")) continue;
+            addClearance(ring, intent.pos().right(), intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+        }
+        return ring;
+    }
+
+    static void addClearance(Set<Long> columns, int x, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                columns.add(CellSet.columnKey(x + dx, z + dz));
+            }
+        }
     }
 
     /** Door columns on one actual storey; other floors do not constrain it. */

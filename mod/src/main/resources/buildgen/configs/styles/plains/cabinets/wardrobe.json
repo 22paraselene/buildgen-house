@@ -18,7 +18,6 @@
     "C": "WARDROBE",
     "W": "WALL_CUPBOARD",
     "D": "DRAWER",
-    "B": "BOOKSHELF",
     "S": "LARGE_SHELVES",
     "P": {
       "slot": "TABLE_LAMP",

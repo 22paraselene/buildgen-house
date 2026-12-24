@@ -52,7 +52,7 @@ final class ComponentProfileRenderer {
         ColorPlan colorPlan = context.colorPlan();
         ColorPlan.Snapshot colorStart = colorPlan.snapshot();
         colorPlan.beginGroup();
-        if (hasAbortingToken(profile, variant, resolver)) {
+        if (hasAbortingToken(variant.sections(), resolver)) {
             colorPlan.restore(colorStart);
             return;
         }
@@ -74,9 +74,8 @@ final class ComponentProfileRenderer {
 
     /** True when a required token has no available block, so nothing may be written. */
     static boolean hasAbortingToken(
-            ComponentProfile profile, ComponentProfile.WidthProfile variant,
-            TokenStateResolver resolver) {
-        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            List<ComponentProfile.SectionSpec> sections, TokenStateResolver resolver) {
+        for (ComponentProfile.SectionSpec section : sections) {
             for (String row : section.grid()) {
                 for (int column = 0; column < row.length(); column++) {
                     if (resolver.aborts(row.charAt(column))) {

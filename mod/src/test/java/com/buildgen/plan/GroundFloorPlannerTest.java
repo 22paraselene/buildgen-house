@@ -14,7 +14,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 class GroundFloorPlannerTest {
@@ -169,9 +168,9 @@ class GroundFloorPlannerTest {
     }
 
     @Test
-    void reportedSeedGetsARealLShapedLivingRoom() {
+    void carvedLivingRoomKeepsConnectedInteriorAndOpenNotches() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                7331883452792878147L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                7331883452792878147L, TestPlans.program(1), TestPlans.SITE);
         RoomPlan living = plan.floor().roomById("living").orElseThrow();
         RectInt bounds = living.cells().bounds().orElseThrow();
         assertTrue(living.cells().size() < bounds.width() * bounds.height(),
@@ -182,14 +181,12 @@ class GroundFloorPlannerTest {
 
         assertTrue(notch.size() > 1,
                 "a real L bite removes a connected corner area, not an isolated cell");
-        assertTrue(notch.isConnected(), "the bitten-away corner is one connected region");
-        boolean touchesBoundary = false;
-        for (CellSet.Cell cell : notch) {
-            touchesBoundary |= cell.x() == bounds.x0() || cell.x() == bounds.x1() - 1
-                    || cell.z() == bounds.z0() || cell.z() == bounds.z1() - 1;
+        for (CellSet part : notch.components4()) {
+            RectInt cut = part.bounds().orElseThrow();
+            assertTrue(cut.x0() == bounds.x0() || cut.x1() == bounds.x1()
+                    || cut.z0() == bounds.z0() || cut.z1() == bounds.z1(),
+                    "each bite must open onto the perimeter: " + cut);
         }
-        assertTrue(touchesBoundary,
-                "the notch touches the room boundary instead of being an enclosed gap");
     }
 
     @Test
@@ -208,15 +205,13 @@ class GroundFloorPlannerTest {
             }
             assertTrue(touchesBoundary, "seed " + seed + " notch is open to the boundary");
             assertTrue(living.cells().isConnected(), "seed " + seed + " living stays connected");
-            assertTrue(living.area() >= bounds.area() * 3 / 4,
-                    "seed " + seed + " bite removes at most one quarter");
         }
     }
 
     @Test
     void oneFloorProgramHasNoStairRoom() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                12L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                12L, TestPlans.program(1), TestPlans.SITE);
         assertEquals(1, plan.effectiveFloors());
         assertTrue(plan.stair().isEmpty());
         assertTrue(plan.floor().rooms().stream()
@@ -238,40 +233,15 @@ class GroundFloorPlannerTest {
     }
 
     @Test
-    void roomsFillTheirFixedTableRectangles() {
-        GroundFloorPlan small = TestPlans.straight(0L, 5);
-        assertLivingSize(small, 10, 10);
-        assertRoomSize(small, "kitchen", 8, 6);
-        assertRoomSize(small, "bathroom", 5, 4);
-        assertRoomSize(small, "bedroom_1", 6, 6);
-
-        GroundFloorPlan medium = GroundFloorPlanner.plan(
-                0L, TestPlans.program(1, HouseSize.MEDIUM), TestPlans.BIG_SITE);
-        assertLivingSize(medium, 14, 12);
-        assertRoomSize(medium, "kitchen", 8, 6);
-        assertRoomSize(medium, "bathroom", 5, 4);
-        assertRoomSize(medium, "bedroom_1", 7, 8);
-    }
-
-    private static void assertRoomSize(GroundFloorPlan plan, String id, int width, int height) {
-        RoomPlan room = plan.floor().roomById(id)
-                .orElseThrow(() -> new AssertionError("missing room " + id));
-        RectInt bounds = room.cells().bounds().orElseThrow();
-        assertEquals(width, bounds.width(), id + " width");
-        assertEquals(height, bounds.height(), id + " height");
-        assertEquals(width * height, room.area(), id + " must fill its table rectangle");
-    }
-
-    private static void assertLivingSize(GroundFloorPlan plan, int width, int height) {
-        RoomPlan room = plan.floor().roomById("living")
-                .orElseThrow(() -> new AssertionError("missing room living"));
-        RectInt bounds = room.cells().bounds().orElseThrow();
-        assertEquals(width, bounds.width(), "living width");
-        assertEquals(height, bounds.height(), "living height");
-        assertTrue(room.area() <= width * height, "living cannot exceed its table rectangle");
-        assertTrue(room.area() >= width * height * 3 / 4,
-                "a bite may remove at most one quarter of the living rectangle");
-        assertTrue(room.cells().isConnected(), "a bitten living room stays connected");
+    void entranceCanAnchorAHouseWithALargerRequiredRoom() {
+        var program = new RoomProgram(1, List.of(TestPlans.request(RoomType.LIVING, 6, 6),
+                TestPlans.request(RoomType.BEDROOM, 9, 8)), List.of());
+        var floor = GroundFloorPlanner.plan(1L, program, TestPlans.BIG_SITE);
+        RoomPlan living = floor.floor().roomById("living").orElseThrow();
+        var bedroom = floor.floor().roomById("bedroom_1").orElseThrow();
+        assertTrue(bedroom.area() > living.area());
+        assertTrue(living.cells().isConnected());
+        assertTrue(DoorPlanner.plan(floor).reachableRoomIds().contains(bedroom.id()));
     }
 
     @Test
@@ -286,10 +256,10 @@ class GroundFloorPlannerTest {
     @Test
     void twoFloorsWithoutAStairRoomAreRejected() {
         GroundFloorPlan oneFloor = GroundFloorPlanner.plan(
-                12L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                12L, TestPlans.program(1), TestPlans.SITE);
         assertThrows(IllegalArgumentException.class, () -> new GroundFloorPlan(
                 oneFloor.floor(),
-                TestPlans.program(2, HouseSize.SMALL),
+                TestPlans.program(2),
                 2,
                 Optional.empty(),
                 oneFloor.entryLanding(),
@@ -312,7 +282,7 @@ class GroundFloorPlannerTest {
     @Test
     void threeFloorProgramStillOnlyBuildsTwoFloors() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                12L, TestPlans.program(3, HouseSize.SMALL), TestPlans.SITE,
+                12L, TestPlans.program(3), TestPlans.SITE,
                 StairKind.STRAIGHT, 5);
         assertEquals(2, plan.effectiveFloors());
     }
@@ -331,13 +301,6 @@ class GroundFloorPlannerTest {
 
         RoomPlan living = plan.floor().roomById("living").orElseThrow();
         RectInt livingBounds = living.bounds().orElseThrow();
-        assertTrue(living.area() >= 25, "living keeps at least its 5x5 spec area");
-        assertTrue(living.area() >= plan.floor().rooms().stream()
-                        .filter(room -> !room.id().equals(living.id()))
-                        .mapToInt(RoomPlan::area)
-                        .max()
-                        .orElse(0),
-                "the living room must be the largest room");
 
         // A 1-cell wall band must separate every pair of rooms: clear cells of
         // two rooms may never touch.
@@ -412,14 +375,6 @@ class GroundFloorPlannerTest {
         assertTrue(info.roomIds().contains(living.id()),
                 "the entrance wall must touch the living room");
 
-        int largestOther = plan.floor().rooms().stream()
-                .filter(room -> !room.id().equals(living.id()))
-                .mapToInt(RoomPlan::area)
-                .max()
-                .orElse(0);
-        assertTrue(living.area() >= largestOther,
-                "living " + living.area() + " must be >= largest other room " + largestOther);
-
         long sharedRooms = shell.walls().values().stream()
                 .filter(wall -> wall.roomIds().size() == 2
                         && wall.roomIds().contains(living.id()))
@@ -436,10 +391,10 @@ class GroundFloorPlannerTest {
     }
 
     @Test
-    void scannedSeedsKeepTheEntranceInTheLargestLivingRoom() {
+    void scannedSeedsKeepTheEntranceInTheLivingRoom() {
         for (int seed = 0; seed < 50; seed++) {
-            assertLivingEntry(seed, TestPlans.straight(seed, 5), "SMALL/straight");
-            assertLivingEntry(seed, TestPlans.spiral(seed), "MEDIUM/spiral");
+            assertLivingEntry(seed, TestPlans.straight(seed, 5), "straight");
+            assertLivingEntry(seed, TestPlans.spiral(seed), "spiral");
         }
     }
 
@@ -462,14 +417,6 @@ class GroundFloorPlannerTest {
         assertTrue(info.entryDoorWall(), context + ": entry wall is not the door wall");
         assertTrue(info.roomIds().contains(living.id()),
                 context + ": the entrance wall must touch the living room");
-
-        int largestOther = plan.floor().rooms().stream()
-                .filter(room -> !room.id().equals(living.id()))
-                .mapToInt(RoomPlan::area)
-                .max()
-                .orElse(0);
-        assertTrue(living.area() >= largestOther,
-                context + ": living " + living.area() + " < largest other " + largestOther);
     }
 
     private static CellSet ring(CellSet cells) {

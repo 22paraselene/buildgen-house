@@ -13,7 +13,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.core.Direction;
@@ -23,7 +22,7 @@ class DoorPlannerTest {
     @Test
     void singleFloorDoorGraphIsATreeFromTheEntrance() {
         GroundFloorPlan ground = GroundFloorPlanner.plan(
-                42L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                42L, TestPlans.program(1), TestPlans.SITE);
         BuildingShell shell = ShellBuilder.build(ground);
         DoorPlan doors = DoorPlanner.plan(ground);
 
@@ -51,7 +50,7 @@ class DoorPlannerTest {
 
     @Test
     void openKitchenAndLivingShareOnePublicHostWithoutAnEdgeDoor() {
-        RoomProgram program = new RoomProgram(1, HouseSize.SMALL, List.of(
+        RoomProgram program = new RoomProgram(1, List.of(
                 new RoomRequest(RoomType.LIVING,
                         new RoomSpec(RoomType.LIVING, 6, 6, true), 6, 6, true),
                 new RoomRequest(RoomType.KITCHEN,

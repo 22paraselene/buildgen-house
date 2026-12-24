@@ -1,0 +1,30 @@
+{
+  "id": "attic_storage",
+  "kind": "furniture",
+  "placement": {
+    "type": "room"
+  },
+  "tokens": {
+    "S": {
+      "slot": "STORAGE_BARREL",
+      "required": true
+    }
+  },
+  "widths": [
+    {
+      "width": 1,
+      "roomArea": {
+        "min": 4
+      },
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "S",
+            "@"
+          ]
+        }
+      ]
+    }
+  ]
+}

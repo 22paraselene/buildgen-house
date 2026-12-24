@@ -179,9 +179,7 @@ public final class WallLightComponent extends ProfiledHouseComponent {
                         }
                         BlockIntent existing = world.get(
                                 context.toLocal(cell[0], y, cell[1]));
-                        // Explicit AIR reserves a cleared cell, such as a
-                        // cabinet window row; wall lights require vacant cells.
-                        if (existing != null) {
+                        if (existing != null || world.reserved(cell[0], y, cell[1])) {
                             return null;
                         }
                         Target target = new Target(cell[0], y, cell[1], token);

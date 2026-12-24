@@ -1,6 +1,6 @@
 {
   "id": "storage_cabinet",
-  "placement": {"type": "cabinet"},
+  "placement": {"type": "COUNTER"},
   "wall": {"distance": [0]},
   "tokens": {
     "S": "LARGE_SHELVES",

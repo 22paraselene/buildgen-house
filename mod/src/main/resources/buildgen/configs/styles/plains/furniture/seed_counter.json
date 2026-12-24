@@ -1,0 +1,12 @@
+{
+  "id": "seed_counter",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "origin": [0, 0],
+  "wall": {"distance": [0]},
+  "tokens": {"H": "HAY", "P": {"block": {"id": "minecraft:potted_dandelion"}}, "D": "DRAWER", "L": "LANTERN"},
+  "widths": [
+    {"width": 3, "view": "wall", "layers": [{"depth": 0, "grid": ["P.L", "DHD"]}]},
+    {"width": 2, "view": "wall", "layers": [{"depth": 0, "grid": ["PL", "DH"]}]}
+  ]
+}

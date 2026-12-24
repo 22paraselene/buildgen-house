@@ -209,8 +209,7 @@ class ChimneyTest {
                 {"id":"chimney_test","category":"residential","style":"plains",
                 "content":"house_content","roof":{"kind":"default"},
                 "floors":[{"floors":1,"weight":100}],
-                "sizes":[{"size":"SMALL","weight":100}],
-                "rooms":{"required":[{"id":"living","type":"LIVING"}]},
+                "rooms":{"required":[{"id":"living","type":"LIVING","dimensions":[{"width":10,"depth":10}]}]},
                 "components":{}}
                 """);
         GroundFloorPlan ground = TestPlans.straight(7L, 5);
@@ -223,16 +222,15 @@ class ChimneyTest {
     private static BuildingConfig chimneyConfig(String roomId, int chance) {
         String roomComponent = "{\"chimney\":{\"chance\":" + chance + ",\"count\":1}}";
         String rooms = roomId.equals("living")
-                ? "{\"id\":\"living\",\"type\":\"LIVING\",\"components\":"
+                ? "{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}],\"components\":"
                         + roomComponent + "}"
-                : "{\"id\":\"living\",\"type\":\"LIVING\"},"
-                        + "{\"id\":\"study\",\"type\":\"STUDY\",\"components\":"
+                : "{\"id\":\"living\",\"type\":\"LIVING\",\"dimensions\":[{\"width\":10,\"depth\":10}]},"
+                        + "{\"id\":\"study\",\"type\":\"STUDY\",\"dimensions\":[{\"width\":10,\"depth\":10}],\"components\":"
                         + roomComponent + "}";
         String json = """
                 {"id":"chimney_test","category":"residential","style":"plains",
                 "content":"house_content","roof":{"kind":"default"},
                 "floors":[{"floors":1,"weight":100}],
-                "sizes":[{"size":"SMALL","weight":100}],
                 "rooms":{"required":[%s]},
                 "components":{}}
                 """.formatted(rooms);

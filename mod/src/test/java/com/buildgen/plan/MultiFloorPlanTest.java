@@ -42,7 +42,7 @@ class MultiFloorPlanTest {
         GroundFloorPlan ground = TestPlans.straight(12L, 5);
         StairFlight flight = TestPlans.flight(ground);
         UpperFloorPlan upper = TestPlans.upper(ground);
-        RoomProgram threeFloorProgram = TestPlans.program(3, HouseSize.SMALL);
+        RoomProgram threeFloorProgram = TestPlans.program(3);
         GroundFloorPlan three = new GroundFloorPlan(
                 ground.floor(),
                 threeFloorProgram,

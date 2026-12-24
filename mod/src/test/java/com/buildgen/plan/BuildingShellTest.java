@@ -89,25 +89,6 @@ class BuildingShellTest {
     }
 
     private static RoomProgram program(int targetFloors, List<RoomRequest> optional) {
-        return new RoomProgram(
-                targetFloors, HouseSize.SMALL, requiredRequests(), optional);
-    }
-
-    private static List<RoomRequest> requiredRequests() {
-        return List.of(
-                request(RoomType.LIVING),
-                request(RoomType.KITCHEN),
-                request(RoomType.BATHROOM),
-                request(RoomType.BEDROOM));
-    }
-
-    private static RoomRequest request(RoomType type) {
-        RoomDimensions target = GroundFloorSizing.target(type, HouseSize.SMALL);
-        return new RoomRequest(
-                type,
-                GroundFloorSizing.spec(type, HouseSize.SMALL),
-                target.width(),
-                target.height(),
-                true);
+        return new RoomProgram(targetFloors, TestPlans.program(targetFloors).required(), optional);
     }
 }

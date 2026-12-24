@@ -22,6 +22,22 @@ class CabinetTokenConfigTest {
             """;
 
     @Test
+    void cabinetStackNeedsMaterialAndPositiveOptionalHeight() {
+        var json = BASE.replace("\"tokens\":", """
+                "length":{"min":1,"max":4,"perpendicular":true,"stack":{"token":"C"}},
+                "tokens":
+                """);
+        var length = ConfigLoader.parseCabinetProfile(json).length();
+        assertTrue(length.perpendicular());
+        assertNull(length.stack().maxHeight());
+        assertEquals('C', length.stack().token());
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
+                json.replace("\"token\":\"C\"", "\"token\":\"R\"")));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseCabinetProfile(
+                json.replace("\"stack\":{", "\"stack\":{\"maxHeight\":0,")));
+    }
+
+    @Test
     void randomTokensParseChoicesWithDefaultWeight() {
         ComponentProfile valid = ConfigLoader.parseCabinetProfile(BASE);
         assertEquals(2, valid.actionAt('R').choices().size());

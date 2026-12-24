@@ -15,7 +15,6 @@ import java.util.Objects;
  */
 public record RoomProgram(
         int targetFloors,
-        HouseSize size,
         int storeyHeight,
         List<RoomRequest> required,
         List<RoomRequest> optional) {
@@ -26,8 +25,8 @@ public record RoomProgram(
      */
     public static final int DEFAULT_STOREY_HEIGHT = 5;
 
-    public RoomProgram(int targetFloors, HouseSize size, List<RoomRequest> required, List<RoomRequest> optional) {
-        this(targetFloors, size, DEFAULT_STOREY_HEIGHT, required, optional);
+    public RoomProgram(int targetFloors, List<RoomRequest> required, List<RoomRequest> optional) {
+        this(targetFloors, DEFAULT_STOREY_HEIGHT, required, optional);
     }
 
     public RoomProgram {
@@ -38,19 +37,16 @@ public record RoomProgram(
             throw new IllegalArgumentException(
                     "storeyHeight must be " + DEFAULT_STOREY_HEIGHT + ": " + storeyHeight);
         }
-        Objects.requireNonNull(size, "size");
         required = List.copyOf(Objects.requireNonNull(required, "required"));
         optional = List.copyOf(Objects.requireNonNull(optional, "optional"));
 
         for (RoomRequest request : required) {
-            Objects.requireNonNull(request, "required request");
             if (!request.required()) {
                 throw new IllegalArgumentException(
                         "required list contains optional request " + request.type());
             }
         }
         for (RoomRequest request : optional) {
-            Objects.requireNonNull(request, "optional request");
             if (request.required()) {
                 throw new IllegalArgumentException(
                         "optional list contains required request " + request.type());

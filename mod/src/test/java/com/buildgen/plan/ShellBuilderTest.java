@@ -13,7 +13,6 @@ import com.buildgen.geom.OutlineExtractor;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +20,7 @@ class ShellBuilderTest {
     @Test
     void singleFloorShellIsWatertightAndKeepsTheEntryWall() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                42L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                42L, TestPlans.program(1), TestPlans.SITE);
         BuildingShell shell = ShellBuilder.build(plan);
         FloorPlan floor = plan.floor();
 
@@ -86,11 +85,11 @@ class ShellBuilderTest {
     @Test
     void repeatedBuildIsEqualAndAnotherSeedDiffers() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                42L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                42L, TestPlans.program(1), TestPlans.SITE);
         assertEquals(ShellBuilder.build(plan), ShellBuilder.build(plan));
 
         GroundFloorPlan other = GroundFloorPlanner.plan(
-                7L, TestPlans.program(1, HouseSize.SMALL), TestPlans.SITE);
+                7L, TestPlans.program(1), TestPlans.SITE);
         assertNotEquals(ShellBuilder.build(plan), ShellBuilder.build(other));
     }
 

@@ -12,8 +12,13 @@ import java.util.Objects;
  * floor pass, never by a component attach.
  */
 record AnnexPlan(RoomPlan room, RectInt rectangle, CellSet roofMain, CellSet eaveLip,
-        ShackPlan shack) {
+        ShackPlan shack, java.util.Optional<DoorSite> workDoor) {
+    AnnexPlan(RoomPlan room, RectInt rectangle, CellSet roofMain, CellSet eaveLip, ShackPlan shack) {
+        this(room, rectangle, roofMain, eaveLip, shack, java.util.Optional.empty());
+    }
+
     AnnexPlan {
+        Objects.requireNonNull(workDoor, "workDoor");
         Objects.requireNonNull(room, "room");
         Objects.requireNonNull(rectangle, "rectangle");
         Objects.requireNonNull(roofMain, "roofMain");

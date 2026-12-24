@@ -15,16 +15,11 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.style.LoadedStylePack;
-import com.buildgen.style.MaterialPalette;
-import com.buildgen.style.MaterialResolver;
-import com.buildgen.style.MaterialSlot;
-import com.buildgen.style.PlainsStyleProfile;
 import com.buildgen.style.StylePack;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 /** Batch D: template-driven special rooms, join semantics and wall overlay. */
@@ -142,7 +137,7 @@ class SpecialRoomPlanTest {
                 rules("stair", "stair_no_join", 100));
         assertEquals(1, plans.size());
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                SEED, TestPlans.program(2, HouseSize.SMALL), TestPlans.SITE,
+                SEED, TestPlans.program(2), TestPlans.SITE,
                 StairKind.STRAIGHT, null, LayoutConfig.DEFAULT, plans);
         assertEquals(1, plan.effectiveFloors(), "no join means the multi-storey target drops");
         assertTrue(plan.stair().isEmpty());
@@ -156,7 +151,7 @@ class SpecialRoomPlanTest {
                 ConfigLoader.loadBundledStylePack("plains"), rules("stair", "stair_room", 0));
         assertTrue(plans.isEmpty(), "chance 0 disables the rule");
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                SEED, TestPlans.program(2, HouseSize.SMALL), TestPlans.SITE,
+                SEED, TestPlans.program(2), TestPlans.SITE,
                 StairKind.STRAIGHT, null, LayoutConfig.DEFAULT, plans);
         assertEquals(1, plan.effectiveFloors());
         assertTrue(plan.stair().isEmpty());

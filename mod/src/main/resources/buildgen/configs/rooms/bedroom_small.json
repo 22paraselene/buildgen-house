@@ -1,0 +1,11 @@
+{
+  "id": "bedroom_small",
+  "type": "BEDROOM",
+  "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 6, "depth": 6, "weight": 35}],
+  "components": {
+    "wardrobe": {"enabled": true, "chance": 100, "count": 1},
+    "bed_set": {"enabled": true, "chance": 100, "count": 1},
+    "bookcase": {"enabled": true, "chance": 35, "count": 1},
+    "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
+  }
+}

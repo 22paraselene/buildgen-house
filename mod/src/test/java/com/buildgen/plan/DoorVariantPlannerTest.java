@@ -472,9 +472,11 @@ class DoorVariantPlannerTest {
             }
             Set<Long> doorColumns = new HashSet<>();
             for (BlockIntent intent : intents) {
-                if (intent.owner().startsWith("door.") && intent.pos().y() == 1) {
-                    doorColumns.add(DoorVariantPlanner.key(
-                            intent.pos().right(), intent.pos().forward()));
+                if (intent.owner().startsWith("door.") && intent.pos().y() == 1
+                        && intent.state().property("hinge").isPresent()) {
+                    assertEquals("lower", intent.state().property("half").orElseThrow());
+                    assertTrue(doorColumns.add(DoorVariantPlanner.key(
+                            intent.pos().right(), intent.pos().forward())), "duplicate leaf " + intent.pos());
                 }
             }
             assertEquals(leaves, doorColumns.size(),

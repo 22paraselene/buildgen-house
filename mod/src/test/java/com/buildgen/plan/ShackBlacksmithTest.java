@@ -289,11 +289,7 @@ class ShackBlacksmithTest {
                 "smelting furnace stairs are entirely glyphs");
         assertTrue(arrowGlyphCount(smelting) >= 8);
         assertTrue(arrowGlyphCount(forging) >= 10);
-        // Smelting is authored in the legacy wall-face sections form: no
-        // "view":"wall", no layers; each section offset is a vertical height
-        // and its grid rows are inward depths 0..4. Offsets start at FLOOR+1,
-        // so the same body stays at y1..y4 and the extended flue occupies y+5
-        // with the stair rim at y+6, allowing +40 to replace the canopy.
+        // Offsets 4..6 carry the flue from offset 3; its rim is explicit at 7.
         ComponentProfile.WidthProfile smeltVariant = smelting.widths().get(0);
         assertEquals(List.of(1, 2, 3, 7),
                 smeltVariant.sections().stream().map(ComponentProfile.SectionSpec::offset).toList(),
@@ -341,10 +337,12 @@ class ShackBlacksmithTest {
                     "forging furnace rows cover depths 0..3 plus two trailing AIR clearance rows");
             assertTrue(section.anchors().isEmpty(), "forging furnace applies to all ordinary storeys");
         }
-        String cornerRaw = resourceText(
-                "/buildgen/configs/styles/plains/components/shack_corner_posts.json");
-        assertFalse(cornerRaw.replace(" ", "").contains("\"view\""),
-                "non-cabinet shack corner posts use legacy sections, not view:\"wall\"");
+        var shack = pack.roomStructures().get("shack");
+        assertTrue(shack.slices().stream().anyMatch(slice ->
+                slice.region() == com.buildgen.config.RoomStructureProfile.Region.POSTS
+                        && slice.corner().grid().stream().anyMatch(row -> row.chars().anyMatch(
+                                glyph -> MaterialSlot.CORNER_POST.equals(shack.actionAt((char) glyph).slot())))),
+                "the annex structure supplies the corner posts");
         assertThrows(ConfigException.class, () -> ConfigLoader.parseFurnitureTemplate(
                 forgingRaw.replace("\"kind\": \"furniture\",",
                         "\"kind\": \"furniture\",\n  \"floorBaseline\": \"GROUND\",")),

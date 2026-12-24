@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.geom.CellSet;
@@ -12,9 +13,8 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
-import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.StylePack;
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,17 +35,6 @@ class SpecialRoomRulesTest {
                 List.of(new ComponentSetting(StairRoomComponent.ID)), config, style);
     }
 
-    private static Map<LocalPos, BlockIntent> winners(List<BlockIntent> intents) {
-        Map<LocalPos, BlockIntent> map = new HashMap<>();
-        for (BlockIntent intent : intents) {
-            BlockIntent old = map.get(intent.pos());
-            if (old == null || old.priority() <= intent.priority()) {
-                map.put(intent.pos(), intent);
-            }
-        }
-        return map;
-    }
-
     private static StylePack styleWith(RoomStructureProfile structure) {
         StylePack plains = ConfigLoader.loadBundledStylePack("plains");
         Map<String, RoomStructureProfile> structures = new HashMap<>(plains.roomStructures());
@@ -63,13 +52,39 @@ class SpecialRoomRulesTest {
         assertTrue(stair.spec().type().publicSpace());
         assertTrue(stair.spec().type().copyToUpper());
         int floorY = ground.floor().floorY();
-        int roofY = floorY + ground.program().storeyHeight();
-        Map<LocalPos, BlockIntent> byPos = winners(plan(style));
-
-        assertTrue(byPos.values().stream()
-                        .noneMatch(intent -> intent.owner().equals("component.stair_rooms")
-                                && intent.state().id().equals("minecraft:air")),
-                "the default stair table must only carve where AIR is explicit");
+        var byPos = ComponentWorld.of(plan(style), floorY);
+        var profile = style.component(StairRoomComponent.ID);
+        var span = new ComponentPlacement.StoreySpan(ComponentProfile.Anchor.STOREY_1,
+                floorY, floorY + ground.program().storeyHeight() + 1);
+        var expected = new HashSet<LocalPos>();
+        var bounds = stair.projectionCube();
+        var reservation = ground.stair().orElseThrow();
+        var ascent = reservation.ascentFacing().orElseThrow().facing();
+        var depth = Orientation.directionOf(reservation.entryDoorEdge().side()).getOpposite();
+        var variant = profile.widthVariant(ascent.getAxis() == Direction.Axis.X ? bounds.width() : bounds.height());
+        int x0 = ascent == Direction.WEST || depth == Direction.WEST ? bounds.x1() - 1 : bounds.x0();
+        int z0 = ascent == Direction.NORTH || depth == Direction.NORTH ? bounds.z1() - 1 : bounds.z0();
+        for (var layer : ComponentProfileRenderer.storeyRows(variant, span).entrySet()) {
+            for (var section : layer.getValue()) {
+                for (int z = 0; z < section.grid().size(); z++) {
+                    String row = section.grid().get(z);
+                    for (int x = 0; x < row.length(); x++) {
+                        if (row.charAt(x) != '~') continue;
+                        int px = x0 + x * ascent.getStepX() + z * depth.getStepX();
+                        int pz = z0 + x * ascent.getStepZ() + z * depth.getStepZ();
+                        expected.add(new LocalPos(px, layer.getKey() - floorY, pz + HouseBlockPlanner.FORWARD_OFFSET));
+                    }
+                }
+            }
+        }
+        assertFalse(expected.isEmpty());
+        var actual = new HashSet<LocalPos>();
+        for (var intent : byPos.values()) {
+            if (intent.owner().equals("component.stair_rooms") && intent.state().id().equals("minecraft:air")) {
+                actual.add(intent.pos());
+            }
+        }
+        assertEquals(expected, actual, "only authored AIR cells may be cleared, including carried rows");
         for (CellSet.Cell cell : stair.cells()) {
             LocalPos floorPos = new LocalPos(cell.x(), 0, cell.z()
                     + HouseBlockPlanner.FORWARD_OFFSET);

@@ -1,0 +1,29 @@
+{
+  "id": "chapel_wall_tower",
+  "kind": "component",
+  "origin": [2,2],
+  "tokens": {"S":"WALLB","R":"CHAPEL_SLATE","L":{"slot":"LADDER","properties":{"facing":"TOWARD_WALL"}},"~":"AIR","K":{"slot":"CHAPEL_CHAIN","properties":{"axis":"y"}},"B":{"block":{"id":"minecraft:bell"},"properties":{"attachment":"ceiling","facing":"TOWARD_WALL"},"required":true},"P":"CHAPEL_STONE","G":"GLASS_PANE","W":"STONE_WALL","C":"CHAPEL_CREST","I":"CHAPEL_PIN",
+    "n":"STAIR:TOWARD_WALL:BOTTOM:DEEPSLATE_TILE_STAIRS","e":"STAIR:ALONG_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","s":"STAIR:INTO_ROOM:BOTTOM:DEEPSLATE_TILE_STAIRS","w":"STAIR:AGAINST_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS"},
+  "glyphSlots":{"STAIR":"CHIMNEY_STAIRS","SLAB":"CHIMNEY_SLAB"},
+  "widths":[{"width":5,"sections":[
+    {"anchors":["STOREY_1"],"offset":0,"grid":[".....",".SPS.",".←■→.",".S↓S.","....."]},
+    {"anchors":["STOREY_1"],"offset":1,"grid":["..~..",".S~S.",".SLS.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":3,"grid":[".....",".SSS.",".SLS.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":6,"grid":[".....",".S.S.",".....",".S.S.","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":5,"grid":[".....",".W.W.","..B..",".W.W.","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":4,"grid":["..n..",".R.R.","w.K.e",".R.R.","..s.."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":3,"grid":[".....","..n..",".wRe.","..s..","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":2,"grid":[".....",".....","..R..",".....","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":1,"grid":[".....",".....","..C..",".....","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":0,"grid":[".....",".....","..I..",".....","....."],"from":"TOP"},
+    {"anchors":["STOREY_1"],"offset":6,"grid":[".....",".PPP.",".PLP.",".PPP.","....."]},
+    {"anchors":["STOREY_1"],"offset":7,"grid":[".....",".S↑S.",".←L→.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":8,"grid":[".....",".WGW.",".GLG.",".WSW.","....."]},
+    {"anchors":["STOREY_1"],"offset":11,"grid":[".....",".S⇑S.",".⇐L⇒.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":12,"grid":[".....",".SSS.",".SLS.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":13,"grid":[".....",".WSW.",".SLS.",".WSW.","....."]},
+    {"anchors":["STOREY_1"],"offset":16,"grid":[".....",".SSS.",".SLS.",".SSS.","....."]},
+    {"anchors":["STOREY_1"],"offset":17,"grid":[".....",".WGW.",".GLG.",".WSW.","....."]},
+    {"anchors":["STOREY_1"],"offset":20,"grid":[".....",".SSS.",".SLS.",".SSS.","....."]}
+  ]}]
+}

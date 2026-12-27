@@ -1,0 +1,44 @@
+{
+  "id": "horse_stalls",
+  "origin": [0, 0],
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stone_bricks"}},
+    "D": {"block": {"id": "minecraft:coarse_dirt"}},
+    "F": "FENCE",
+    "H": "HAY",
+    "P": "CORNER_POST",
+    "R": "SLAB:BOTTOM:ROOF_SLAB",
+    "T": "STRIPPEDA",
+    "B": {"block": {"id": "minecraft:dark_oak_fence_gate"}, "properties": {"facing": "north"}},
+    "~": "AIR",
+    "V": {"block": {"id": "minecraft:water_cauldron"}, "properties": {"level": "3"}},
+    "l": {"slot": "LANTERN", "properties": {"hanging": "true"}}
+  },
+  "widths": [
+    {
+      "width": 9,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": ["SSSSSSSSS", "SDDDSDDDS", "SDDDSDDDS", "SDDDSDDDS", "SDDDSDDDS", "SSSSSSSSS"]
+        },
+        {
+          "offset": 1,
+          "grid": ["PFBBPBBFP", "F~~~F~~~F", "F~~~F~~~F", "F~~~F~~~F", "F~HVFVH~F", "PFFFPFFFP"]
+        },
+        {
+          "offset": 2,
+          "grid": ["P~~~P~~~P", "~~~~~~~~~", "~~~~~~~~~", "F~~~F~~~F", "F~~~F~~~F", "PFFFPFFFP"]
+        },
+        {
+          "offset": 3,
+          "grid": ["P~~~P~~~P", "~~l~~~l~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "P~~~P~~~P"]
+        },
+        {
+          "offset": 4,
+          "grid": ["RRRRRRRRR", "RTTTTTTTR", "RTTTTTTTR", "RTTTTTTTR", "RTTTTTTTR", "RRRRRRRRR"]
+        }
+      ]
+    }
+  ]
+}

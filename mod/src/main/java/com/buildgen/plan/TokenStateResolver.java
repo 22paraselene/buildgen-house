@@ -392,7 +392,7 @@ final class TokenStateResolver {
                     && action.slot() == MaterialSlot.LADDER) {
                 defaults.put("facing", context.orientation()
                         .toWorldDirection(placement.inward()).getSerializedName());
-                defaults.putAll(authored);
+                defaults.putAll(orientedProperties(authored, placement, context));
             } else {
                 defaults.putAll(orientedProperties(authored, placement, context));
             }

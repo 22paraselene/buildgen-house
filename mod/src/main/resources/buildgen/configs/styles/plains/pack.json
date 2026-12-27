@@ -5,14 +5,21 @@
         "attic_ladder",
         "attic_lantern",
         "ceiling_light",
+        "chapel_exterior_wall_light",
+        "chapel_candles",
+        "chapel_wall_tower",
+        "chapel_roof_tower",
+        "chapel_flank_tower",
         "chimney",
         "dormer",
         "entry_door_double",
         "entry_door_single",
+        "library_entry",
         "exterior_wall_light",
         "room_door_double",
         "room_door_single",
         "stair_rooms",
+        "library_steps",
         "window_gable_1",
         "window_gable_2",
         "window_wall_1",
@@ -34,11 +41,18 @@
         "default",
         "annexes/shack",
         "stone_hall",
-        "timber_bay"
+        "timber_bay",
+        "gallery_hall",
+        "library_gallery",
+        "library_stair",
+        "chapel_aisle",
+        "chapel_gallery",
+        "chapel_nave"
     ],
     "specialRooms": [
         "stair_room",
-        "stair_room_spiral"
+        "stair_room_spiral",
+        "library_stair_spiral"
     ],
     "furniture": [
         "attic_bedroom",
@@ -62,6 +76,12 @@
         "tool_bench",
         "blade_bench",
         "oak_pew",
+        "library_bookwall",
+        "library_reading_desk",
+        "library_low_stacks",
+        "chapel_pew",
+        "chapel_lectern",
+        "chapel_books",
         "seed_counter"
     ],
     "shackFurniture": [

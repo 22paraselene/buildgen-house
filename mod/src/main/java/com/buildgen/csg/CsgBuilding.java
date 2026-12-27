@@ -118,7 +118,8 @@ public final class CsgBuilding {
         int ceilingY = ceilingYOf(upper.floorY());
         int airTop = upper.floorY() + CsgRoomSolid.CLEAR_HEIGHT + 1;
         CellSet extraSolid = upper.structuralCells()
-                .difference(upper.rooms().structuralCells());
+                .difference(upper.rooms().structuralCells())
+                .difference(upper.openAirCells());
         CellSet extraAir = upper.stairCoreCells().difference(upper.centerColumn());
         List<CsgBox> extraSolidBoxes = new ArrayList<>();
         for (RectInt run : extraSolid.rectangles()) {

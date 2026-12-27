@@ -1,0 +1,32 @@
+{
+  "id": "small_farm",
+  "category": "agriculture",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rooms": {
+    "required": [
+      {
+        "id": "farmhouse",
+        "type": "LIVING",
+        "dimensions": [{"width": 7, "depth": 6, "weight": 65}, {"width": 9, "depth": 7, "weight": 35}],
+        "components": {
+          "seed_counter": {"count": 1},
+          "dining_table_set": {"count": 1, "widthPriority": [4]},
+          "ceiling_light": {"count": 1}
+        },
+        "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
+      },
+      {"id": "bedroom", "preset": "bedroom"}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "crop_plot": {"count": 1}
+  }
+}

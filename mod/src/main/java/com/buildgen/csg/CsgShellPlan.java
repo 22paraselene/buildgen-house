@@ -138,7 +138,7 @@ public final class CsgShellPlan {
 
         List<Opening> groundSlab = new ArrayList<>();
         List<Opening> upperSlab = new ArrayList<>();
-        for (RectInt rect : flight.openingCells().rectangles()) {
+        for (RectInt rect : upperPlan.stairShaftOpeningCells().rectangles()) {
             groundSlab.add(new Opening(CsgOpening.Kind.STAIRWELL,
                     new CsgBox(rect.x0(), rect.x1(),
                             floorY + 1, floorY + CsgRoomSolid.FLOOR_RISE + 1,
@@ -164,10 +164,8 @@ public final class CsgShellPlan {
         }
 
         CellSet stairPosts = stairCornerPosts(groundPlan, upperPlan, flight);
-        CellSet stairOpen = flight.openingCells()
-                .union(flight.centerColumn())
-                .union(flight.entryLanding())
-                .union(flight.exitLanding());
+        CellSet stairOpen = upperPlan.stairShaftOpeningCells().union(upperPlan.centerColumn()).union(upperPlan.exitLanding());
+        for (var part : groundPlan.flights(flight)) stairOpen = stairOpen.union(part.entryLanding());
         // Free-standing corner posts live outside the room envelopes, so the CSG
         // mass has to carry them explicitly or the wall columns lose them.
         CellSet groundPosts = usablePosts(groundPlan.floor(),
@@ -205,11 +203,13 @@ public final class CsgShellPlan {
         if (stairRoom == null) {
             return CellSet.of();
         }
-        CellSet stairOpen = flight.openingCells()
-                .union(flight.centerColumn())
-                .union(flight.entryLanding())
-                .union(flight.exitLanding());
-        return stairRoom.cornerPostCells()
+        CellSet stairOpen = upperPlan.stairShaftOpeningCells().union(upperPlan.centerColumn()).union(upperPlan.exitLanding());
+        for (var part : groundPlan.flights(flight)) stairOpen = stairOpen.union(part.entryLanding());
+        CellSet corners = stairRoom.cornerPostCells();
+        for (var extra : groundPlan.additionalStairs()) {
+            corners = corners.union(groundPlan.stairRoomFor(extra).cornerPostCells());
+        }
+        return corners
                 .difference(upperPlan.floorCells())
                 .difference(stairOpen);
     }

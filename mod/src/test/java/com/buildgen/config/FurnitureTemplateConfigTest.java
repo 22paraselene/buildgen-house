@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.plan.ComponentRuleResolver;
+import com.buildgen.plan.TemplatePlacements;
 import com.buildgen.style.BlockCatalog;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.MaterialSlot;
@@ -35,7 +36,7 @@ class FurnitureTemplateConfigTest {
         pack.furnitureTemplates().forEach((id, profile) -> {
             assertEquals(id, profile.id());
             assertEquals(ComponentProfile.TemplateKind.FURNITURE, profile.kind(), id);
-            assertEquals("room", profile.placement(), id);
+            assertTrue(TemplatePlacements.supports(profile.placement()), id + " has a registered strategy");
         });
         ComponentProfile bed = pack.furnitureTemplates().get("bed_set");
         assertEquals(List.of(0), bed.wall().distance());

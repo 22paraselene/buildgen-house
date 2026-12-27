@@ -1,5 +1,6 @@
 package com.buildgen.config;
 
+import com.buildgen.geom.Side;
 import java.util.List;
 import java.util.Objects;
 
@@ -10,13 +11,85 @@ import java.util.Objects;
  * not configurable.
  */
 public record LayoutConfig(
+        Mode mode,
         RoomOrder roomOrder,
         List<PassRule> passes,
         CandidateScan candidateScan,
         EntranceSkew entranceSkew,
         CornerAlignment cornerAlignment,
         FinalAlign finalAlign,
-        WeldGaps weldGaps) {
+        WeldGaps weldGaps,
+        List<Attachment> attached,
+        BayLayout bays,
+        List<Composition> compositions,
+        List<CompositionGroup> compositionGroups,
+        AisleLayout aisles, String entry, VerticalLayout vertical, boolean openHalls,
+        List<String> compositionArcades, Integer compositionArcadeStep, Integer compositionArcadeOpenHeight,
+        boolean adaptiveCompositionArcades, List<String> insetSideRooms) {
+
+    public enum Mode { ORGANIC, ALIGNED, AXIAL }
+
+    public record Attachment(String room, String host, Side side, int offset) {
+        public Attachment {
+            if (room.isBlank() || host.isBlank() || room.equals(host)) {
+                throw new ConfigException("layout attachment needs different room and host ids");
+            }
+            Objects.requireNonNull(side, "side");
+        }
+    }
+
+    public record Composition(String room, String host, List<Side> sides, int offsetMin, int offsetMax) {
+        public Composition {
+            sides = List.copyOf(sides);
+            if (room.isBlank() || host.isBlank() || room.equals(host) || sides.isEmpty()
+                    || sides.stream().anyMatch(Objects::isNull) || offsetMin > offsetMax) {
+                throw new ConfigException("layout composition needs room, host, sides and an ordered offset range");
+            }
+        }
+    }
+
+    public record CompositionChoice(String room, List<String> hosts, List<Side> sides,
+            int offsetMin, int offsetMax, int inside, String mirror, int weight) {
+        public CompositionChoice {
+            hosts = List.copyOf(hosts);
+            sides = List.copyOf(sides);
+            if (room.isBlank() || hosts.isEmpty() || hosts.stream().anyMatch(String::isBlank)
+                    || hosts.contains(room) || sides.isEmpty() || offsetMin > offsetMax || inside < 0 || weight < 1
+                    || mirror != null && (mirror.isBlank() || mirror.equals(room) || hosts.contains(mirror))) {
+                throw new ConfigException("layout.compose choice needs room, host(s), sides, valid offsets and weight");
+            }
+        }
+        public List<String> members() { return mirror == null ? List.of(room) : List.of(room, mirror); }
+    }
+
+    public record CompositionGroup(String id, int emptyWeight, List<CompositionChoice> choices) {
+        public CompositionGroup {
+            choices = List.copyOf(choices);
+            if (id.isBlank() || emptyWeight < 0 || choices.isEmpty()) {
+                throw new ConfigException("layout.compose group needs a name, choices and nonnegative emptyWeight");
+            }
+        }
+    }
+
+    public boolean composed() { return !compositions.isEmpty() || !compositionGroups.isEmpty(); }
+
+    public LayoutConfig(Mode mode, RoomOrder roomOrder, List<PassRule> passes, CandidateScan candidateScan,
+            EntranceSkew entranceSkew, CornerAlignment cornerAlignment, FinalAlign finalAlign, WeldGaps weldGaps) {
+        this(mode, roomOrder, passes, candidateScan, entranceSkew, cornerAlignment, finalAlign, weldGaps, List.of(), null, List.of(), List.of(), null, null, null, false, List.of(), null, null, false, List.of());
+    }
+
+    public LayoutConfig(Mode mode, RoomOrder roomOrder, List<PassRule> passes, CandidateScan candidateScan,
+            EntranceSkew entranceSkew, CornerAlignment cornerAlignment, FinalAlign finalAlign, WeldGaps weldGaps,
+            List<Attachment> attached) {
+        this(mode, roomOrder, passes, candidateScan, entranceSkew, cornerAlignment, finalAlign, weldGaps, attached, null, List.of(), List.of(), null, null, null, false, List.of(), null, null, false, List.of());
+    }
+
+    public LayoutConfig(RoomOrder roomOrder, List<PassRule> passes, CandidateScan candidateScan,
+            EntranceSkew entranceSkew, CornerAlignment cornerAlignment, FinalAlign finalAlign,
+            WeldGaps weldGaps) {
+        this(Mode.ORGANIC, roomOrder, passes, candidateScan, entranceSkew,
+                cornerAlignment, finalAlign, weldGaps);
+    }
 
     public static final LayoutConfig DEFAULT = new LayoutConfig(
             new RoomOrder(List.of(), 0),
@@ -112,6 +185,32 @@ public record LayoutConfig(
     }
 
     public LayoutConfig {
+        insetSideRooms = List.copyOf(insetSideRooms);
+        Objects.requireNonNull(mode, "layout mode");
+        compositions = List.copyOf(compositions);
+        compositionGroups = List.copyOf(compositionGroups);
+        compositionArcades = List.copyOf(compositionArcades);
+        if (compositionArcadeStep != null && compositionArcadeStep < 3
+                || compositionArcadeOpenHeight != null && compositionArcadeOpenHeight < 2) {
+            throw new ConfigException("layout.compositionArcadeStep must be >= 3 and layout.compositionArcadeOpenHeight must be >= 2");
+        }
+        if (!compositionArcades.isEmpty()) {
+            var members = new java.util.HashSet<String>();
+            for (var join : compositions) members.add(join.room());
+            for (var group : compositionGroups) for (var choice : group.choices()) members.addAll(choice.members());
+            if (aisles == null || aisles.structure() == null || !openHalls
+                    || compositionArcades.stream().distinct().count() != compositionArcades.size()
+                    || !members.containsAll(compositionArcades)) {
+                throw new ConfigException("layout.compositionArcades needs distinct composed rooms, openHalls and aisles.structure");
+            }
+        }
+        attached = List.copyOf(attached);
+        if (!attached.isEmpty() && mode == Mode.ORGANIC) {
+            throw new ConfigException("layout.attached requires ALIGNED or AXIAL mode");
+        }
+        if (attached.stream().map(Attachment::room).distinct().count() != attached.size()) {
+            throw new ConfigException("layout.attached may place a room only once");
+        }
         roomOrder = roomOrder == null ? DEFAULT.roomOrder : roomOrder;
         passes = passes == null ? List.of() : List.copyOf(passes);
         candidateScan = candidateScan == null ? DEFAULT.candidateScan : candidateScan;

@@ -427,7 +427,8 @@ final class ComponentProfileRenderer {
         out.add(intent);
         world.put(intent);
         if (action.kind() == ComponentProfile.TokenKind.MATERIAL
-                && action.slot() == MaterialSlot.LADDER) {
+                && action.slot() == MaterialSlot.LADDER && !action.properties().containsKey("facing")) {
+            // A custom ladder direction requires an explicit backing in the same template.
             addLadderSupport(context, placement, owner, pos, world, out,
                     onlyIfReplaceable);
         }

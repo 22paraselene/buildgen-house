@@ -239,6 +239,14 @@ public record ComponentContext(
                 lightEmission, runtime, colorPlan);
     }
 
+    /** Restricts roof sampling without changing the committed building plan. */
+    ComponentContext withRoofSurfaces(RoofSurfaceIndex surfaces) {
+        return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,
+                materials, orientation, seed, floorY, storey, upperY, roofY,
+                lowerRoof, topRoof, surfaces, config, style, doorSites, terraceRailing,
+                lightEmission, runtime, colorPlan);
+    }
+
     /** Openings must keep the color selections committed by structural components. */
     ComponentContext withDoorSites(List<DoorSite> sites) {
         return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,

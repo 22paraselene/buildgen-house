@@ -42,7 +42,18 @@ public record DoorPlan(
         CellSet doorWallCells,
         CellSet doorHeadCells,
         GridPos entryWallCell,
-        BuildingShell shell) {
+        BuildingShell shell, List<HallOpening> hallOpenings, List<ArcadeConnection> arcadeConnections) {
+
+    /** One public-room graph edge, even when its structural wall has several crossings. */
+    public record ArcadeConnection(String host, String room, CellSet columns) {}
+
+    public DoorPlan(List<Door> doors, List<Passage> passages, Map<String, String> openRooms,
+            Set<String> reachableRoomIds, Map<String, Integer> roomDegrees, Map<String, RoomType> roomTypes,
+            Set<String> publicRoomIds, Set<String> privateRoomIds, CellSet doorWallCells, CellSet doorHeadCells,
+            GridPos entryWallCell, BuildingShell shell) {
+        this(doors, passages, openRooms, reachableRoomIds, roomDegrees, roomTypes, publicRoomIds,
+                privateRoomIds, doorWallCells, doorHeadCells, entryWallCell, shell, List.of(), List.of());
+    }
 
     public DoorPlan {
         Objects.requireNonNull(doors, "doors");
@@ -59,6 +70,8 @@ public record DoorPlan(
         Objects.requireNonNull(shell, "shell");
 
         doors = List.copyOf(doors);
+        hallOpenings = List.copyOf(hallOpenings);
+        arcadeConnections = List.copyOf(arcadeConnections);
         openRooms = Collections.unmodifiableMap(new TreeMap<>(openRooms));
         passages = passages.stream()
                 .sorted(Comparator.comparingInt((Passage passage) -> passage.wallCell().x())
@@ -128,21 +141,23 @@ public record DoorPlan(
         List<Door> entries = doors.stream()
                 .filter(door -> door.kind() == DoorKind.ENTRY)
                 .toList();
-        if (entries.size() != 1) {
+        var openEntries = hallOpenings.stream().filter(HallOpening::entry).toList();
+        if (entries.size() + openEntries.size() != 1) {
             throw new IllegalArgumentException(
                     "a door plan needs exactly one ENTRY door: " + entries.size());
         }
-        Door entry = entries.get(0);
-        if (!entry.wallCell().equals(entryWallCell)) {
+        Door entry = entries.isEmpty() ? null : entries.getFirst();
+        String entryRoom = entry == null ? openEntries.getFirst().roomA() : entry.roomA();
+        if (entry == null ? !openEntries.getFirst().columns().contains(entryWallCell.x(), entryWallCell.z())
+                : !entry.wallCell().equals(entryWallCell)) {
             throw new IllegalArgumentException(
-                    "entryWallCell " + entryWallCell + " is not the ENTRY wall cell "
-                            + entry.wallCell());
+                    "entryWallCell " + entryWallCell + " is not in the entrance opening");
         }
-        if (!publicRoomIds.contains(entry.roomA())) {
+        if (!publicRoomIds.contains(entryRoom)) {
             throw new IllegalArgumentException(
-                    "ENTRY door must start in a public room: " + entry.roomA());
+                    "ENTRY must start in a public room: " + entryRoom);
         }
-        if (!entry.exterior()) {
+        if (entry != null && !entry.exterior()) {
             throw new IllegalArgumentException("ENTRY door must be exterior");
         }
 
@@ -167,8 +182,8 @@ public record DoorPlan(
 
         validatePassages(shell, roomTypes, passages, entryWallCell);
 
-        Map<String, Set<String>> adjacency = adjacencyOf(doors, passages, openRooms);
-        Set<String> derivedReachable = reachableFrom(entry.roomA(), adjacency);
+        Map<String, Set<String>> adjacency = adjacencyOf(doors, passages, openRooms, hallOpenings, arcadeConnections);
+        Set<String> derivedReachable = reachableFrom(entryRoom, adjacency);
         if (!derivedReachable.equals(reachableRoomIds)) {
             throw new IllegalArgumentException(
                     "reachableRoomIds does not match connectivity from the entry hall");
@@ -190,6 +205,31 @@ public record DoorPlan(
         for (Map.Entry<String, String> open : openRooms.entrySet()) {
             expectedDegrees.merge(open.getKey(), 1, Integer::sum);
             expectedDegrees.merge(open.getValue(), 1, Integer::sum);
+        }
+        CellSet claimed = doorWallCells.union(passageWalls);
+        for (HallOpening opening : hallOpenings) {
+            if (!opening.columns().difference(shell.wallCells()).isEmpty() || !opening.columns().intersection(claimed).isEmpty()
+                    || !knownRooms.contains(opening.roomA()) || !opening.entry() && !knownRooms.contains(opening.roomB())) {
+                throw new IllegalArgumentException("hall opening conflicts with a different wall or graph edge: " + opening);
+            }
+            claimed = claimed.union(opening.columns());
+            if (!opening.entry()) {
+                expectedDegrees.merge(opening.roomA(), 1, Integer::sum);
+                expectedDegrees.merge(opening.roomB(), 1, Integer::sum);
+            }
+        }
+        Set<Set<String>> arcadePairs = new HashSet<>();
+        for (ArcadeConnection arcade : arcadeConnections) {
+            if (arcade.host().equals(arcade.room()) || !publicRoomIds.contains(arcade.host())
+                    || !publicRoomIds.contains(arcade.room()) || arcade.columns().isEmpty()
+                    || !arcade.columns().difference(shell.wallCells()).isEmpty()
+                    || !arcade.columns().intersection(claimed).isEmpty()
+                    || !arcadePairs.add(Set.of(arcade.host(), arcade.room()))) {
+                throw new IllegalArgumentException("arcade connection conflicts with a different wall or graph edge: " + arcade);
+            }
+            claimed = claimed.union(arcade.columns());
+            expectedDegrees.merge(arcade.host(), 1, Integer::sum);
+            expectedDegrees.merge(arcade.room(), 1, Integer::sum);
         }
         if (!expectedDegrees.equals(roomDegrees)) {
             throw new IllegalArgumentException(
@@ -272,9 +312,9 @@ public record DoorPlan(
         }
     }
 
-    /** Room-to-room adjacency through ROOM doors and passages. */
+    /** Room-to-room adjacency through doors and open connections. */
     public Map<String, Set<String>> roomAdjacency() {
-        return immutableAdjacency(adjacencyOf(doors, passages, openRooms));
+        return immutableAdjacency(adjacencyOf(doors, passages, openRooms, hallOpenings, arcadeConnections));
     }
 
     /** The passage at a wall cell, if any. */
@@ -322,7 +362,7 @@ public record DoorPlan(
     private static Map<String, Set<String>> adjacencyOf(
             List<Door> doors,
             List<Passage> passages,
-            Map<String, String> openRooms) {
+            Map<String, String> openRooms, List<HallOpening> hallOpenings, List<ArcadeConnection> arcades) {
         Map<String, Set<String>> adjacency = new TreeMap<>();
         for (Door door : doors) {
             if (door.kind() != DoorKind.ROOM) {
@@ -336,6 +376,8 @@ public record DoorPlan(
         for (Map.Entry<String, String> open : openRooms.entrySet()) {
             connect(adjacency, open.getKey(), open.getValue());
         }
+        for (HallOpening opening : hallOpenings) if (!opening.entry()) connect(adjacency, opening.roomA(), opening.roomB());
+        for (ArcadeConnection arcade : arcades) connect(adjacency, arcade.host(), arcade.room());
         return adjacency;
     }
 

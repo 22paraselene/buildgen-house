@@ -1,0 +1,13 @@
+{
+  "id":"chapel_aisle", "base":"WALLB",
+  "tokens":{"S":"WALLB","M":"CHAPEL_PAVING","G":"GLASS_PANE","~":"AIR","W":"STONE_WALL"},
+  "glyphSlots":{"STAIR":"CHIMNEY_STAIRS"},
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["M"],"edge":["M"],"center":["M"],"outerEdge":["M"],"outerCorner":["M"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["S"],"edge":["SS↑S"],"innerEdge":["S~~~"],"center":["."],"outerEdge":["S..."],"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["S"],"edge":["SSGS"],"innerEdge":["S~~~"],"center":["."],"outerEdge":["W..."],"outerCorner":["W"]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["S"],"edge":["SSGS"],"innerEdge":["S~~~"],"center":["."],"outerEdge":["W..."],"outerCorner":["W"]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["S"],"edge":["SS⇑S"],"innerEdge":["S⇒~⇐"],"center":["."],"outerEdge":["S⇑⇑⇑"],"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["S"],"edge":["S"],"innerEdge":["SSSS"],"center":["."],"outerCorner":["S"]}
+  ]
+}

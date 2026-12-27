@@ -1,0 +1,91 @@
+{
+  "id": "gallery_hall",
+  "base": "WALL",
+  "tokens": {
+    "F": "FLOOR",
+    "W": "WALL",
+    "P": "CORNER_POST",
+    "R": "FENCE",
+    "~": "AIR",
+    ".": "NONE"
+  },
+  "glyphSlots": {
+    "STAIR": "STAIRS",
+    "SLAB": "SLAB",
+    "LOG": "CORNER_POST"
+  },
+  "sections": [
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["P"],
+      "edge": ["F"],
+      "center": ["F"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": ["P"],
+      "edge": ["W"],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["●━", "┃⇓"],
+      "edge": ["━", "⇓"],
+      "center": ["□"]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["FFFF", "FFFF", "FFFF", "FFFF"],
+      "edge": {"all": ["F"]},
+      "center": ["~"]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": {"all": ["P...", "....", "....", "...R"]},
+      "edge": {"all": [".", ".", ".", "R"]},
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 2,
+      "corner": ["."],
+      "edge": ["."],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 3,
+      "corner": ["."],
+      "edge": ["."],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "FLOOR",
+      "offset": 4,
+      "corner": ["."],
+      "edge": ["."],
+      "center": ["."]
+    },
+    {
+      "anchors": ["STOREY_2"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["●━", "┃⇓"],
+      "edge": ["━", "⇓"],
+      "center": ["□"]
+    }
+  ]
+}

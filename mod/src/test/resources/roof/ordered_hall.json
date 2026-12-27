@@ -1,0 +1,61 @@
+{
+  "id": "ordered_hall",
+  "category": "religious",
+  "style": "plains",
+  "content": "village_content",
+  "storeyHeight": 7,
+  "floors": [{"floors": 1, "weight": 100}],
+  "rooms": {
+    "required": [{
+      "id": "nave",
+      "type": "LIVING",
+      "dimensions": [{"width": 9, "depth": 8}],
+      "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+    }]
+  },
+  "doors": {
+    "entry": [{"profile": "entry_door_double", "weight": 100}],
+    "room": [{"profile": "room_door_single", "weight": 100}]
+  },
+  "components": {"doors": {"count": 1}},
+  "roof": {
+    "kind": "rooms",
+    "rooms": {
+      "nave": {
+        "ridgeAxis": "Z",
+        "tokens": {"R": "ROOF_SURFACE", "W": "WALL", "G": "GLASS_PANE"},
+        "glyphSlots": {"STAIR": "ROOF_STAIRS", "LOG": "CORNER_POST"},
+        "slices": {
+          "skin": {"baseY": 0, "grid": [
+            ".....R.....",
+            "....←.→....",
+            "...←...→...",
+            "..←.....→..",
+            ".←.......→.",
+            "←.........→"
+          ]},
+          "gable": {"baseY": 0, "grid": [
+            ".....W.....",
+            "....WWW....",
+            "...WWGWW...",
+            "..WWGGGWW..",
+            ".WWWWGWWWW."
+          ]},
+          "brackets": {"baseY": 0, "grid": [".━━.....━━."]},
+          "tie": {"baseY": 0, "grid": ["...━━━━━..."]},
+          "arch": {"baseY": -3, "grid": [
+            "...WWWWW...",
+            "..WW...WW..",
+            ".WW.....WW."
+          ]}
+        },
+        "sections": {
+          "C": ["skin", "gable"],
+          "B": ["skin", "brackets"],
+          "A": ["skin", "brackets", "tie", "arch"]
+        },
+        "sequence": {"start": ["C"], "repeat": ["B", "B", "A"], "end": ["B", "B", "C"]}
+      }
+    }
+  }
+}

@@ -149,7 +149,7 @@ public record BuildingBlueprint(
         Set<Instance> seenRoomIds = new HashSet<>();
         for (RequiredRoomRule rule : requiredRooms) {
             Objects.requireNonNull(rule, "required room");
-            if (!rule.type().isProgramRoom()) {
+            if (!rule.type().isProgramRoom() && rule.type() != RoomType.ENTRY_HALL) {
                 throw new IllegalArgumentException(
                         "blueprint " + id + " cannot require circulation type " + rule.type());
             }

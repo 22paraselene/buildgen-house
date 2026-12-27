@@ -51,49 +51,55 @@ public record MultiFloorPlan(
         // its own support is generated with the upper structure, so walking out
         // of the ground footprint is legal here. Cross-floor checks below keep
         // the stair well, openings and slabs aligned.
+        var geometry = ground.geometry(stair);
         CellSet expectedStructural = upper.rooms().structuralCells()
-                .union(ShellBuilder.dilate(reservation.cells()));
+                .union(ShellBuilder.dilate(geometry.core()))
+                .union(upper.openAirCells());
         if (!upper.structuralCells().equals(expectedStructural)) {
             throw validation("multi_floor",
-                    "upper structure must be room envelopes plus the stair envelope",
+                    "upper structure must be room envelopes plus the stair envelope and template voids",
                     upper.structuralCells().difference(expectedStructural)
                             .union(expectedStructural.difference(upper.structuralCells())),
                     upper.floorY());
         }
-        if (!upper.stairCoreCells().equals(reservation.cells())) {
+        if (!upper.stairCoreCells().equals(geometry.core())) {
             throw validation("multi_floor", "upper stair core does not match the reservation",
-                    upper.stairCoreCells().difference(reservation.cells())
-                            .union(reservation.cells().difference(upper.stairCoreCells())),
+                    upper.stairCoreCells().difference(geometry.core())
+                            .union(geometry.core().difference(upper.stairCoreCells())),
                     upper.floorY());
         }
-        if (!upper.stairShaftOpeningCells().equals(stair.openingCells())) {
+        if (!upper.stairShaftOpeningCells().equals(geometry.opening())) {
             throw new PlanValidationException("multi_floor",
                     "upper stair opening does not match the stair flight");
         }
-        if (!upper.exitLanding().equals(stair.exitLanding())) {
+        if (!upper.exitLanding().equals(geometry.landing())) {
             throw new PlanValidationException("multi_floor",
                     "upper exit landing does not match the stair flight");
         }
-        if (!upper.exitApproach().equals(stair.exitApproach())) {
+        if (!upper.exitApproach().equals(geometry.approach())) {
             throw new PlanValidationException("multi_floor",
                     "upper exit approach does not match the stair flight");
         }
-        if (!upper.centerColumn().equals(stair.centerColumn())) {
+        if (!upper.centerColumn().equals(geometry.columns())) {
             throw new PlanValidationException("multi_floor",
                     "upper center column does not match the stair flight");
         }
-        if (!upper.stairShaftOpeningCells().intersection(stair.exitLanding()).isEmpty()) {
+        if (!upper.stairShaftOpeningCells().intersection(geometry.landing()).isEmpty()) {
             throw validation("multi_floor", "stair opening may not cover the exit landing",
-                    upper.stairShaftOpeningCells().intersection(stair.exitLanding()), upper.floorY());
+                    upper.stairShaftOpeningCells().intersection(geometry.landing()), upper.floorY());
+        }
+        if (!upper.openAirCells().intersection(upper.stairCoreCells()).isEmpty()) {
+            throw validation("multi_floor", "template void may not overlap the stair core",
+                    upper.openAirCells().intersection(upper.stairCoreCells()), upper.floorY());
         }
 
-        CellSet treads = stair.topTreadCells();
+        CellSet treads = geometry.topTreads();
         CellSet coveredTreads = upper.floorCells().intersection(treads);
         if (!coveredTreads.isEmpty()) {
             throw validation("multi_floor", "upper floor slab covers the top of a stair tread", coveredTreads,
                     upper.floorY());
         }
-        CellSet openTreads = stair.topTreadCells().difference(upper.stairShaftOpeningCells());
+        CellSet openTreads = geometry.topTreads().difference(upper.stairShaftOpeningCells());
         if (!openTreads.isEmpty()) {
             throw validation("multi_floor", "stair opening leaves treads under the upper floor slab", openTreads,
                     upper.floorY());
@@ -102,20 +108,20 @@ public record MultiFloorPlan(
         if (!coveredOpening.isEmpty()) {
             throw validation("multi_floor", "upper floor slab covers the stair opening", coveredOpening, upper.floorY());
         }
-        CellSet missingExit = stair.exitLanding().difference(upper.floorCells());
+        CellSet missingExit = geometry.landing().difference(upper.floorCells());
         if (!missingExit.isEmpty()) {
             throw validation("multi_floor", "exit landing has no upper floor slab", missingExit, upper.floorY());
         }
-        if (!stair.exitApproach().isEmpty()) {
-            CellSet missingApproach = stair.exitApproach().difference(upper.floorCells());
+        if (!geometry.approach().isEmpty()) {
+            CellSet missingApproach = geometry.approach().difference(upper.floorCells());
             if (!missingApproach.isEmpty()) {
                 throw validation("multi_floor", "exit approach has no upper floor slab", missingApproach, upper.floorY());
             }
         }
 
         CellSet expectedFloor = upper.rooms().floorCells()
-                .union(stair.exitLanding())
-                .union(stair.exitApproach());
+                .union(geometry.landing())
+                .union(geometry.approach());
         CellSet mismatch = upper.floorCells().difference(expectedFloor)
                 .union(expectedFloor.difference(upper.floorCells()));
         if (!mismatch.isEmpty()) {

@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * The single door component path. Door graph selection decides the wall cells
- * and leaf count; this component owns every block through the four layer tables:
- * entry single/double and room single/double. A door block's facing is derived
+ * and leaf count; this component owns every block through the registered layer tables:
+ * entry and room door profiles. A door block's facing is derived
  * from the placement, and every authored direction property is rotated by the
  * shared renderer, so no door state is written directly by the planner.
  */
@@ -41,12 +41,25 @@ public final class DoorComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected List<ComponentPlacement> planPlacements(
+    protected List<RenderTask> planRenders(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        List<ComponentPlacement> placements = new ArrayList<>();
+        List<RenderTask> result = new ArrayList<>();
         for (DoorSite site : context.doorSites()) {
-            placements.add(site.placement(context.style().component(site.profileId())));
+            boolean vestibule = context.config().rules().layout().entry() != null && site.room() != null
+                    && site.room().configRoomId().equals(context.config().rules().layout().entry());
+            int height = vestibule ? context.topRoof().authoredPieces().stream().filter(piece -> piece.rooms().contains(site.room()))
+                    .mapToInt(piece -> piece.baseY() - context.floorY()).findFirst().orElse(context.storey()) : context.storey();
+            var placement = site.placement(context.style().component(site.profileId()), height);
+            if (!vestibule || !site.owner().equals("door.entry")) {
+                result.add(new RenderTask(placement, context, null));
+                continue;
+            }
+            // The vestibule owns the canopy; keep the sill and every planned door leaf.
+            var leaves = site.layout().leaves();
+            result.add(new RenderTask(placement, context, (cell, y, token) ->
+                    y >= context.floorY() && y <= context.floorY() + 2 && leaves.stream()
+                            .anyMatch(leaf -> cell[0] == leaf.cell().x() && cell[1] == leaf.cell().z())));
         }
-        return List.copyOf(placements);
+        return List.copyOf(result);
     }
 }

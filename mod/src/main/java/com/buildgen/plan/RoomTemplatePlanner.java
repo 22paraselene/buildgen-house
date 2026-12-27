@@ -119,9 +119,11 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
         Map<RoomPlan, Reservations> rooms = new java.util.IdentityHashMap<>();
         // A work position must get a chance before even a long optional cabinet run.
-        if (groups.containsKey("room") && TemplatePlacements.require("room") instanceof RoomTemplatePlanner planner
-                && groups.get("room").stream().anyMatch(setting -> requiresFurniture(context, setting.id()))) {
-            planner.place(context, world, rooms, out, true);
+        for (var group : groups.entrySet()) {
+            if (!"cabinet".equals(group.getKey()) && TemplatePlacements.require(group.getKey()) instanceof RoomTemplatePlanner planner
+                    && group.getValue().stream().anyMatch(setting -> requiresFurniture(context, setting.id()))) {
+                planner.place(context, world, rooms, out, true);
+            }
         }
         for (var group : groups.entrySet()) {
             var strategy = TemplatePlacements.require(group.getKey());
@@ -170,7 +172,17 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                             context, room, templateId, storey);
                     int copy = 0;
                     for (; copy < maxCopies; copy++) {
-                        if (!placeLayout(context, world, out, room, template, view.storeyAnchor(),
+                        if ("axial_rows".equals(type)) {
+                            copy = placeAxialRows(context, world, out, room, template, view, state, maxCopies);
+                            break;
+                        }
+                        if ("axial_front".equals(type)) {
+                            if (!placeAxialFront(context, world, out, room, template, view, state)) break;
+                        } else if ("side_bookwall".equals(type) || "axial_stacks".equals(type)) {
+                            copy = placeShelfBands(context, world, out, room, template, view, state, maxCopies,
+                                    "side_bookwall".equals(type));
+                            break;
+                        } else if (!placeLayout(context, world, out, room, template, view.storeyAnchor(),
                                 view.storeyFloor(), view.ceiling(), view.wallCells(),
                                 view.terminals().get(room), state)) break;
                     }
@@ -182,6 +194,107 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 }
             }
         }
+    }
+
+    private static int placeShelfBands(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
+            RoomPlan room, ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state,
+            int limit, boolean alongWalls) {
+        var bounds = room.bounds().orElseThrow();
+        int mid = bounds.x0() + bounds.width() / 2;
+        int count = 0;
+        int first = bounds.z0() + 2;
+        int last = bounds.z1() - (alongWalls ? 2 : 3);
+        for (int z = first; z < last && count < limit; z++) {
+            if (alongWalls && view.storey() == 2 && (z < bounds.z0() + 3 || z >= bounds.z1() - 3)) continue;
+            for (int side : new int[]{-1, 1}) {
+                int x = alongWalls ? (side < 0 ? bounds.x0() : bounds.x1() - 1) : mid + side * 2;
+                Direction facing = (side < 0) == alongWalls ? Direction.EAST : Direction.WEST;
+                if (alongWalls && !solidLowWall(world, context, view, x - facing.getStepX(), z, 2)) continue;
+                var target = axialCandidate(context, world, room, template, view, state, x, z,
+                        facing, Direction.SOUTH, alongWalls ? 1 : 2);
+                if (target != null) {
+                    commitResult(target, out, world, state);
+                    if (alongWalls && ++count == limit) return count;
+                    if (!alongWalls) count = 1;
+                }
+            }
+            if (!alongWalls && count > 0) return count;
+        }
+        return count;
+    }
+
+    private static int placeAxialRows(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
+            RoomPlan room, ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state, int limit) {
+        var r = room.bounds().orElseThrow();
+        if (r.width() % 2 == 0 || r.width() < 7) return 0;
+        int mid = r.x0() + r.width() / 2;
+        int width = (r.width() - 5) / 2;
+        var terminals = view.terminals().get(room);
+        // A transverse route at a side arch must reach the center aisle without weaving between seats.
+        var crossAisles = new HashSet<Integer>();
+        for (var p : terminals) if (p.x() == r.x0() || p.x() == r.x1() - 1) crossAisles.add(p.z());
+        int first = r.z0() + 2, end = r.z1() - 5;
+        long even = java.util.stream.IntStream.iterate(first, z -> z < end, z -> z + 2)
+                .filter(z -> !crossAisles.contains(z)).count();
+        long odd = java.util.stream.IntStream.iterate(first + 1, z -> z < end, z -> z + 2)
+                .filter(z -> !crossAisles.contains(z)).count();
+        int count = 0;
+        for (int z = first + (odd > even ? 1 : 0); z < end && count < limit; z += 2) {
+            if (crossAisles.contains(z)) continue;
+            var trial = new Reservations();
+            trial.include(state);
+            var left = axialCandidate(context, world, room, template, view, trial, mid - 1 - width, z, Direction.SOUTH, width);
+            if (left == null || left.width() != width) continue;
+            trial.include(left.claims());
+            var right = axialCandidate(context, world, room, template, view, trial, mid + 2, z, Direction.SOUTH, width);
+            if (right == null || right.width() != width) continue;
+            commitResult(left, out, world, state);
+            commitResult(right, out, world, state);
+            count++;
+        }
+        return count;
+    }
+
+    private static boolean placeAxialFront(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
+            RoomPlan room, ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state) {
+        var r = room.bounds().orElseThrow();
+        int mid = r.x0() + r.width() / 2;
+        if (template.wall() != null && template.wall().anchored()) {
+            for (int z = r.z1() - 4; z >= Math.max(r.z0(), r.z1() - 7); z--) {
+                for (Direction facing : List.of(Direction.WEST, Direction.EAST)) {
+                    int x = facing == Direction.WEST ? r.x1() - 1 : r.x0();
+                    var result = axialCandidate(context, world, room, template, view, state, x, z,
+                            facing, Direction.SOUTH, 2);
+                    if (result == null) continue;
+                    commitResult(result, out, world, state);
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (int z = r.z1() - 2; z >= Math.max(r.z0(), r.z1() - 5); z--) {
+            for (int x : new int[]{mid + 2, mid - 3}) {
+                var result = axialCandidate(context, world, room, template, view, state, x, z, Direction.SOUTH, 2);
+                if (result == null) continue;
+                commitResult(result, out, world, state);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static LayoutResult axialCandidate(ComponentContext context, ComponentWorld world, RoomPlan room,
+            ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state,
+            int x, int z, Direction facing, int width) {
+        return axialCandidate(context, world, room, template, view, state, x, z, facing, Direction.EAST, width);
+    }
+
+    private static LayoutResult axialCandidate(ComponentContext context, ComponentWorld world, RoomPlan room,
+            ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state,
+            int x, int z, Direction facing, Direction tangent, int width) {
+        return placeTemplate(context, world, room, template, view.storeyAnchor(), view.storeyFloor(), view.ceiling(),
+                view.wallCells(), view.terminals().get(room), state, new Orientation(x, z, facing,
+                        tangent, 0), true, 0, width);
     }
 
     private static void commitResult(
@@ -1016,6 +1129,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                             || windowAt(world, ax, az, storeyFloor, ceilingLimit)) {
                         return null;
                     }
+                    if ("axial_front".equals(template.placement())) {
+                        // Authored hall windows belong to wall/roof rather than component.windows.
+                        if (!solidLowWall(world, context, storeyFloor, wx, wz, 3)) return null;
+                    }
                     for (int k = 1; k <= gap; k++) {
                         if (windowAt(world, ax - inward.getStepX() * k,
                                 az - inward.getStepZ() * k, storeyFloor, ceilingLimit)) {
@@ -1413,13 +1530,14 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             }
         }
         if (context.flight().isPresent()) {
-            StairFlight flight = context.flight().orElseThrow();
+            for (var flight : context.ground().flights(context.flight().orElseThrow())) {
             if (storey == 1) {
                 terminals = addCells(terminals, room, flight.entryLanding());
                 terminals = addCells(terminals, room, flight.treadCells());
             } else {
                 terminals = addCells(terminals, room, flight.exitLanding());
                 terminals = addCells(terminals, room, flight.exitApproach());
+            }
             }
         }
         if (storey == 2 && context.upper().isPresent()) {
@@ -1433,6 +1551,15 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             RoomPlan open = roomsById.get(openId);
             if (open != null) {
                 terminals = terminals.union(openBoundary(room.cells(), open.cells()));
+            }
+        }
+        if (storey == 1) {
+            for (BayPlan bay : context.ground().bayPlans()) terminals = terminals.union(bay.terminals(room));
+            for (HallOpening opening : context.doors().hallOpenings()) terminals = terminals.union(opening.approaches(room));
+            if (context.ground().towers() != null) for (var site : context.ground().towers().sites()) {
+                if (site.kind() == TowerPlan.Kind.WALL && site.host().equals(room.configRoomId())) {
+                    terminals = terminals.union(CellSet.of(site.entranceCell(3)).intersection(room.cells()));
+                }
             }
         }
         return terminals;
@@ -1504,6 +1631,20 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             int storeyFloor, int ceiling) {
         return world.windowColumns(storeyFloor, ceiling)
                 .contains(CellSet.columnKey(x, z));
+    }
+
+    private static boolean solidLowWall(ComponentWorld world, ComponentContext context,
+            RoomInteriorSupport.StoreyView view, int x, int z, int height) {
+        return solidLowWall(world, context, view.storeyFloor(), x, z, height);
+    }
+
+    private static boolean solidLowWall(ComponentWorld world, ComponentContext context,
+            int floor, int x, int z, int height) {
+        for (int dy = 1; dy <= height; dy++) {
+            var backing = world.get(context.toLocal(x, floor + dy, z));
+            if (backing == null || backing.state().equals(BlockSpec.AIR) || backing.state().id().contains("glass")) return false;
+        }
+        return true;
     }
 
     /** Cell ordering: wall/corner cells first, then coordinates and frame directions. */

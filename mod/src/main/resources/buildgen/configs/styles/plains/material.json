@@ -74,6 +74,13 @@
             "mode": "fixed",
             "id": "minecraft:deepslate_tile_stairs"
         },
+        "CHAPEL_SLATE": {"mode":"fixed","id":"minecraft:deepslate_tiles"},
+        "CHAPEL_SLATE_SLAB": {"mode":"fixed","id":"minecraft:deepslate_tile_slab"},
+        "CHAPEL_STONE": {"mode":"fixed","id":"minecraft:stone_bricks"},
+        "CHAPEL_PIN": {"mode":"fixed","id":"minecraft:iron_bars"},
+        "CHAPEL_CREST": {"mode":"fixed","id":"minecraft:deepslate_tile_wall"},
+        "CHAPEL_CHAIN": {"mode":"fixed","id":"minecraft:chain"},
+        "CHAPEL_PAVING": {"mode":"fixed","id":"minecraft:smooth_stone"},
         "SHACK_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:cobblestone"

@@ -1,0 +1,31 @@
+{
+  "id": "small_house",
+  "category": "residential",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rooms": {
+    "required": [
+      {
+        "id": "hearth",
+        "type": "LIVING",
+        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
+        "components": {
+          "chimney": {"count": 1},
+          "sofa_set": {"count": 1},
+          "living_cabinet": {"count": 1},
+          "ceiling_light": {"count": 1}
+        }
+      },
+      {"id": "bedroom", "preset": "bedroom"}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true}
+  }
+}

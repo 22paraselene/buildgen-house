@@ -46,11 +46,12 @@ class PlanPreviewTest {
     }
 
     @Test
-    void rendersNineViewsForSeeds0And3And12() throws IOException {
+    void rendersNineViewsForFixtureSeeds() throws IOException {
         for (long seed : SEEDS) {
-            HousePlan plan = HouseGenerator.generate(context(seed));
+            var input = context(seed);
+            HousePlan plan = HouseGenerator.generate(input);
             PlanPreviewRenderer.PreviewResult result =
-                    PlanPreviewRenderer.render(plan, PREVIEW_ROOT.resolve("seed-" + seed));
+                    PlanPreviewRenderer.render(plan, input, PREVIEW_ROOT.resolve("seed-" + seed));
 
             assertEquals(9, result.images().size(), "seed " + seed + " needs nine views");
             assertEquals(seed, result.seed());

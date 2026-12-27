@@ -10,11 +10,11 @@ import java.util.Optional;
  * the door graph; a double profile only adds a second leaf on the same wall
  * run, so the room adjacency of the {@link DoorPlan} stays one edge per door.
  *
- * <p>The four bundled profiles reproduce the historical wide-door ratios:
+ * <p>The standard profiles reproduce the historical wide-door ratios:
  * {@code entry} is single 20 / double 80 and {@code room} is single 75 /
  * double 25. Configuration may override the weights, but a profile whose
  * {@link #use()} does not match its group is invalid and must fail at load
- * time; a double profile is never used for an exterior door or vice versa.</p>
+ * time; an interior profile is never used for an exterior door or vice versa.</p>
  */
 public record DoorProfile(String id, DoorKind use, int leafCount, int defaultWeight) {
     /** Group id of the entry-door weight list. */
@@ -31,9 +31,10 @@ public record DoorProfile(String id, DoorKind use, int leafCount, int defaultWei
     public static final DoorProfile ROOM_DOUBLE =
             new DoorProfile("room_door_double", DoorKind.ROOM, 2, 25);
 
-    /** All bundled profiles, in group order; also the lookup source by id. */
+    /** Bundled lookup, including zero-weight profiles enabled only by explicit building rules. */
     public static final List<DoorProfile> DEFAULTS =
-            List.of(ENTRY_SINGLE, ENTRY_DOUBLE, ROOM_SINGLE, ROOM_DOUBLE);
+            List.of(ENTRY_SINGLE, ENTRY_DOUBLE, ROOM_SINGLE, ROOM_DOUBLE,
+                    new DoorProfile("library_entry", DoorKind.ENTRY, 2, 0));
 
     public DoorProfile {
         Objects.requireNonNull(id, "id");

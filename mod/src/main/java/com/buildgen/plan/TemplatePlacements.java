@@ -30,6 +30,9 @@ public final class TemplatePlacements {
         byType.put(room.type(), room);
         Strategy cabinet = new RoomTemplatePlanner("cabinet");
         byType.put(cabinet.type(), cabinet);
+        for (String type : java.util.List.of("axial_rows", "axial_front", "side_bookwall", "axial_stacks")) {
+            byType.put(type, new RoomTemplatePlanner(type));
+        }
         // Shed-specific furniture is discovered and packed by ShackComponent against the
         // shack's virtual wall lines, never by the ordinary in-room planner.
         byType.put("shack", new Strategy() {

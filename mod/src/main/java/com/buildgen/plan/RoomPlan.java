@@ -39,7 +39,18 @@ public record RoomPlan(
         RoomCeilingPlan ceilingPlan,
         String configRoomId,
         int copyIndex,
-        RoomStructureRef roomStructure) {
+        RoomStructureRef roomStructure,
+        CellSet openAirCells) {
+
+    /** Compatibility constructor for rooms without a template-authored floor opening. */
+    public RoomPlan(
+            String id, RoomSpec spec, boolean required, CellSet cells,
+            CellSet reservedCells, Set<String> doorIds, CellSet cornerPostCells,
+            Set<String> openRoomIds, RoomCeilingPlan ceilingPlan,
+            String configRoomId, int copyIndex, RoomStructureRef roomStructure) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure, CellSet.of());
+    }
 
     public RoomPlan(
             String id, RoomSpec spec, boolean required, CellSet cells,
@@ -76,6 +87,11 @@ public record RoomPlan(
         }
         if (openRoomIds.contains(id)) {
             throw new IllegalArgumentException("a room cannot be open to itself: " + id);
+        }
+        openAirCells = openAirCells == null ? CellSet.of() : openAirCells;
+        RectInt projection = cells.bounds().orElseThrow().expand(1);
+        if (!openAirCells.difference(CellSet.of(projection)).isEmpty()) {
+            throw new IllegalArgumentException("openAirCells must stay inside the room projection: " + id);
         }
     }
 
@@ -201,7 +217,7 @@ public record RoomPlan(
     public RoomPlan withCells(CellSet newCells) {
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
                 cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells),
-                configRoomId, copyIndex, roomStructure);
+                configRoomId, copyIndex, roomStructure, CellSet.of());
     }
 
     /**
@@ -217,7 +233,8 @@ public record RoomPlan(
         Set<String> next = new java.util.LinkedHashSet<>(openRoomIds);
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                cornerPostCells, next, ceilingPlan, configRoomId, copyIndex, roomStructure);
+                cornerPostCells, next, ceilingPlan, configRoomId, copyIndex, roomStructure,
+                openAirCells);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
@@ -227,6 +244,15 @@ public record RoomPlan(
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
-                corners, openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure);
+                corners, openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure,
+                openAirCells);
+    }
+
+    /** Returns a copy with template-authored AIR cells kept as the upper floor opening. */
+    public RoomPlan withOpenAirCells(CellSet nextOpenAirCells) {
+        Objects.requireNonNull(nextOpenAirCells, "nextOpenAirCells");
+        return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
+                cornerPostCells, openRoomIds, ceilingPlan, configRoomId, copyIndex,
+                roomStructure, nextOpenAirCells);
     }
 }

@@ -2,6 +2,7 @@ package com.buildgen.config;
 
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialSampler;
+import com.buildgen.geom.Side;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,13 +18,13 @@ public record RoomStructureProfile(
         Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
         List<Slice> slices,
         boolean centerWorldTiled,
-        Map<Character, Texture> textures) implements TokenTable {
+        Map<Character, Texture> textures, boolean fixedOuterPhase) implements TokenTable {
 
     public RoomStructureProfile(String id, MaterialSlot base,
             Map<Character, ComponentProfile.TokenAction> tokens,
             Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
             List<Slice> slices, boolean centerWorldTiled) {
-        this(id, base, tokens, glyphSlots, slices, centerWorldTiled, Map.of());
+        this(id, base, tokens, glyphSlots, slices, centerWorldTiled, Map.of(), false);
     }
 
     public RoomStructureProfile(String id) {
@@ -67,16 +68,46 @@ public record RoomStructureProfile(
             if (slice.innerCorner() != null && !surface) {
                 throw new ConfigException("innerCorner requires a room floor or ceiling slice");
             }
-            if (textures.isEmpty() && slice.innerCorner() == null) continue;
-            for (Tile tile : new Tile[]{slice.corner(), slice.edge(), slice.center(), slice.innerCorner()}) {
-                if (tile == null) continue;
+            for (Tile tile : slice.innerEdges().values()) for (String row : tile.grid()) {
+                for (int i = 0; i < row.length(); i++) {
+                    TokenTable.resolveAction("room structure innerEdge", id, row.charAt(i), tokens, glyphSlots);
+                }
+            }
+            if (!(textures.isEmpty() && slice.innerCorner() == null)) {
+                var tiles = new java.util.LinkedHashSet<Tile>();
+                tiles.addAll(slice.cornerTiles());
+                tiles.addAll(slice.edgeTiles());
+                tiles.add(slice.center());
+                if (slice.innerCorner() != null) {
+                    tiles.add(slice.innerCorner());
+                }
+                for (Tile tile : tiles) {
+                    if (tile == null) continue;
+                    for (String row : tile.grid()) {
+                        for (int i = 0; i < row.length(); i++) {
+                            char symbol = row.charAt(i);
+                            if (!textures.containsKey(symbol)) {
+                                TokenTable.resolveAction("room structure", id, symbol, tokens, glyphSlots);
+                            } else if (!surface) {
+                                throw new ConfigException("texture requires a room floor or ceiling slice: " + symbol);
+                            }
+                        }
+                    }
+                }
+            }
+            for (Tile tile : slice.outerTiles()) {
                 for (String row : tile.grid()) {
                     for (int i = 0; i < row.length(); i++) {
                         char symbol = row.charAt(i);
-                        if (!textures.containsKey(symbol)) {
-                            TokenTable.resolveAction("room structure", id, symbol, tokens, glyphSlots);
-                        } else if (!surface) {
-                            throw new ConfigException("texture requires a room floor or ceiling slice: " + symbol);
+                        if (textures.containsKey(symbol)) {
+                            throw new ConfigException(
+                                    "texture requires a room floor or ceiling slice, not an outer facade: " + symbol);
+                        }
+                        var action = TokenTable.resolveAction(
+                                "room structure outer facade", id, symbol, tokens, glyphSlots);
+                        if (action.kind() == ComponentProfile.TokenKind.AIR) {
+                            throw new ConfigException(
+                                    "outer facade tiles place blocks or NONE; AIR is not supported: " + symbol);
                         }
                     }
                 }
@@ -119,21 +150,70 @@ public record RoomStructureProfile(
             Tile edge,
             Tile center,
             Region region,
-            Tile innerCorner) {
+            Tile innerCorner,
+            Map<Side, Tile> edgeFaces,
+            Map<Corner, Tile> cornerFaces,
+            Map<Side, Tile> outerEdges,
+            Map<Corner, Tile> outerCorners, Map<Side, Tile> innerEdges) {
+
+        /** Corners in the room's local frame: front is the entrance-facing north edge. */
+        public enum Corner {
+            FRONT_LEFT(true, true),
+            FRONT_RIGHT(false, true),
+            BACK_LEFT(true, false),
+            BACK_RIGHT(false, false);
+
+            private final boolean west;
+            private final boolean north;
+
+            Corner(boolean west, boolean north) {
+                this.west = west;
+                this.north = north;
+            }
+
+            public boolean west() {
+                return west;
+            }
+
+            public boolean north() {
+                return north;
+            }
+        }
+
+        public Slice(List<ComponentProfile.Anchor> anchors, int offset,
+                ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center,
+                Region region, Tile innerCorner) {
+            this(anchors, offset, from, corner, edge, center, region, innerCorner,
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        }
 
         public Slice(List<ComponentProfile.Anchor> anchors, int offset,
                 ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center, Region region) {
-            this(anchors, offset, from, corner, edge, center, region, null);
+            this(anchors, offset, from, corner, edge, center, region, null,
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         }
 
         public Slice(List<ComponentProfile.Anchor> anchors, int offset,
                 ComponentProfile.OffsetFrom from, Tile corner, Tile edge, Tile center) {
-            this(anchors, offset, from, corner, edge, center, Region.ROOM);
+            this(anchors, offset, from, corner, edge, center, Region.ROOM, null,
+                    Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        }
+
+        public Slice(List<ComponentProfile.Anchor> anchors, int offset, ComponentProfile.OffsetFrom from,
+                Tile corner, Tile edge, Tile center, Region region, Tile innerCorner, Map<Side, Tile> edgeFaces,
+                Map<Corner, Tile> cornerFaces, Map<Side, Tile> outerEdges, Map<Corner, Tile> outerCorners) {
+            this(anchors, offset, from, corner, edge, center, region, innerCorner, edgeFaces, cornerFaces,
+                    outerEdges, outerCorners, Map.of());
         }
 
         public Slice {
             anchors = List.copyOf(anchors);
             region = region == null ? Region.ROOM : region;
+            edgeFaces = edgeFaces == null ? Map.of() : Map.copyOf(edgeFaces);
+            cornerFaces = cornerFaces == null ? Map.of() : Map.copyOf(cornerFaces);
+            outerEdges = outerEdges == null ? Map.of() : Map.copyOf(outerEdges);
+            outerCorners = outerCorners == null ? Map.of() : Map.copyOf(outerCorners);
+            innerEdges = innerEdges == null ? Map.of() : Map.copyOf(innerEdges);
             if (anchors.isEmpty()) {
                 throw new ConfigException("room structure slice needs at least one anchor");
             }
@@ -153,6 +233,51 @@ public record RoomStructureProfile(
             Objects.requireNonNull(corner, "corner");
             Objects.requireNonNull(edge, "edge");
             Objects.requireNonNull(center, "center");
+            for (Tile face : edgeFaces.values()) {
+                Objects.requireNonNull(face, "directional edge tile");
+            }
+            for (Tile face : cornerFaces.values()) {
+                Objects.requireNonNull(face, "directional corner tile");
+                if (face.width() != corner.width() || face.height() != corner.height()) {
+                    throw new ConfigException(
+                            "directional corner tiles in one slice must share their outer size");
+                }
+            }
+            for (Tile face : outerEdges.values()) {
+                Objects.requireNonNull(face, "outer edge tile");
+            }
+            for (Tile face : outerCorners.values()) {
+                Objects.requireNonNull(face, "outer corner tile");
+            }
+        }
+
+        /** The authored edge tile for one local face; legacy slices share one tile. */
+        public Tile edge(Side side) {
+            Objects.requireNonNull(side, "side");
+            return edgeFaces.getOrDefault(side, edge);
+        }
+
+        /** The authored corner tile for one local corner; legacy slices share one tile. */
+        public Tile corner(boolean west, boolean north) {
+            Corner key = north
+                    ? (west ? Corner.FRONT_LEFT : Corner.FRONT_RIGHT)
+                    : (west ? Corner.BACK_LEFT : Corner.BACK_RIGHT);
+            return cornerFaces.getOrDefault(key, corner);
+        }
+
+        public java.util.Collection<Tile> edgeTiles() {
+            return edgeFaces.isEmpty() ? List.of(edge) : edgeFaces.values();
+        }
+
+        public java.util.Collection<Tile> cornerTiles() {
+            return cornerFaces.isEmpty() ? List.of(corner) : cornerFaces.values();
+        }
+
+        public java.util.Collection<Tile> outerTiles() {
+            var tiles = new java.util.ArrayList<Tile>();
+            tiles.addAll(outerEdges.values());
+            tiles.addAll(outerCorners.values());
+            return tiles;
         }
     }
 
@@ -197,14 +322,16 @@ public record RoomStructureProfile(
     /** Reserve geometry for corner treatments without assuming a full-height post. */
     public boolean hasCornerPosts() {
         for (Slice slice : slices) {
-            for (String row : slice.corner().grid()) {
-                for (int i = 0; i < row.length(); i++) {
-                    char symbol = row.charAt(i);
-                    Texture texture = textures.get(symbol);
-                    if (texture == null) {
-                        if (solid(symbol)) return true;
-                    } else if (texture.tile().grid().stream().flatMapToInt(String::chars)
-                            .anyMatch(c -> solid((char) c))) return true;
+            for (Tile corner : slice.cornerTiles()) {
+                for (String row : corner.grid()) {
+                    for (int i = 0; i < row.length(); i++) {
+                        char symbol = row.charAt(i);
+                        Texture texture = textures.get(symbol);
+                        if (texture == null) {
+                            if (solid(symbol)) return true;
+                        } else if (texture.tile().grid().stream().flatMapToInt(String::chars)
+                                .anyMatch(c -> solid((char) c))) return true;
+                    }
                 }
             }
         }

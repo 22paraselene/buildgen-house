@@ -1,0 +1,34 @@
+{
+  "id": "tannery",
+  "category": "trade",
+  "style": "plains",
+  "content": "village_content",
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rooms": {
+    "required": [
+      {
+        "id": "workshop",
+        "type": "LIVING",
+        "dimensions": [{"width": 7, "depth": 8, "weight": 65}, {"width": 9, "depth": 9, "weight": 35}],
+        "components": {"vat_bench": {"required": true, "count": 1}, "ceiling_light": {"count": 1}},
+        "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
+      },
+      {
+        "id": "hide_store",
+        "type": "STORAGE",
+        "dimensions": [{"width": 6, "depth": 5, "weight": 65}, {"width": 8, "depth": 6, "weight": 35}],
+        "components": {"dye_rack": {"count": 1}, "storage_cabinet": {"count": 1}}
+      },
+      {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "paddock": {"count": 1}
+  }
+}

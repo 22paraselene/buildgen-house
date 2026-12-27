@@ -26,14 +26,15 @@ public record SpecialRoomTemplate(
         PlaneSide joinSide,
         boolean mergeIntoHost,
         RoomType roomType,
-        RoomStructureRef roomStructure) {
+        RoomStructureRef roomStructure,
+        List<com.buildgen.geom.Side> hostSides, String stairProfile) {
 
     public SpecialRoomTemplate(
             String id, String kind, int width, int depth, List<Integer> storeys,
             boolean optional, boolean joinable, PlaneSide joinSide,
             boolean mergeIntoHost, RoomType roomType) {
         this(id, kind, width, depth, storeys, optional, joinable, joinSide,
-                mergeIntoHost, roomType, null);
+                mergeIntoHost, roomType, null, List.of(), null);
     }
 
     public SpecialRoomTemplate(
@@ -47,7 +48,7 @@ public record SpecialRoomTemplate(
             PlaneSide joinSide,
             boolean mergeIntoHost) {
         this(id, kind, width, depth, storeys, optional, joinable, joinSide,
-                mergeIntoHost, null, null);
+                mergeIntoHost, null, null, List.of(), null);
     }
 
     /** Plane-local side names: TOP is the first row, BOTTOM the last row. */
@@ -93,6 +94,10 @@ public record SpecialRoomTemplate(
             throw new ConfigException("non-joinable special room must not declare a join side");
         }
         storeys = List.copyOf(storeys);
+        hostSides = List.copyOf(hostSides);
+        if ((!joinable && !hostSides.isEmpty()) || hostSides.stream().distinct().count() != hostSides.size()) {
+            throw new ConfigException("hostSides requires a joinable template and distinct sides");
+        }
     }
 
     /** True when this template's fixed size matches {@code width} x {@code depth}. */

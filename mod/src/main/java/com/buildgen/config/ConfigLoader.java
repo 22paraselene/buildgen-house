@@ -6,6 +6,7 @@ import com.buildgen.plan.DoorProfile;
 import com.buildgen.plan.RoomDimensions;
 import com.buildgen.plan.RoomType;
 import com.buildgen.plan.TemplatePlacements;
+import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.MaterialFamilies;
 import com.buildgen.style.MaterialRules;
@@ -988,7 +989,7 @@ public final class ConfigLoader {
     public static RoomStructureProfile parseRoomStructureProfile(String json) {
         JsonObject root = object(json, "room structure profile");
         strictKeys(root, Set.of("id", "base", "tokens", "glyphSlots", "sections",
-                        "center", "textures"),
+                        "center", "textures", "fixedOuterPhase"),
                 "room structure profile");
         String id = requiredString(root, "id", "room structure profile");
         com.buildgen.style.MaterialSlot base = root.has("base")
@@ -1017,7 +1018,8 @@ public final class ConfigLoader {
                     "room structure '" + id + "'")) {
                 JsonObject section = object(element, "room structure section");
                 strictKeys(section, Set.of("anchors", "offset", "from",
-                        "corner", "edge", "center", "region", "innerCorner"), "room structure section");
+                        "corner", "edge", "center", "region", "innerCorner",
+                        "outerEdge", "outerCorner", "innerEdge"), "room structure section");
                 List<ComponentProfile.Anchor> anchors = parseAnchors(
                         section, "room structure section", "unknown room structure anchor");
                 int offset = section.has("offset")
@@ -1025,12 +1027,57 @@ public final class ConfigLoader {
                 ComponentProfile.OffsetFrom from = section.has("from")
                         ? offsetFrom(requiredString(section, "from", "room structure section"))
                         : ComponentProfile.OffsetFrom.FLOOR;
-                RoomStructureProfile.Tile corner = new RoomStructureProfile.Tile(
-                        grid(requiredArray(section, "corner", "room structure section")));
-                RoomStructureProfile.Tile edge = new RoomStructureProfile.Tile(
-                        grid(requiredArray(section, "edge", "room structure section")));
+                String sectionWhat = "room structure '" + id + "' section";
+                JsonElement cornerJson = section.get("corner");
+                JsonElement edgeJson = section.get("edge");
+                if (cornerJson == null || !(cornerJson.isJsonArray() || cornerJson.isJsonObject())) {
+                    throw new ConfigException(sectionWhat + ".corner must be a tile array or directional object");
+                }
+                if (edgeJson == null || !(edgeJson.isJsonArray() || edgeJson.isJsonObject())) {
+                    throw new ConfigException(sectionWhat + ".edge must be a tile array or directional object");
+                }
                 RoomStructureProfile.Tile center = new RoomStructureProfile.Tile(
-                        grid(requiredArray(section, "center", "room structure section")));
+                        grid(requiredArray(section, "center", sectionWhat)));
+                RoomStructureProfile.Tile baseCorner = cornerJson.isJsonArray()
+                        ? new RoomStructureProfile.Tile(grid(cornerJson.getAsJsonArray())) : null;
+                RoomStructureProfile.Tile baseEdge = edgeJson.isJsonArray()
+                        ? new RoomStructureProfile.Tile(grid(edgeJson.getAsJsonArray())) : null;
+                Map<Side, RoomStructureProfile.Tile> edgeFaces = new EnumMap<>(Side.class);
+                Map<RoomStructureProfile.Slice.Corner, RoomStructureProfile.Tile> cornerFaces =
+                        new EnumMap<>(RoomStructureProfile.Slice.Corner.class);
+                if (edgeJson.isJsonObject()) {
+                    Map<String, RoomStructureProfile.Tile> raw = directionalTiles(
+                            "edge", edgeJson.getAsJsonObject(),
+                            Set.of("all", "front", "right", "back", "left"),
+                            Set.of("front", "right", "back", "left"),
+                            new String[]{"front", "right", "back", "left"}, sectionWhat);
+                    edgeFaces.put(Side.NORTH, raw.get("front"));
+                    edgeFaces.put(Side.EAST, raw.get("right"));
+                    edgeFaces.put(Side.SOUTH, raw.get("back"));
+                    edgeFaces.put(Side.WEST, raw.get("left"));
+                    baseEdge = raw.containsKey("all") ? raw.get("all") : raw.get("front");
+                }
+                if (cornerJson.isJsonObject()) {
+                    Map<String, RoomStructureProfile.Tile> raw = directionalTiles(
+                            "corner", cornerJson.getAsJsonObject(),
+                            Set.of("all", "frontLeft", "frontRight", "backLeft", "backRight"),
+                            Set.of("frontLeft", "frontRight", "backLeft", "backRight"),
+                            new String[]{"frontLeft", "frontRight", "backLeft", "backRight"},
+                            sectionWhat);
+                    cornerFaces.put(RoomStructureProfile.Slice.Corner.FRONT_LEFT, raw.get("frontLeft"));
+                    cornerFaces.put(RoomStructureProfile.Slice.Corner.FRONT_RIGHT, raw.get("frontRight"));
+                    cornerFaces.put(RoomStructureProfile.Slice.Corner.BACK_LEFT, raw.get("backLeft"));
+                    cornerFaces.put(RoomStructureProfile.Slice.Corner.BACK_RIGHT, raw.get("backRight"));
+                    RoomStructureProfile.Tile first = raw.containsKey("all")
+                            ? raw.get("all") : raw.get("frontLeft");
+                    for (RoomStructureProfile.Tile tile : raw.values()) {
+                        if (tile.width() != first.width() || tile.height() != first.height()) {
+                            throw new ConfigException("room structure '" + id
+                                    + "' directional corners must share width and height");
+                        }
+                    }
+                    baseCorner = first;
+                }
                 RoomStructureProfile.Region region = RoomStructureProfile.Region.ROOM;
                 if (section.has("region")) {
                     String rawRegion = requiredString(section, "region",
@@ -1044,14 +1091,146 @@ public final class ConfigLoader {
                 }
                 var inner = section.has("innerCorner") ? new RoomStructureProfile.Tile(
                         grid(requiredArray(section, "innerCorner", "room structure section"))) : null;
+                Map<Side, RoomStructureProfile.Tile> outerEdges = new EnumMap<>(Side.class);
+                Map<RoomStructureProfile.Slice.Corner, RoomStructureProfile.Tile> outerCorners =
+                        new EnumMap<>(RoomStructureProfile.Slice.Corner.class);
+                if (section.has("outerEdge")) {
+                    JsonElement rawOuter = section.get("outerEdge");
+                    Map<String, RoomStructureProfile.Tile> tiles;
+                    if (rawOuter.isJsonArray()) {
+                        RoomStructureProfile.Tile shared = new RoomStructureProfile.Tile(
+                                grid(rawOuter.getAsJsonArray()));
+                        tiles = Map.of("front", shared, "right", shared, "back", shared, "left", shared);
+                    } else if (rawOuter.isJsonObject()) {
+                        tiles = directionalTiles("outerEdge", rawOuter.getAsJsonObject(),
+                                Set.of("all", "front", "right", "back", "left"),
+                                Set.of("front", "right", "back", "left"),
+                                new String[]{"front", "right", "back", "left"}, sectionWhat);
+                    } else {
+                        throw new ConfigException(sectionWhat + ".outerEdge must be a tile array or directional object");
+                    }
+                    outerEdges.put(Side.NORTH, tiles.get("front"));
+                    outerEdges.put(Side.EAST, tiles.get("right"));
+                    outerEdges.put(Side.SOUTH, tiles.get("back"));
+                    outerEdges.put(Side.WEST, tiles.get("left"));
+                }
+                if (section.has("outerCorner")) {
+                    JsonElement rawOuter = section.get("outerCorner");
+                    Map<String, RoomStructureProfile.Tile> tiles;
+                    if (rawOuter.isJsonArray()) {
+                        RoomStructureProfile.Tile shared = new RoomStructureProfile.Tile(
+                                grid(rawOuter.getAsJsonArray()));
+                        tiles = Map.of("frontLeft", shared, "frontRight", shared,
+                                "backLeft", shared, "backRight", shared);
+                    } else if (rawOuter.isJsonObject()) {
+                        tiles = directionalTiles("outerCorner", rawOuter.getAsJsonObject(),
+                                Set.of("all", "frontLeft", "frontRight", "backLeft", "backRight"),
+                                Set.of("frontLeft", "frontRight", "backLeft", "backRight"),
+                                new String[]{"frontLeft", "frontRight", "backLeft", "backRight"},
+                                sectionWhat);
+                    } else {
+                        throw new ConfigException(sectionWhat + ".outerCorner must be a tile array or directional object");
+                    }
+                    outerCorners.put(RoomStructureProfile.Slice.Corner.FRONT_LEFT, tiles.get("frontLeft"));
+                    outerCorners.put(RoomStructureProfile.Slice.Corner.FRONT_RIGHT, tiles.get("frontRight"));
+                    outerCorners.put(RoomStructureProfile.Slice.Corner.BACK_LEFT, tiles.get("backLeft"));
+                    outerCorners.put(RoomStructureProfile.Slice.Corner.BACK_RIGHT, tiles.get("backRight"));
+                }
                 slices.add(new RoomStructureProfile.Slice(
-                        anchors, offset, from, corner, edge, center, region, inner));
+                        anchors, offset, from, baseCorner, baseEdge, center, region, inner,
+                        edgeFaces, cornerFaces, outerEdges, outerCorners, innerEdges(section, sectionWhat)));
             }
         }
         boolean centerWorldTiled = root.has("center")
                 && optionalBoolean(root, "center", false);
         return new RoomStructureProfile(id, base, tokens, glyphSlots, slices,
-                centerWorldTiled, textures);
+                 centerWorldTiled, textures, optionalBoolean(root, "fixedOuterPhase", false));
+    }
+
+    private static Map<Side, RoomStructureProfile.Tile> innerEdges(JsonObject section, String where) {
+        if (!section.has("innerEdge")) return Map.of();
+        JsonElement raw = section.get("innerEdge");
+        if (raw.isJsonArray()) {
+            var tile = new RoomStructureProfile.Tile(grid(raw.getAsJsonArray()));
+            return Map.of(Side.NORTH, tile, Side.EAST, tile, Side.SOUTH, tile, Side.WEST, tile);
+        }
+        if (!raw.isJsonObject()) throw new ConfigException(where + ".innerEdge must be a tile array or directional object");
+        var tiles = directionalTiles("innerEdge", raw.getAsJsonObject(), Set.of("all", "front", "right", "back", "left"),
+                Set.of("front", "right", "back", "left"), new String[]{"front", "right", "back", "left"}, where);
+        return Map.of(Side.NORTH, tiles.get("front"), Side.EAST, tiles.get("right"),
+                Side.SOUTH, tiles.get("back"), Side.WEST, tiles.get("left"));
+    }
+
+    private record DirectionalDefinition(RoomStructureProfile.Tile tile, String mirror) {
+    }
+
+    /**
+     * Reads one directional nine-slice field. Arrays keep the shared four-side
+     * form; objects replace individual faces, with all as their fallback.
+     */
+    private static Map<String, RoomStructureProfile.Tile> directionalTiles(
+            String field, JsonObject value, Set<String> allowed, Set<String> faces,
+            String[] faceNames, String what) {
+        strictKeys(value, allowed, what + " " + field);
+        Map<String, DirectionalDefinition> definitions = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : value.entrySet()) {
+            JsonElement raw = entry.getValue();
+            String where = what + " " + field + "." + entry.getKey();
+            if (raw.isJsonArray()) {
+                definitions.put(entry.getKey(), new DirectionalDefinition(
+                        new RoomStructureProfile.Tile(grid(raw.getAsJsonArray())), null));
+                continue;
+            }
+            if (!raw.isJsonObject()) {
+                throw new ConfigException(where + " must be a tile array or {\"mirror\":\"...\"}");
+            }
+            JsonObject mirror = raw.getAsJsonObject();
+            strictKeys(mirror, Set.of("mirror"), where);
+            String target = requiredString(mirror, "mirror", where);
+            if (!value.has(target)) {
+                throw new ConfigException(where + " refers to missing " + field + " '" + target + "'");
+            }
+            definitions.put(entry.getKey(), new DirectionalDefinition(null, target));
+        }
+        if (!definitions.containsKey("all")) {
+            for (String face : faceNames) {
+                if (!definitions.containsKey(face)) {
+                    throw new ConfigException(what + " " + field
+                            + " requires 'all' or all four faces '" + face + "'");
+                }
+            }
+        }
+        if (definitions.get("all") != null && definitions.get("all").mirror() != null) {
+            throw new ConfigException(what + " " + field + ".all must be a tile array");
+        }
+        Map<String, RoomStructureProfile.Tile> resolved = new LinkedHashMap<>();
+        for (String face : faces) {
+            String key = definitions.containsKey(face) ? face : "all";
+            resolved.put(face, resolveDirectional(field, definitions, key, what));
+        }
+        return resolved;
+    }
+
+    private static RoomStructureProfile.Tile resolveDirectional(
+            String field, Map<String, DirectionalDefinition> definitions,
+            String name, String what) {
+        Set<String> seen = new LinkedHashSet<>();
+        String current = name;
+        while (true) {
+            if (!seen.add(current)) {
+                throw new ConfigException(what + " " + field + " mirror cycle: "
+                        + String.join(" -> ", seen));
+            }
+            DirectionalDefinition definition = definitions.get(current);
+            if (definition == null) {
+                throw new ConfigException(what + " " + field
+                        + " mirror refers to missing '" + current + "'");
+            }
+            if (definition.tile() != null) {
+                return definition.tile();
+            }
+            current = definition.mirror();
+        }
     }
 
     /** Parses one cabinet template. Cabinets now use the shared two-dimensional template model. */
@@ -1063,7 +1242,7 @@ public final class ConfigLoader {
     public static SpecialRoomTemplate parseSpecialRoomTemplate(String id, String json) {
         JsonObject root = object(json, "special room template '" + id + "'");
         strictKeys(root, Set.of("kind", "size", "storeys", "optional", "joinable", "join",
-                "mergeIntoHost", "roomType", "roomStructure"), "special room template '" + id + "'");
+                "mergeIntoHost", "roomType", "roomStructure", "hostSides", "stairProfile"), "special room template '" + id + "'");
         String kind = requiredString(root, "kind", "special room template '" + id + "'");
         JsonObject size = requiredObject(root, "size", "special room template '" + id + "'");
         int width = intValue(size.get("width"), "special room width");
@@ -1089,8 +1268,17 @@ public final class ConfigLoader {
                 ? parseRoomStructureRef(requiredObject(root, "roomStructure",
                         "special room template '" + id + "'"))
                 : null;
+        List<com.buildgen.geom.Side> hostSides = new ArrayList<>();
+        if (root.has("hostSides")) for (String name : stringList(requiredArray(root, "hostSides", "special room"))) {
+            try {
+                hostSides.add(com.buildgen.geom.Side.valueOf(name.toUpperCase(java.util.Locale.ROOT)));
+            } catch (IllegalArgumentException badSide) {
+                throw new ConfigException("unknown special-room host side '" + name + "'");
+            }
+        }
         SpecialRoomTemplate template = new SpecialRoomTemplate(id, kind, width, depth, storeys,
-                optional, joinable, joinSide, mergeIntoHost, roomType, roomStructure);
+                optional, joinable, joinSide, mergeIntoHost, roomType, roomStructure, hostSides,
+                root.has("stairProfile") ? requiredString(root, "stairProfile", id) : null);
         // Kind registration and fixed stair-variant size checks live with the
         // handler: the config layer must not grow a second stair-size table.
         com.buildgen.plan.SpecialRoomHandler.validateTemplate(template);
@@ -2274,6 +2462,11 @@ public final class ConfigLoader {
 
     public static void validateSpecialRoomReferences(StylePack pack, BuildingConfig building) {
         requireBuildingStyle(pack, building);
+        var aisles = building.rules().layout().aisles();
+        if (aisles != null && aisles.structure() != null && !pack.roomStructures().containsKey(aisles.structure())) {
+            throw new ConfigException("building '" + building.id() + "' layout.aisles references unknown structure '"
+                    + aisles.structure() + "' of style '" + pack.id() + "'");
+        }
         for (String id : building.roof().atticTemplates()) {
             var cabinet = pack.cabinetTemplates().get(id);
             if (cabinet != null && cabinet.length() != null) continue;
@@ -2295,6 +2488,9 @@ public final class ConfigLoader {
                         + templateId + "' of style '" + pack.id() + "'");
             }
             com.buildgen.plan.SpecialRoomHandler.validateTemplate(template);
+            if (template.stairProfile() != null && !pack.components().containsKey(template.stairProfile())) {
+                throw new ConfigException("unknown stairProfile '" + template.stairProfile() + "' in " + templateId);
+            }
         }
     }
 
@@ -2310,7 +2506,7 @@ public final class ConfigLoader {
                 DoorProfile profile = DoorProfile.find(entry.profileId()).orElseThrow(
                         () -> new ConfigException("door weight profile '" + entry.profileId()
                                 + "' in building '" + building.id()
-                                + "' is not one of the four door component profiles"));
+                                + "' is not a registered door component profile"));
                 if (!pack.components().containsKey(profile.id())) {
                     throw new ConfigException("door weight profile '" + entry.profileId()
                             + "' in building '" + building.id()
@@ -2480,9 +2676,19 @@ public final class ConfigLoader {
     }
 
     private static LayoutConfig parseLayout(JsonObject layout) {
-        strictKeys(layout, Set.of("roomOrder", "passes", "candidateScan",
-                "entranceSkew", "cornerAlignment", "finalAlign", "weldGaps"),
+        strictKeys(layout, Set.of("mode", "roomOrder", "passes", "candidateScan",
+                "entranceSkew", "cornerAlignment", "finalAlign", "weldGaps", "attached", "bays", "compose", "aisles", "entry", "vertical", "openHalls",
+                "compositionArcades", "compositionArcadeStep", "compositionArcadeOpenHeight", "adaptiveCompositionArcades", "insetSideRooms"),
                 "layout");
+        LayoutConfig.Mode mode = LayoutConfig.DEFAULT.mode();
+        if (layout.has("mode")) {
+            String name = requiredString(layout, "mode", "rules.layout");
+            try {
+                mode = LayoutConfig.Mode.valueOf(name);
+            } catch (IllegalArgumentException invalid) {
+                throw new ConfigException("rules.layout.mode must be ORGANIC, ALIGNED or AXIAL: " + name);
+            }
+        }
         LayoutConfig.RoomOrder roomOrder = LayoutConfig.DEFAULT.roomOrder();
         if (layout.has("roomOrder")) {
             JsonObject value = requiredObject(layout, "roomOrder", "layout");
@@ -2557,8 +2763,177 @@ public final class ConfigLoader {
                             ? intValue(value.get("maxPasses"), "maxPasses") : 3,
                     value.has("step") ? intValue(value.get("step"), "step") : 1);
         }
-        return new LayoutConfig(roomOrder, passes, candidateScan, entranceSkew,
-                cornerAlignment, finalAlign, weldGaps);
+        List<LayoutConfig.Attachment> attached = new ArrayList<>();
+        if (layout.has("attached")) {
+            for (var element : requiredArray(layout, "attached", "layout")) {
+                String where = "layout.attached";
+                JsonObject item = object(element, where);
+                strictKeys(item, Set.of("room", "host", "side", "offset"), where);
+                String side = requiredString(item, "side", where);
+                com.buildgen.geom.Side parsed;
+                try {
+                    parsed = com.buildgen.geom.Side.valueOf(side.toUpperCase(java.util.Locale.ROOT));
+                } catch (IllegalArgumentException invalid) {
+                    throw new ConfigException(where + ".side must be NORTH, SOUTH, EAST or WEST: " + side);
+                }
+                attached.add(new LayoutConfig.Attachment(requiredString(item, "room", where),
+                        requiredString(item, "host", where), parsed,
+                        item.has("offset") ? intValue(item.get("offset"), where + ".offset") : 0));
+            }
+        }
+        return new LayoutConfig(mode, roomOrder, passes, candidateScan, entranceSkew,
+                cornerAlignment, finalAlign, weldGaps, attached,
+                layout.has("bays") ? parseBayLayout(requiredObject(layout, "bays", "layout")) : null,
+                parseCompositions(layout), parseCompositionGroups(layout),
+                layout.has("aisles") ? parseAisleLayout(requiredObject(layout, "aisles", "layout")) : null,
+                layout.has("entry") ? requiredString(layout, "entry", "layout") : null,
+                layout.has("vertical") ? parseVertical(requiredObject(layout, "vertical", "layout")) : null,
+                optionalBoolean(layout, "openHalls", false), layout.has("compositionArcades")
+                        ? stringList(requiredArray(layout, "compositionArcades", "layout")) : List.of(),
+                layout.has("compositionArcadeStep") ? intValue(layout.get("compositionArcadeStep"), "layout.compositionArcadeStep") : null,
+                layout.has("compositionArcadeOpenHeight") ? intValue(layout.get("compositionArcadeOpenHeight"), "layout.compositionArcadeOpenHeight") : null,
+                optionalBoolean(layout, "adaptiveCompositionArcades", false), layout.has("insetSideRooms")
+                        ? stringList(requiredArray(layout, "insetSideRooms", "layout")) : List.of());
+    }
+
+    private static VerticalLayout parseVertical(JsonObject value) {
+        String where = "layout.vertical";
+        strictKeys(value, Set.of("hosts", "wall", "roof", "flank", "wallWeight", "roofWeight", "flanks", "wallTop", "flankTop"), where);
+        return new VerticalLayout(stringList(requiredArray(value, "hosts", where)), requiredString(value, "wall", where),
+                requiredString(value, "roof", where), requiredString(value, "flank", where), intValue(value.get("wallWeight"), where),
+                intValue(value.get("roofWeight"), where), intList(requiredArray(value, "flanks", where), where + ".flanks"),
+                intValue(value.get("wallTop"), where), intValue(value.get("flankTop"), where));
+    }
+
+    private static AisleLayout parseAisleLayout(JsonObject aisle) {
+        String where = "layout.aisles";
+        strictKeys(aisle, Set.of("hosts", "step", "bays", "lengths", "widths", "wall", "outer", "roof", "type", "structure", "openHeight", "light", "minBays", "fullLength"), where);
+        var hosts = new ArrayList<AisleLayout.Host>();
+        for (var element : requiredArray(aisle, "hosts", where)) {
+            JsonObject host = object(element, where + ".hosts");
+            strictKeys(host, Set.of("room", "chance", "mirrorChance", "axialLight", "axialGrid", "axialY"), where + ".hosts");
+            hosts.add(new AisleLayout.Host(requiredString(host, "room", where),
+                    intValue(host.get("chance"), where + ".chance"), intValue(host.get("mirrorChance"), where + ".mirrorChance"),
+                    optionalBoolean(host, "axialLight", false), host.has("axialGrid")
+                        ? stringList(requiredArray(host, "axialGrid", where + ".hosts")) : List.of(),
+                    host.has("axialY") ? intValue(host.get("axialY"), where + ".hosts.axialY") : null));
+        }
+        var widths = new ArrayList<AisleLayout.Width>();
+        for (var element : requiredArray(aisle, "widths", where)) {
+            JsonObject width = object(element, where + ".widths");
+            strictKeys(width, Set.of("width", "weight"), where + ".widths");
+            widths.add(new AisleLayout.Width(intValue(width.get("width"), where + ".width"),
+                    width.has("weight") ? intValue(width.get("weight"), where + ".weight") : 1));
+        }
+        int step = intValue(aisle.get("step"), where + ".step");
+        String structure = aisle.has("structure") ? requiredString(aisle, "structure", where) : null;
+        BayLayout arcade;
+        if (structure == null) {
+            if (aisle.has("light")) throw new ConfigException(where + ".light requires structure");
+            JsonObject wall = requiredObject(aisle, "wall", where);
+            strictKeys(wall, Set.of("grid", "openHeight", "tokens", "glyphSlots"), where + ".wall");
+            var glyphs = parseGlyphSlots(wall, where + ".wall");
+            var grid = stringList(requiredArray(wall, "grid", where + ".wall"));
+            if (grid.isEmpty()) throw new ConfigException(where + ".wall.grid must not be empty");
+            arcade = new BayLayout("aisles", step, List.of("side"), intValue(wall.get("openHeight"), where + ".wall.openHeight"),
+                    grid, 0, List.of(), parseTokens(wall, where, "wall", glyphs, false), glyphs);
+        } else {
+            if (aisle.has("wall") || aisle.has("outer")) throw new ConfigException(where + " structure replaces wall and outer grids");
+            arcade = BayLayout.geometry("aisles", step, intValue(aisle.get("openHeight"), where + ".openHeight"));
+            if (aisle.has("light")) {
+                var light = requiredObject(aisle, "light", where);
+                strictKeys(light, Set.of("y", "grid", "tokens", "glyphSlots"), where + ".light");
+                var slots = parseGlyphSlots(light, where + ".light");
+                arcade = new BayLayout(arcade.host(), step, arcade.sides(), arcade.openHeight(), List.of(),
+                        intValue(light.get("y"), where + ".light.y"), stringList(requiredArray(light, "grid", where + ".light")),
+                        parseTokens(light, where, "light", slots, false), slots);
+            }
+        }
+        JsonObject roof = requiredObject(aisle, "roof", where);
+        strictKeys(roof, Set.of("profile", "baseY"), where + ".roof");
+        return new AisleLayout(hosts, aisle.has("bays") ? intList(requiredArray(aisle, "bays", where), where + ".bays") : List.of(),
+                aisle.has("lengths") ? intList(requiredArray(aisle, "lengths", where), where + ".lengths") : List.of(), widths, arcade,
+                aisle.has("outer") ? stringList(requiredArray(aisle, "outer", where)) : List.of(),
+                requiredString(roof, "profile", where + ".roof"), intValue(roof.get("baseY"), where + ".roof.baseY"),
+                roomType(requiredString(aisle, "type", where)), structure,
+                aisle.has("minBays") ? intValue(aisle.get("minBays"), where + ".minBays") : 1,
+                optionalBoolean(aisle, "fullLength", false));
+    }
+
+    private static List<LayoutConfig.Composition> parseCompositions(JsonObject layout) {
+        if (!layout.has("compose")) return List.of();
+        List<LayoutConfig.Composition> result = new ArrayList<>();
+        for (JsonElement element : requiredArray(layout, "compose", "layout")) {
+            JsonObject item = object(element, "layout composition");
+            if (item.has("choices")) continue;
+            strictKeys(item, Set.of("room", "host", "sides", "offsetMin", "offsetMax"), "layout composition");
+            List<com.buildgen.geom.Side> sides = new ArrayList<>();
+            for (String side : stringList(requiredArray(item, "sides", "layout composition"))) {
+                try { sides.add(com.buildgen.geom.Side.valueOf(side.toUpperCase(java.util.Locale.ROOT))); }
+                catch (IllegalArgumentException bad) { throw new ConfigException("layout composition side must be NORTH/SOUTH/EAST/WEST: " + side); }
+            }
+            result.add(new LayoutConfig.Composition(requiredString(item, "room", "layout composition"),
+                    requiredString(item, "host", "layout composition"), sides,
+                    item.has("offsetMin") ? intValue(item.get("offsetMin"), "composition offsetMin") : 0,
+                    item.has("offsetMax") ? intValue(item.get("offsetMax"), "composition offsetMax") : 0));
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<LayoutConfig.CompositionGroup> parseCompositionGroups(JsonObject layout) {
+        if (!layout.has("compose")) return List.of();
+        List<LayoutConfig.CompositionGroup> result = new ArrayList<>();
+        boolean seenGroup = false;
+        for (var element : requiredArray(layout, "compose", "layout")) {
+            String where = "layout.compose group";
+            JsonObject group = object(element, where);
+            if (!group.has("choices")) {
+                if (seenGroup) throw new ConfigException("layout.compose required joins must precede optional groups");
+                continue;
+            }
+            seenGroup = true;
+            strictKeys(group, Set.of("id", "emptyWeight", "choices"), where);
+            var choices = new ArrayList<LayoutConfig.CompositionChoice>();
+            for (var raw : requiredArray(group, "choices", where)) {
+                JsonObject choice = object(raw, where);
+                strictKeys(choice, Set.of("room", "host", "hosts", "sides", "offsetMin", "offsetMax", "inside", "mirror", "weight"), where);
+                if (choice.has("host") == choice.has("hosts")) throw new ConfigException(where + " needs host or hosts, not both");
+                List<String> hosts = choice.has("host") ? List.of(requiredString(choice, "host", where))
+                        : stringList(requiredArray(choice, "hosts", where));
+                List<com.buildgen.geom.Side> sides = new ArrayList<>();
+                for (String side : stringList(requiredArray(choice, "sides", where))) {
+                    try { sides.add(com.buildgen.geom.Side.valueOf(side.toUpperCase(java.util.Locale.ROOT))); }
+                    catch (IllegalArgumentException bad) { throw new ConfigException(where + " invalid side: " + side); }
+                }
+                choices.add(new LayoutConfig.CompositionChoice(requiredString(choice, "room", where), hosts, sides,
+                        choice.has("offsetMin") ? intValue(choice.get("offsetMin"), where) : 0,
+                        choice.has("offsetMax") ? intValue(choice.get("offsetMax"), where) : 0,
+                        choice.has("inside") ? intValue(choice.get("inside"), where) : 0,
+                        choice.has("mirror") ? requiredString(choice, "mirror", where) : null,
+                        choice.has("weight") ? intValue(choice.get("weight"), where) : 1));
+            }
+            result.add(new LayoutConfig.CompositionGroup(requiredString(group, "id", where),
+                    group.has("emptyWeight") ? intValue(group.get("emptyWeight"), where) : 0, choices));
+        }
+        return List.copyOf(result);
+    }
+
+    private static BayLayout parseBayLayout(JsonObject bays) {
+        String where = "layout.bays";
+        strictKeys(bays, Set.of("host", "step", "sides", "wall", "light"), where);
+        JsonObject wall = requiredObject(bays, "wall", where);
+        strictKeys(wall, Set.of("openHeight", "grid", "tokens", "glyphSlots"), where + ".wall");
+        var slots = parseGlyphSlots(wall, where + ".wall");
+        JsonObject light = bays.has("light") ? requiredObject(bays, "light", where) : null;
+        if (light != null) strictKeys(light, Set.of("y", "grid"), where + ".light");
+        var grid = stringList(requiredArray(wall, "grid", where + ".wall"));
+        if (grid.isEmpty()) throw new ConfigException(where + ".wall.grid must not be empty");
+        return new BayLayout(requiredString(bays, "host", where), intValue(bays.get("step"), where + ".step"),
+                stringList(requiredArray(bays, "sides", where)), intValue(wall.get("openHeight"), where + ".wall.openHeight"),
+                grid,
+                light == null ? 0 : intValue(light.get("y"), where + ".light.y"),
+                light == null ? List.of() : stringList(requiredArray(light, "grid", where + ".light")),
+                parseTokens(wall, where, "wall", slots, false), slots);
     }
 
     private static RoomStructureRef optionalRoomStructure(JsonObject room) {
@@ -2593,8 +2968,12 @@ public final class ConfigLoader {
     }
 
     private static RoofConfig parseRoof(JsonObject roof) {
-        strictKeys(roof, Set.of("kind", "gableWindows", "atticRooms"), "roof");
+        strictKeys(roof, Set.of("kind", "gableWindows", "atticRooms", "ridgeAxis", "section", "rooms",
+                "profiles", "pieces", "stairAnnex", "lowerGableTrim"), "roof");
         String kind = requiredString(roof, "kind", "roof");
+        if (!"rooms".equals(kind) && (roof.has("rooms") || roof.has("profiles") || roof.has("pieces"))) {
+            throw new ConfigException("roof.rooms requires roof kind 'rooms'");
+        }
         GableWindowRule gable = GableWindowRule.disabled();
         if (roof.has("gableWindows")) {
             JsonObject object = requiredObject(roof, "gableWindows", "roof");
@@ -2625,7 +3004,202 @@ public final class ConfigLoader {
                 rooms.add(new RoofConfig.AtticRoom(requiredString(room, "template", "attic room"), extras));
             }
         }
-        return new RoofConfig(kind, gable, rooms);
+        RoofConfig.RidgeAxis ridgeAxis = roof.has("ridgeAxis") ? parseRoofAxis(roof, "roof") : null;
+        RoofSectionProfile section = roof.has("section")
+                ? parseRoofSectionProfile(roof.get("section").toString()) : null;
+        Map<String, RoomRoofProfile> roomRoofs = new LinkedHashMap<>();
+        if (roof.has("rooms")) {
+            for (var entry : requiredObject(roof, "rooms", "roof").entrySet()) {
+                String id = entry.getKey();
+                roomRoofs.put(id, parseRoomRoof(id, object(entry.getValue(), "roof.rooms." + id)));
+            }
+        }
+        Map<String, RoomRoofProfile> profiles = new LinkedHashMap<>();
+        if (roof.has("profiles")) {
+            for (var entry : requiredObject(roof, "profiles", "roof").entrySet()) {
+                profiles.put(entry.getKey(), parseRoomRoof(entry.getKey(),
+                        object(entry.getValue(), "roof.profiles." + entry.getKey())));
+            }
+        }
+        Map<String, RoofConfig.RoomPiece> pieces = new LinkedHashMap<>();
+        if (roof.has("pieces")) {
+            for (var entry : requiredObject(roof, "pieces", "roof").entrySet()) {
+                String where = "roof.pieces." + entry.getKey();
+                JsonObject piece = object(entry.getValue(), where);
+                strictKeys(piece, Set.of("rooms", "profile", "part", "baseY", "abut", "sequence"), where);
+                String part = piece.has("part") ? requiredString(piece, "part", where) : "full";
+                RoofConfig.Part face;
+                try {
+                    face = RoofConfig.Part.valueOf(part.toUpperCase(java.util.Locale.ROOT));
+                } catch (IllegalArgumentException invalid) {
+                    throw new ConfigException(where + ".part must be full, left or right");
+                }
+                pieces.put(entry.getKey(), new RoofConfig.RoomPiece(
+                        stringList(requiredArray(piece, "rooms", where)),
+                        requiredString(piece, "profile", where), face,
+                        piece.has("baseY") ? intValue(piece.get("baseY"), where + ".baseY") : 0,
+                        piece.has("abut") ? requiredString(piece, "abut", where) : null,
+                        piece.has("sequence") ? parseRoofSequence(piece, where) : null));
+            }
+        }
+        var stairAnnex = roof.has("stairAnnex")
+                ? parseRoomRoof("stairAnnex", requiredObject(roof, "stairAnnex", "roof")) : null;
+        return new RoofConfig(kind, gable, rooms, ridgeAxis, section, roomRoofs, profiles, pieces, stairAnnex,
+                roof.has("lowerGableTrim") ? materialSlot(requiredString(roof, "lowerGableTrim", "roof")) : null);
+    }
+
+    private static RoofConfig.RidgeAxis parseRoofAxis(JsonObject holder, String where) {
+        String raw = requiredString(holder, "ridgeAxis", where).trim().toUpperCase(java.util.Locale.ROOT);
+        try {
+            return RoofConfig.RidgeAxis.valueOf(raw);
+        } catch (IllegalArgumentException invalid) {
+            throw new ConfigException(where + ".ridgeAxis must be X or Z: " + raw);
+        }
+    }
+
+    private static RoomRoofProfile parseRoomRoof(String id, JsonObject room) {
+        String where = "roof.rooms." + id;
+        strictKeys(room, Set.of("ridgeAxis", "tokens", "glyphSlots", "stretch", "across", "overhang", "ridge",
+                "slices", "sections", "sequence"), where);
+        RoomRoofProfile.Across across = null;
+        if (room.has("across")) {
+            JsonObject shape = requiredObject(room, "across", where);
+            String path = where + ".across";
+            strictKeys(shape, Set.of("left", "right", "rise"), path);
+            across = new RoomRoofProfile.Across(roofColumnRange(shape, "left", path),
+                    roofColumnRange(shape, "right", path), intValue(shape.get("rise"), path + ".rise"));
+        }
+        RoomRoofProfile.Overhang overhang = RoomRoofProfile.Overhang.NONE;
+        if (room.has("overhang")) {
+            JsonObject extensions = requiredObject(room, "overhang", where);
+            String path = where + ".overhang";
+            strictKeys(extensions, Set.of("left", "right"), path);
+            overhang = new RoomRoofProfile.Overhang(
+                    extensions.has("left") ? intValue(extensions.get("left"), path + ".left") : 0,
+                    extensions.has("right") ? intValue(extensions.get("right"), path + ".right") : 0);
+        }
+        var glyphSlots = parseGlyphSlots(room, where);
+        var tokens = parseTokens(room, "room roof", id, glyphSlots, false);
+        Map<String, RoomRoofProfile.Slice> slices = new LinkedHashMap<>();
+        for (var entry : requiredObject(room, "slices", where).entrySet()) {
+            String name = entry.getKey();
+            String path = where + ".slices." + name;
+            JsonObject slice = object(entry.getValue(), path);
+            if (slice.has("arch")) {
+                strictKeys(slice, Set.of("arch"), path);
+                slices.put(name, new RoomRoofProfile.Slice(0, List.of(), null, false, false,
+                        parseRoomRoofArch(requiredObject(slice, "arch", path), path + ".arch")));
+                continue;
+            }
+            strictKeys(slice, Set.of("baseY", "grid", "fit", "stretch", "carry"), path);
+            int baseY = slice.has("baseY") ? intValue(slice.get("baseY"), path + ".baseY") : 0;
+            String fit = slice.has("fit") ? requiredString(slice, "fit", path) : "slope";
+            if (!fit.equals("slope") && !fit.equals("level") && !fit.equals("center")) {
+                throw new ConfigException(path + ".fit must be slope, level or center");
+            }
+            if (fit.equals("level") != slice.has("stretch")) {
+                throw new ConfigException(path + ".stretch is required only when fit is level");
+            }
+            Integer level = fit.equals("level") ? intValue(slice.get("stretch"), path + ".stretch") : null;
+            slices.put(name, new RoomRoofProfile.Slice(baseY, stringList(requiredArray(slice, "grid", path)),
+                    level, optionalBoolean(slice, "carry", false), fit.equals("center"), null));
+        }
+        Map<String, List<String>> sections = new LinkedHashMap<>();
+        JsonObject combinations = requiredObject(room, "sections", where);
+        for (var entry : combinations.entrySet()) {
+            sections.put(entry.getKey(), stringList(requiredArray(combinations, entry.getKey(), where + ".sections")));
+        }
+        Integer stretch = room.has("stretch") ? intValue(room.get("stretch"), where + ".stretch") : null;
+        var ridge = room.has("ridge") ? roofColumnRange(room, "ridge", where) : null;
+        return RoomRoofProfile.of(id, parseRoofAxis(room, where), stretch, across, overhang, ridge, tokens, glyphSlots,
+                slices, sections, parseRoofSequence(room, where));
+    }
+
+    private static RoomRoofArch parseRoomRoofArch(JsonObject arch, String where) {
+        strictKeys(arch, Set.of("inset", "spring", "rise", "thickness", "curve", "glyphs"), where);
+        var curve = new ArrayList<RoomRoofArch.Point>();
+        for (JsonElement point : requiredArray(arch, "curve", where)) {
+            if (!point.isJsonArray() || point.getAsJsonArray().size() != 2) {
+                throw new ConfigException(where + ".curve points must be [x,y] pairs");
+            }
+            curve.add(new RoomRoofArch.Point(roofDecimal(point.getAsJsonArray().get(0), where + ".curve x"),
+                    roofDecimal(point.getAsJsonArray().get(1), where + ".curve y")));
+        }
+        JsonObject glyphs = requiredObject(arch, "glyphs", where);
+        String path = where + ".glyphs";
+        strictKeys(glyphs, Set.of("full", "bottom", "top", "bottomLeft", "bottomRight", "topLeft", "topRight"), path);
+        return new RoomRoofArch(arch.has("inset") ? intValue(arch.get("inset"), where + ".inset") : 1,
+                roofDecimal(arch.get("spring"), where + ".spring"), roofDecimal(arch.get("rise"), where + ".rise"),
+                roofDecimal(arch.get("thickness"), where + ".thickness"), curve,
+                new RoomRoofArch.Glyphs(roofGlyph(glyphs, "full", path, null),
+                        roofGlyph(glyphs, "bottom", path, '■'), roofGlyph(glyphs, "top", path, '□'),
+                        roofGlyph(glyphs, "bottomLeft", path, '→'), roofGlyph(glyphs, "bottomRight", path, '←'),
+                        roofGlyph(glyphs, "topLeft", path, '⇒'), roofGlyph(glyphs, "topRight", path, '⇐')));
+    }
+
+    private static char roofGlyph(JsonObject glyphs, String field, String where, Character fallback) {
+        if (fallback != null && !glyphs.has(field)) return fallback;
+        return singleChar(requiredString(glyphs, field, where), where + "." + field);
+    }
+
+    private static double roofDecimal(JsonElement value, String where) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
+                || !Double.isFinite(value.getAsDouble())) throw new ConfigException(where + " must be a finite number");
+        return value.getAsDouble();
+    }
+
+    private static RoomRoofProfile.Sequence parseRoofSequence(JsonObject room, String where) {
+        JsonElement raw = room.get("sequence");
+        RoomRoofProfile.Sequence sequence;
+        if (raw != null && raw.isJsonArray()) {
+            sequence = new RoomRoofProfile.Sequence(stringList(raw.getAsJsonArray()), List.of(), List.of());
+        } else {
+            JsonObject parts = requiredObject(room, "sequence", where);
+            String path = where + ".sequence";
+            if (parts.has("bays")) {
+                strictKeys(parts, Set.of("bays"), path);
+                JsonObject section = requiredObject(parts, "bays", path);
+                strictKeys(section, Set.of("axis", "span", "start", "end"), path + ".bays");
+                String axis = requiredString(section, "axis", path);
+                return new RoomRoofProfile.Sequence(List.of(), List.of(), List.of(), new RoomRoofProfile.BaySections(
+                        axis, requiredString(section, "span", path),
+                        section.has("start") ? requiredString(section, "start", path) : axis,
+                        section.has("end") ? requiredString(section, "end", path) : axis));
+            }
+            strictKeys(parts, Set.of("start", "repeat", "end"), path);
+            List<String> repeat = stringList(requiredArray(parts, "repeat", path));
+            if (repeat.isEmpty()) throw new ConfigException(path + ".repeat must not be empty");
+            sequence = new RoomRoofProfile.Sequence(
+                    parts.has("start") ? stringList(requiredArray(parts, "start", path)) : List.of(),
+                    repeat,
+                    parts.has("end") ? stringList(requiredArray(parts, "end", path)) : List.of());
+        }
+        return sequence;
+    }
+
+    private static RoomRoofProfile.Columns roofColumnRange(JsonObject shape, String key, String where) {
+        List<Integer> values = intList(requiredArray(shape, key, where), where + "." + key);
+        if (values.size() != 2) throw new ConfigException(where + "." + key + " requires [start, end)");
+        return new RoomRoofProfile.Columns(values.get(0), values.get(1));
+    }
+
+    /** Parses one symmetric double-pitch cross-section; heights are relative to the eave surface B. */
+    public static RoofSectionProfile parseRoofSectionProfile(String json) {
+        JsonObject root = object(json, "roof section profile");
+        strictKeys(root, Set.of("id", "heights", "fixedRises", "repeatRises", "flatTop"), "roof section profile");
+        String id = requiredString(root, "id", "roof section profile");
+        List<Integer> heights = root.has("heights")
+                ? intList(requiredArray(root, "heights", "roof section profile"), "roof section height")
+                : List.of();
+        List<Integer> fixed = root.has("fixedRises")
+                ? intList(requiredArray(root, "fixedRises", "roof section profile"), "roof section fixed rise")
+                : List.of();
+        List<Integer> repeat = root.has("repeatRises")
+                ? intList(requiredArray(root, "repeatRises", "roof section profile"), "roof section repeat rise")
+                : List.of();
+        Integer flatTop = root.has("flatTop")
+                ? intValue(root.get("flatTop"), "roof section flatTop") : null;
+        return new RoofSectionProfile(id, heights, fixed, repeat, flatTop);
     }
 
     private static GableWindowRule parseGableWindows(JsonObject windows) {
@@ -2781,7 +3355,7 @@ public final class ConfigLoader {
 
     private static RoomType programRoomType(JsonObject room) {
         RoomType type = roomType(requiredString(room, "type", "room"));
-        if (!type.isProgramRoom()) throw new ConfigException("not a program room: " + type);
+        if (!type.isProgramRoom() && type != RoomType.ENTRY_HALL) throw new ConfigException("not a program room: " + type);
         return type;
     }
 

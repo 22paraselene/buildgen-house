@@ -1,42 +1,96 @@
 {
-  "id": "church",
-  "category": "religious",
-  "style": "plains",
-  "content": "village_content",
-  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 50, "widthPriority": [2, 1]}},
-  "floors": [{"floors": 1, "weight": 100}],
-  "doors": {
-    "entry": [{"profile": "entry_door_double", "weight": 100}],
-    "room": [
-      {"profile": "room_door_single", "weight": 75},
-      {"profile": "room_door_double", "weight": 25}
+  "id":"church",
+  "category":"religious",
+  "style":"plains",
+  "content":"village_content",
+  "storeyHeight":14,
+  "floors":[{"floors":1,"weight":100}],
+  "materialRoles":{"stone":"stone_bricks","roof":"dark_oak","trim_a":"dark_oak"},
+  "roomStructure":{"kind":"rectangle","profile":"chapel_gallery"},
+  "doors":{"entry":[{"profile":"entry_door_single","weight":100}],"room":[{"profile":"room_door_single","weight":100}]},
+  "components":{"doors":{"count":1},"vertical_attachment":{"count":1},"chapel_exterior_wall_light":{"count":1}},
+  "rules":{"layout":{
+    "mode":"AXIAL","openHalls":true,
+    "compose":[{"room":"vestibule","host":"nave","sides":["NORTH"],"offsetMin":2,"offsetMax":7},{"id":"wings","emptyWeight":2,"choices":[{"room":"cross","host":"nave","sides":["SOUTH"],"offsetMin":-6,"offsetMax":0,"weight":5},{"room":"arm_w","mirror":"arm_e","host":"nave","sides":["WEST"],"offsetMin":7,"offsetMax":17,"inside":4,"weight":4}]}],
+    "compositionArcades":["cross","arm_w","arm_e","vestibule"],
+    "compositionArcadeStep":6,"compositionArcadeOpenHeight":6,"adaptiveCompositionArcades":true,
+    "aisles":{
+      "type":"DINING","hosts":[{"room":"nave","chance":100,"mirrorChance":45,"axialLight":true,"axialY":4,"axialGrid":["S.","W.","SW","SL","T."]},{"room":"cross","chance":100,"mirrorChance":45},{"room":"arm_w","chance":100,"mirrorChance":45},{"room":"arm_e","chance":100,"mirrorChance":45}],
+      "step":4,"widths":[{"width":2,"weight":2},{"width":3,"weight":5},{"width":4,"weight":2}],
+      "minBays":3,"fullLength":true,
+      "roof":{"profile":"aisle_slope","baseY":5},"lengths":[13,14,15,16,17],"structure":"chapel_aisle","openHeight":3,
+      "light":{"y":5,"grid":["S","W","L"],"tokens":{"W":"STONE_WALL","S":"WALLB","T":"STAIR:TOWARD_WALL:TOP:CHIMNEY_STAIRS","L":{"slot":"LANTERN","properties":{"hanging":"true"}}}}
+    },
+    "entry":"vestibule",
+    "vertical":{"hosts":["nave","cross","arm_w","arm_e"],"wall":"chapel_wall_tower","roof":"chapel_roof_tower","flank":"chapel_flank_tower","wallWeight":1,"roofWeight":1,"flanks":[1,1,2],"wallTop":28,"flankTop":22}
+  }},
+  "rooms":{
+    "required":[
+      {"id":"nave","type":"LIVING","roomStructure":{"kind":"rectangle","profile":"chapel_nave"},"dimensions":[{"width":11,"depth":19,"weight":2},{"width":13,"depth":23,"weight":5}],"components":{"altar":{"required":true,"count":1},"chapel_lectern":{"required":true,"count":1},"chapel_books":{"count":1},"chapel_pew":{"count":7},"chapel_candles":{"count":2}}},
+      {"id":"vestibule","type":"ENTRY_HALL","publicSpace":true,"dimensions":[{"width":3,"depth":3}]}
+    ],
+    "optional":[
+      {"id":"cross","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":13,"depth":7},{"width":17,"depth":7}]},
+      {"id":"arm_w","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}]},
+      {"id":"arm_e","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}]}
     ]
   },
-  "rooms": {
-    "required": [
-      {
-        "id": "nave",
-        "type": "LIVING",
-        "dimensions": [{"width": 8, "depth": 12, "weight": 65}, {"width": 10, "depth": 13, "weight": 35}],
-        "components": {"altar": {"required": true, "count": 1}, "oak_pew": {"count": 4}, "ceiling_light": {"count": 1}},
-        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+  "roof":{"kind":"rooms","profiles":{
+    "main_arch":{
+      "ridgeAxis":"Z",
+      "across":{"left":[2,3],"right":[8,9],"rise":1},
+      "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","M":"WALLB","a":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","b":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS","r":"STAIR:AGAINST_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","s":"STAIR:ALONG_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","D":"CHAPEL_SLATE","P":"CHAPEL_STONE","G":"GLASS_PANE","I":"CHAPEL_PIN","W":"STONE_WALL","T":"CHAPEL_CREST"},
+      "glyphSlots":{"STAIR":"CHIMNEY_STAIRS","SLAB":"CHIMNEY_SLAB"},
+      "slices":{
+        "skin":{"grid":[".....R.....","....a.b....","...a...b...","..a.....b..",".a.......b.","a.........b"]},
+        "gable":{"carry":true,"grid":[".....P.....","....WPW....","...WPGPW...","..WPGGGPW..",".WPPPGPPPW.","SPPPPPPPPPS"]},
+        "arch":{"arch":{"spring":-3,"rise":3.5,"thickness":1.5,"curve":[[0,0],[0.22,0.32],[0.46,0.66],[0.72,0.88],[1,1]],"glyphs":{"full":"M"}}},
+        "rib":{"grid":[".....I.....",".....T.....",".....D.....","....r.s....","...r...s...","..r.....s..",".r.......s.","P.........P"]},
+        "spurs":{"baseY":1,"grid":["I.........I","W.........W"]},
+        "gable_skin":{"grid":[".....I.....",".....W.....",".....P.....","....←P→....","...←...→...","..←.....→..",".←.......→.","←.........→","S.........S"]}
       },
-      {
-        "id": "vestry",
-        "type": "STUDY",
-        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
-        "components": {"bookcase": {"count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}}
-      }
-    ]
-  },
-  "components": {
-    "doors": {"count": 1},
-    "exterior_wall_light": {"count": 1},
-    "wall_light": {"count": 1},
-    "roof_foliage": {"count": 1},
-    "windows": {"chance": 85, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
-    "dormer": {"chance": 80},
-    "attic_ladder": {"count": 1},
-    "flower_garden": {"count": 1}
-  }
+      "sections":{"C":["gable_skin","gable"],"B":["skin"],"A":["rib","arch","spurs"]},
+      "sequence":{"bays":{"start":"C","end":"C","axis":"A","span":"B"}}
+    },
+    "cross_pitched":{
+      "ridgeAxis":"X",
+      "across":{"left":[1,2],"right":[7,8],"rise":1},
+      "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","P":"CHAPEL_STONE","D":"CHAPEL_SLATE","G":"GLASS_PANE","I":"CHAPEL_PIN","W":"STONE_WALL","q":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","p":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS","u":"STAIR:AGAINST_TANGENT:BOTTOM:CHIMNEY_STAIRS","v":"STAIR:ALONG_TANGENT:BOTTOM:CHIMNEY_STAIRS"},
+      "glyphSlots":{"STAIR":"ROOF_STAIRS"},
+      "slices":{"skin":{"grid":["....R....","...←.→...","..←...→..",".←.....→.","q.......p"]},"gable":{"carry":true,"grid":["....P....","...PGP...","..PGGGP..",".PPPGPPP.","SSSSSSSSS"]},
+        "contact_fill":{"grid":["....P....","....G....","...PGP...","..PPGPP..","SSSSSSSSS"]},
+        "gable_skin":{"baseY":1,"grid":["....I....","....W....","....P....","...u.v...","..u...v..",".u.....v.","........."]},
+        "contact_skin":{"grid":["....P....","...u.v...","..u...v..",".u.....v.","........."]}},
+      "sections":{"C":["gable_skin","gable"],"C0":["contact_skin","contact_fill"],"B":["skin"]},
+      "sequence":{"start":["C"],"repeat":["B"],"end":["C"]}
+    },
+    "aisle_slope":{
+      "ridgeAxis":"Z",
+      "ridge":[3,4],
+      "across":{"left":[1,2],"right":[5,6],"rise":1},
+      "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","P":"CHAPEL_STONE","D":"CHAPEL_SLATE","W":"STONE_WALL","I":"CHAPEL_PIN","q":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","p":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS","r":"STAIR:AGAINST_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","s":"STAIR:ALONG_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","u":"STAIR:AGAINST_TANGENT:BOTTOM:CHIMNEY_STAIRS","v":"STAIR:ALONG_TANGENT:BOTTOM:CHIMNEY_STAIRS"},
+      "glyphSlots":{"STAIR":"ROOF_STAIRS"},
+      "slices":{"skin":{"grid":["...R...","..←.→..",".←...→.","r.....s"]},"end":{"carry":true,"grid":["..SSS..",".SSSSS.","SSSSSSS"]},
+        "raised_gable":{"baseY":1,"grid":["...P...","..u.v..",".u...v.","......."]},
+        "rib":{"grid":["...D...","I.r.s.I","Wr...sW","S.....S"]}},
+      "sections":{"B":["skin"],"C":["end","raised_gable"],"A":["rib"]},
+      "sequence":{"bays":{"start":"C","end":"C","axis":"A","span":"B"}}
+    },
+    "vestibule_pitch":{
+      "ridgeAxis":"Z",
+      "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","P":"CHAPEL_STONE","D":"CHAPEL_SLATE","G":"GLASS_PANE","I":"CHAPEL_PIN","W":"STONE_WALL","q":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","p":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS","u":"STAIR:AGAINST_TANGENT:BOTTOM:CHIMNEY_STAIRS","v":"STAIR:ALONG_TANGENT:BOTTOM:CHIMNEY_STAIRS"},
+      "glyphSlots":{"STAIR":"ROOF_STAIRS"},
+      "slices":{"skin":{"grid":["..R..",".←.→.","q...p"]},"gable":{"grid":["..P..","SPGPS"]},
+        "gable_skin":{"grid":["..I..","..W..","..P..",".u.v.","....."]},
+        "contact_skin":{"grid":["..P..",".u.v.","....."]}},
+      "sections":{"C":["gable_skin","gable"],"C0":["contact_skin","gable"],"B":["skin"]},
+      "sequence":{"start":["C"],"repeat":["B"],"end":["C0"]}
+    }
+  },"pieces":{
+    "primary":{"rooms":["nave"],"profile":"main_arch"},
+    "cross":{"rooms":["cross"],"profile":"cross_pitched","baseY":-5,"abut":"@host"},
+    "arm_w":{"rooms":["arm_w"],"profile":"cross_pitched","baseY":-5,"abut":"@host","sequence":{"start":["C"],"repeat":["B"],"end":["C0"]}},
+    "arm_e":{"rooms":["arm_e"],"profile":"cross_pitched","baseY":-5,"abut":"@host","sequence":{"start":["C0"],"repeat":["B"],"end":["C"]}},
+    "vestibule":{"rooms":["vestibule"],"profile":"vestibule_pitch","baseY":-8,"abut":"@host"}
+  }}
 }

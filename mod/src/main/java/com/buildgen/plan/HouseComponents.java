@@ -25,6 +25,7 @@ public final class HouseComponents {
         Map<String, HouseComponent> components = new LinkedHashMap<>();
         register(components, new StairRoomComponent());
         register(components, new DoorComponent());
+        register(components, new VerticalAttachmentComponent());
         register(components, new WindowComponent());
         register(components, new ChimneyComponent());
         register(components, new AtticLadderComponent());
@@ -32,9 +33,11 @@ public final class HouseComponents {
         register(components, new LivingAtriumComponent());
         register(components, new SupportPostComponent());
         register(components, new ExteriorWallLightComponent());
+        register(components, new ExteriorWallLightComponent(ExteriorWallLightComponent.CHAPEL_ID, true));
         register(components, new TerraceRailingLightComponent());
         register(components, new CeilingLightComponent());
         register(components, new WallLightComponent());
+        register(components, new ChapelCandlesComponent());
         register(components, new RoofFoliageComponent());
         register(components, new ShackFurnitureComponent());
         for (String id : List.of("crop_plot", "crop_field", "paddock", "horse_stalls",
@@ -83,22 +86,19 @@ public final class HouseComponents {
             }
         }
         if (phase == HouseComponent.Phase.AFTER_OPENINGS) {
-            // Pre-shack order with exactly one insertion: doors -> shack -> windows
-            // -> attic_ladder -> dormer -> living_atrium -> exterior_wall_light
-            // -> terrace_railing_light -> ceiling_light. Ordinary cabinets and
-            // room furniture still run after this registered-component pass.
             ordered.sort(Comparator.comparingInt(setting -> {
                 HouseComponent component = find(setting.id()).orElseThrow(
                         () -> new IllegalArgumentException(
                                 "unknown house component: " + setting.id()));
                 return switch (component.id()) {
                     case DoorComponent.ID -> 0;
+                    case VerticalAttachmentComponent.ID -> 1;
                     case ShackComponent.ID -> 1;
                     case WindowComponent.ID -> 2;
                     case AtticLadderComponent.ID -> 3;
                     case DormerComponent.ID -> 4;
                     case LivingAtriumComponent.ID -> 5;
-                    case ExteriorWallLightComponent.ID -> 6;
+                    case ExteriorWallLightComponent.ID, ExteriorWallLightComponent.CHAPEL_ID -> 6;
                     case TerraceRailingLightComponent.ID -> 7;
                     case CeilingLightComponent.ID -> 8;
                     default -> 10;
@@ -151,7 +151,8 @@ public final class HouseComponents {
                     setting.id().equals(RoofFoliageComponent.ID) ? 1 : 0));
             for (ComponentSetting setting : afterFurniture) {
                 var component = find(setting.id()).orElseThrow();
-                if (component instanceof WallLightComponent light) {
+                if (component instanceof ProfiledHouseComponent light
+                        && (component instanceof WallLightComponent || component instanceof ChapelCandlesComponent)) {
                     light.attach(context, setting, out, interior);
                 } else {
                     component.attach(context, setting, out);

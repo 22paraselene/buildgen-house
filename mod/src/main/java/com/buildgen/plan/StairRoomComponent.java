@@ -4,7 +4,6 @@ import com.buildgen.config.ComponentProfile;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.List;
-import java.util.Optional;
 import net.minecraft.core.Direction;
 
 /**
@@ -30,7 +29,8 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
 
     @Override
     protected ComponentProfile profile(ComponentContext context) {
-        return context.style().component("stair_rooms");
+        String profile = context.ground().stairProfile();
+        return context.style().component(profile == null ? ID : profile);
     }
 
     @Override
@@ -41,13 +41,13 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
     @Override
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        Optional<RoomPlan> annex = context.ground().stairRoom();
-        Optional<StairReservation> reservation = context.ground().stair();
-        if (annex.isEmpty() || reservation.isEmpty()) {
-            return List.of();
+        var placements = new java.util.ArrayList<ComponentPlacement>();
+        for (var reservation : context.ground().stairs()) {
+            var site = placement(context, context.ground().stairRoomFor(reservation), reservation);
+            if (site == null) throw new PlanValidationException("stair_room", "committed stair has no fitting frame");
+            placements.add(site);
         }
-        ComponentPlacement placement = placement(context, annex.get(), reservation.get());
-        return placement == null ? List.of() : List.of(placement);
+        return placements;
     }
 
     private static ComponentPlacement placement(

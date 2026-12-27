@@ -75,6 +75,8 @@ class VillagePackIntegrationTest {
         expected.addAll(VILLAGE_IDS);
         expected.removeAll(BuildingBlueprintRegistry.blueprintIds());
         assertTrue(expected.isEmpty(), "missing bundled buildings: " + expected);
+        assertFalse(BuildingBlueprintRegistry.blueprintIds().stream().anyMatch(id -> id.startsWith("test_")),
+                "test fixtures must not become player-facing building IDs");
         assertEquals("house", BuildingBlueprintRegistry.defaultBlueprint().id(),
                 "the village pack must not take the default blueprint from house");
 
@@ -153,7 +155,8 @@ class VillagePackIntegrationTest {
                 if (!Boolean.TRUE.equals(entry.getValue().required()) || HouseComponents.find(id).isPresent()) continue;
                 assertNotNull(template, label + " missing required template " + id);
                 assertEquals(ComponentProfile.TemplateKind.FURNITURE, template.kind());
-                assertEquals("room", template.placement());
+                assertTrue(TemplatePlacements.supports(template.placement()),
+                        label + " uses a registered furniture placement strategy");
                 var work = template.tokens().entrySet().stream().filter(t -> t.getValue().required())
                         .findFirst().orElseThrow(() -> new AssertionError(label + " missing work token " + id));
                 var ids = work.getValue().block().candidates().stream().flatMap(c -> c.ids().stream()).toList();

@@ -167,6 +167,12 @@ public final class SpecialRoomHandler {
     public static Optional<StairPlacement> placeStair(
             FloorPlan floor, RoomProgram program, CellSet site, long attemptSeed,
             SpecialRoomPlan plan, Side skewSide) {
+        return placeStair(floor, program, site, attemptSeed, plan, skewSide, java.util.Set.of());
+    }
+
+    static Optional<StairPlacement> placeStair(
+            FloorPlan floor, RoomProgram program, CellSet site, long attemptSeed,
+            SpecialRoomPlan plan, Side skewSide, java.util.Set<Side> occupied) {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(site, "site");
@@ -182,11 +188,12 @@ public final class SpecialRoomHandler {
                 ? SpecialRoomPlan.STRAIGHT_TREADS
                 : SpecialRoomPlan.SPIRAL_TREADS;
         RectInt hostBounds = host.bounds().orElseThrow();
-        List<Side> sides = new ArrayList<>(List.of(Side.values()));
+        boolean distributed = !plan.template().hostSides().isEmpty();
+        List<Side> sides = new ArrayList<>(distributed ? plan.template().hostSides() : List.of(Side.values()));
         new StableRandom(SeedResolver.derive(attemptSeed, "ground.stair.sides."
                 + plan.stairKind())).shuffle(sides);
         for (Side placementSide : sides) {
-            if (placementSide == skewSide) {
+            if (placementSide == skewSide || occupied.contains(placementSide)) {
                 continue;
             }
             int run = hostRunLength(hostBounds, placementSide);
@@ -194,7 +201,13 @@ public final class SpecialRoomHandler {
             if (run < along) {
                 continue;
             }
-            for (int offset = 0; offset + along <= run; offset++) {
+            // Set back from corners. On a lateral wall the first candidates are at the rear,
+            // beyond the main shelf runs, leaving the vestibule and gallery approaches intact.
+            int first = distributed ? 1 : 0, last = run - along - first;
+            boolean reverse = distributed && (placementSide == Side.WEST || placementSide == Side.EAST
+                    || (SeedResolver.derive(attemptSeed, "ground.stair.offset") & 1) == 1);
+            for (int index = first; index <= last; index++) {
+                int offset = reverse ? last - (index - first) : index;
                 RectInt rect = plan.worldRect(hostBounds, placementSide, offset);
                 CellSet cells = plan.roomCells(rect, placementSide);
                 if (!cells.intersection(host.cells()).isEmpty()
@@ -242,7 +255,8 @@ public final class SpecialRoomHandler {
             if (plan.stairKind() == StairKind.STRAIGHT) {
                 return straightReservation(cells, rect, host, join, treads);
             }
-            return spiralReservation(cells, rect, host, join, treads, attemptSeed);
+            return spiralReservation(cells, rect, host, join, treads, attemptSeed,
+                    !plan.template().hostSides().isEmpty());
         } catch (IllegalArgumentException rejected) {
             return null;
         }
@@ -285,7 +299,8 @@ public final class SpecialRoomHandler {
     }
 
     private static StairReservation spiralReservation(
-            CellSet cells, RectInt rect, RoomPlan host, Side join, int treads, long attemptSeed) {
+            CellSet cells, RectInt rect, RoomPlan host, Side join, int treads, long attemptSeed,
+            boolean directed) {
         RectInt well = switch (join) {
             case NORTH -> new RectInt(rect.x0(), rect.x1(), rect.z1() - spiralWidth(), rect.z1());
             case SOUTH -> new RectInt(rect.x0(), rect.x1(), rect.z0(), rect.z0() + spiralWidth());
@@ -303,9 +318,21 @@ public final class SpecialRoomHandler {
         if (edges.size() < 2) {
             throw new IllegalArgumentException("spiral stair room needs two join-side landing cells");
         }
-        edges.sort(java.util.Comparator.comparingInt(edge -> edge.x() * 31 + edge.z()));
-        BoundaryEdge entry = edges.get(0);
-        BoundaryEdge upper = edges.get(edges.size() - 1);
+        BoundaryEdge entry;
+        BoundaryEdge upper;
+        if (!directed) {
+            edges.sort(java.util.Comparator.comparingInt(edge -> edge.x() * 31 + edge.z()));
+            entry = edges.get(0);
+            upper = edges.get(edges.size() - 1);
+        } else {
+            // Directed templates align entry/exit columns with the actual winding endpoints.
+            var orderedRing = StairFlightPlanner.spiralRing(well);
+            var turn = StairFlightPlanner.turnFromSeed(attemptSeed);
+            int first = StairFlightPlanner.middleRingIndex(join);
+            int sign = turn == TurnDirection.CLOCKWISE ? 1 : -1;
+            entry = stripEdge(orderedRing.get(first), join, strip);
+            upper = stripEdge(orderedRing.get(Math.floorMod(first + sign * 9, 8)), join, strip);
+        }
         if (!insideHost(host, cells, entry) || !insideHost(host, cells, upper)) {
             throw new IllegalArgumentException("spiral doors must open into the host");
         }
@@ -313,6 +340,13 @@ public final class SpecialRoomHandler {
                 StairKind.SPIRAL, host.id(), cells, entry, upper,
                 Optional.of(StairFlightPlanner.turnFromSeed(attemptSeed)),
                 Optional.empty(), treads);
+    }
+
+    private static BoundaryEdge stripEdge(RectInt ringCell, Side join, CellSet strip) {
+        var bounds = strip.bounds().orElseThrow();
+        int x = join.dx() < 0 ? bounds.x0() : join.dx() > 0 ? bounds.x1() - 1 : ringCell.x0();
+        int z = join.dz() < 0 ? bounds.z0() : join.dz() > 0 ? bounds.z1() - 1 : ringCell.z0();
+        return new BoundaryEdge(x, z, join);
     }
 
     private static boolean stripRow(Side side, RectInt rect, int x, int z) {

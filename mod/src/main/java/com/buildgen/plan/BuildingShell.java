@@ -15,8 +15,10 @@ import java.util.Set;
  * Immutable B2 view of one storey's building envelope.
  *
  * <p>Partition: {@code structuralCells} is exactly the union of
- * {@code floorCells}, {@code wallCells} and {@code shaftCells}; the three are
- * pairwise disjoint. Walls are a complement, never carved out of rooms.
+ * {@code floorCells}, {@code wallCells}, {@code shaftCells} and
+ * {@code openAirCells}; the four are pairwise disjoint. Open air cells are
+ * template-authored floor voids, not outdoor space. Walls are a complement,
+ * never carved out of rooms.
  * {@code openOutdoorCells} is the part of the site outside the structure.
  * {@code site} must contain every other CellSet.</p>
  *
@@ -38,7 +40,8 @@ public record BuildingShell(
         CellSet shaftWallCells,
         Map<GridPos, WallInfo> walls,
         Map<GridPos, MaterialSlot> wallSlots,
-        GridPos entryWallCell) {
+        GridPos entryWallCell,
+        CellSet openAirCells) {
 
     /** Sentinel for a storey without an entrance door (the upper floor). */
     public static final GridPos NO_ENTRY_WALL =
@@ -60,7 +63,19 @@ public record BuildingShell(
             GridPos entryWallCell) {
         this(site, structuralCells, floorCells, shaftCells, wallCells, openOutdoorCells,
                 exteriorWallCells, interiorWallCells, sharedWallCells, shaftWallCells,
-                walls, Map.of(), entryWallCell);
+                walls, Map.of(), entryWallCell, CellSet.of());
+    }
+
+    /** Compatibility constructor for shells with wall overlays but no template voids. */
+    public BuildingShell(
+            CellSet site, CellSet structuralCells, CellSet floorCells, CellSet shaftCells,
+            CellSet wallCells, CellSet openOutdoorCells, CellSet exteriorWallCells,
+            CellSet interiorWallCells, CellSet sharedWallCells, CellSet shaftWallCells,
+            Map<GridPos, WallInfo> walls, Map<GridPos, MaterialSlot> wallSlots,
+            GridPos entryWallCell) {
+        this(site, structuralCells, floorCells, shaftCells, wallCells, openOutdoorCells,
+                exteriorWallCells, interiorWallCells, sharedWallCells, shaftWallCells,
+                walls, wallSlots, entryWallCell, CellSet.of());
     }
 
     public BuildingShell {
@@ -77,6 +92,7 @@ public record BuildingShell(
         Objects.requireNonNull(walls, "walls");
         Objects.requireNonNull(wallSlots, "wallSlots");
         Objects.requireNonNull(entryWallCell, "entryWallCell");
+        openAirCells = openAirCells == null ? CellSet.of() : openAirCells;
         walls = Collections.unmodifiableMap(new LinkedHashMap<>(walls));
         wallSlots = Map.copyOf(wallSlots);
     }
@@ -107,7 +123,8 @@ public record BuildingShell(
         for (Side side : Side.values()) {
             int nx = x + side.dx();
             int nz = z + side.dz();
-            if (!floorCells.contains(nx, nz) && !wallCells.contains(nx, nz)) {
+            if (!floorCells.contains(nx, nz) && !wallCells.contains(nx, nz)
+                    && !openAirCells.contains(nx, nz)) {
                 return side;
             }
         }

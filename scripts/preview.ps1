@@ -1,68 +1,94 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$Building,
+    [switch]$Studio,
+    [switch]$AtWindow,
+    [switch]$Chimney,
+    [ValidatePattern('^[a-z0-9_-]+$')][string]$Window,
+    [ValidatePattern('^[a-z0-9_-]+$')][string]$Furniture,
+    [long]$Seed = 0,
+    [string]$Style,
+    [Nullable[int]]$SliceY,
+    [string]$Owner,
+    [ValidatePattern('^[a-z0-9_-]+$')][string]$Room,
+    [ValidateRange(1,2147483647)][int]$Width = 9,
+    [ValidateRange(1,2147483647)][int]$Depth = 9,
+    [ValidateSet(1,2)][int]$Storey = 1,
+    [ValidateSet(0,180)][int]$Turn = 0
+)
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-if (-not $env:JAVA_HOME) {
-    $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21'
+if ($AtWindow -and (-not $Window -or -not $Furniture)) { throw 'AtWindow requires -Window and -Furniture.' }
+if ($Studio) {
+    if ($Room -or $PSBoundParameters.ContainsKey('Storey')) { throw 'Studio uses its own single room.' }
+    if (-not $Building) { $Building = 'small_house' }
+} elseif ($Chimney -or $Window -or $Furniture) {
+    throw 'Chimney, Window and Furniture require -Studio.'
 }
-$mod = Join-Path $root 'mod'
-$seed0 = Join-Path $mod 'build\preview\seed-0'
-$seed3 = Join-Path $mod 'build\preview\seed-3'
-$seed12 = Join-Path $mod 'build\preview\seed-12'
-$seedOverlap = Join-Path $mod 'build\preview\seed--8678329067310088068'
-$seedDirs = @($seed0, $seed3, $seed12, $seedOverlap)
-
-foreach ($dir in $seedDirs) {
-    if (Test-Path $dir) {
-        Remove-Item -LiteralPath $dir -Recurse -Force
-    }
+if (-not $Building -and $PSBoundParameters.Count -gt 0) {
+    throw 'Supply -Building when requesting a seed, style or slice.'
 }
-
-function Test-PreviewOutputs {
-    foreach ($dir in $seedDirs) {
-        if (-not (Test-Path $dir)) { return $false }
-        if (@(Get-ChildItem -Path $dir -Filter '*.png' -File).Count -eq 0) { return $false }
-    }
-    return $true
+if (-not $Studio -and -not $Room -and ($PSBoundParameters.ContainsKey('Width') -or $PSBoundParameters.ContainsKey('Depth') -or $PSBoundParameters.ContainsKey('Storey'))) {
+    throw 'Width, Depth and Storey require -Room.'
 }
-
-Push-Location $mod
+$previous = @{}
+Push-Location (Join-Path $PSScriptRoot '..\mod')
 try {
-    & .\gradlew.bat test --offline --tests "com.buildgen.preview.PlanPreviewTest"
-    $code = $LASTEXITCODE
-    if ($code -eq 0 -and -not (Test-PreviewOutputs)) {
-        & .\gradlew.bat test --offline --rerun-tasks --tests "com.buildgen.preview.PlanPreviewTest"
-        $code = $LASTEXITCODE
+    foreach ($key in 'JAVA_HOME','BUILDGEN_PREVIEW_ID','BUILDGEN_PREVIEW_STYLE','BUILDGEN_PREVIEW_SEED','BUILDGEN_PREVIEW_Y',
+            'BUILDGEN_PREVIEW_STUDIO','BUILDGEN_PREVIEW_AT_WINDOW','BUILDGEN_PREVIEW_CHIMNEY','BUILDGEN_PREVIEW_WINDOW','BUILDGEN_PREVIEW_FURNITURE',
+            'BUILDGEN_PREVIEW_ROOM','BUILDGEN_PREVIEW_OWNER','BUILDGEN_PREVIEW_WIDTH','BUILDGEN_PREVIEW_DEPTH','BUILDGEN_PREVIEW_STOREY','BUILDGEN_PREVIEW_TURN') {
+        $previous[$key] = [Environment]::GetEnvironmentVariable($key)
+    }
+    if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21' }
+    if ($Building) {
+        $env:BUILDGEN_PREVIEW_ID = $Building
+        $env:BUILDGEN_PREVIEW_AT_WINDOW = $AtWindow.IsPresent.ToString()
+        $env:BUILDGEN_PREVIEW_STUDIO = $Studio.IsPresent.ToString()
+        $env:BUILDGEN_PREVIEW_CHIMNEY = $Chimney.IsPresent.ToString()
+        $env:BUILDGEN_PREVIEW_WINDOW = $Window
+        $env:BUILDGEN_PREVIEW_FURNITURE = $Furniture
+        $env:BUILDGEN_PREVIEW_ROOM = $Room
+        $env:BUILDGEN_PREVIEW_OWNER = $Owner
+        $env:BUILDGEN_PREVIEW_WIDTH = "$Width"
+        $env:BUILDGEN_PREVIEW_DEPTH = "$Depth"
+        $env:BUILDGEN_PREVIEW_STOREY = "$Storey"
+        $env:BUILDGEN_PREVIEW_TURN = "$Turn"
+        $env:BUILDGEN_PREVIEW_SEED = "$Seed"
+        $env:BUILDGEN_PREVIEW_STYLE = $Style
+        $env:BUILDGEN_PREVIEW_Y = "$SliceY"
+        $suite = 'com.buildgen.preview.BuildingPreviewTest.previewBuilding'
+    } else {
+        $suite = 'com.buildgen.preview.PlanPreviewTest'
+    }
+    $started = [DateTime]::UtcNow
+    & .\gradlew.bat test --offline --rerun --tests $suite
+    if ($LASTEXITCODE -ne 0) {
+        $report = 'build\test-results\test\TEST-com.buildgen.preview.BuildingPreviewTest.xml'
+        if ($Building -and (Test-Path -LiteralPath $report) -and (Get-Item -LiteralPath $report).LastWriteTimeUtc -ge $started) {
+            $result = [xml](Get-Content -LiteralPath $report -Raw -Encoding UTF8)
+            $failure = $result.SelectSingleNode('//failure')
+            if ($failure) {
+                # JVM class initialization can hide the configuration error under a wrapper.
+                $causes = @($failure.InnerText -split '\r?\n' | Where-Object { $_ -match '^Caused by:' })
+                $message = $failure.GetAttribute('message')
+                if ($causes.Count) { $message += [Environment]::NewLine + ($causes -join [Environment]::NewLine) }
+                throw $message
+            }
+        }
+        throw "Preview failed ($LASTEXITCODE)"
+    }
+    if ($Building) {
+        $resultDir = Get-Content -LiteralPath 'build\tmp\buildgen-preview-path.txt' -Encoding UTF8
+        if ($Studio) {
+            Get-Content -LiteralPath (Join-Path $resultDir 'plan.txt') -Encoding UTF8 | Select-String '^notes=\[.+\]' |
+                ForEach-Object { Write-Warning $_.Line }
+        }
+        Write-Output $resultDir
+    } else {
+        Write-Host (Resolve-Path 'build\preview').Path
     }
 }
 finally {
+    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
     Pop-Location
 }
-
-if ($code -ne 0) {
-    Write-Error "PlanPreviewTest failed with exit code $code"
-    exit $code
-}
-
-$pngs = @()
-foreach ($dir in $seedDirs) {
-    if (-not (Test-Path $dir)) {
-        Write-Error "preview directory missing: $dir"
-        exit 1
-    }
-    $found = @(Get-ChildItem -Path $dir -Filter '*.png' -File)
-    if ($found.Count -eq 0) {
-        Write-Error "no PNG files in $dir"
-        exit 1
-    }
-    $pngs += $found
-}
-
-Write-Host "preview seed-0 : $seed0"
-Write-Host "preview seed-3 : $seed3"
-Write-Host "preview seed-12: $seed12"
-Write-Host "preview seed-$(-8678329067310088068): $seedOverlap"
-Write-Host ("PNG count: {0} ({1} expected: {2} seeds x 9)" -f $pngs.Count,
-    ($seedDirs.Count * 9), $seedDirs.Count)
-exit 0

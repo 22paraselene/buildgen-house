@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.buildgen.config.LayoutConfig;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -216,6 +217,100 @@ class GroundFloorPlannerTest {
         assertTrue(plan.stair().isEmpty());
         assertTrue(plan.floor().rooms().stream()
                 .noneMatch(room -> room.id().equals("stair_room")));
+    }
+
+    @Test
+    void alignedLayoutPreservesRectanglesAndDoorAccess() {
+        RoomProgram program = TestPlans.program(1);
+        GroundFloorPlan plan = GroundFloorPlanner.plan(12L, program, TestPlans.SITE,
+                null, null, layout(LayoutConfig.Mode.ALIGNED));
+
+        assertEquals(new RectInt(0, 10, 0, 10), plan.floor().roomById("living").orElseThrow().bounds().orElseThrow());
+        assertTrue(plan.corridorCells().isEmpty());
+        for (RoomPlan room : plan.floor().rooms()) {
+            assertEquals(CellSet.of(room.bounds().orElseThrow()), room.cells(), room.id());
+        }
+        assertEquals(plan.floor().rooms().size(), DoorPlanner.plan(plan).reachableRoomIds().size());
+
+        GroundFloorPlan implicit = GroundFloorPlanner.plan(12L, program, TestPlans.SITE);
+        GroundFloorPlan explicit = GroundFloorPlanner.plan(12L, program, TestPlans.SITE,
+                null, null, new LayoutConfig(LayoutConfig.Mode.ORGANIC, null, null, null, null, null, null, null));
+        assertEquals(implicit.floor().rooms(), explicit.floor().rooms());
+        assertEquals(implicit.entranceAnchor(), explicit.entranceAnchor());
+        assertEquals(implicit.corridorCells(), explicit.corridorCells());
+    }
+
+    @Test
+    void axialLayoutMirrorsThePairAndCentersTheRemainingRoomAndEntry() {
+        RoomProgram program = new RoomProgram(1, List.of(
+                TestPlans.request(RoomType.LIVING, 11, 14),
+                wing(1, 7, 6), wing(0, 5, 5), wing(2, 6, 4)), List.of());
+        GroundFloorPlan plan = GroundFloorPlanner.plan(12L, program, TestPlans.SITE,
+                null, null, layout(LayoutConfig.Mode.AXIAL));
+        RectInt living = plan.floor().roomById("living").orElseThrow().bounds().orElseThrow();
+        int axis = living.x0() + living.x1();
+        assertEquals(new RectInt(0, 11, 0, 14), living);
+        assertEquals(axis - 1, 2 * plan.entranceAnchor().x());
+
+        List<RoomPlan> wings = plan.floor().rooms().stream()
+                .filter(room -> room.configRoomId().equals("wing"))
+                .sorted(java.util.Comparator.comparingInt(RoomPlan::copyIndex))
+                .toList();
+        assertEquals(3, wings.size());
+        RectInt left = wings.get(0).bounds().orElseThrow();
+        RectInt right = wings.get(1).bounds().orElseThrow();
+        RectInt middle = wings.get(2).bounds().orElseThrow();
+        assertEquals(5, left.width());
+        assertEquals(5, left.height());
+        assertEquals(new RectInt(axis - left.x1(), axis - left.x0(), left.z0(), left.z1()), right);
+        assertTrue(left.x1() <= right.x0());
+        assertEquals(6, middle.width());
+        assertEquals(1, Math.abs(middle.x0() + middle.x1() - axis));
+        for (RoomPlan wing : wings) {
+            assertEquals(CellSet.of(wing.bounds().orElseThrow()), wing.cells());
+        }
+        assertEquals(plan.floor().rooms().size(), DoorPlanner.plan(plan).reachableRoomIds().size());
+    }
+
+    @Test
+    void axialLayoutReportsAnImpossibleRequiredPair() {
+        RoomProgram program = new RoomProgram(1, List.of(TestPlans.request(RoomType.LIVING, 11, 14),
+                wing(0, 5, 5), wing(1, 5, 5)), List.of());
+        CellSet oneSidedSite = CellSet.of(new RectInt(-1, 22, -5, 15));
+        PlanValidationException failure = assertThrows(PlanValidationException.class,
+                () -> GroundFloorPlanner.plan(12L, program, oneSidedSite,
+                        null, null, layout(LayoutConfig.Mode.AXIAL)));
+        assertTrue(failure.getMessage().contains("wing copy 0 and copy 1"));
+    }
+
+    @Test
+    void axialOptionalCopiesShareThePlacementBudget() {
+        RoomSpec spec = new RoomSpec(RoomType.BEDROOM, 2, 2);
+        List<RoomRequest> optional = List.of(
+                new RoomRequest(RoomType.BEDROOM, spec, 4, 4, false, "guest_wing", 0),
+                new RoomRequest(RoomType.BEDROOM, spec, 4, 4, false, "guest_wing", 1));
+        RoomRequest living = TestPlans.request(RoomType.LIVING, 11, 18);
+        RoomProgram withSpace = new RoomProgram(1, List.of(living), optional);
+        GroundFloorPlan included = GroundFloorPlanner.plan(12L, withSpace, TestPlans.BIG_SITE,
+                null, null, layout(LayoutConfig.Mode.AXIAL));
+        assertEquals(2L, included.floor().rooms().stream().filter(room -> !room.required()).count());
+
+        RoomProgram atCapacity = new RoomProgram(1, List.of(living,
+                wing(0, 5, 5), wing(1, 5, 5), wing(2, 5, 5), wing(3, 5, 5)), optional);
+        GroundFloorPlan excluded = GroundFloorPlanner.plan(12L, atCapacity, TestPlans.BIG_SITE,
+                null, null, layout(LayoutConfig.Mode.AXIAL));
+        assertEquals(5, excluded.floor().rooms().size());
+        assertTrue(excluded.floor().rooms().stream().allMatch(RoomPlan::required));
+    }
+
+    private static LayoutConfig layout(LayoutConfig.Mode mode) {
+        return new LayoutConfig(mode, null, List.of(new LayoutConfig.PassRule("corridor", 100)),
+                null, null, null, null, null);
+    }
+
+    private static RoomRequest wing(int copy, int width, int depth) {
+        return new RoomRequest(RoomType.STORAGE, new RoomSpec(RoomType.STORAGE, 2, 2),
+                width, depth, true, "wing", copy);
     }
 
     @Test

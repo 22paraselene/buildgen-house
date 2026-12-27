@@ -109,6 +109,11 @@ public final class BuildGenCommand {
         }
         BlockPos playerPos = player.blockPosition();
         GridPos origin = originFor(playerPos);
+        ServerLevel level = player.serverLevel();
+        if ((long) origin.y() + target.config().storeyHeight() >= level.getMaxBuildHeight()) {
+            source.sendFailure(Component.literal("当前位置到世界上限的空间不足以容纳首层及屋顶"));
+            return 0;
+        }
         long seed = SeedResolver.resolve(requestedSeed);
         GenerationContext generation = new GenerationContext(
                 target.blueprintId(), target.categoryId(), target.styleId(), seed, origin,
@@ -139,7 +144,6 @@ public final class BuildGenCommand {
             return 0;
         }
 
-        ServerLevel level = player.serverLevel();
         PlacementResult result;
         try {
             result = HousePlacer.place(level, intents);

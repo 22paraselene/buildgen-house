@@ -53,7 +53,7 @@ public final class BuildingBlueprintRegistry {
         return blueprint;
     }
 
-    /** The blueprint a command category generates; unknown categories fail loudly. */
+    /** Category default for compatibility callers. Commands resolve the explicit building id via BuildTarget. */
     public static BuildingBlueprint forCategory(String categoryId) {
         Objects.requireNonNull(categoryId, "categoryId");
         String id = CATEGORY_TO_BLUEPRINT.get(categoryId);

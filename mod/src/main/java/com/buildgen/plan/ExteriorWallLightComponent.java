@@ -5,7 +5,6 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.plan.ComponentPlacement.StoreySpan;
 import com.buildgen.seed.SeedResolver;
-import com.buildgen.style.StylePack;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -14,30 +13,36 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.Direction;
 
-/**
- * Exterior wall lights: one fence bracket with a hanging lantern below it.
- * Candidate order prefers actual corner-post outer faces; ordinary exterior
- * wall faces are only a fallback when no corner post can host the lamp.
- */
+/** Exterior wall lights prefer built corner faces before ordinary exterior walls. */
 public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
     public static final String ID = "exterior_wall_light";
+    public static final String CHAPEL_ID = "chapel_exterior_wall_light";
     private static final int MIN_SPACING = 2;
+    private final String id;
+    private final boolean allowWallCorners;
+
+    public ExteriorWallLightComponent() {
+        this(ID, false);
+    }
+
+    ExteriorWallLightComponent(String id, boolean allowWallCorners) {
+        this.id = id;
+        this.allowWallCorners = allowWallCorners;
+    }
 
     @Override
     public String id() {
-        return ID;
+        return id;
     }
 
     @Override
     public Phase phase() {
-        // Original opening-pass position: after windows/attic/dormer/atrium and
-        // before terrace railing lights. Mode-2 tokens still only fill free cells.
         return Phase.AFTER_OPENINGS;
     }
 
     @Override
     protected ComponentProfile profile(ComponentContext context) {
-        return context.style().component(ID);
+        return context.style().component(id);
     }
 
     @Override
@@ -63,12 +68,12 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
                     storeyFloor, ceiling);
             Set<Long> used = new HashSet<>();
             for (RoomPlan room : rooms) {
-                ComponentRuleResolver.ResolvedRule rule = context.rule(room, ID, storey);
+                ComponentRuleResolver.ResolvedRule rule = context.rule(room, id, storey);
                 if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() == 0) {
                     continue;
                 }
                 StableRandom random = new StableRandom(SeedResolver.derive(
-                        context.seed(), "components." + ID + "." + room.id() + "." + storey));
+                        context.seed(), "components." + id + "." + room.id() + "." + storey));
                 if (!ComponentRuleResolver.roll(rule.chance(), random)) {
                     continue;
                 }
@@ -104,7 +109,7 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
         return List.copyOf(out);
     }
 
-    private static List<Candidate> candidates(
+    private List<Candidate> candidates(
             ComponentContext context, RoomPlan room, BuildingShell shell,
             ComponentProfile profile, ComponentRuleResolver.ResolvedRule rule,
             StoreySpan span, ComponentWorld world, CellSet structural,
@@ -113,7 +118,7 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
         if (cornersOnly) {
             RectInt bounds = room.bounds().orElseThrow();
             for (CellSet.Cell corner : room.cornerPostCells()) {
-                if (!cornerPostAt(world, corner.x(), corner.z(),
+                if (!cornerSupportAt(world, corner.x(), corner.z(),
                         span.floorY(), span.ceilingY())) {
                     continue;
                 }
@@ -187,7 +192,7 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
         return best == Integer.MAX_VALUE ? span.floorY() + 3 : best;
     }
 
-    private static boolean valid(
+    private boolean valid(
             ComponentContext context, ComponentWorld world,
             ComponentProfile profile, ComponentProfile.WidthProfile variant,
             ComponentPlacement placement, Site site, StoreySpan span,
@@ -208,6 +213,9 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
                                 depth, column - (line.length() - 1) / 2);
                         int x = cell[0];
                         int z = cell[1];
+                        if (context.ground().towers() != null && context.ground().towers().reserve().contains(x, z)) {
+                            return false;
+                        }
                         if (structural.contains(x, z)) {
                             return false;
                         }
@@ -220,11 +228,7 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
                             return false;
                         }
                         String owner = ownerAt(world, site.wallX(), y, site.wallZ());
-                        if (site.corner()) {
-                            if (owner == null || !owner.startsWith("corner.post")) {
-                                return false;
-                            }
-                        } else if (!"wall".equals(owner)) {
+                        if (site.corner() ? !isCornerSupport(owner) : !"wall".equals(owner)) {
                             return false;
                         }
                     }
@@ -245,15 +249,19 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
         return true;
     }
 
-    private static boolean cornerPostAt(
+    private boolean cornerSupportAt(
             ComponentWorld world, int x, int z, int floorY, int ceilingY) {
         for (int y = floorY + 1; y < ceilingY; y++) {
-            String owner = ownerAt(world, x, y, z);
-            if (owner != null && owner.startsWith("corner.post")) {
+            if (isCornerSupport(ownerAt(world, x, y, z))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private boolean isCornerSupport(String owner) {
+        return owner != null && (owner.startsWith("corner.post")
+                || allowWallCorners && owner.equals("wall"));
     }
 
     private static boolean hasOpeningOwner(

@@ -24,7 +24,17 @@ public record UpperFloorPlan(
         CellSet stairShaftOpeningCells,
         CellSet exitLanding,
         CellSet exitApproach,
-        CellSet centerColumn) {
+        CellSet centerColumn,
+        CellSet openAirCells) {
+
+    /** Compatibility constructor for upper floors without template-authored voids. */
+    public UpperFloorPlan(
+            int level, int floorY, FloorPlan rooms, CellSet stairCoreCells,
+            CellSet structuralCells, CellSet floorCells, CellSet stairShaftOpeningCells,
+            CellSet exitLanding, CellSet exitApproach, CellSet centerColumn) {
+        this(level, floorY, rooms, stairCoreCells, structuralCells, floorCells,
+                stairShaftOpeningCells, exitLanding, exitApproach, centerColumn, CellSet.of());
+    }
 
     /** The only upper level this stage builds. */
     public static final int LEVEL = 2;
@@ -38,6 +48,7 @@ public record UpperFloorPlan(
         Objects.requireNonNull(exitLanding, "exitLanding");
         Objects.requireNonNull(exitApproach, "exitApproach");
         Objects.requireNonNull(centerColumn, "centerColumn");
+        openAirCells = openAirCells == null ? CellSet.of() : openAirCells;
         if (level != LEVEL) {
             throw new IllegalArgumentException("upper floor must be level " + LEVEL + ", got " + level);
         }
@@ -83,12 +94,8 @@ public record UpperFloorPlan(
         if (!exitApproach.intersection(stairCoreCells).isEmpty()) {
             throw new IllegalArgumentException("exit approach must stay outside the stair core");
         }
-        if (exitLanding.isEmpty() || !exitLanding.isConnected()) {
-            throw new IllegalArgumentException("exit landing must be non-empty and connected: " + exitLanding);
-        }
-        if (!exitApproach.isEmpty() && !exitApproach.isConnected()) {
-            throw new IllegalArgumentException("exit approach must be connected: " + exitApproach);
-        }
+        // The landing and approach are unions; each flight validates its own connected route.
+        if (exitLanding.isEmpty()) throw new IllegalArgumentException("exit landing must not be empty");
         if (!stairShaftOpeningCells.intersection(exitLanding).isEmpty()) {
             throw new IllegalArgumentException("stair opening may not cover the exit landing");
         }
@@ -110,6 +117,24 @@ public record UpperFloorPlan(
         }
         if (!rooms.floorCells().intersection(stairShaftOpeningCells).isEmpty()) {
             throw new IllegalArgumentException("upper rooms may not cover the stair opening");
+        }
+        if (!openAirCells.difference(structuralCells).isEmpty()) {
+            throw new IllegalArgumentException("upper floor openings must stay inside the structural set");
+        }
+        if (!openAirCells.intersection(floorCells).isEmpty()) {
+            throw new IllegalArgumentException("upper floor openings may not carry a floor slab");
+        }
+        CellSet roomOpenAir = CellSet.builder().build();
+        for (RoomPlan room : rooms.rooms()) {
+            if (!room.openAirCells().isEmpty()) {
+                if (!roomOpenAir.isEmpty() && !roomOpenAir.intersection(room.openAirCells()).isEmpty()) {
+                    throw new IllegalArgumentException("upper rooms may not overlap template void cells");
+                }
+                roomOpenAir = roomOpenAir.union(room.openAirCells());
+            }
+        }
+        if (!openAirCells.equals(roomOpenAir)) {
+            throw new IllegalArgumentException("upper floor openings must equal the rooms' template AIR cells");
         }
     }
 }

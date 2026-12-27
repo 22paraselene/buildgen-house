@@ -1,0 +1,35 @@
+{
+  "id": "arch_hall",
+  "category": "religious",
+  "style": "plains",
+  "content": "village_content",
+  "storeyHeight": 16,
+  "materialRoles": {"stone": "stone_bricks"},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rules": {"layout": {"mode": "ALIGNED"}},
+  "roomStructure": {"kind": "rectangle", "profile": "stone_hall"},
+  "rooms": {"required": [{"id": "nave", "type": "LIVING", "dimensions": [
+    {"width": 9, "depth": 8}, {"width": 10, "depth": 8}, {"width": 13, "depth": 8},
+    {"width": 16, "depth": 8}, {"width": 19, "depth": 8}
+  ]}]},
+  "components": {"doors": {"count": 1}},
+  "roof": {"kind": "rooms", "rooms": {"nave": {
+    "ridgeAxis": "Z",
+    "stretch": 6,
+    "overhang": {"left": 1, "right": 1},
+    "tokens": {"S": "WALLB", "R": "ROOF_SURFACE", "K": "STRIPPEDA", "M": "FOUNDATION"},
+    "glyphSlots": {"STAIR": "CHIMNEY_STAIRS", "SLAB": "CHIMNEY_SLAB"},
+    "slices": {
+      "skin": {"grid": ["RRRRRRRRRRRRR"]},
+      "foot": {"baseY": -10, "grid": [".S.........S.", ".S.........S."]},
+      "crown_mark": {"fit": "center", "baseY": -4, "grid": ["......K......"]},
+      "voussoirs": {"arch": {
+        "inset": 1, "spring": -10, "rise": 4.5, "thickness": 1.5,
+        "curve": [[0,0], [0.22,0.32], [0.46,0.66], [0.72,0.88], [1,1]],
+        "glyphs": {"full": "M"}
+      }}
+    },
+    "sections": {"B": ["skin"], "A": ["skin", "foot", "crown_mark", "voussoirs"]},
+    "sequence": {"start": ["B"], "repeat": ["B", "B", "A"], "end": ["B", "B", "B"]}
+  }}}
+}

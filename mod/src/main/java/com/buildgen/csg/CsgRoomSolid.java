@@ -20,10 +20,12 @@ import java.util.Objects;
  * {@code floorY+1..floorY+clearHeight}.</p>
  *
  * <p>Horizontal convention: a rectangular room becomes exactly one solid box,
- * the clear rectangle grown by one cell on every side. A carved (L/T) room
- * keeps the true one-cell 4-neighbour envelope as row boxes plus its four
- * rectangle-corner columns; there is no bounding-box fill. For a rectangle both
- * forms are the same volume, which is why the single-box fast path is safe.</p>
+ * the clear rectangle grown by one cell on every side. A room with template
+ * open-air cells also keeps its full outer box: the authored void is
+ * subtracted as air, not treated as an outdoor bite. Other carved (L/T) rooms
+ * keep the true one-cell 4-neighbour envelope as row boxes plus their four
+ * rectangle-corner columns. For a rectangle both forms are the same volume,
+ * which is why the single-box fast path is safe.</p>
  */
 public final class CsgRoomSolid {
     /** Storey height in rows, including the floor slab. */
@@ -62,7 +64,11 @@ public final class CsgRoomSolid {
         int solidTop = ceilingY + 1;
         int airTop = floorY + CLEAR_HEIGHT + 1;
 
-        boolean rectangular = room.cells().size() == bounds.area();
+        CellSet openAir = room.openAirCells();
+        // A template void is an intentional hole inside the wall rectangle, not
+        // an outdoor bite: the room still owns its full outer cube, then air is
+        // subtracted at the floor opening.
+        boolean rectangular = room.cells().size() == bounds.area() || !openAir.isEmpty();
         List<CsgBox> solidBoxes = new ArrayList<>();
         if (rectangular) {
             solidBoxes.add(new CsgBox(
@@ -83,6 +89,16 @@ public final class CsgRoomSolid {
         for (RectInt run : room.cells().rectangles()) {
             airBoxes.add(new CsgBox(
                     run.x0(), run.x1(), floorY + 1, airTop, run.z0(), run.z1()));
+        }
+        if (!openAir.isEmpty()) {
+            // Ground rooms open their ceiling row; the upper ring opens its floor row.
+            boolean ceilingAperture = openAir.difference(room.cells()).isEmpty();
+            for (RectInt run : openAir.rectangles()) {
+                airBoxes.add(new CsgBox(run.x0(), run.x1(),
+                        ceilingAperture ? ceilingY : floorY,
+                        ceilingAperture ? ceilingY + 1 : airTop,
+                        run.z0(), run.z1()));
+            }
         }
 
         CsgVolume.Builder solid = CsgVolume.builder();

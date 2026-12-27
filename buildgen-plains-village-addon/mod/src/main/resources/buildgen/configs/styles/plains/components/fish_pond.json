@@ -1,0 +1,39 @@
+{
+  "id": "fish_pond",
+  "origin": [0, 0],
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stone_bricks"}},
+    "G": {"block": {"id": "minecraft:grass_block"}},
+    "W": {"block": {"id": "minecraft:water"}},
+    "L": "LANTERN",
+    "P": "CORNER_POST",
+    "T": "STRIPPEDA",
+    "~": "AIR",
+    "A": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "south"}},
+    "Q": {"block": {"id": "minecraft:fern"}},
+    "U": {"block": {"id": "minecraft:lily_pad"}}
+  },
+  "widths": [
+    {
+      "width": 9,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": ["TTTTTTTTT", "TTTTTTTTT", "TSWWWWWST", "TSWWWWWST", "TSWWWWWST", "TGWWWWWGT", "TGGGGGGGT"]
+        },
+        {
+          "offset": 1,
+          "grid": ["P~~~~~~~P", "~A~~~~~A~", "~~~~~~~~~", "~~~U~~~~~", "~~~~~U~~~", "~Q~~~~~Q~", "~~Q~~~Q~~"]
+        },
+        {
+          "offset": 2,
+          "grid": ["L~~~~~~~L", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~"]
+        },
+        {
+          "offset": 3,
+          "grid": ["~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~", "~~~~~~~~~"]
+        }
+      ]
+    }
+  ]
+}

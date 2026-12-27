@@ -1,0 +1,40 @@
+{
+  "id": "timber_bay",
+  "center": true,
+  "base": "WALLA",
+  "tokens": {
+    "#": "FOUNDATION",
+    "$": "WALLA",
+    "A": {"slot": "STRIPPEDA", "properties": {"axis": "x"}},
+    "B": {"slot": "STRIPPEDB", "properties": {"axis": "z"}},
+    ".": "NONE"
+  },
+  "glyphSlots": {"STAIR": "STAIRS", "SLAB": "SLAB", "LOG": "CORNER_POST"},
+  "sections": [
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 0,
+      "corner": ["●"],
+      "edge": ["#"],
+      "center": ["AA", "BB"]
+    },
+    {
+      "anchors": ["STOREY_1"],
+      "from": "FLOOR",
+      "offset": 1,
+      "corner": ["●"],
+      "edge": ["A"],
+      "center": ["."]
+    },
+    {"anchors": ["STOREY_1"], "offset": 2, "corner": ["●"], "edge": ["$"], "center": ["."]},
+    {
+      "anchors": ["STOREY_1"],
+      "from": "TOP",
+      "offset": 0,
+      "corner": ["●━", "┃⇓"],
+      "edge": ["━", "⇓"],
+      "center": ["□"]
+    }
+  ]
+}

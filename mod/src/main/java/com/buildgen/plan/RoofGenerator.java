@@ -1,6 +1,10 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.ConfigException;
 import com.buildgen.config.GableWindowRule;
+import com.buildgen.config.RoofConfig;
+import com.buildgen.config.RoofSectionProfile;
+import com.buildgen.config.RoomRoofProfile;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.seed.SeedResolver;
@@ -39,6 +43,20 @@ public final class RoofGenerator {
     private RoofGenerator() {
     }
 
+    /**
+     * Shared linear-roof parameters. Defaults reproduce the historical one-row
+     * rise and automatic main ridge choice.
+     */
+    public record Shape(double pitch, RoofPlan.RidgeAxis mainRidgeAxis) {
+        public static final Shape DEFAULT = new Shape(1.0, null);
+
+        public Shape {
+            if (!Double.isFinite(pitch) || pitch <= 0.0) {
+                throw new IllegalArgumentException("roof pitch must be finite and positive: " + pitch);
+            }
+        }
+    }
+
     /** Outline-only entry; production supplies room projections. */
     public static RoofPlan generateRectangular(
             CellSet outline, CellSet atticHoles, int wallTopY, long rootSeed) {
@@ -49,7 +67,7 @@ public final class RoofGenerator {
         }
         return generateFromProjections(decompose(outline),
                 outline, atticHoles, wallTopY, rootSeed,
-                GableWindowRule.legacy());
+                GableWindowRule.legacy(), Shape.DEFAULT);
     }
 
     /** Room cubes already include their wall bands and corners. */
@@ -88,9 +106,18 @@ public final class RoofGenerator {
             List<RoomPlan> rooms, CellSet structural, CellSet atticHoles,
             int wallTopY, long rootSeed, RectInt extraRoomBounds,
             CellSet gableWalls, GableWindowRule gableWindows) {
+        return generateRectangular(rooms, structural, atticHoles, wallTopY,
+                rootSeed, extraRoomBounds, gableWalls, gableWindows, Shape.DEFAULT);
+    }
+
+    public static RoofPlan generateRectangular(
+            List<RoomPlan> rooms, CellSet structural, CellSet atticHoles,
+            int wallTopY, long rootSeed, RectInt extraRoomBounds,
+            CellSet gableWalls, GableWindowRule gableWindows, Shape shape) {
         Objects.requireNonNull(rooms, "rooms");
         Objects.requireNonNull(structural, "structural");
         Objects.requireNonNull(atticHoles, "atticHoles");
+        Objects.requireNonNull(shape, "shape");
         if (structural.isEmpty()) {
             return emptyPlan(wallTopY);
         }
@@ -109,12 +136,121 @@ public final class RoofGenerator {
         CellSet leftover = structural.difference(roomProjection.build());
         projections.addAll(decompose(leftover));
         return generateFromProjections(projections, structural, atticHoles,
-                wallTopY, rootSeed, gableWindows);
+                wallTopY, rootSeed, gableWindows, shape);
+    }
+
+    /**
+     * Explicit cross-section roof for one rectangular hall footprint. The
+     * profile width is the span perpendicular to the ridge; its first row sits
+     * at the eave surface B = wallTopY + 1. This first explicit slice emits the
+     * compiled surface and its backing cells; grouped pieces, external eaves
+     * and gable caps are separate later rules.
+     */
+    public static RoofPlan generateSection(
+            RectInt footprint,
+            RoofSectionProfile profile,
+            RoofPlan.RidgeAxis ridgeAxis,
+            int wallTopY) {
+        Objects.requireNonNull(footprint, "footprint");
+        Objects.requireNonNull(profile, "profile");
+        Objects.requireNonNull(ridgeAxis, "ridgeAxis");
+        int span = ridgeAxis == RoofPlan.RidgeAxis.X ? footprint.height() : footprint.width();
+        RoofSectionProfile.Compiled compiled = profile.compile(span);
+        int baseY = wallTopY + 1;
+        double halfSpan = ridgeAxis == RoofPlan.RidgeAxis.X
+                ? (footprint.height() - 1) / 2.0 : (footprint.width() - 1) / 2.0;
+        double ridgeLine = ridgeAxis == RoofPlan.RidgeAxis.X
+                ? footprint.z0() + halfSpan : footprint.x0() + halfSpan;
+        double pitch = compiled.peak() / halfSpan;
+        RoofPlan.Piece piece = new RoofPlan.Piece(footprint, ridgeAxis, ridgeLine,
+                halfSpan, baseY, pitch, RoofPlan.PieceRole.MAIN, CellSet.of(footprint));
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        List<RoofPlan.Backing> backing = new ArrayList<>();
+        for (int z = footprint.z0(); z < footprint.z1(); z++) {
+            for (int x = footprint.x0(); x < footprint.x1(); x++) {
+                int cross = ridgeAxis == RoofPlan.RidgeAxis.X
+                        ? z - footprint.z0() : x - footprint.x0();
+                RoofSectionProfile.Column column = compiled.columns().get(cross);
+                RoofPlan.Column key = new RoofPlan.Column(x, z);
+                Direction facing = column.flat() ? null : slopeFacing(piece, key);
+                cells.put(key, new RoofPlan.RoofCell(baseY + column.surface(),
+                        column.flat() ? RoofPlan.Role.FLAT_COVER
+                                : column.ridge() ? RoofPlan.Role.RIDGE : RoofPlan.Role.SLOPE,
+                        piece, facing));
+            }
+        }
+        for (RoofSectionProfile.Fill fill : compiled.backing()) {
+            if (ridgeAxis == RoofPlan.RidgeAxis.X) {
+                int z = footprint.z0() + fill.x();
+                for (int x = footprint.x0(); x < footprint.x1(); x++) {
+                    backing.add(new RoofPlan.Backing(new RoofPlan.Column(x, z),
+                            baseY + fill.from(), baseY + fill.to(), piece));
+                }
+            } else {
+                int x = footprint.x0() + fill.x();
+                for (int z = footprint.z0(); z < footprint.z1(); z++) {
+                    backing.add(new RoofPlan.Backing(new RoofPlan.Column(x, z),
+                            baseY + fill.from(), baseY + fill.to(), piece));
+                }
+            }
+        }
+        // Explicit roofs write exactly what the authored section compiles to.
+        // Old automatic eave/gable inference belongs to the legacy default path.
+        return new RoofPlan(CellSet.of(footprint), wallTopY, List.of(piece), cells,
+                Map.of(), CellSet.of(), CellSet.of(), List.of(), List.of(),
+                CellSet.of(), backing);
+    }
+
+    static RoofPlan.Authored generateRoomRoof(String id, List<RoomPlan> rooms, RectInt rect, RectInt wallFrame,
+            RoomRoofProfile profile, RoofConfig.Part part, RoomRoofProfile.Sequence sequence, int baseY) {
+        boolean xRidge = profile.ridgeAxis() == RoofConfig.RidgeAxis.X;
+        int width = xRidge ? rect.height() : rect.width();
+        int length = xRidge ? rect.width() : rect.height();
+        var compiled = profile.compile(width, length, part, sequence);
+        List<String> order = compiled.sequence();
+        Map<RoofPlan.Column, List<RoofPlan.AuthoredCell>> authored = new TreeMap<>();
+        for (int at = 0; at < length; at++) {
+            for (var token : compiled.sections().get(order.get(at))) {
+                int cross = token.column() - profile.lowColumnOffset(part);
+                long absoluteY = (long) baseY + token.relativeY();
+                if (absoluteY < Integer.MIN_VALUE || absoluteY >= Integer.MAX_VALUE) {
+                    throw new ConfigException("roof row outside valid coordinates: " + absoluteY);
+                }
+                int y = (int) absoluteY;
+                RoofPlan.Column column = new RoofPlan.Column(rect.x0() + (xRidge ? at : cross),
+                        rect.z0() + (xRidge ? cross : at));
+                authored.computeIfAbsent(column, ignored -> new ArrayList<>())
+                        .add(new RoofPlan.AuthoredCell(y, token.glyph()));
+            }
+        }
+        return new RoofPlan.Authored(id, rooms, rect, wallFrame, baseY, profile, order, authored);
+    }
+
+    static RoofPlan assembleRoomRoofs(List<RoofPlan.Authored> authored, int wallTopY) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> surfaces = new TreeMap<>();
+        var footprint = CellSet.builder();
+        var eaves = CellSet.builder();
+        for (var piece : authored) {
+            for (var entry : piece.columns().entrySet()) {
+                RoofPlan.Column column = entry.getKey();
+                int x = column.x(), z = column.z();
+                RectInt square = new RectInt(x, x + 1, z, z + 1);
+                footprint.add(square);
+                if (!piece.frame().contains(x, z)) eaves.add(square);
+                int top = entry.getValue().stream().mapToInt(RoofPlan.AuthoredCell::y).max().orElseThrow();
+                surfaces.merge(column, new RoofPlan.RoofCell(top, RoofPlan.Role.AUTHORED, null, null),
+                        (first, second) -> first.y() >= second.y() ? first : second);
+            }
+        }
+        return new RoofPlan(footprint.build(), wallTopY, List.of(), surfaces, Map.of(),
+                eaves.build(), CellSet.of(), List.of(), List.of(), CellSet.of(), List.of(),
+                authored);
     }
 
     private static RoofPlan generateFromProjections(
             List<RectInt> projections, CellSet wallProjection, CellSet atticHoles,
-            int wallTopY, long rootSeed, GableWindowRule gableWindows) {
+            int wallTopY, long rootSeed, GableWindowRule gableWindows,
+            Shape shape) {
         if (projections.isEmpty()) {
             return emptyPlan(wallTopY);
         }
@@ -132,18 +268,19 @@ public final class RoofGenerator {
         CellSet expanded = expandedBuilder.build();
         candidates.sort(Comparator.comparingInt(RectInt::area).reversed()
                 .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-        List<RoofPlan.Piece> pieces = buildPieces(candidates, wallProjection, baseY);
+        List<RoofPlan.Piece> pieces = buildPieces(candidates, wallProjection, baseY, shape);
         return assemble(expanded, pieces, atticHoles, wallTopY, rootSeed, gableWindows);
     }
 
     /** Sorted by descending area; retain each wing's span until contact classification. */
     private static List<RoofPlan.Piece> buildPieces(
-            List<RectInt> candidates, CellSet outline, int baseY) {
+            List<RectInt> candidates, CellSet outline, int baseY, Shape shape) {
         RectInt main = candidates.get(0);
 
-        RoofPlan.RidgeAxis mainAxis = mainAxis(main, outline);
+        RoofPlan.RidgeAxis mainAxis = shape.mainRidgeAxis() != null
+                ? shape.mainRidgeAxis() : mainAxis(main, outline);
         RoofPlan.Piece mainPiece = gablePiece(
-                main, mainAxis, RoofPlan.PieceRole.MAIN, baseY);
+                main, mainAxis, RoofPlan.PieceRole.MAIN, baseY, shape.pitch());
         List<RoofPlan.Piece> pieces = new ArrayList<>();
         pieces.add(mainPiece);
 
@@ -161,8 +298,8 @@ public final class RoofGenerator {
             if (contact == null) {
                 RectInt independent = trimSharedSide(region, main);
                 if (canSlope(independent)) {
-                    pieces.add(gablePiece(independent, longAxis(independent),
-                            RoofPlan.PieceRole.WING, baseY));
+                pieces.add(gablePiece(independent, longAxis(independent),
+                        RoofPlan.PieceRole.WING, baseY, shape.pitch()));
                 }
                 continue;
             }
@@ -174,7 +311,7 @@ public final class RoofGenerator {
                 // the wall face so the roof meets the wall instead of leaving a
                 // one-cell trench; the roof sits above the wall top and never
                 // owns the wall cells themselves.
-                addLeanAgainstMain(region, gableEdge, baseY, mainAxis, pieces);
+                addLeanAgainstMain(region, gableEdge, baseY, mainAxis, shape.pitch(), pieces);
                 continue;
             }
             int edge = fullSharedEdge(region, main);
@@ -192,8 +329,8 @@ public final class RoofGenerator {
             // not push a block past the main projection.
             RectInt independent = trimSharedSide(region, main);
             if (canSlope(independent)) {
-                pieces.add(gablePiece(independent, longAxis(independent),
-                        RoofPlan.PieceRole.WING, baseY));
+                    pieces.add(gablePiece(independent, longAxis(independent),
+                            RoofPlan.PieceRole.WING, baseY, shape.pitch()));
             }
         }
         for (RectInt region : narrow) {
@@ -386,7 +523,7 @@ public final class RoofGenerator {
     /** Extend one cell into the wall plane and suppress the internal gable face. */
     private static void addLeanAgainstMain(
             RectInt region, int edge, int baseY,
-            RoofPlan.RidgeAxis mainAxis, List<RoofPlan.Piece> pieces) {
+            RoofPlan.RidgeAxis mainAxis, double pitch, List<RoofPlan.Piece> pieces) {
         RectInt moved;
         int contact;
         switch (edge) {
@@ -415,7 +552,7 @@ public final class RoofGenerator {
                 contact = RoofPlan.Piece.NO_CONTACT_END;
             }
         }
-        pieces.add(gablePiece(moved, mainAxis, RoofPlan.PieceRole.WING, baseY)
+        pieces.add(gablePiece(moved, mainAxis, RoofPlan.PieceRole.WING, baseY, pitch)
                 .withContactEnd(contact));
     }
 
@@ -443,7 +580,8 @@ public final class RoofGenerator {
             addLeanToPiece(region, baseY, pieces);
             return;
         }
-        int peak = baseY + (perpendicular - 1) / 2;
+        int peak = baseY + (int) Math.floor(
+                (perpendicular - 1) / 2.0 * mainPiece.pitch() + 1e-9);
         if (peak <= mainRidgeY) {
             // The relative wing may extend its ridge across the main rectangle
             // until the two planes meet. ownerAt picks the higher surface per
@@ -461,7 +599,7 @@ public final class RoofGenerator {
                     : edge == WALL_NORTH ? region.z0()
                     : RoofPlan.Piece.NO_CONTACT_END;
             pieces.add(gablePiece(region, axis, RoofPlan.PieceRole.WING,
-                    baseY, domain).withContactEnd(contact));
+                    baseY, mainPiece.pitch(), domain).withContactEnd(contact));
             return;
         }
         int target = Math.max(baseY + 1, mainRidgeY - 1);
@@ -1839,24 +1977,21 @@ public final class RoofGenerator {
         return 0;
     }
 
-    /**
-     * A symmetric gable: the ridge is the middle row of the short axis and the
-     * pitch is one row per step.
-     */
+    /** A symmetric gable: the ridge is the middle row of the short axis. */
     private static RoofPlan.Piece gablePiece(
             RectInt rect, RoofPlan.RidgeAxis axis, RoofPlan.PieceRole role,
-            int baseY) {
-        return gablePiece(rect, axis, role, baseY, CellSet.of(rect));
+            int baseY, double pitch) {
+        return gablePiece(rect, axis, role, baseY, pitch, CellSet.of(rect));
     }
 
     private static RoofPlan.Piece gablePiece(
             RectInt rect, RoofPlan.RidgeAxis axis, RoofPlan.PieceRole role,
-            int baseY, CellSet domain) {
+            int baseY, double pitch, CellSet domain) {
         int v0 = axis == RoofPlan.RidgeAxis.X ? rect.z0() : rect.x0();
         int v1 = axis == RoofPlan.RidgeAxis.X ? rect.z1() : rect.x1();
         double ridgeLine = v0 + (v1 - v0 - 1) / 2.0;
         double halfSpan = (v1 - v0 - 1) / 2.0;
-        return new RoofPlan.Piece(rect, axis, ridgeLine, halfSpan, baseY, PITCH,
+        return new RoofPlan.Piece(rect, axis, ridgeLine, halfSpan, baseY, pitch,
                 role, domain);
     }
 

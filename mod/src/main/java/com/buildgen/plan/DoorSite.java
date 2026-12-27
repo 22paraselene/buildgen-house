@@ -88,13 +88,13 @@ public record DoorSite(
     }
 
     /** The placement writes the door and its wall frame across the wall depth. */
-    public ComponentPlacement placement(ComponentProfile profile) {
+    public ComponentPlacement placement(ComponentProfile profile, int storeyHeight) {
         return ComponentPlacement.atWall(
                 room, originX(), originZ(), inward(), tangent(), facing,
                 componentWidth(),
                 List.of(new ComponentPlacement.StoreySpan(
                         com.buildgen.config.ComponentProfile.Anchor.STOREY_1,
-                        floorY, floorY + 5)),
+                        floorY, floorY + storeyHeight)),
                 false, profileId(), owner, profile);
     }
 }

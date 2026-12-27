@@ -1,0 +1,88 @@
+{
+  "id": "stone_fountain",
+  "origin": [0, 0],
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stone_bricks"}},
+    "M": {"block": {"id": "minecraft:mossy_cobblestone"}},
+    "W": {"block": {"id": "minecraft:water"}},
+    "~": "AIR",
+    "K": {"block": {"id": "minecraft:chiseled_stone_bricks"}}
+  },
+  "widths": [
+    {
+      "width": 9,
+      "sections": [
+        {
+          "offset": 0,
+          "grid": [
+            "MSSSSSSSM",
+            "SSSSSSSSS",
+            "SSMMMMMSS",
+            "SSMSSSMSS",
+            "SSMSSSMSS",
+            "SSMSSSMSS",
+            "SSMMMMMSS",
+            "SSSSSSSSS",
+            "MSSSSSSSM"
+          ]
+        },
+        {
+          "offset": 1,
+          "grid": [
+            "~~~~~~~~~",
+            "~MSSSSSM~",
+            "~S~~~~~S~",
+            "~S~WWW~S~",
+            "~S~WKW~S~",
+            "~S~WWW~S~",
+            "~S~~~~~S~",
+            "~MSSSSSM~",
+            "~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 2,
+          "grid": [
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~K~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 3,
+          "grid": [
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~W~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~"
+          ]
+        },
+        {
+          "offset": 4,
+          "grid": [
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~",
+            "~~~~~~~~~"
+          ]
+        }
+      ]
+    }
+  ]
+}

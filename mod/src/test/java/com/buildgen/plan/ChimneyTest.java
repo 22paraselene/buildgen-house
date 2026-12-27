@@ -153,7 +153,7 @@ class ChimneyTest {
 
     private static HouseGenerator.HouseAssembly integrated(long seed) {
         return HouseGenerator.assemble(new GenerationContext(
-                "house_chimney", "residential", "plains", seed,
+                "house", "residential", "plains", seed,
                 new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
     }
 

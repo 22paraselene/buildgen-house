@@ -1,0 +1,5 @@
+{
+  "id":"library_reading_desk","kind":"furniture","placement":{"type":"axial_front"},
+  "tokens":{"T":{"slot":"DESK","facing":"INTO_ROOM"},"L":{"block":{"id":"minecraft:lectern"},"properties":{"facing":"INTO_ROOM"},"required":true},"C":{"kind":"STAIR","slot":"CHAIR","facing":"TOWARD_WALL"}},
+  "widths":[{"width":2,"sections":[{"offset":1,"grid":["LT","@C",".@"]}]}]
+}

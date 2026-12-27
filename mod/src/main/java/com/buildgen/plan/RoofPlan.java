@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.RoomRoofProfile;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import java.util.Collections;
@@ -33,7 +34,27 @@ public record RoofPlan(
         CellSet flatCovers,
         List<GableFill> gableFills,
         List<GableWindow> windows,
-        CellSet tripwires) {
+        CellSet tripwires,
+        List<Backing> backing,
+        List<Authored> authoredPieces) {
+
+    /** Compatibility constructor for linear roofs without authored solid backing. */
+    public RoofPlan(
+            CellSet footprint, int wallTopY, List<Piece> pieces,
+            Map<Column, RoofCell> cells, Map<Column, RoofCell> underRoofs,
+            CellSet eaveCells, CellSet flatCovers, List<GableFill> gableFills,
+            List<GableWindow> windows, CellSet tripwires) {
+        this(footprint, wallTopY, pieces, cells, underRoofs, eaveCells, flatCovers,
+                gableFills, windows, tripwires, List.of());
+    }
+
+    public RoofPlan(CellSet footprint, int wallTopY, List<Piece> pieces,
+            Map<Column, RoofCell> cells, Map<Column, RoofCell> underRoofs,
+            CellSet eaveCells, CellSet flatCovers, List<GableFill> gableFills,
+            List<GableWindow> windows, CellSet tripwires, List<Backing> backing) {
+        this(footprint, wallTopY, pieces, cells, underRoofs, eaveCells, flatCovers,
+                gableFills, windows, tripwires, backing, List.of());
+    }
 
     public RoofPlan {
         if (wallTopY < -2048) {
@@ -45,11 +66,16 @@ public record RoofPlan(
         gableFills = List.copyOf(gableFills);
         windows = List.copyOf(windows);
         Objects.requireNonNull(tripwires, "tripwires");
+        backing = List.copyOf(Objects.requireNonNull(backing, "backing"));
+        authoredPieces = List.copyOf(authoredPieces);
     }
 
+    /** Single-authored-piece convenience retained for direct room plans. */
+    public Authored authored() { return authoredPieces.isEmpty() ? null : authoredPieces.getFirst(); }
+
     /**
-     * All roof layers at one column, highest first. Normally one surface; a
-     * lower wing roof may stay under a higher eave at its contact seam.
+     * Roof surface layers at one column, highest first. A lower wing may stay
+     * under a higher eave at a contact seam. Use authored cells for frame rows.
      */
     public List<RoofCell> layersAt(int x, int z) {
         RoofCell surface = cells.get(new Column(x, z));
@@ -72,9 +98,60 @@ public record RoofPlan(
         return Optional.ofNullable(underRoofs.get(new Column(x, z)));
     }
 
+    /**
+     * Lowest solid roof row at a column when looking upward from the interior.
+     * Authored rows or legacy backing can extend below the visible surface.
+     */
+    public java.util.OptionalInt lowestSolidY(int x, int z) {
+        Column key = new Column(x, z);
+        if (!authoredPieces.isEmpty()) {
+            return authoredPieces.stream().flatMap(piece -> piece.columns().getOrDefault(key, List.of()).stream())
+                    .mapToInt(AuthoredCell::y).min();
+        }
+        RoofCell surface = cells.get(key);
+        if (surface == null) {
+            return java.util.OptionalInt.empty();
+        }
+        int lowest = surface.y();
+        for (Backing solid : backing) {
+            if (solid.column().equals(key)) {
+                lowest = Math.min(lowest, solid.fromY());
+            }
+        }
+        return java.util.OptionalInt.of(lowest);
+    }
+
+    /** Actual occupied rows per column; skipped rows between these cells remain empty. */
+    public record Authored(String id, List<RoomPlan> rooms, RectInt frame, RectInt wallFrame, int baseY,
+            RoomRoofProfile profile, List<String> sequence,
+            Map<Column, List<AuthoredCell>> columns) {
+        public Authored {
+            rooms = List.copyOf(rooms);
+            sequence = List.copyOf(sequence);
+            TreeMap<Column, List<AuthoredCell>> copy = new TreeMap<>();
+            columns.forEach((column, rows) -> copy.put(column, List.copyOf(rows)));
+            columns = Collections.unmodifiableMap(copy);
+        }
+
+        public RoomPlan room() { return rooms.getFirst(); }
+    }
+
+    public record AuthoredCell(int y, char glyph) {}
+
+    /** Inclusive vertical backing interval below a primary surface, relative to plan Y. */
+    public record Backing(Column column, int fromY, int toY, Piece owner) {
+        public Backing {
+            Objects.requireNonNull(column, "column");
+            Objects.requireNonNull(owner, "owner");
+            if (fromY > toY) {
+                throw new IllegalArgumentException("empty roof backing: " + fromY + ".." + toY);
+            }
+        }
+    }
+
     public boolean covers(int x, int z) {
         RoofCell cell = cells.get(new Column(x, z));
-        return cell != null && cell.y() >= baseY();
+        return cell != null && (!authoredPieces.isEmpty() || cell.y() >= baseY());
     }
 
     /**
@@ -151,6 +228,8 @@ public record RoofPlan(
         GABLE_OVERHANG,
         RIDGE_OVERHANG,
         FLAT_COVER,
+        /** Top cell of an authored column; its actual state is in {@link Authored}. */
+        AUTHORED,
         /** Two opposite eaves claim one cell at one row: a full block instead. */
         SOLID
     }

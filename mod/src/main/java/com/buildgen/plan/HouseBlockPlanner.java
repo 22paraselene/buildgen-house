@@ -3,6 +3,9 @@ package com.buildgen.plan;
 import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.csg.CsgBuilding;
 import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ComponentProfile;
+import com.buildgen.config.ConfigException;
+import com.buildgen.config.RoofConfig;
 import com.buildgen.config.StateMappings;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
@@ -29,19 +32,9 @@ import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
- * Turns validated plan geometry into local {@link BlockIntent}s: foundation,
- * floor slabs, walls, corner posts, doors, stair treads and the pitched top
- * roof. Windows and other attachable parts are components.
- *
- * <p>Two invariants drive the priorities: every wall cell of every row is laid
- * first, then doors overwrite exactly the cells they occupy at a higher
- * priority, so no doorway can leave a hollow frame. Roof layers sit above the
- * walls and never overwrite a wall row; components attach above all of it.</p>
- *
- * <p>Level heights follow the room program's storey height (five rows), and the
- * stair rise must equal it. Horizontal block states (stairs, doors) are
- * authored in house-local directions and converted to world directions through
- * {@link Orientation}, so four player facings produce four correct rotations.</p>
+ * 把已规划的一层或两层几何编成局部方块意图，复用房间结构、屋面与构件入口。
+ * 楼层高度来自当前程序。位置保留为 LocalPos，水平状态通过 Orientation 转成世界方向。
+ * 同格取舍见 BlockIntentMerger，最终世界坐标由 BlockIntentCompiler 计算。
  */
 public final class HouseBlockPlanner {
     static final int FOUNDATION_PRIORITY = 0;
@@ -186,31 +179,41 @@ public final class HouseBlockPlanner {
         DoorVariantPlanner.Plan doorVariants = DoorVariantPlanner.planGround(
                 ground.floor(), shell, doors, ground.rootSeed(), posts, doorCatalog);
         List<DoorSite> doorSites = groundDoorSites(ground, doors, doorVariants);
+        CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
+        RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
+                ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
+                ground.rootSeed(), null, shell.wallCells(), config.roof().gableWindows(), ground.bays(), ground.compositionHosts(),
+                config.rules().layout().compositionGroups().stream().flatMap(group -> group.choices().stream())
+                        .flatMap(choice -> choice.members().stream()).collect(java.util.stream.Collectors.toSet()), ground.aisles()));
+        HallClearance hall = HallClearance.of(doors, topRoof, floorY);
         List<BlockIntent> out = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 ground.floor(), 1, floorY, roofY, floorY,
-                config.rules().slabMode(), false, ground.rootSeed()));
+                config.rules().slabMode(), false, ground.rootSeed(), topRoof, ground.bayPlans(), ground.compositionHosts(), hall,
+                ground.towers() == null ? CellSet.of() : ground.towers().reserve()));
         CellSet doorColumns = doors.doorWallCells().union(doors.doorHeadCells());
         groundStructure = replaceDoorCornerPosts(groundStructure, doorColumns, palette);
         out.addAll(groundStructure);
-        CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
-        RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
-                ground.floor().rooms(), solid, CellSet.of(), roofY - 1,
-                ground.rootSeed(), null, shell.wallCells(),
-                config.roof().gableWindows()));
-        addRoofPlan(out, topRoof, palette, orientation, "roof", floorY, runtime.stateMappings());
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(topRoof);
         ComponentContext context = new ComponentContext(
                 ground, shell, doors, Optional.empty(), Optional.empty(), Optional.empty(),
                 palette, orientation, ground.rootSeed(), floorY, storey, -1, roofY,
                 Optional.empty(), topRoof, roofSurfaces, config, stylePack(styleProfile),
                 List.of(), CellSet.of(), lightEmission, runtime);
+        addRoofPlan(out, topRoof, palette, orientation, "roof", floorY, runtime.stateMappings(),
+                ROOF_PRIORITY, null, context);
+        for (BayPlan bay : ground.bayPlans()) BayRenderer.render(context, bay, out);
+        Map<LocalPos, AuthoredEave> eaves = authoredEaves(out, context, "roof");
         // Structural components come first; openings then keep clear of them.
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         HouseComponents.applyAll(context.withDoorSites(doorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
+        VerticalAttachmentComponent.validate(context, out);
+        validateEaveComponents(out, eaves, context, "roof");
+        for (BayPlan bay : ground.bayPlans()) BayRenderer.validateAccess(context, bay, out);
+        hall.validate(context, out, doors);
         return List.copyOf(out);
     }
 
@@ -323,7 +326,7 @@ public final class HouseBlockPlanner {
                 ground.floor(), groundShell, groundDoors, ground.rootSeed(),
                 plannedCornerPosts(ground.floor()).difference(baseDoorCells), doorCatalog);
         LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
-                ground, upper, upperShell, upperY, roofY, ground.rootSeed());
+                ground, upper, upperShell, upperY, roofY, ground.rootSeed(), config.roof().stairAnnex() == null);
         Set<Long> terraceDoorColumns = new HashSet<>();
         for (RoofPlan.Column column : platform.doors().keySet()) {
             terraceDoorColumns.add(key(column.x(), column.z()));
@@ -368,8 +371,8 @@ public final class HouseBlockPlanner {
         // floored so the upper storey has a slab around the stair mouth; treads,
         // the opening and the centre column are subtracted so no slab covers them.
         CellSet stairInfill = upperShell.shaftCells()
-                .difference(flight.openingCells())
-                .difference(flight.centerColumn());
+                .difference(upper.stairShaftOpeningCells())
+                .difference(upper.centerColumn());
         addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
                 FLOOR_PRIORITY, floorY);
 
@@ -384,7 +387,9 @@ public final class HouseBlockPlanner {
                 upper.rooms().rooms(), upperSolid,
                 upper.stairShaftOpeningCells().union(upper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
-                upperShell.wallCells(), config.roof().gableWindows()));
+                upperShell.wallCells(), config.roof().gableWindows(), null, Map.of(), Set.of(), List.of(),
+                ground.stairs().stream().map(stair -> new RoofCatalog.StairRoofSite(
+                        ground.stairRoomFor(stair), stair.entryDoorEdge().side())).toList()));
         // The lower skin replaces its ceiling frame. Perpendicular stairs are
         // resolved separately at their exact position, before material merging.
         int lowerBase = ROOF_PRIORITY + 3;
@@ -415,8 +420,12 @@ public final class HouseBlockPlanner {
         addLayer(out, platform.floor(), upperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
+        BlockSpec lowerGableWall = config.roof().stairAnnex() == null
+                ? palette.wall() : palette.require(MaterialSlot.of("WALLB"));
+        Map<RoofPlan.Column, BlockSpec> gableTrim = lowerGableTrim(lowerPlan, groundSolid, upperSolid,
+                config.roof().lowerGableTrim(), palette, lowerGableWall, orientation, runtime.stateMappings());
         addRoofPlan(out, lowerPlan, palette, orientation, "roof.lower", floorY,
-                runtime.stateMappings(), lowerBase);
+                runtime.stateMappings(), lowerBase, null, null, lowerGableWall, gableTrim);
         // A lower roof owns the ceiling row in its own columns: its stairs/slabs
         // must eat the wall/log row instead of losing to the ceiling frame. The
         // lower layer of a two-wide protrusion needs the same priority: its top
@@ -429,7 +438,9 @@ public final class HouseBlockPlanner {
                     continue;
                 }
                 out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
-                        roofState(cell, palette, orientation, runtime.stateMappings()), "roof.lower",
+                         layer == lowerPlan.cells() && gableTrim.containsKey(entry.getKey())
+                                 ? gableTrim.get(entry.getKey())
+                                 : roofState(cell, palette, orientation, runtime.stateMappings()), "roof.lower",
                         lowerBase + 3, floorY));
             }
         }
@@ -452,13 +463,13 @@ public final class HouseBlockPlanner {
         }
 
         Map<String, RectInt> upperCubeOverrides = new HashMap<>();
-        ground.stairRoom().ifPresent(stair -> upperCubeOverrides.put(
+        ground.stairs().stream().map(ground::stairRoomFor).forEach(stair -> upperCubeOverrides.put(
                 "upper_" + stair.id(), stair.projectionCube()));
         List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
                 upper.rooms().rooms(), 2, upperY, roofY, floorY,
-                config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed()));
-        CellSet upperStairOpen = flight.openingCells().union(flight.centerColumn());
+                config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed(), upperPlan));
+        CellSet upperStairOpen = upper.stairShaftOpeningCells().union(upper.centerColumn());
         upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
                 && upperStairOpen.contains(intent.pos().right(),
                         intent.pos().forward() - FORWARD_OFFSET));
@@ -479,9 +490,7 @@ public final class HouseBlockPlanner {
                         || intent.owner().startsWith("corner.post")));
         out.addAll(upperStructure);
         extendStairPosts(out, stairPosts, upper.floorCells(), upperShell.wallCells(),
-                upperY, roofY, palette.cornerPost(), floorY);
-        addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
-                runtime.stateMappings(), ROOF_PRIORITY, lowerPlan);
+                upperY, roofY, ground.stairProfile() == null ? palette.cornerPost() : palette.require(MaterialSlot.of("WALLB")), floorY);
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
         ComponentContext componentContext = new ComponentContext(
                 ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
@@ -489,6 +498,9 @@ public final class HouseBlockPlanner {
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
                 roofSurfaces, config, stylePack(styleProfile), List.of(),
                 platform.railing(), lightEmission, runtime);
+        addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
+                runtime.stateMappings(), ROOF_PRIORITY, lowerPlan, componentContext);
+        Map<LocalPos, AuthoredEave> eaves = authoredEaves(out, componentContext, "roof.upper");
         // Terrace doors already exist. Upper room doors are selected after the chimney.
         HouseComponents.applyAll(componentContext, components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
@@ -523,6 +535,7 @@ public final class HouseBlockPlanner {
         allDoorSites.addAll(upperDoorSites);
         HouseComponents.applyAll(componentContext.withDoorSites(allDoorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
+        validateEaveComponents(out, eaves, componentContext, "roof.upper");
         return List.copyOf(out);
     }
 
@@ -667,6 +680,43 @@ public final class HouseBlockPlanner {
             List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
             Orientation orientation, String owner, int floorY, StateMappings mappings,
             int basePriority, RoofPlan lower) {
+        addRoofPlan(out, plan, palette, orientation, owner, floorY, mappings, basePriority, lower, null);
+    }
+
+    private static void addRoofPlan(
+            List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY, StateMappings mappings,
+            int basePriority, RoofPlan lower, ComponentContext context) {
+        addRoofPlan(out, plan, palette, orientation, owner, floorY, mappings, basePriority, lower, context, palette.wall(), Map.of());
+    }
+
+    private static Map<RoofPlan.Column, BlockSpec> lowerGableTrim(RoofPlan plan, CellSet ground, CellSet upper,
+            MaterialSlot slot, MaterialPalette palette, BlockSpec wall, Orientation orientation, StateMappings mappings) {
+        if (slot == null) return Map.of();
+        BlockSpec stairs = palette.require(slot);
+        var trim = new HashMap<RoofPlan.Column, BlockSpec>();
+        plan.cells().forEach((column, cell) -> {
+            var piece = cell.owner();
+            if (piece == null || piece.leanShape() != RoofPlan.LeanShape.GABLE
+                    || !piece.domain().contains(column.x(), column.z()) || piece.endDistance(column.x(), column.z()) != 0) return;
+            boolean alongX = piece.ridgeAxis() == RoofPlan.RidgeAxis.X;
+            int x = column.x(), z = column.z();
+            int dx = alongX ? (x == piece.rect().x0() ? -1 : 1) : 0;
+            int dz = alongX ? 0 : (z == piece.rect().z0() ? -1 : 1);
+            if (ground.contains(x + dx, z + dz) || upper.contains(x + dx, z + dz)) return;
+            if (cell.role() == RoofPlan.Role.SLOPE) {
+                trim.put(column, roofStairState(stairs, orientation.toWorldDirection(requireFacing(cell)), false, mappings));
+            } else if (cell.role() == RoofPlan.Role.RIDGE) {
+                trim.put(column, wall);
+            }
+        });
+        return trim;
+    }
+
+    private static void addRoofPlan(List<BlockIntent> out, RoofPlan plan, MaterialPalette palette,
+            Orientation orientation, String owner, int floorY, StateMappings mappings,
+            int basePriority, RoofPlan lower, ComponentContext context, BlockSpec gableWall,
+            Map<RoofPlan.Column, BlockSpec> gableTrim) {
         Map<LocalPos, BlockIntent> cells = new LinkedHashMap<>();
         // Placed roof blocks from earlier plans (the lower roof is written
         // before the upper one). The crossing rule looks here for the cell.
@@ -683,7 +733,9 @@ public final class HouseBlockPlanner {
         // and by being the only cell on that column.
         for (RoofPlan.Column column : plan.cells().keySet()) {
             RoofPlan.RoofCell cell = plan.cells().get(column);
-            BlockSpec state = roofState(cell, palette, orientation, mappings);
+            if (cell.role() == RoofPlan.Role.AUTHORED) continue;
+            BlockSpec state = gableTrim.get(column);
+            if (state == null) state = roofState(cell, palette, orientation, mappings);
             BlockIntent roof = intent(column.x(), cell.y(), column.z(), state,
                     owner, surfacePriority(lower, column, cell, basePriority), floorY);
             BlockIntent crossing = oppositeEaveAt(placedRoof, cell, roof);
@@ -708,6 +760,12 @@ public final class HouseBlockPlanner {
             cells.put(roof.pos(), roof);
             placedRoof.put(roof.pos(), roof);
         }
+        if (!plan.authoredPieces().isEmpty()) {
+            ComponentWorld structure = plan.eaveCells().isEmpty() ? null : ComponentWorld.of(out, floorY);
+            for (var piece : plan.authoredPieces()) {
+                addAuthoredRoof(cells, piece, Objects.requireNonNull(context), owner, basePriority, structure);
+            }
+        }
         for (RoofPlan.Column column : plan.underRoofs().keySet()) {
             RoofPlan.RoofCell cell = plan.underRoofs().get(column);
             BlockSpec state = roofState(cell, palette, orientation, mappings);
@@ -716,9 +774,18 @@ public final class HouseBlockPlanner {
             cells.putIfAbsent(roof.pos(), roof);
             placedRoof.putIfAbsent(roof.pos(), roof);
         }
+        for (RoofPlan.Backing solid : plan.backing()) {
+            BlockSpec state = palette.require(MaterialSlot.ROOF_SURFACE);
+            for (int y = solid.fromY(); y <= solid.toY(); y++) {
+                BlockIntent fill = intent(solid.column().x(), y, solid.column().z(), state,
+                        owner, basePriority, floorY);
+                cells.putIfAbsent(fill.pos(), fill);
+                placedRoof.putIfAbsent(fill.pos(), fill);
+            }
+        }
         for (RoofPlan.GableFill fill : plan.gableFills()) {
             for (int y = fill.fromY(); y <= fill.toY(); y++) {
-                BlockSpec state = palette.wall();
+                BlockSpec state = gableWall;
                 boolean topRoof = owner.equals("roof") || owner.startsWith("roof.upper");
                 BlockIntent gable = intent(fill.column().x(), y, fill.column().z(),
                         state, owner,
@@ -760,6 +827,98 @@ public final class HouseBlockPlanner {
         out.addAll(cells.values());
     }
 
+    private static void addAuthoredRoof(Map<LocalPos, BlockIntent> cells, RoofPlan.Authored authored,
+            ComponentContext context, String owner, int priority, ComponentWorld structure) {
+        TokenStateResolver resolver = new TokenStateResolver(context, authored.profile());
+        RoomPlan room = authored.room();
+        RectInt rect = authored.frame();
+        boolean xRidge = authored.profile().ridgeAxis() == RoofConfig.RidgeAxis.X;
+        Direction inward = xRidge ? Direction.EAST : Direction.SOUTH;
+        Direction tangent = xRidge ? Direction.SOUTH : Direction.EAST;
+        int floorY = context.twoStorey() ? context.upperY() : context.floorY();
+        if (authored.baseY() <= floorY + 2) {
+            throw new PlanValidationException("roof_rooms", "room roof '" + authored.id() + "' base "
+                    + authored.baseY() + " does not leave two clear wall rows above floor " + floorY);
+        }
+        var anchor = context.twoStorey() ? ComponentProfile.Anchor.STOREY_2 : ComponentProfile.Anchor.STOREY_1;
+        var span = new ComponentPlacement.StoreySpan(anchor, floorY, context.roofY());
+        ComponentPlacement frame = new ComponentPlacement(room, rect.x0(), rect.z0(), inward, tangent,
+                inward.getOpposite(), xRidge ? rect.height() : rect.width(), List.of(span), false,
+                authored.id(), owner);
+        for (var entry : authored.columns().entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            for (RoofPlan.AuthoredCell cell : entry.getValue()) {
+                if (cell.y() <= floorY) {
+                    throw new PlanValidationException("roof_rooms", "roof.rooms." + authored.profile().id()
+                            + " descends to floor at " + column + ", y=" + cell.y());
+                }
+                LocalPos pos = context.toLocal(column.x(), cell.y(), column.z());
+                BlockSpec state = resolver.state(cell.glyph(), frame, Map.of(), pos);
+                if (state == null || state.equals(BlockSpec.AIR)) {
+                    throw new ConfigException("roof.rooms." + authored.profile().id()
+                            + " glyph '" + cell.glyph() + "' has no solid material at " + column + ", y=" + cell.y());
+                }
+                if (structure != null && !rect.contains(column.x(), column.z())) {
+                    requireEaveSpace(structure.get(pos), state, column, cell.y(), authored.id());
+                }
+                BlockIntent existing = cells.get(pos);
+                if (existing != null && !existing.state().equals(state)) {
+                    throw new PlanValidationException("roof_rooms", "room roof '" + authored.id()
+                            + "' claims a different authored state at (" + column.x() + ", " + cell.y()
+                            + ", " + column.z() + ")");
+                }
+                cells.putIfAbsent(pos, new BlockIntent(pos, state, owner, priority));
+            }
+        }
+    }
+
+    static void requireEaveSpace(BlockIntent incumbent, BlockSpec state, RoofPlan.Column column,
+            int y, String roomId) {
+        if (incumbent != null && !incumbent.onlyIfReplaceable() && !incumbent.state().equals(BlockSpec.AIR)
+                && !incumbent.state().equals(state)) {
+            throw new PlanValidationException("roof_rooms", "roof.rooms." + roomId
+                    + " authored eave conflicts with " + incumbent.owner() + " at ("
+                    + column.x() + ", " + y + ", " + column.z() + ")");
+        }
+    }
+
+    private record AuthoredEave(BlockSpec state, String piece) {}
+
+    private static Map<LocalPos, AuthoredEave> authoredEaves(List<BlockIntent> intents,
+            ComponentContext context, String roofOwner) {
+        RoofPlan roof = context.topRoof();
+        if (roof.authored() == null || roof.eaveCells().isEmpty()) return Map.of();
+        Map<LocalPos, String> source = new HashMap<>();
+        for (var piece : roof.authoredPieces()) {
+            piece.columns().forEach((column, rows) -> {
+                if (!piece.frame().contains(column.x(), column.z())) for (var row : rows) {
+                    source.putIfAbsent(context.toLocal(column.x(), row.y(), column.z()), piece.id());
+                }
+            });
+        }
+        Map<LocalPos, AuthoredEave> eaves = new HashMap<>();
+        for (BlockIntent written : intents) {
+            LocalPos pos = written.pos();
+            if (written.owner().equals(roofOwner) && source.containsKey(pos)) {
+                eaves.put(pos, new AuthoredEave(written.state(), source.get(pos)));
+            }
+        }
+        return eaves;
+    }
+
+    private static void validateEaveComponents(List<BlockIntent> intents, Map<LocalPos, AuthoredEave> eaves,
+            ComponentContext context, String roofOwner) {
+        if (eaves.isEmpty()) return;
+        for (BlockIntent intent : intents) {
+            if (intent.owner().equals(roofOwner)) continue;
+            LocalPos pos = intent.pos();
+            AuthoredEave eave = eaves.get(pos);
+            if (eave == null) continue;
+            requireEaveSpace(intent, eave.state(), new RoofPlan.Column(context.planX(pos), context.planZ(pos)),
+                    context.planY(pos), eave.piece());
+        }
+    }
+
     private static final List<MaterialSlot> ROOF_TILE_SLOTS = List.of(
             MaterialSlot.ROOF_SLOPE, MaterialSlot.ROOF_TOP,
             MaterialSlot.ROOF_SHALLOW_LOWER, MaterialSlot.ROOF_SHALLOW_UPPER,
@@ -779,6 +938,7 @@ public final class HouseBlockPlanner {
             case FLAT_COVER -> roofTileState(MaterialSlot.ROOF_TOP,
                     palette.roofFlatSlab(), null, false, mappings);
             case SOLID -> palette.roofSeamBlock();
+            case AUTHORED -> throw new IllegalArgumentException("authored roofs require token resolution");
         };
     }
 

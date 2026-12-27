@@ -5,7 +5,7 @@ import java.util.Objects;
 /**
  * A block the plan wants at a local position. {@code owner} names the plan
  * component for diagnostics; {@code priority} is only used to resolve two
- * different states at the same world position. Equal priority is an error.
+ * different required states at the same world position. Equal priority then fails.
  *
  * <p>{@code onlyIfReplaceable} marks a replacement-mode-2 intent: it may fill
  * a cell nothing else plans, and the placer writes it only when the world block

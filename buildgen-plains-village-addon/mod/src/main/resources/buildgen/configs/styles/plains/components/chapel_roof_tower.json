@@ -1,0 +1,20 @@
+{
+  "id": "chapel_roof_tower",
+  "kind": "component",
+  "origin": [2,2],
+  "tokens": {"S":"WALLB","R":"CHAPEL_SLATE","B":{"block":{"id":"minecraft:bell"},"properties":{"attachment":"ceiling","facing":"east"},"required":true},"P":"CHAPEL_STONE","W":"STONE_WALL","F":"CHAPEL_STONE","C":"CHAPEL_CREST","I":"CHAPEL_PIN","K":{"slot":"CHAPEL_CHAIN","properties":{"axis":"y"}},
+    "n":"STAIR:TOWARD_WALL:BOTTOM:DEEPSLATE_TILE_STAIRS","e":"STAIR:ALONG_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","s":"STAIR:INTO_ROOM:BOTTOM:DEEPSLATE_TILE_STAIRS","w":"STAIR:AGAINST_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS",
+    "a":"STAIR:TOWARD_WALL:BOTTOM:CHIMNEY_STAIRS","b":"STAIR:ALONG_TANGENT:BOTTOM:CHIMNEY_STAIRS","c":"STAIR:INTO_ROOM:BOTTOM:CHIMNEY_STAIRS","d":"STAIR:AGAINST_TANGENT:BOTTOM:CHIMNEY_STAIRS","h":"SLAB:BOTTOM:CHIMNEY_SLAB"},
+  "glyphSlots":{"STAIR":"CHIMNEY_STAIRS","SLAB":"CHIMNEY_SLAB"},
+  "widths":[{"width":5,"sections":[
+    {"anchors":["STOREY_1"],"offset":0,"grid":[".....",".PPP.",".PPP.",".PPP.","....."]},
+    {"anchors":["ROOF_PLUS"],"offset":0,"grid":[".....",".FaF.",".dhb.",".FcF.","....."],"height":"PER_COLUMN"},
+    {"anchors":["ROOF_PLUS"],"offset":1,"grid":[".....",".S.S.",".....",".S.S.","....."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":2,"grid":[".....",".W.W.","..B..",".W.W.","....."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":3,"grid":["..n..",".R.R.","w.K.e",".R.R.","..s.."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":4,"grid":[".....","..n..",".wRe.","..s..","....."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":5,"grid":[".....",".....","..R..",".....","....."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":6,"grid":[".....",".....","..C..",".....","....."],"height":"FOOTPRINT_MAX"},
+    {"anchors":["ROOF_PLUS"],"offset":7,"grid":[".....",".....","..I..",".....","....."],"height":"FOOTPRINT_MAX"}
+  ]}]
+}

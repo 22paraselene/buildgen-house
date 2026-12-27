@@ -251,6 +251,7 @@ public final class ShellBuilder {
         CellSet structural = upper.structuralCells();
         CellSet exitFloors = upper.exitLanding().union(upper.exitApproach());
         CellSet floorCells = upper.floorCells();
+        CellSet openAir = upper.openAirCells();
         CellSet shaft = upper.stairCoreCells().difference(upper.exitLanding());
         CellSet wall = CsgShellPlan.wallColumns(upper).intersection(structural).difference(shaft);
         CellSet openOutdoor = site.difference(structural);
@@ -258,11 +259,15 @@ public final class ShellBuilder {
         requireInside(structural, site, "upper structural cells");
         requireInside(floorCells, site, "upper floor cells");
         requireInside(shaft, site, "upper stair shaft");
+        requireInside(openAir, site, "upper template voids");
         requireDisjoint(floorCells, shaft, "upper floor cells", "upper stair shaft");
         requireDisjoint(floorCells, wall, "upper floor cells", "upper wall cells");
+        requireDisjoint(floorCells, openAir, "upper floor cells", "upper template voids");
         requireDisjoint(wall, shaft, "upper wall cells", "upper stair shaft");
-        if (!floorCells.union(wall).union(shaft).equals(structural)) {
-            throw fail("upper floor, wall and shaft cells must partition the upper structure");
+        requireDisjoint(wall, openAir, "upper wall cells", "upper template voids");
+        requireDisjoint(shaft, openAir, "upper stair shaft", "upper template voids");
+        if (!floorCells.union(wall).union(shaft).union(openAir).equals(structural)) {
+            throw fail("upper floor, wall, shaft and template voids must partition the upper structure");
         }
         if (!structural.isConnected()) {
             throw fail("upper structural cells must be 4-neighbour connected");
@@ -369,7 +374,8 @@ public final class ShellBuilder {
                 shaftWall.build(),
                 walls,
                 java.util.Map.of(),
-                BuildingShell.NO_ENTRY_WALL);
+                BuildingShell.NO_ENTRY_WALL,
+                openAir);
     }
 
     static CellSet dilate(CellSet cells) {

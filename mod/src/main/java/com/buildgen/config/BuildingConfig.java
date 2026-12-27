@@ -258,9 +258,6 @@ public record BuildingConfig(
         if (storeyHeight == null) {
             storeyHeight = RoomProgram.DEFAULT_STOREY_HEIGHT;
         }
-        if (storeyHeight < 1) {
-            throw new ConfigException("storeyHeight must be >= 1: " + storeyHeight);
-        }
         rules = rules == null ? BuildingRules.DEFAULT : rules;
         upperRequiredRooms = upperRequiredRooms == null ? List.of() : List.copyOf(upperRequiredRooms);
         upperOptionalRooms = upperOptionalRooms == null ? List.of() : List.copyOf(upperOptionalRooms);
@@ -275,6 +272,10 @@ public record BuildingConfig(
         }
         for (FloorChoice choice : floors) {
             int target = choice.floors();
+            String heightProblem = RoomProgram.heightProblem(target, storeyHeight);
+            if (heightProblem != null) {
+                throw new ConfigException("building '" + id + "': " + heightProblem);
+            }
             for (RoomCount room : requiredRooms) {
                 if (!room.appliesTo(target)) {
                     continue;
@@ -339,6 +340,131 @@ public record BuildingConfig(
                 throw new ConfigException("duplicate room id '" + upperLiving.id() + "'");
             }
             validateRoomComponents(upperLiving.id(), upperLiving.components());
+        }
+        var roofMembers = new java.util.LinkedHashSet<>(roof.rooms().keySet());
+        for (var piece : roof.pieces().values()) roofMembers.addAll(piece.rooms());
+        var groupedRooms = rules.layout().compositionGroups().stream().flatMap(group -> group.choices().stream())
+                .flatMap(choice -> choice.members().stream()).collect(java.util.stream.Collectors.toSet());
+        for (String roomId : roofMembers) {
+            boolean known = requiredRooms.stream().anyMatch(room -> room.id().equals(roomId))
+                    || upperRequiredRooms.stream().anyMatch(room -> room.id().equals(roomId))
+                    || (upperLiving != null && upperLiving.id().equals(roomId)) || groupedRooms.contains(roomId);
+            if (!known) throw new ConfigException("roof.rooms references no required room '" + roomId + "'");
+        }
+        for (String wingId : rules.layout().insetSideRooms()) {
+            if (rules.layout().mode() != LayoutConfig.Mode.AXIAL || rules.layout().composed()
+                    || optionalRooms.stream().noneMatch(room -> room.id().equals(wingId))) {
+                throw new ConfigException("layout.insetSideRooms needs an AXIAL optional room outside compose: " + wingId);
+            }
+        }
+        for (var attachment : rules.layout().attached()) {
+            for (String roomId : List.of(attachment.room(), attachment.host())) {
+                if (requiredRooms.stream().noneMatch(room -> room.id().equals(roomId) && room.count() == 1)) {
+                    throw new ConfigException("layout.attached needs a unique required room '" + roomId + "'");
+                }
+            }
+        }
+        var bays = rules.layout().bays();
+        if (bays != null) {
+            if (!roof.kind().equals("rooms") || floors.stream().anyMatch(choice -> choice.floors() != 1)
+                    || requiredRooms.stream().noneMatch(room -> room.id().equals(bays.host())
+                            && room.type() == RoomType.LIVING && room.count() == 1)) {
+                throw new ConfigException("layout.bays requires a single-storey rooms roof and one required LIVING host");
+            }
+            for (String side : bays.sides()) {
+                if (rules.layout().attached().stream().noneMatch(a -> a.room().equals(side) && a.host().equals(bays.host())
+                        && (a.side() == com.buildgen.geom.Side.WEST || a.side() == com.buildgen.geom.Side.EAST))) {
+                    throw new ConfigException("layout.bays side '" + side + "' needs an east/west attachment to '" + bays.host() + "'");
+                }
+            }
+        }
+        if (rules.layout().composed()) {
+            if (floors.stream().anyMatch(choice -> choice.floors() != 1) || !roof.kind().equals("rooms")
+                    || rules.layout().mode() != LayoutConfig.Mode.AXIAL || bays != null
+                    || !rules.layout().attached().isEmpty()) {
+                throw new ConfigException("layout.compose currently requires a single-storey axial rooms roof without attached or bays");
+            }
+            var anchor = requiredRooms.stream().filter(room -> room.type() == RoomType.LIVING).toList();
+            if (anchor.size() != 1 || requiredRooms.stream().anyMatch(room -> room.count() != 1)) {
+                throw new ConfigException("layout.compose needs exactly one entrance room and unique required room instances");
+            }
+            var placed = new java.util.HashSet<String>();
+            placed.add(anchor.getFirst().id());
+            for (var join : rules.layout().compositions()) {
+                if (!placed.contains(join.host()) || !roomIds.contains(join.room()) || !placed.add(join.room())) {
+                    throw new ConfigException("layout.compose needs a new room '" + join.room()
+                            + "' and a preceding host '" + join.host() + "'");
+                }
+            }
+            if (!placed.equals(requiredRooms.stream().map(RoomCount::id).collect(java.util.stream.Collectors.toSet()))) {
+                throw new ConfigException("layout.compose must connect every required room with its required joins");
+            }
+            var groups = new java.util.HashSet<String>();
+            for (var group : rules.layout().compositionGroups()) {
+                if (!groups.add(group.id())) throw new ConfigException("duplicate layout.compose group '" + group.id() + "'");
+                var members = new java.util.HashSet<String>();
+                for (var choice : group.choices()) {
+                    if (!placed.containsAll(choice.hosts())) throw new ConfigException("layout.compose group '" + group.id()
+                            + "' needs preceding hosts " + choice.hosts());
+                    if (choice.mirror() != null && (!choice.hosts().equals(List.of(anchor.getFirst().id()))
+                            || choice.sides().stream().anyMatch(side -> side != com.buildgen.geom.Side.WEST
+                                    && side != com.buildgen.geom.Side.EAST))) {
+                        throw new ConfigException("layout.compose mirror needs the entrance host and EAST/WEST sides: " + choice.room());
+                    }
+                    for (String member : choice.members()) {
+                        if (placed.contains(member) || optionalRooms.stream().noneMatch(room -> room.id().equals(member)
+                                && room.chance() == 100 && room.maxCount() == 1)) {
+                            throw new ConfigException("layout.compose group '" + group.id()
+                                    + "' needs a single unused optional room '" + member + "' with chance 100");
+                        }
+                        members.add(member);
+                    }
+                }
+                placed.addAll(members);
+            }
+            for (var room : optionalRooms) if (!groupedRooms.contains(room.id())) {
+                throw new ConfigException("layout.compose optional room '" + room.id() + "' needs a composition group");
+            }
+            for (String member : groupedRooms) {
+                long pieceCount = roof.pieces().values().stream().filter(piece -> piece.rooms().contains(member)
+                        && piece.rooms().size() == 1).count();
+                if (!roof.rooms().containsKey(member) && pieceCount != 1) {
+                    throw new ConfigException("layout.compose optional room '" + member + "' needs its own roof piece");
+                }
+            }
+        }
+        var aisles = rules.layout().aisles();
+        if (aisles != null) {
+            if (!rules.layout().composed() || roof.profile(aisles.profile()) == null
+                    || roof.profile(aisles.profile()).ridge() == null
+                    || roof.profile(aisles.profile()).sequence().bays() == null) {
+                throw new ConfigException("layout.aisles needs compose and a named roof profile with ridge and sequence.bays");
+            }
+            for (var host : aisles.hosts()) {
+                boolean one = roof.rooms().containsKey(host.room()) || roof.pieces().values().stream().anyMatch(piece ->
+                        piece.rooms().equals(List.of(host.room())) && piece.part() == RoofConfig.Part.FULL);
+                boolean publicRoom = requiredRooms.stream().anyMatch(room -> room.id().equals(host.room())
+                            && (room.publicSpace() == null ? room.type().publicSpace() : room.publicSpace()))
+                        || optionalRooms.stream().anyMatch(room -> room.id().equals(host.room())
+                            && (room.publicSpace() == null ? room.type().publicSpace() : room.publicSpace()));
+                if (!one || !publicRoom) throw new ConfigException("layout.aisles host '" + host.room() + "' needs its own full roof and public room");
+            }
+        }
+        var entry = rules.layout().entry();
+        if (rules.layout().openHalls() && entry == null) throw new ConfigException("layout.openHalls requires a composed entry hall");
+        var vertical = rules.layout().vertical();
+        if (requiredRooms.stream().anyMatch(room -> room.type() == RoomType.ENTRY_HALL && !room.id().equals(entry))
+                || optionalRooms.stream().anyMatch(room -> room.type() == RoomType.ENTRY_HALL)) {
+            throw new ConfigException("ENTRY_HALL must be the required layout.entry room");
+        }
+        if (entry != null && (!rules.layout().composed() || requiredRooms.stream().noneMatch(room -> room.id().equals(entry)
+                && room.type() == RoomType.ENTRY_HALL) || rules.layout().compositions().stream().noneMatch(join ->
+                    join.room().equals(entry) && join.sides().equals(List.of(com.buildgen.geom.Side.NORTH))))) {
+            throw new ConfigException("layout.entry requires a required ENTRY_HALL joined to its north-facing host wall");
+        }
+        if (vertical != null && (entry == null || !vertical.hosts().stream().allMatch(roomIds::contains)
+                || !components.containsKey("vertical_attachment"))) {
+            throw new ConfigException("layout.vertical requires layout.entry and known host rooms");
         }
     }
 

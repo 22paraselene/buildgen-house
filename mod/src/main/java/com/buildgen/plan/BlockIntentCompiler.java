@@ -7,10 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds the world position conflict table. Identical states at one position
- * are deduplicated; different states are resolved only by an explicit priority
- * difference (higher wins). Equal priority is an error, so the last writer can
- * never silently overwrite another component.
+ * 按 Orientation 把局部格映射到世界格，保留规划阶段已定向的方块状态。
+ * 同格冲突交给 BlockIntentMerger，先区分仅可替换意图，再处理优先级。
+ * 编译结果尚未检查世界中的可替换性，也未执行邻居更新。
  */
 public final class BlockIntentCompiler {
     private BlockIntentCompiler() {

@@ -1,0 +1,5 @@
+{
+  "id":"chapel_candles", "kind":"component", "origin":[0,1],
+  "tokens":{"S":{"slot":"STONE_WALL","properties":{"up":"true"}},"C":{"block":{"id":"minecraft:candle"},"properties":{"candles":"4","lit":"true","waterlogged":"false"},"required":true}},
+  "widths":[{"width":3,"sections":[{"offset":1,"grid":[".S."]},{"offset":2,"grid":[".C."]},{"offset":3,"grid":["..."]}]}]
+}

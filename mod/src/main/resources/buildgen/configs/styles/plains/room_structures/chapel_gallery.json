@@ -1,0 +1,15 @@
+{
+  "id":"chapel_gallery","base":"WALLB",
+  "tokens":{"S":"WALLB","M":"CHAPEL_PAVING","G":"GLASS_PANE","D":{"kind":"STAIR","slot":"DEEPSLATE_TILE_STAIRS","facing":"TOWARD_WALL","half":"BOTTOM"},"W":"STONE_WALL"},
+  "glyphSlots":{"STAIR":"CHIMNEY_STAIRS","SLAB":"CHIMNEY_SLAB"},
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["M"],"edge":["M"],"center":["M"],"outerEdge":["M"],"outerCorner":["M"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["S"],"edge":["S"],"center":["."],"outerEdge":{"all":["S..."],"front":["S..."]},"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["S"],"edge":{"all":["SGSS"],"front":["S"],"back":["S"]},"center":["."],"outerEdge":["W..."],"outerCorner":["W"]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["S"],"edge":["S"],"center":["."],"outerEdge":{"all":["S..."],"front":["S⇒.⇐S"]},"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["S"],"edge":["S"],"center":["."],"outerEdge":["S"],"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":6,"corner":["S"],"edge":["SGSS"],"center":["."],"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":8,"corner":["S"],"edge":["S"],"center":["."],"outerEdge":["D"],"outerCorner":["S"]},
+    {"anchors":["STOREY_1"],"offset":9,"corner":["S"],"edge":["S"],"center":["."]}
+  ]
+}

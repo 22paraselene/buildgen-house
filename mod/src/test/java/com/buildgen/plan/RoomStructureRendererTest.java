@@ -9,6 +9,7 @@ import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.RoomStructureRef;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.geom.Side;
 import com.buildgen.style.LoadedStylePack;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.MaterialSlot;
@@ -22,6 +23,35 @@ import org.junit.jupiter.api.Test;
 
 /** 9-slice room structure scaling, mirroring and 1F/2F fallback. */
 class RoomStructureRendererTest {
+    @Test
+    void edgeTransformsKeepOutwardNormalsAndPatternDirection() {
+        for (Side side : Side.values()) {
+            var transform = NineSlice.Transform.edge(side);
+            assertEquals(Direction.UP, transform.apply(Direction.UP));
+            assertEquals(Direction.DOWN, transform.apply(Direction.DOWN));
+            assertEquals(Direction.valueOf(side.name()), transform.apply(Direction.NORTH));
+            Direction along = side.dx() == 0 ? Direction.EAST : Direction.SOUTH;
+            assertEquals(along, transform.apply(Direction.EAST));
+            assertEquals(along.getOpposite(), transform.apply(Direction.WEST));
+        }
+    }
+
+    @Test
+    void nineSlicePreservesOuterCellsAndMirrorsRepeatedPatterns() {
+        assertScale(1, 0, 0, 0);
+        assertScale(4, 0, 1, 2, 3);
+        assertScale(5, 0, 2, 2, 4);
+        assertScale(3, 0, 1, 0, 1, 1, 0, 1, 0);
+        assertScale(4, 0, 1, 2, 3, 0, 3, 2, 1, 0);
+    }
+
+    private static void assertScale(int sourceSize, int... expected) {
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], NineSlice.scaleIndex(i, expected.length, sourceSize),
+                    "source width " + sourceSize + ", target index " + i);
+        }
+    }
+
     private static StylePack styleWith(RoomStructureProfile profile) {
         return styleWith(Map.of(profile.id(), profile));
     }
@@ -617,7 +647,8 @@ class RoomStructureRendererTest {
         for (int z = -4; z < 4; z++) {
             var a = palette.foundation();
             var b = palette.require(MaterialSlot.FLOOR);
-            int col = RoomStructureRenderer.scaleIndex(z + 6, 13, 3);
+            // The uncut ABA edge alternates from z=-6, even across the cut.
+            int col = Math.floorMod(z, 2);
             assertEquals(col == 1 ? b : a, at(out, -3, 0, z).state());
             assertEquals(col == 1 ? a : b, at(out, -4, 0, z).state());
             assertEquals(Math.floorMod(-5 + z, 2) == 0 ? a : b, at(out, -5, 0, z).state());
@@ -765,6 +796,126 @@ class RoomStructureRendererTest {
                     List.of(cut.withOpenRoom("peer"), roomCells("peer", notch, "nine_test").withOpenRoom("cut")),
                     1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
             assertEquals(palette.foundation(), at(open, sx, 0, sz).state());
+        }
+    }
+
+    private static final String DIRECTIONAL = """
+            {"id":"nine_directional","base":"WALL","tokens":{
+              "N":"FOUNDATION","S":"WALL","W":"FLOOR","G":"GLASS_PANE",
+              "P":"CORNER_POST","F":"SLAB",".":"NONE"},
+             "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+               "corner":{"all":["P"],"frontLeft":["F"],
+                         "backRight":{"mirror":"frontLeft"}},
+               "edge":{"all":["W"],"front":["N"],"back":["S"],"left":["G"]},
+               "center":["."]}]}
+            """;
+
+    @Test
+    void directionalFacesPickTheirOwnTilesAndMirrorAliasesKeepTheTargetTransform() {
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(DIRECTIONAL);
+        StylePack style = styleWith(profile);
+        var palette = MaterialResolver.resolve(style, 0L);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        RoomPlan room = room("directional", new RectInt(1, 8, 1, 8), "nine_directional");
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(config, style, palette,
+                Orientation.of(Direction.NORTH), List.of(room), 1, 64, 69, 64,
+                BuildingConfig.SlabMode.CEILING, false);
+
+        assertEquals(palette.require(MaterialSlot.FOUNDATION), at(out, 4, 1, 0).state());
+        assertEquals(palette.require(MaterialSlot.WALL), at(out, 4, 1, 8).state());
+        assertEquals(palette.require(MaterialSlot.GLASS_PANE), at(out, 0, 1, 4).state());
+        assertEquals(palette.require(MaterialSlot.FLOOR), at(out, 8, 1, 4).state());
+        BlockSpec bottomSlab = BlockSpec.with(palette.require(MaterialSlot.SLAB).id(),
+                Map.of("type", "bottom"));
+        assertEquals(bottomSlab, at(out, 0, 1, 0).state());
+        assertEquals(palette.require(MaterialSlot.CORNER_POST), at(out, 8, 1, 0).state());
+        assertEquals(palette.require(MaterialSlot.CORNER_POST), at(out, 0, 1, 8).state());
+        assertEquals(bottomSlab, at(out, 8, 1, 8).state());
+
+        RoomStructureProfile shared = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"nine_directional","base":"WALL","tokens":{
+                  "W":"FLOOR","P":"CORNER_POST",".":"NONE"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+                   "corner":{"all":["P"]},"edge":{"all":["W"]},"center":["."]}]}
+                """);
+        RoomStructureProfile legacy = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"nine_directional","base":"WALL","tokens":{
+                  "W":"FLOOR","P":"CORNER_POST",".":"NONE"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+                   "corner":["P"],"edge":["W"],"center":["."]}]}
+                """);
+        StylePack sharedStyle = styleWith(shared);
+        StylePack legacyStyle = styleWith(legacy);
+        var sharedOut = RoomStructureRenderer.renderFloor(config, sharedStyle, palette,
+                Orientation.of(Direction.NORTH), List.of(room), 1, 64, 69, 64,
+                BuildingConfig.SlabMode.CEILING, false);
+        var legacyOut = RoomStructureRenderer.renderFloor(config, legacyStyle, palette,
+                Orientation.of(Direction.NORTH), List.of(room), 1, 64, 69, 64,
+                BuildingConfig.SlabMode.CEILING, false);
+        assertEquals(legacyOut, sharedOut, "all-only objects must equal the old four-side arrays");
+
+        RoomStructureProfile mirrored = ConfigLoader.parseRoomStructureProfile("""
+                {"id":"nine_mirror","base":"WALL","tokens":{
+                  "P":"CORNER_POST","F":{"slot":"GLASS_PANE","properties":{"facing":"east"}},
+                  ".":"NONE"},
+                 "sections":[{"anchors":["STOREY_1"],"from":"FLOOR","offset":1,
+                   "corner":{"all":["P"]},
+                   "edge":{"all":["."],"front":["F"],"right":{"mirror":"front"}},
+                   "center":["."]}]}
+                """);
+        StylePack mirrorStyle = styleWith(mirrored);
+        var mirrorRoom = room("directional", new RectInt(1, 8, 1, 8), "nine_mirror");
+        var mirrorOut = RoomStructureRenderer.renderFloor(config, mirrorStyle, palette,
+                Orientation.of(Direction.NORTH), List.of(mirrorRoom), 1, 64, 69, 64,
+                BuildingConfig.SlabMode.CEILING, false);
+        assertEquals("east", at(mirrorOut, 4, 1, 0).state().property("facing").orElseThrow());
+        assertEquals("north", at(mirrorOut, 8, 1, 4).state().property("facing").orElseThrow(),
+                "the mirrored face reuses the tile through the east-edge transform");
+    }
+
+    @Test
+    void directionalTemplateRotatesLocalPositionsAndBlockStatesTogether() {
+        RoomStructureProfile profile = ConfigLoader.parseRoomStructureProfile(DIRECTIONAL);
+        StylePack style = styleWith(profile);
+        var palette = MaterialResolver.resolve(style, 0L);
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        RoomPlan room = room("directional", new RectInt(1, 8, 1, 8), "nine_directional");
+        GridPos origin = new GridPos(0, 64, 0);
+        for (Direction direction : new Direction[]{
+                Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}) {
+            Orientation orientation = Orientation.of(direction);
+            List<BlockIntent> rendered = RoomStructureRenderer.renderFloor(config, style, palette,
+                    orientation, List.of(room), 1, 64, 69, 64,
+                    BuildingConfig.SlabMode.CEILING, false);
+            HousePlan plan = new HousePlan("residential", "plains", 1L, 166,
+                    direction, 1, List.of(), rendered);
+            GenerationContext context = new GenerationContext("residential", "plains",
+                    1L, origin, direction, style);
+            List<WorldIntent> compiled = BlockIntentCompiler.compile(plan, context);
+            BlockIntent local = at(rendered, 4, 1, 0);
+            WorldIntent world = compiled.stream().filter(intent -> intent.pos().equals(
+                    orientation.toWorld(origin, local.pos()))).findFirst().orElseThrow();
+            assertEquals(palette.require(MaterialSlot.FOUNDATION), world.state());
+        }
+    }
+
+    @Test
+    void invalidDirectionalDefinitionsFailWhileLoading() {
+        for (String invalid : List.of(
+                DIRECTIONAL.replace("\"front\":[\"N\"]", "\"north\":[\"N\"]"),
+                DIRECTIONAL.replace("\"all\":[\"W\"],", "")
+                        .replace("\"back\":[\"S\"],", "")
+                        .replace("\"left\":[\"G\"],", ""),
+                DIRECTIONAL.replace("\"back\":[\"S\"]", "\"back\":{\"mirror\":\"missing\"}"),
+                DIRECTIONAL.replace("\"back\":[\"S\"]", "\"back\":{\"mirror\":\"front\"}")
+                        .replace("\"front\":[\"N\"]", "\"front\":{\"mirror\":\"back\"}"),
+                DIRECTIONAL.replace("\"frontLeft\":[\"F\"]",
+                        "\"frontLeft\":[\"FF\",\"FF\"]"),
+                DIRECTIONAL.replace("\"all\":[\"W\"]", "\"all\":{\"mirror\":\"front\"}"),
+                DIRECTIONAL.replace("\"left\":[\"G\"]", "\"left\":\"G\""))) {
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    com.buildgen.config.ConfigException.class,
+                    () -> ConfigLoader.parseRoomStructureProfile(invalid), invalid);
         }
     }
 

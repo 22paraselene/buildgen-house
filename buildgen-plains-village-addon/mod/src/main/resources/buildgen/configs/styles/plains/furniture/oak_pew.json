@@ -1,0 +1,12 @@
+{
+  "id": "oak_pew",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "origin": [0, 0],
+  "wall": {"distance": [2, 1, 0]},
+  "tokens": {"S": "STAIR:INTO_ROOM:BOTTOM:STAIRS", "~": "AIR"},
+  "widths": [
+    {"width": 3, "view": "wall", "layers": [{"depth": 0, "grid": ["SSS"]}, {"depth": 1, "grid": ["~~~"]}]},
+    {"width": 2, "view": "wall", "layers": [{"depth": 0, "grid": ["SS"]}, {"depth": 1, "grid": ["~~"]}]}
+  ]
+}

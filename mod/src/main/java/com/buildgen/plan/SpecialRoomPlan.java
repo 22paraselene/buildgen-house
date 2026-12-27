@@ -122,6 +122,8 @@ public record SpecialRoomPlan(
     public RectInt worldRect(RectInt hostBounds, Side placementSide, int offset) {
         int width = worldWidth(placementSide);
         int depth = worldDepth(placementSide);
+        // Keep the historic side envelope for implicit templates so their candidate outcomes do not change.
+        int sideDepth = template.hostSides().isEmpty() ? depth : width;
         if (offset < 0 || offset + joinRunLength() > hostRunLength(hostBounds, placementSide)) {
             throw new IllegalArgumentException("special room offset leaves the host side: " + offset);
         }
@@ -130,9 +132,9 @@ public record SpecialRoomPlan(
                     hostBounds.z0() - depth, hostBounds.z0());
             case SOUTH -> new RectInt(hostBounds.x0() + offset, hostBounds.x0() + offset + width,
                     hostBounds.z1(), hostBounds.z1() + depth);
-            case WEST -> new RectInt(hostBounds.x0() - depth, hostBounds.x0(),
+            case WEST -> new RectInt(hostBounds.x0() - sideDepth, hostBounds.x0(),
                     hostBounds.z0() + offset, hostBounds.z0() + offset + joinRunLength());
-            case EAST -> new RectInt(hostBounds.x1(), hostBounds.x1() + depth,
+            case EAST -> new RectInt(hostBounds.x1(), hostBounds.x1() + sideDepth,
                     hostBounds.z0() + offset, hostBounds.z0() + offset + joinRunLength());
         };
     }

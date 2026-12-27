@@ -1,73 +1,40 @@
 {
-  "id": "library",
-  "category": "public",
-  "style": "plains",
-  "content": "village_content",
-  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 50, "widthPriority": [2, 1]}},
-  "floors": [
-    {"floors": 1, "weight": 25},
-    {"floors": 2, "weight": 75}
-  ],
-  "specialRooms": {
-    "stair_straight": {"template": "stair_room", "chance": 100, "count": 1},
-    "stair_spiral": {"template": "stair_room_spiral", "chance": 100, "count": 1}
-  },
-  "doors": {
-    "entry": [{"profile": "entry_door_double", "weight": 100}],
-    "room": [
-      {"profile": "room_door_single", "weight": 75},
-      {"profile": "room_door_double", "weight": 25}
-    ]
-  },
-  "rooms": {
-    "required": [
-      {
-        "id": "reading_room",
-        "type": "LIVING",
-        "dimensions": [{"width": 10, "depth": 9, "weight": 65}, {"width": 12, "depth": 10, "weight": 35}],
-        "components": {
-          "reading_stand": {"required": true, "count": 1},
-          "desk_set": {"count": 2},
-          "bookcase": {"count": 1},
-          "ceiling_light": {"count": 1}
-        }
-      },
-      {
-        "id": "stacks",
-        "type": "STUDY",
-        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
-        "components": {"bookcase": {"count": 2}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}}
-      },
-      {
-        "id": "archive",
-        "type": "STORAGE",
-        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
-        "components": {"bookcase": {"count": 1}, "storage_cabinet": {"count": 1}}
-      }
-    ],
-    "upperLiving": {
-      "id": "gallery",
-      "type": "DINING",
-      "publicSpace": true,
-      "components": {
-        "bookcase": {"count": 1},
-        "desk_set": {"count": 1},
-        "sofa_set": {"count": 1},
-        "ceiling_light": {"count": 1}
-      }
+  "id":"library","category":"public","style":"plains","content":"village_content",
+  "materialRoles":{"stone":"stone_bricks","roof":"dark_oak","trim_a":"dark_oak","fence":"dark_oak"},
+  "roomStructure":{"kind":"rectangle","profile":"library_gallery"},
+  "floors":[{"floors":2,"weight":100}],
+  "rules":{"layout":{"mode":"AXIAL","insetSideRooms":["study_wing"]}},
+  "roof":{"kind":"rooms","lowerGableTrim":"CHIMNEY_STAIRS","stairAnnex":{
+    "ridgeAxis":"Z",
+    "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","a":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","b":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS"},
+    "glyphSlots":{"STAIR":"CHIMNEY_STAIRS"},
+    "slices":{"skin":{"grid":["..R..",".a.b.","a...b"]},"gable":{"grid":["..S..",".←S→.","←SSS→"]}},
+    "sections":{"C":["gable"],"B":["skin"]},
+    "sequence":{"start":["C"],"repeat":["B"],"end":["C"]}
+  },"rooms":{"gallery":{
+    "ridgeAxis":"Z",
+    "tokens":{"R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB","S":"WALLB","G":"GLASS_PANE","a":"STAIR:AGAINST_TANGENT:BOTTOM:ROOF_STAIRS","b":"STAIR:ALONG_TANGENT:BOTTOM:ROOF_STAIRS","r":"STAIR:AGAINST_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS","s":"STAIR:ALONG_TANGENT:BOTTOM:DEEPSLATE_TILE_STAIRS"},
+    "glyphSlots":{"STAIR":"CHIMNEY_STAIRS","LOG":"ATTIC_TRIM"},
+    "slices":{
+      "skin":{"grid":["......R......",".....a.b.....","....a...b....","...a.....b...","..a.......b..",".a.........b.","a...........b"]},
+      "rib":{"grid":["......R......",".....r.s.....","....r...s....","...r.....s...","..r.......s..",".r.........s.","r...........s"]},
+      "brace":{"grid":[".━━━━━━━━━━━."]},
+      "gable":{"grid":["......S......",".....←S→.....","....←SSS→....","...←SSGSS→...","..←SSSGSSS→..",".←SSSSGSSSS→.","←SSSSSSSSSSS→","SSSSSSSSSSSSS"]}
     },
-    "upperRequired": [{"id": "bedroom", "preset": "bedroom", "count": 1}]
+    "sections":{"C":["gable"],"B":["skin"],"A":["rib","brace"]},
+    "sequence":["C","B","B","B","A","B","B","B","A","B","B","B","A","B","B","B","C"]
+  }}},
+  "specialRooms":{"stair_spiral":{"template":"library_stair_spiral","chance":100,"count":2}},
+  "doors":{"entry":[{"profile":"library_entry","weight":100}],"room":[{"profile":"room_door_single","weight":100}]},
+  "rooms":{
+    "required":[{"id":"reading_room","type":"LIVING","dimensions":[{"width":11,"depth":15}],
+       "components":{"library_bookwall":{"count":22},"library_reading_desk":{"count":1},"library_low_stacks":{"count":1},"wall_light":{"count":4}}}],
+    "optional":[{"id":"study_wing","type":"STUDY","chance":70,"maxCount":2,
+      "dimensions":[{"width":5,"depth":5},{"width":7,"depth":5}],
+      "roomStructure":{"kind":"rectangle","profile":"chapel_gallery"},
+      "components":{"desk_set":{"count":1},"bookcase":{"count":2},"wall_light":{"count":1}}}],
+    "upperLiving":{"id":"gallery","type":"DINING","publicSpace":true,
+      "components":{"library_bookwall":{"count":18},"wall_light":{"count":4}}}
   },
-  "components": {
-    "doors": {"count": 1},
-    "exterior_wall_light": {"count": 1},
-    "wall_light": {"count": 1},
-    "roof_foliage": {"count": 1},
-    "stair_rooms": {"count": 1},
-    "support_posts": {"enabled": true, "allowOutsideProjection": true},
-    "terrace_railing_light": {"count": 3},
-    "windows": {"chance": 85, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
-    "dormer": {"chance": 80},
-    "attic_ladder": {"count": 1}
-  }
+  "components":{"doors":{"count":1},"stair_rooms":{"count":1}}
 }

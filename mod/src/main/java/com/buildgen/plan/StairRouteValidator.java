@@ -126,7 +126,7 @@ public final class StairRouteValidator {
         CellSet publicCells = CellSet.of();
         for (RoomPlan room : upper.rooms().rooms()) {
             if (room.spec().type() == RoomType.CORRIDOR
-                    || room.spec().type() == RoomType.LIVING) {
+                    || room.spec().type() == RoomType.LIVING || room.spec().publicSpace()) {
                 publicCells = publicCells.union(room.cells());
             }
         }

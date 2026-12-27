@@ -65,7 +65,7 @@ public interface StylePack extends StyleProfile {
     }
 
     /**
-     * Door component profiles by id. The four layer tables are the door
+     * Door component profiles by id. The registered layer tables are the door
      * contract; the metadata table only says which group and leaf count each id
      * has, so a pack never carries a second door-file source.
      */

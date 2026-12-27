@@ -1,0 +1,199 @@
+{
+    "slots": {
+        "FOUNDATION": {
+            "mode": "fixed",
+            "id": "minecraft:stone"
+        },
+        "ATTIC_TORCH": {
+            "mode": "fixed",
+            "id": "minecraft:torch"
+        },
+        "GLOWSTONE": {
+            "mode": "fixed",
+            "id": "minecraft:glowstone"
+        },
+        "WALL": {
+            "mode": "fixed",
+            "id": "minecraft:snow_block"
+        },
+        "WALLA": {
+            "mode": "fixed",
+            "id": "minecraft:snow_block"
+        },
+        "GLASS": {
+            "mode": "fixed",
+            "id": "minecraft:glass"
+        },
+        "LADDER": {
+            "mode": "fixed",
+            "id": "minecraft:ladder"
+        },
+        "GLASS_PANE": {
+            "mode": "fixed",
+            "id": "minecraft:light_blue_stained_glass_pane"
+        },
+        "VALLEY_MARKER": {
+            "mode": "fixed",
+            "id": "minecraft:tripwire"
+        },
+        "CAMPFIRE": {
+            "mode": "fixed",
+            "id": "minecraft:campfire"
+        },
+        "HAY": {
+            "mode": "fixed",
+            "id": "minecraft:hay_block"
+        },
+        "LANTERN": {
+            "mode": "fixed",
+            "id": "minecraft:lantern"
+        },
+        "TABLE_LAMP": {
+            "tiers": [
+                {
+                    "tags": [
+                        "another_furniture:lamps"
+                    ]
+                },
+                {
+                    "ids": [
+                        "minecraft:lantern"
+                    ]
+                }
+            ]
+        },
+        "CHIMNEY_FLOOR": {
+            "mode": "fixed",
+            "id": "minecraft:stone"
+        },
+        "COBBLED_DEEPSLATE_STAIRS": {
+            "mode": "fixed",
+            "id": "minecraft:cobbled_deepslate_stairs"
+        },
+        "DEEPSLATE_TILE_STAIRS": {
+            "mode": "fixed",
+            "id": "minecraft:deepslate_tile_stairs"
+        },
+        "CHAPEL_SLATE": {"mode":"fixed","id":"minecraft:deepslate_tiles"},
+        "CHAPEL_SLATE_SLAB": {"mode":"fixed","id":"minecraft:deepslate_tile_slab"},
+        "CHAPEL_STONE": {"mode":"fixed","id":"minecraft:stone_bricks"},
+        "CHAPEL_PIN": {"mode":"fixed","id":"minecraft:iron_bars"},
+        "CHAPEL_CREST": {"mode":"fixed","id":"minecraft:deepslate_tile_wall"},
+        "CHAPEL_CHAIN": {"mode":"fixed","id":"minecraft:chain"},
+        "CHAPEL_PAVING": {"mode":"fixed","id":"minecraft:smooth_stone"},
+        "SHACK_FLOOR": {
+            "mode": "fixed",
+            "id": "minecraft:cobblestone"
+        },
+        "CEILING_LIGHT_PLANKS": {
+            "mode": "fixed",
+            "id": "minecraft:birch_planks"
+        },
+        "ROOF_SLOPE": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_roof",
+                        "mcwroofs:dark_oak_planks_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
+        },
+        "ROOF_TOP": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_top_roof",
+                        "mcwroofs:dark_oak_planks_top_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_slab"]
+                }
+            ]
+        },
+        "ROOF_SHALLOW_LOWER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_upper_lower_roof",
+                        "mcwroofs:dark_oak_planks_upper_lower_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_slab"]
+                }
+            ]
+        },
+        "ROOF_SHALLOW_UPPER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_lower_roof",
+                        "mcwroofs:dark_oak_planks_lower_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_planks"]
+                }
+            ]
+        },
+        "ROOF_STEEP_LOWER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_steep_roof",
+                        "mcwroofs:dark_oak_planks_steep_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_planks"]
+                }
+            ]
+        },
+        "ROOF_STEEP_UPPER": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_upper_steep_roof",
+                        "mcwroofs:dark_oak_planks_upper_steep_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
+        },
+        "ROOF_ATTIC": {
+            "tiers": [
+                {
+                    "ids": [
+                        "mcwroofs:dark_oak_attic_roof",
+                        "mcwroofs:dark_oak_planks_attic_roof"
+                    ]
+                },
+                {
+                    "ids": ["minecraft:dark_oak_stairs"]
+                }
+            ]
+        }
+    },
+    "materialRoles": {
+        "default": "oak",
+        "furniture": "oak",
+        "stairs": "birch",
+        "slab": "birch",
+        "roof": "dark_oak",
+        "post": "spruce",
+        "trim_a": "birch",
+        "trim_b": "dark_oak",
+        "door": "dark_oak",
+        "fence": "dark_oak",
+        "trapdoor_a": "spruce",
+        "trapdoor_b": "oak",
+        "stone": "stone_bricks"
+    }
+}

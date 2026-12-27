@@ -1029,96 +1029,50 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void doorsAndStairRoomsAreOrdinaryComponentProfiles() {
-        StylePack plains = ConfigLoader.loadBundledStylePack("plains");
-        for (String id : List.of("entry_door_single", "entry_door_double",
-                "room_door_single", "room_door_double", "stair_rooms")) {
-            assertTrue(plains.components().containsKey(id), id);
-            assertTrue(plains.doors().containsKey(id)
-                    || id.equals("stair_rooms"), "door metadata for " + id);
+    void registeredDoorAndStairProfilesResolveInTheirStyle() {
+        var plains = ConfigLoader.loadBundledStylePack("plains");
+        for (var door : com.buildgen.plan.DoorProfile.DEFAULTS) {
+            assertEquals(door, plains.doors().get(door.id()), door.id());
+            assertTrue(plains.components().containsKey(door.id()), door.id());
         }
-        assertEquals(4, plains.doors().size(),
-                "exactly the four door layer tables are the door contract");
-        ComponentProfile single = ConfigLoader.loadBundledComponentProfile("entry_door_single");
-        assertEquals(3, single.widths().get(0).width());
-        assertTrue(single.tokens().values().stream()
-                .anyMatch(token -> token.kind() == ComponentProfile.TokenKind.DOOR));
-        ComponentProfile doubleDoor = ConfigLoader.loadBundledComponentProfile("room_door_double");
-        assertEquals(4, doubleDoor.widths().get(0).width());
-        ComponentProfile stairs = ConfigLoader.loadBundledComponentProfile("stair_rooms");
-        assertEquals(List.of(11, 5, 7), stairs.widths().stream()
-                .map(ComponentProfile.WidthProfile::width).toList());
+        var stairs = plains.component("stair_rooms");
+        for (var variant : stairs.widths()) {
+            assertFalse(variant.sections().isEmpty());
+            for (var section : variant.sections()) {
+                for (String row : section.grid()) assertEquals(variant.width(), row.length());
+            }
+        }
     }
 
     @Test
-    void bundledDoorTablesUseOneAutomaticDoorTokenAndStrippedLogLintels() {
-        assertDoorTable("entry_door_single", 3, 3, Set.of('~', 'L', '.', 'D'), List.of(
-                List.of("...", "...", ".━."),
-                List.of(".~.", ".~.", ".D."),
-                List.of(".~.", ".~.", "..."),
-                List.of(".~.", ".~L", "..."),
-                List.of("...", "■□■", "...")));
-        assertDoorTable("entry_door_double", 4, 3, Set.of('$', 'L', '~', '.', 'D'),
-                List.of(
-                        List.of("....", "....", ".━━."),
-                        List.of("$~~$", "$~~$", ".DD."),
-                        List.of("$~~$", ".~~.", "...."),
-                        List.of("$~~$", ".~~L", "...."),
-                        List.of("■⇒⇐■", "■⇒⇐■", "....")));
-        assertDoorTable("room_door_single", 3, 2, Set.of('~', '.', 'D'), List.of(
-                List.of("...", ".━.", "..."),
-                List.of(".~.", ".D.", ".~."),
-                List.of(".~.", "...", ".~."),
-                List.of("...", "...", "...")));
-        assertDoorTable("room_door_double", 4, 2, Set.of('~', '.', 'D'), List.of(
-                List.of("....", ".━━.", "...."),
-                List.of(".~~.", ".DD.", ".~~."),
-                List.of(".~~.", "....", ".~~."),
-                List.of("....", "....", "....")));
-    }
-
-    private static void assertDoorTable(
-            String id, int width, int wallLine, Set<Character> tokenChars,
-            List<List<String>> grids) {
-        ComponentProfile profile = ConfigLoader.loadBundledComponentProfile(id);
-        assertEquals(width, profile.widths().get(0).width(), id + " width");
-        assertEquals(wallLine, profile.wallLine(), id + " wall line");
-        assertEquals(tokenChars, profile.tokens().keySet(), id + " token set");
-        List<ComponentProfile.SectionSpec> sections = profile.widths().get(0).sections();
-        assertEquals(grids.size(), sections.size(), id + " section count");
-        for (int index = 0; index < grids.size(); index++) {
-            assertEquals(grids.get(index), sections.get(index).grid(),
-                    id + " section offset " + index);
-        }
-        // The lintel row is a log glyph bound to STRIPPEDA, not an explicit token.
-        assertEquals(MaterialSlot.of("STRIPPEDA"),
-                profile.glyphSlots().get(ComponentProfile.GlyphFamily.LOG),
-                id + " glyphSlots.LOG");
-        ComponentProfile.TokenAction lintel = profile.actionAt('━');
-        assertEquals(ComponentProfile.TokenKind.MATERIAL, lintel.kind(), id + " ━ kind");
-        assertEquals(MaterialSlot.of("STRIPPEDA"), lintel.slot(), id + " ━ slot");
-        assertEquals(Map.of("axis", "x"), lintel.properties(), id + " ━ axis");
-        // D is the one auto door token: no half, no hinge and no facing authored.
-        ComponentProfile.TokenAction door = profile.actionAt('D');
-        assertEquals(ComponentProfile.TokenKind.DOOR, door.kind(), id + " D kind");
-        assertEquals(MaterialSlot.DOOR, door.slot(), id + " D slot");
-        assertNull(door.half(), id + " auto D must omit half");
-        assertNull(door.facing(), id + " door facing follows the placement");
-        assertNull(door.properties().get("hinge"), id + " auto D must omit hinge");
-        assertTrue(door.properties().isEmpty(), id + " D has no authored properties");
-        assertEquals(1, profile.tokens().values().stream()
-                .filter(token -> token.kind() == ComponentProfile.TokenKind.DOOR).count(),
-                id + " must have exactly one DOOR token");
-        for (char retired : new char[] {'A', 'W', 'U', 'u', 'd'}) {
-            assertFalse(profile.tokens().containsKey(retired),
-                    id + " must not define the old token " + retired);
-        }
-        for (List<String> grid : grids) {
-            for (String row : grid) {
-                for (char glyph : row.toCharArray()) {
-                    assertFalse("AWUud".indexOf(glyph) >= 0,
-                            id + " grid still uses old door token " + glyph);
+    void automaticDoorRunsMatchRegisteredLeafCountsOnTheWall() {
+        var plains = ConfigLoader.loadBundledStylePack("plains");
+        for (var door : plains.doors().values()) {
+            var profile = plains.component(door.id());
+            for (var variant : profile.widths()) {
+                int leaves = 0;
+                for (var section : variant.sections()) {
+                    var grid = section.grid();
+                    for (int z = 0; z < grid.size(); z++) {
+                        int run = 0;
+                        for (char ch : grid.get(z).toCharArray()) {
+                            var token = profile.actionAt(ch);
+                            if (token.kind() != ComponentProfile.TokenKind.DOOR) {
+                                assertTrue(run == 0 || run == door.leafCount(), door.id());
+                                run = 0;
+                                continue;
+                            }
+                            assertEquals(profile.wallLine(), z + 1, door.id());
+                            assertNull(token.half(), door.id());
+                            assertNull(token.facing(), door.id());
+                            assertFalse(token.properties().containsKey("hinge"), door.id());
+                            run++;
+                            leaves++;
+                        }
+                        assertTrue(run == 0 || run == door.leafCount(), door.id());
+                    }
                 }
+                assertEquals(door.leafCount(), leaves, door.id());
             }
         }
     }

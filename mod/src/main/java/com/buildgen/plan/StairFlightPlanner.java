@@ -302,7 +302,7 @@ public final class StairFlightPlanner {
         };
     }
 
-    private static int middleRingIndex(Side side) {
+    static int middleRingIndex(Side side) {
         return switch (side) {
             case NORTH -> 0;
             case EAST -> 2;

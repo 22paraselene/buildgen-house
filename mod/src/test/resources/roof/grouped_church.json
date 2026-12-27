@@ -1,0 +1,48 @@
+{
+  "id": "grouped_church",
+  "category": "religious",
+  "style": "plains",
+  "content": "village_content",
+  "storeyHeight": 11,
+  "floors": [{"floors": 1, "weight": 100}],
+  "rules": {"layout": {"mode": "AXIAL", "attached": [
+    {"room": "west_front", "host": "nave", "side": "WEST", "offset": 0},
+    {"room": "west_mid", "host": "nave", "side": "WEST", "offset": 5},
+    {"room": "west_back", "host": "nave", "side": "WEST", "offset": 10},
+    {"room": "east_front", "host": "nave", "side": "EAST", "offset": 0},
+    {"room": "east_mid", "host": "nave", "side": "EAST", "offset": 5},
+    {"room": "east_back", "host": "nave", "side": "EAST", "offset": 10}
+  ]}},
+  "rooms": {"required": [
+    {"id": "nave", "type": "LIVING", "dimensions": [{"width": 9, "depth": 14}]},
+    {"id": "west_front", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]},
+    {"id": "west_mid", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]},
+    {"id": "west_back", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]},
+    {"id": "east_front", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]},
+    {"id": "east_mid", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]},
+    {"id": "east_back", "type": "STUDY", "dimensions": [{"width": 4, "depth": 4}]}
+  ]},
+  "roomStructure": {"kind": "rectangle", "profile": "stone_hall"},
+  "doors": {"entry": [{"profile": "entry_door_double", "weight": 100}],
+            "room": [{"profile": "room_door_single", "weight": 100}]},
+  "components": {"doors": {"count": 1}},
+  "roof": {"kind": "rooms", "profiles": {"church_span": {
+    "ridgeAxis": "Z", "ridge": [5,6],
+    "tokens": {"R": "ROOF_SURFACE", "W": "WALL", "G": "GLASS_PANE"},
+    "glyphSlots": {"STAIR": "ROOF_STAIRS", "LOG": "CORNER_POST"},
+    "slices": {
+      "skin": {"grid": [".....R.....", "....←.→....", "...←...→...", "..←.....→..", ".←.......→.", "←.........→"]},
+      "gable": {"grid": [".....W.....", "....WWW....", "...WWGWW...", "..WWGGGWW..", ".WWWWGWWWW."]},
+      "tie": {"grid": [".━━━━━━━━━."]},
+      "arch": {"baseY": -3, "grid": ["...WWWWW...", "..WW...WW..", ".WW.....WW."]}
+    },
+    "sections": {"C": ["skin", "gable"], "B": ["skin"], "A": ["skin", "tie", "arch"]},
+    "sequence": {"start": ["C"], "repeat": ["B", "B", "B", "B", "A"], "end": ["B", "B", "B", "B", "C"]}
+  }}, "pieces": {
+    "main": {"rooms": ["nave"], "profile": "church_span"},
+    "west": {"rooms": ["west_front", "west_mid", "west_back"], "profile": "church_span", "part": "left", "baseY": -6,
+             "abut": "main", "sequence": {"start": ["C"], "repeat": ["B"], "end": ["C"]}},
+    "east": {"rooms": ["east_front", "east_mid", "east_back"], "profile": "church_span", "part": "right", "baseY": -6,
+             "abut": "main", "sequence": {"start": ["C"], "repeat": ["B"], "end": ["C"]}}
+  }}
+}

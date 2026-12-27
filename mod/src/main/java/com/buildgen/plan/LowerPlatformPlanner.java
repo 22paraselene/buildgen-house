@@ -72,6 +72,11 @@ public final class LowerPlatformPlanner {
     public static PlatformPlan plan(
             GroundFloorPlan ground, UpperFloorPlan upper, BuildingShell upperShell,
             int upperY, int roofY, long seed) {
+        return plan(ground, upper, upperShell, upperY, roofY, seed, true);
+    }
+
+    static PlatformPlan plan(GroundFloorPlan ground, UpperFloorPlan upper, BuildingShell upperShell,
+            int upperY, int roofY, long seed, boolean allowDeck) {
         CellSet stairProjection;
         CellSet stairCells;
         String stairRoomId;
@@ -86,11 +91,16 @@ public final class LowerPlatformPlanner {
             stairRoomId = stairRoom.id();
         }
 
+        for (var extra : ground.additionalStairs()) {
+            var room = ground.stairRoomFor(extra);
+            stairProjection = stairProjection.union(CellSet.of(room.projectionCube()));
+            stairCells = stairCells.union(room.cells());
+        }
         CellSet w1 = projections(ground.floor().rooms()).union(stairProjection);
         CellSet w2 = projections(upper.rooms().rooms()).union(stairProjection);
         CellSet outdoor = w1.difference(w2);
 
-        CellSet deck = chooseDeck(outdoor, upperShell, stairProjection, stairCells, stairRoomId);
+        CellSet deck = allowDeck ? chooseDeck(outdoor, upperShell, stairProjection, stairCells, stairRoomId) : CellSet.of();
         Door door = deck.isEmpty() ? null
                 : chooseDoor(deck, upperShell, stairProjection, stairCells, stairRoomId, seed);
 
@@ -109,7 +119,7 @@ public final class LowerPlatformPlanner {
         CellSet floor = outdoor;
         CellSet roofArea = outdoor.difference(deck).difference(eave);
         RoofPlan lower = roof(roofArea, w2, eave, deck, upperY, roofY,
-                centerX(outdoor), centerZ(outdoor));
+                centerX(outdoor), centerZ(outdoor), allowDeck);
         Map<RoofPlan.Column, Direction> doors = door == null
                 ? Map.of()
                 : Map.of(door.wall(), door.facing());
@@ -351,6 +361,11 @@ public final class LowerPlatformPlanner {
     static RoofPlan roof(
             CellSet remainder, CellSet upperWalls, CellSet reservedEave,
             CellSet deck, int baseY, int roofY, int centerX, int centerZ) {
+        return roof(remainder, upperWalls, reservedEave, deck, baseY, roofY, centerX, centerZ, true);
+    }
+
+    private static RoofPlan roof(CellSet remainder, CellSet upperWalls, CellSet reservedEave,
+            CellSet deck, int baseY, int roofY, int centerX, int centerZ, boolean extendEaves) {
         CellSet blocked = deck.union(reservedEave);
         int maxY = Math.max(baseY, roofY - 1);
         TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
@@ -479,10 +494,12 @@ public final class LowerPlatformPlanner {
         // need the same eave as a body, otherwise the overhang ends flush.
         CellSet eaveSources = footprint.union(overhang);
         Set<RoofPlan.Column> tripwireCols = new HashSet<>();
-        RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
-                cells, underRoofs, new HashMap<>(), eaveCols, wrappedCols, tripwireCols);
-        markOddRidgeOverhangs(cells, underRoofs, ridgeOverhangs);
-        RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
+        if (extendEaves) {
+            RoofEaves.addOutside(eaveSources, upperWalls, blocked, baseY,
+                    cells, underRoofs, new HashMap<>(), eaveCols, wrappedCols, tripwireCols);
+            markOddRidgeOverhangs(cells, underRoofs, ridgeOverhangs);
+            RoofEaves.addCorners(eaveSources, upperWalls, blocked, cells, eaveCols);
+        }
         RoofEaves.alignPerpendicularSlopeLayers(cells, underRoofs);
         List<RoofPlan.GableFill> fills = new ArrayList<>();
         for (Map.Entry<RoofPlan.Column, Integer> entry : gableTops.entrySet()) {

@@ -9,9 +9,8 @@ import java.util.Objects;
  * {@link BuildingBlueprint}; a program only carries the resulting requests, so
  * a non-residential function can require a different room set.
  *
- * <p>A storey is five rows including its floor slab, which leaves four clear
- * rows above it. The slab counts inside the storey, so no taller storey is
- * generated.</p>
+ * <p>The floor slab counts inside the storey. Only multi-storey programs
+ * must match the rise of the registered stair templates.</p>
  */
 public record RoomProgram(
         int targetFloors,
@@ -25,6 +24,18 @@ public record RoomProgram(
      */
     public static final int DEFAULT_STOREY_HEIGHT = 5;
 
+    /** Leave room for the floor, two clear door rows and a roof above the storey. */
+    public static String heightProblem(int floors, int height) {
+        if (height < 3 || height >= (1 << net.minecraft.core.BlockPos.PACKED_Y_LENGTH)) {
+            return "storeyHeight must leave two clear rows and fit the world height: " + height;
+        }
+        if (floors > 1 && height != DEFAULT_STOREY_HEIGHT) {
+            return "storeyHeight must be " + DEFAULT_STOREY_HEIGHT
+                    + " for the current stair templates, got " + height;
+        }
+        return null;
+    }
+
     public RoomProgram(int targetFloors, List<RoomRequest> required, List<RoomRequest> optional) {
         this(targetFloors, DEFAULT_STOREY_HEIGHT, required, optional);
     }
@@ -33,9 +44,9 @@ public record RoomProgram(
         if (targetFloors < 1 || targetFloors > 3) {
             throw new IllegalArgumentException("targetFloors must be 1..3: " + targetFloors);
         }
-        if (storeyHeight != DEFAULT_STOREY_HEIGHT) {
-            throw new IllegalArgumentException(
-                    "storeyHeight must be " + DEFAULT_STOREY_HEIGHT + ": " + storeyHeight);
+        String problem = heightProblem(targetFloors, storeyHeight);
+        if (problem != null) {
+            throw new IllegalArgumentException(problem);
         }
         required = List.copyOf(Objects.requireNonNull(required, "required"));
         optional = List.copyOf(Objects.requireNonNull(optional, "optional"));

@@ -1,6 +1,7 @@
 # Gradle build output and local caches
 mod/build/
 mod/build/tmp/
+mod/backups/
 .gradle/
 mod/.gradle/
 
@@ -10,6 +11,7 @@ mod/.gradle/
 
 # Local dsh-memory-delta store
 /memory/
+/blueprints/
 
 # Mod runtime and CurseForge instance files (not MOD source)
 mods/

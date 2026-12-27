@@ -17,27 +17,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * F1 pipeline for the residential category: program policy, ground floor,
- * optional second storey with a real stair flight and upper rooms, shells,
- * doors, block intents.
- *
- * <p>The three-storey target is not implemented yet. When the policy asks for
- * three storeys the ground planner already caps the result at two; the plan
- * records that downgrade in {@code notes} so the command can say it instead of
- * silently building less.</p>
- *
- * <p>A plan that the door graph rejects is retried with fewer optional rooms,
- * then as a single-storey program. Retries are deterministic because they use
- * the same seed and a fixed program order, and they never write a partial
- * house: intents only exist after every stage succeeded.</p>
- *
- * <p>The local site is fixed so an explicit seed reproduces the same local
- * layout: it only bounds room growth and is never written to the world.</p>
+ * 按建筑 ID 取得蓝图与配置。房间程序、楼梯候选、外壳和门、上层及附属空间
+ * 先完成规划，再由 HouseBlockPlanner 输出意图。只有 PlanValidationException
+ * 进入既有候选回退，具体顺序见 attempts 与 assemble。单层回退受楼层权重约束。
+ * 同种子复现还需相同的配置、材料目录、运行环境和朝向。这里不写世界。
  */
 public final class HouseGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 165;
+    public static final int GENERATOR_VERSION = 196;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -113,8 +101,9 @@ public final class HouseGenerator {
         List<SpecialRoomPlan> specialRooms = SpecialRoomHandler.select(
                 seed, stylePack, config.specialRooms());
         List<ComponentSetting> components = componentSettings(config);
-        RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint);
-        List<RoomProgram> attempts = attempts(policy, blueprint, seed);
+        var mode = config.rules().layout().mode();
+        RoomProgram policy = RoomProgramPolicy.choose(seed, blueprint, config.rules().layout());
+        List<RoomProgram> attempts = attempts(policy, blueprint, seed, mode);
         PlanValidationException lastFailure = null;
         for (RoomProgram attempt : attempts) {
             try {
@@ -140,7 +129,8 @@ public final class HouseGenerator {
     }
 
     private static List<RoomProgram> attempts(
-            RoomProgram policy, BuildingBlueprint blueprint, long rootSeed) {
+            RoomProgram policy, BuildingBlueprint blueprint, long rootSeed,
+            com.buildgen.config.LayoutConfig.Mode mode) {
         List<RoomProgram> attempts = new ArrayList<>();
         attempts.add(policy);
         if (!policy.optional().isEmpty()) {
@@ -149,7 +139,7 @@ public final class HouseGenerator {
                     policy.required(), List.of()));
         }
         if (policy.targetFloors() > 1 && blueprint.floorWeights().stream().anyMatch(f -> f.floors() == 1)) {
-            RoomProgram oneFloor = RoomProgramPolicy.choose(rootSeed, blueprint, 1);
+            RoomProgram oneFloor = RoomProgramPolicy.choose(rootSeed, blueprint, 1, mode);
             attempts.add(new RoomProgram(
                     1, oneFloor.storeyHeight(), oneFloor.required(), List.of()));
         }
@@ -204,7 +194,8 @@ public final class HouseGenerator {
         long seed = context.resolvedSeed();
         GenerationReport.clear();
         GroundFloorPlan ground = GroundFloorPlanner.plan(
-                seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms);
+                seed, program, SITE, stairKind, null, config.rules().layout(), specialRooms,
+                config.rules().layout().composed() ? config.toBlueprint() : null);
         int builtFloors = ground.effectiveFloors();
         if ((config.hasFloorSpecificRooms() && builtFloors != program.targetFloors())
                 || config.floors().stream().noneMatch(f -> f.floors() == builtFloors)) {
@@ -212,11 +203,14 @@ public final class HouseGenerator {
                     "floor-specific ground program requires " + program.targetFloors()
                             + " floors, got " + builtFloors);
         }
+        StylePack stylePack = resolveStylePack(context);
+        if (builtFloors >= 2) {
+            ground = expandTemplateOpenAir(ground, stylePack, config, seed);
+        }
         BuildingShell groundShell = ShellBuilder.build(ground);
-        DoorPlan groundDoors = DoorPlanner.plan(ground);
+        DoorPlan groundDoors = DoorPlanner.plan(ground, config.rules().layout().openHalls());
         MaterialPalette palette = MaterialResolver.resolveStyle(
                 context.style(), runtime.blocks(), seed, config.materialRoles());
-        StylePack stylePack = resolveStylePack(context);
 
         List<BlockIntent> intents;
         UpperFloorPlan upper = null;
@@ -233,6 +227,13 @@ public final class HouseGenerator {
             upperShell = ShellBuilder.buildUpper(upper);
             // Validates the cross-floor assembly before any block is planned.
             new MultiFloorPlan(ground, upper, flight);
+            if (!ground.additionalStairs().isEmpty()) {
+                var stairs = ground.stairs();
+                var flights = ground.flights(flight);
+                for (int i = 0; i < stairs.size(); i++) {
+                    StairRouteValidator.validate(groundShell, stairs.get(i), flights.get(i), upper);
+                }
+            }
         }
         ground = AnnexPlanner.plan(
                 ground, groundShell, groundDoors,
@@ -279,5 +280,40 @@ public final class HouseGenerator {
                 Optional.ofNullable(upper),
                 Optional.ofNullable(upperShell),
                 Optional.ofNullable(flight));
+    }
+
+    /**
+     * Reads a room template's second-storey AIR cells into the ground room before
+     * the upper planner runs. AIR at the wall band or touching the room boundary
+     * is not an interior gallery opening and is reported instead of guessed.
+     */
+    private static GroundFloorPlan expandTemplateOpenAir(
+            GroundFloorPlan ground, StylePack style, com.buildgen.config.BuildingConfig config,
+            long seed) {
+        RoomPlan living = ground.floor().roomById("living").orElse(null);
+        if (living == null) {
+            return ground;
+        }
+        var profile = RoomStructureRenderer.profile(config, style, living);
+        CellSet authored = RoomStructureRenderer.upperFloorOpenAir(
+                profile, living, ground.program().storeyHeight(), seed);
+        if (authored.isEmpty()) {
+            return ground;
+        }
+        CellSet openAir = authored.intersection(living.cells());
+        CellSet wallBandAir = authored.difference(living.cells());
+        if (!wallBandAir.isEmpty()) {
+            CellSet.Cell cell = wallBandAir.iterator().next();
+            throw new PlanValidationException("room_structure",
+                    "template '" + profile.id() + "' leaves AIR on the upper wall band at ("
+                            + cell.x() + ", " + cell.z() + ")");
+        }
+        if (openAir.isEmpty() || openAir.equals(living.cells())
+                || !openAir.dilate4().difference(openAir).difference(living.cells()).isEmpty()) {
+            throw new PlanValidationException("room_structure",
+                    "template '" + profile.id()
+                            + "' must leave a closed interior opening for the upper gallery");
+        }
+        return ground.withOpenAirCells(living.id(), openAir);
     }
 }

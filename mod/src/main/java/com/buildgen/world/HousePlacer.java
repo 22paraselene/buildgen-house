@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /**
  * Writes a validated intent list. Every block id and every explicit property is
@@ -39,7 +40,11 @@ public final class HousePlacer {
         List<Resolved> resolved = new ArrayList<>(intents.size());
         try {
             for (WorldIntent intent : intents) {
-                    resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
+                if (level.isOutsideBuildHeight(intent.pos().y())) {
+                    return PlacementResult.failed(0, 0, 0,
+                            "建筑超出世界高度，未写入世界: " + intent.pos());
+                }
+                resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
                         intent.owner(), intent.onlyIfReplaceable()));
             }
         } catch (RuntimeException e) {
@@ -53,7 +58,10 @@ public final class HousePlacer {
         }
 
         // A hanging lantern must see its roof support before receiving neighbour updates.
-        resolved.sort(Comparator.comparing(block -> "component.attic_lantern".equals(block.owner())));
+        resolved.sort(Comparator.comparing(block -> "component.attic_lantern".equals(block.owner())
+                || "arcade.light".equals(block.owner()) && block.state().hasProperty(BlockStateProperties.HANGING)
+                        && block.state().getValue(BlockStateProperties.HANGING)
+                || block.owner().startsWith("component.vertical_attachment.") && block.state().is(Blocks.LADDER)));
         int placed = 0;
         Set<BlockPos> placedPositions = new HashSet<>();
         try {

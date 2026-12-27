@@ -2,6 +2,7 @@ package com.buildgen.plan;
 
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ConfigLoader;
+import com.buildgen.config.RoomStructureRef;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
@@ -81,9 +82,10 @@ public final class UpperFloorPlanner {
         Objects.requireNonNull(config, "config");
 
         CellSet site = ground.floor().allowedFootprint();
-        CellSet core = reservation.cells();
-        CellSet exitLanding = flight.exitLanding();
-        CellSet exitApproach = flight.exitApproach();
+        var geometry = ground.geometry(flight);
+        CellSet core = geometry.core();
+        CellSet exitLanding = geometry.landing();
+        CellSet exitApproach = geometry.approach();
         int upperY = flight.upperY();
         CellSet shaft = core.difference(exitLanding);
         // One wall ring around the shaft keeps the open hole enclosed; the exit
@@ -93,11 +95,26 @@ public final class UpperFloorPlanner {
 
         RoomPlan groundLiving = ground.floor().roomById("living").orElseThrow(
                 () -> new PlanValidationException(STAGE, "ground plan has no living room"));
+        CellSet galleryVoid = groundLiving.openAirCells();
         CellSet corridorCells = ground.corridorCells();
+        if (!galleryVoid.isEmpty()) {
+            if (!galleryVoid.intersection(corridorCells).isEmpty()) {
+                throw fail("the template gallery opening overlaps the ground corridor");
+            }
+            CellSet stairCells = core.union(exitLanding).union(exitApproach);
+            if (!galleryVoid.intersection(stairCells).isEmpty()) {
+                throw fail("the template gallery opening overlaps the stair reservation");
+            }
+        }
         CellSet livingCells = groundLiving.cells()
                 .difference(corridorCells)
-                .difference(shaft)
-                .difference(ring);
+                .difference(galleryVoid);
+        boolean templateGallery = !galleryVoid.isEmpty();
+        if (!templateGallery) {
+            // Legacy copied living rooms keep a wall buffer inside the old living
+            // rectangle around the adjacent stair shaft.
+            livingCells = livingCells.difference(shaft).difference(ring);
+        }
         if (livingCells.isEmpty() || !livingCells.isConnected()) {
             throw fail("the copied living room is not a connected space");
         }
@@ -111,13 +128,25 @@ public final class UpperFloorPlanner {
                                 ? groundLiving.spec().publicSpace() : upperLiving.publicSpace());
         String livingConfigId = upperLiving == null
                 ? groundLiving.configRoomId() : upperLiving.id();
+        RoomStructureRef galleryStructure = null;
+        if (!galleryVoid.isEmpty()) {
+            galleryStructure = groundLiving.roomStructure() != null
+                    ? groundLiving.roomStructure()
+                    : config.roomStructureFor(groundLiving.configRoomId());
+            if (upperLiving != null && upperLiving.roomStructure() != null
+                    && !upperLiving.roomStructure().equals(galleryStructure)) {
+                throw fail("upperLiving roomStructure differs from the ground gallery template");
+            }
+        }
         RoomPlan living = new RoomPlan(
                 LIVING_ID, livingSpec,
                 true, livingCells, CellSet.of(), Set.of(),
                 RoomPlan.cornerCellsOf(livingCells), livingOpen,
-                RoomCeilingPlan.of(livingCells),
+                RoomCeilingPlan.of(galleryVoid.isEmpty() ? livingCells : livingCells.union(galleryVoid)),
                 livingConfigId, groundLiving.copyIndex(),
-                upperLiving == null ? null : upperLiving.roomStructure());
+                galleryStructure != null ? galleryStructure
+                        : upperLiving == null ? null : upperLiving.roomStructure(),
+                galleryVoid);
         List<RoomPlan> baseRooms = new ArrayList<>();
         baseRooms.add(living);
         Set<String> publicIds = new java.util.LinkedHashSet<>(List.of(CORRIDOR_ID, LIVING_ID));
@@ -129,7 +158,9 @@ public final class UpperFloorPlanner {
             publicIds.remove(CORRIDOR_ID);
         }
         CellSet reservedFloor = exitLanding.union(exitApproach);
-        CellSet cellsForbidden = shaft.union(ring).union(reservedFloor);
+        CellSet cellsForbidden = templateGallery
+                ? shaft.union(reservedFloor).union(galleryVoid)
+                : shaft.union(ring).union(reservedFloor);
         var skew = ground.skewSide() == null ? null
                 : new GroundFloorPlanner.SkewRule(ground.skewSide(), livingCells.bounds().orElseThrow());
         CellSet stairStructure = ShellBuilder.dilate(core);
@@ -164,7 +195,7 @@ public final class UpperFloorPlanner {
         }
         FloorPlan best = completeUpperPlan(chosen, ground, groundLiving, roomSeed, rules,
                 config.upperOptionalRooms(), corridorCells, shaft, ring, upperY, site);
-        CellSet structural = best.structuralCells().union(stairStructure);
+        CellSet structural = best.structuralCells().union(stairStructure).union(galleryVoid);
         return new UpperFloorPlan(
                 UpperFloorPlan.LEVEL,
                 upperY,
@@ -172,10 +203,11 @@ public final class UpperFloorPlanner {
                 core,
                 structural,
                 best.floorCells().union(exitLanding).union(exitApproach),
-                flight.openingCells(),
+                geometry.opening(),
                 exitLanding,
                 exitApproach,
-                flight.centerColumn());
+                geometry.columns(),
+                galleryVoid);
     }
 
     /** Placement rules shared by every regenerated upper room. */

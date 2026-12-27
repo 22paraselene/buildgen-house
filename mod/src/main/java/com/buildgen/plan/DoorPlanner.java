@@ -47,13 +47,18 @@ public final class DoorPlanner {
     }
 
     public static DoorPlan plan(GroundFloorPlan groundFloorPlan) {
+        return plan(groundFloorPlan, false);
+    }
+
+    public static DoorPlan plan(GroundFloorPlan groundFloorPlan, boolean openHalls) {
         Objects.requireNonNull(groundFloorPlan, "groundFloorPlan");
         return plan(
                 groundFloorPlan.floor(),
                 ShellBuilder.build(groundFloorPlan),
                 groundFloorPlan.stair(),
                 groundFloorPlan.entryLanding(),
-                groundFloorPlan.entranceAnchor());
+                groundFloorPlan.entranceAnchor(), groundFloorPlan.bayPlans(),
+                openHalls ? groundFloorPlan.compositionHosts() : null);
     }
 
     /**
@@ -66,6 +71,11 @@ public final class DoorPlanner {
             Optional<StairReservation> stair,
             CellSet entryLanding,
             BoundaryEdge anchor) {
+        return plan(floor, shell, stair, entryLanding, anchor, List.of(), null);
+    }
+
+    private static DoorPlan plan(FloorPlan floor, BuildingShell shell, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge anchor, List<BayPlan> bays, Map<String, String> hallHosts) {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(shell, "shell");
         Objects.requireNonNull(stair, "stair");
@@ -111,6 +121,15 @@ public final class DoorPlanner {
                         selfIsHost ? room.id() : other.id());
             }
         }
+        var arcades = new ArrayList<DoorPlan.ArcadeConnection>();
+        Set<Pair> arcadePairs = new java.util.HashSet<>();
+        for (BayPlan bay : bays) {
+            if (!bay.compositionArcade()) openRooms.putAll(bay.openRooms());
+            else for (var wall : bay.walls()) {
+                arcades.add(new DoorPlan.ArcadeConnection(bay.host(), wall.sideRoom(), bay.crossings(wall)));
+                arcadePairs.add(Pair.of(bay.host(), wall.sideRoom()));
+            }
+        }
         Set<String> annexRooms = openRooms.keySet();
         for (RoomPlan room : rooms) {
             if (annexRooms.contains(room.id())) {
@@ -132,6 +151,10 @@ public final class DoorPlanner {
         }
         if (entryRoomId == null) {
             throw fail("floor has no living room to root the entrance");
+        }
+        String actualEntry = owners.get(new CellSet.Cell(anchor.x(), anchor.z()));
+        if (actualEntry != null && roomTypes.get(actualEntry) == RoomType.ENTRY_HALL && publicRooms.contains(actualEntry)) {
+            entryRoomId = actualEntry;
         }
 
         Side entrySide = anchor.side();
@@ -211,8 +234,10 @@ public final class DoorPlanner {
             }
             DoorCandidate candidate = orient(info, owners);
             if (candidate != null) {
+                Pair pair = Pair.of(candidate.roomA(), candidate.roomB());
+                if (arcadePairs.contains(pair)) continue;
                 candidates
-                        .computeIfAbsent(Pair.of(candidate.roomA(), candidate.roomB()),
+                        .computeIfAbsent(pair,
                                 key -> new ArrayList<>())
                         .add(candidate);
             }
@@ -220,6 +245,12 @@ public final class DoorPlanner {
 
         Map<String, Set<String>> publicAdjacency = new TreeMap<>();
         Map<String, Set<String>> privateAdjacency = new TreeMap<>();
+        for (var arcade : arcades) {
+            if (!publicRooms.contains(arcade.host()) || !publicRooms.contains(arcade.room())) {
+                throw fail("a composition arcade needs two public rooms: " + arcade.host() + " / " + arcade.room());
+            }
+            connect(publicAdjacency, arcade.host(), arcade.room());
+        }
         for (Pair pair : candidates.keySet()) {
             if (isCirculation(roomTypes.get(pair.a()))
                     && isCirculation(roomTypes.get(pair.b()))) {
@@ -245,7 +276,9 @@ public final class DoorPlanner {
                 if (publicDepth.containsKey(next)) {
                     continue;
                 }
-                roomDoors.add(roomDoor(candidates, current, next, floor, shell, stair, owners));
+                if (!arcadePairs.contains(Pair.of(current, next))) {
+                    roomDoors.add(roomDoor(candidates, current, next, floor, shell, stair, owners));
+                }
                 publicDepth.put(next, publicDepth.get(current) + 1);
                 queue.add(next);
             }
@@ -308,10 +341,10 @@ public final class DoorPlanner {
             throw fail("private rooms are not all connected to a public root: " + missing);
         }
 
-        if (roomDoors.size() + openRooms.size() != rooms.size() - 1) {
+        int edges = roomDoors.size() + openRooms.size() + arcades.size();
+        if (edges != rooms.size() - 1) {
             throw fail("room door/passage graph must be a tree: expected "
-                    + (rooms.size() - 1) + " room edges, got "
-                    + (roomDoors.size() + openRooms.size()));
+                    + (rooms.size() - 1) + " room edges, got " + edges);
         }
 
         roomDoors.sort(Comparator
@@ -330,8 +363,35 @@ public final class DoorPlanner {
         }
 
         List<Door> doors = new ArrayList<>();
-        doors.add(entryDoor);
-        doors.addAll(regularDoors);
+        var halls = new ArrayList<HallOpening>();
+        if (hallHosts == null) doors.add(entryDoor);
+        else {
+            var cells = CellSet.builder();
+            for (CellSet.Cell cell : entryLanding) {
+                int x = cell.x() - entryDx, z = cell.z() - entryDz;
+                if (entryRoom.cells().contains(x - entryDx, z - entryDz) && shell.wallCells().contains(x, z)) {
+                    cells.add(new RectInt(x, x + 1, z, z + 1));
+                }
+            }
+            halls.add(new HallOpening(entryRoomId, Door.OUTSIDE, entrySide, cells.build(), true));
+            for (Door door : regularDoors) {
+                var a = roomsById.get(door.roomA()); var b = roomsById.get(door.roomB());
+                if (!a.configRoomId().equals(hallHosts.get(b.configRoomId()))
+                        && !b.configRoomId().equals(hallHosts.get(a.configRoomId()))) continue;
+                var spanning = CellSet.builder();
+                for (CellSet.Cell from : a.cells()) {
+                    int x = from.x() + door.axis().dx(), z = from.z() + door.axis().dz();
+                    if (b.cells().contains(x + door.axis().dx(), z + door.axis().dz())
+                            && shell.wallCells().contains(x, z)) spanning.add(new RectInt(x, x + 1, z, z + 1));
+                }
+                var segment = spanning.build().components4().stream().filter(run -> run.contains(door.wallCell().x(), door.wallCell().z()))
+                        .findFirst().orElseThrow(() -> fail("no connected hall opening at " + door.wallCell()));
+                halls.add(new HallOpening(door.roomA(), door.roomB(), door.axis(), segment, false));
+            }
+        }
+        for (Door door : regularDoors) {
+            if (halls.stream().noneMatch(open -> open.columns().contains(door.wallCell().x(), door.wallCell().z()))) doors.add(door);
+        }
 
         Map<String, Set<String>> roomAdjacency = new TreeMap<>();
         for (Door door : regularDoors) {
@@ -343,6 +403,7 @@ public final class DoorPlanner {
         for (Map.Entry<String, String> open : openRooms.entrySet()) {
             connect(roomAdjacency, open.getKey(), open.getValue());
         }
+        for (var arcade : arcades) connect(roomAdjacency, arcade.host(), arcade.room());
         Set<String> reachable = reachableFrom(entryRoomId, roomAdjacency);
         if (!reachable.containsAll(roomsById.keySet())) {
             Set<String> missing = new TreeSet<>(roomsById.keySet());
@@ -366,6 +427,10 @@ public final class DoorPlanner {
             degrees.merge(open.getKey(), 1, Integer::sum);
             degrees.merge(open.getValue(), 1, Integer::sum);
         }
+        for (var arcade : arcades) {
+            degrees.merge(arcade.host(), 1, Integer::sum);
+            degrees.merge(arcade.room(), 1, Integer::sum);
+        }
 
         CellSet doorWalls = cellsOf(doors.stream().map(Door::wallCell).toList());
         CellSet doorHeads = cellsOf(doors.stream().map(Door::headCell).toList());
@@ -381,7 +446,7 @@ public final class DoorPlanner {
                 doorWalls,
                 doorHeads,
                 entryWall,
-                shell);
+                shell, halls, arcades);
     }
 
     private static boolean isCirculation(RoomType type) {

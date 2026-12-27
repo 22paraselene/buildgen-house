@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import com.buildgen.config.RoofConfig;
+import com.buildgen.config.ConfigLoader;
+import com.buildgen.config.ConfigException;
+import net.minecraft.core.Direction;
 import com.buildgen.config.RoomDimensionsConfig;
 import org.junit.jupiter.api.Test;
 
@@ -76,12 +79,78 @@ class RoomProgramPolicyTest {
     }
 
     @Test
-    void aSevenRowStoreyIsRejected() {
+    void nonstandardHeightsMustStillFitDoorsAndTheSelectedStair() {
         RoomProgram base = RoomProgramPolicy.choose(0L);
+        assertEquals(6, new RoomProgram(1, 7, base.required(), base.optional()).clearHeight());
+        for (int invalid : new int[]{2, Integer.MAX_VALUE}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new RoomProgram(1, invalid, base.required(), base.optional()));
+        }
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> new RoomProgram(base.targetFloors(), 7,
+                () -> new RoomProgram(2, 7,
                         base.required(), base.optional()));
         assertTrue(failure.getMessage().contains("must be 5"), failure.getMessage());
+    }
+
+    @Test
+    void tallHallMovesTheRoofAndKeepsTheDefaultLayoutRepeatable() {
+        String hall = """
+                {"id":"hall",%s"category":"residential","style":"plains","content":"house_content",
+                 "roof":{"kind":"default"},"floors":[{"floors":1,"weight":100}],
+                 "rooms":{"required":[{"id":"living","type":"LIVING",
+                    "dimensions":[{"width":10,"depth":12}]}]},
+                 "components":{}}
+                """;
+        var style = ConfigLoader.loadBundledStylePack("plains");
+        var context = new GenerationContext("hall", "residential", "plains", 47L,
+                new GridPos(0, 64, 0), Direction.NORTH, style);
+        java.util.function.Function<String, HousePlan> build = options -> HouseGenerator.assemble(
+                context, LightEmissionResolver.NONE, GenerationRuntime.defaults(),
+                ConfigLoader.parseBuilding(hall.formatted(options))).plan();
+        var standard = build.apply("");
+        assertEquals(standard, build.apply("\"storeyHeight\":5,\"rules\":{\"layout\":{\"mode\":\"ORGANIC\"}},"));
+        var tall = build.apply("\"storeyHeight\":9,\"rules\":{\"layout\":{\"mode\":\"ALIGNED\"}},");
+        assertEquals(1, tall.floors());
+        assertEquals(4, highestRoof(tall) - highestRoof(standard));
+        assertThrows(ConfigException.class, () -> build.apply("\"rules\":{\"layout\":{\"mode\":\"UNKNOWN\"}},"));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
+                hall.formatted("\"storeyHeight\":9,").replace("\"floors\":1", "\"floors\":2")));
+    }
+
+    @Test
+    void axialHallSharesPairRollsFromConfigThroughAssembly() {
+        var config = ConfigLoader.parseBuilding("""
+                {"id":"hall","category":"residential","style":"plains","content":"house_content",
+                 "storeyHeight":9,"rules":{"layout":{"mode":"AXIAL"}},
+                 "roof":{"kind":"default"},"floors":[{"floors":1,"weight":100}],
+                 "rooms":{"required":[
+                   {"id":"nave","type":"LIVING","dimensions":[{"width":11,"depth":14}]},
+                   {"id":"wing","type":"STUDY","count":2,"dimensions":[
+                     {"width":5,"depth":5,"weight":50},{"width":6,"depth":4,"weight":50}]}],
+                   "optional":[{"id":"extra","type":"STORAGE","maxCount":2,"chance":50,
+                     "dimensions":[{"width":4,"depth":4}]}]},
+                 "components":{"doors":{"count":1}}}
+                """);
+        var blueprint = config.toBlueprint();
+        var mode = config.rules().layout().mode();
+        for (int seed = 0; seed < 16; seed++) {
+            var program = RoomProgramPolicy.choose(seed, blueprint, mode);
+            assertEquals(0, program.optional().size() % 2);
+            assertEquals(program.required().get(1).targetWidth(), program.required().get(2).targetWidth());
+            assertEquals(program.required().get(1).targetHeight(), program.required().get(2).targetHeight());
+        }
+        var context = new GenerationContext("hall", "residential", "plains", 12L,
+                new GridPos(0, 64, 0), Direction.NORTH, ConfigLoader.loadBundledStylePack("plains"));
+        var house = HouseGenerator.assemble(context, LightEmissionResolver.NONE, GenerationRuntime.defaults(), config);
+        assertEquals(2L, house.ground().floor().rooms().stream()
+                .filter(r -> r.configRoomId().equals("wing")).count());
+        assertEquals(house.ground().floor().rooms().size(), house.doors().reachableRoomIds().size());
+        assertFalse(BlockIntentCompiler.compile(house.plan(), context).isEmpty());
+    }
+
+    private static int highestRoof(HousePlan plan) {
+        return plan.localIntents().stream().filter(i -> i.owner().startsWith("roof"))
+                .mapToInt(i -> i.pos().y()).max().orElseThrow();
     }
 
     @Test

@@ -26,7 +26,54 @@ public record GroundFloorPlan(
         long rootSeed,
         Side skewSide,
         CellSet corridorCells,
-        Map<GridPos, MaterialSlot> wallOverrides) {
+        Map<GridPos, MaterialSlot> wallOverrides,
+        BayPlan bays,
+        Map<String, String> compositionHosts,
+        java.util.List<AislePlan> aisles, TowerPlan towers, java.util.List<BayPlan> compositionArcades,
+        java.util.List<StairReservation> additionalStairs, String stairProfile) {
+
+    public GroundFloorPlan(FloorPlan floor, RoomProgram program, int effectiveFloors, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge entranceAnchor, long rootSeed, Side skewSide, CellSet corridorCells,
+            Map<GridPos, MaterialSlot> wallOverrides, BayPlan bays, Map<String, String> compositionHosts,
+            java.util.List<AislePlan> aisles, TowerPlan towers, java.util.List<BayPlan> compositionArcades) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells,
+                wallOverrides, bays, compositionHosts, aisles, towers, compositionArcades, java.util.List.of(), null);
+    }
+
+    public java.util.List<StairReservation> stairs() {
+        return java.util.stream.Stream.concat(stair.stream(), additionalStairs.stream()).toList();
+    }
+
+    public RoomPlan stairRoomFor(StairReservation entry) {
+        return stairRoomFor(floor, entry).orElseThrow();
+    }
+
+    /** Union for slab and shell planning only. Individual routes retain their own ordered treads. */
+    record StairGeometry(CellSet core, CellSet entry, CellSet landing, CellSet approach,
+            CellSet opening, CellSet columns, CellSet topTreads) {}
+
+    StairGeometry geometry(StairFlight primary) {
+        CellSet core = stair.orElseThrow().cells();
+        for (var extra : additionalStairs) core = core.union(extra.cells());
+        CellSet entry = CellSet.of(), landing = CellSet.of(), approach = CellSet.of();
+        CellSet opening = CellSet.of(), columns = CellSet.of(), top = CellSet.of();
+        for (var flight : flights(primary)) {
+            entry = entry.union(flight.entryLanding());
+            landing = landing.union(flight.exitLanding());
+            approach = approach.union(flight.exitApproach());
+            opening = opening.union(flight.openingCells());
+            columns = columns.union(flight.centerColumn());
+            top = top.union(flight.topTreadCells());
+        }
+        return new StairGeometry(core, entry, landing, approach, opening, columns, top);
+    }
+
+    public java.util.List<StairFlight> flights(StairFlight primary) {
+        var result = new java.util.ArrayList<StairFlight>();
+        result.add(primary);
+        for (var extra : additionalStairs) result.add(StairFlightPlanner.plan(extra, floor.floorY(), rootSeed));
+        return java.util.List.copyOf(result);
+    }
 
     /** Compatibility constructor for plans without special-room wall overlays. */
     public GroundFloorPlan(
@@ -43,6 +90,43 @@ public record GroundFloorPlan(
                 skewSide, corridorCells, Map.of());
     }
 
+    public GroundFloorPlan(FloorPlan floor, RoomProgram program, int effectiveFloors, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge entranceAnchor, long rootSeed, Side skewSide, CellSet corridorCells,
+            Map<GridPos, MaterialSlot> wallOverrides) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed, skewSide,
+                corridorCells, wallOverrides, null);
+    }
+
+    public GroundFloorPlan(FloorPlan floor, RoomProgram program, int effectiveFloors, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge entranceAnchor, long rootSeed, Side skewSide, CellSet corridorCells,
+            Map<GridPos, MaterialSlot> wallOverrides, BayPlan bays, Map<String, String> compositionHosts,
+            java.util.List<AislePlan> aisles) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells,
+                wallOverrides, bays, compositionHosts, aisles, null, java.util.List.of());
+    }
+
+    public GroundFloorPlan(FloorPlan floor, RoomProgram program, int effectiveFloors, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge entranceAnchor, long rootSeed, Side skewSide, CellSet corridorCells,
+            Map<GridPos, MaterialSlot> wallOverrides, BayPlan bays, Map<String, String> compositionHosts) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells,
+                wallOverrides, bays, compositionHosts, java.util.List.of());
+    }
+
+    java.util.List<BayPlan> bayPlans() {
+        var plans = new java.util.ArrayList<BayPlan>();
+        if (bays != null) plans.add(bays);
+        aisles.forEach(aisle -> plans.add(aisle.bays()));
+        plans.addAll(compositionArcades);
+        return java.util.List.copyOf(plans);
+    }
+
+    public GroundFloorPlan(FloorPlan floor, RoomProgram program, int effectiveFloors, Optional<StairReservation> stair,
+            CellSet entryLanding, BoundaryEdge entranceAnchor, long rootSeed, Side skewSide, CellSet corridorCells,
+            Map<GridPos, MaterialSlot> wallOverrides, BayPlan bays) {
+        this(floor, program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed, skewSide,
+                corridorCells, wallOverrides, bays, Map.of());
+    }
+
     public GroundFloorPlan {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(program, "program");
@@ -52,6 +136,9 @@ public record GroundFloorPlan(
         Objects.requireNonNull(corridorCells, "corridorCells");
         Objects.requireNonNull(wallOverrides, "wallOverrides");
         wallOverrides = Map.copyOf(wallOverrides);
+        compositionHosts = Map.copyOf(compositionHosts);
+        aisles = java.util.List.copyOf(aisles);
+        compositionArcades = java.util.List.copyOf(compositionArcades);
         for (Map.Entry<GridPos, MaterialSlot> entry : wallOverrides.entrySet()) {
             GridPos pos = entry.getKey();
             Objects.requireNonNull(entry.getValue(), "wall override slot");
@@ -143,8 +230,9 @@ public record GroundFloorPlan(
             throw new IllegalArgumentException("entranceAnchor cell must be inside a room");
         }
 
-        if (stair.isPresent()) {
-            StairReservation reservation = stair.get();
+        additionalStairs = java.util.List.copyOf(additionalStairs);
+        if (stair.isEmpty() && !additionalStairs.isEmpty()) throw new IllegalArgumentException("missing primary stair");
+        for (var reservation : java.util.stream.Stream.concat(stair.stream(), additionalStairs.stream()).toList()) {
             RoomPlan host = floor.roomById(reservation.hostRoomId()).orElseThrow(
                     () -> new IllegalArgumentException(
                             "stair host room not found: " + reservation.hostRoomId()));
@@ -199,7 +287,16 @@ public record GroundFloorPlan(
     /** Returns this plan with one annex committed to the same ground FloorPlan. */
     GroundFloorPlan withAnnex(AnnexPlan annex) {
         return new GroundFloorPlan(floor.addAnnex(annex), program, effectiveFloors, stair,
-                entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells, wallOverrides);
+                entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells, wallOverrides, bays, compositionHosts, aisles, towers, compositionArcades, additionalStairs, stairProfile);
+    }
+
+    /** Records the air cells a room's nine-grid leaves open at the upper floor. */
+    GroundFloorPlan withOpenAirCells(String roomId, CellSet openAirCells) {
+        RoomPlan room = floor.roomById(roomId).orElseThrow(
+                () -> new IllegalArgumentException("room not found: " + roomId));
+        return new GroundFloorPlan(floor.replaceRoom(room.withOpenAirCells(openAirCells)),
+                program, effectiveFloors, stair, entryLanding, entranceAnchor, rootSeed,
+                skewSide, corridorCells, wallOverrides, bays, compositionHosts, aisles, towers, compositionArcades, additionalStairs, stairProfile);
     }
 
     public Optional<RoomPlan> stairRoom() {

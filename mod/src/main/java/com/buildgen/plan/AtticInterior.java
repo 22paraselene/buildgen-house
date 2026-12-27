@@ -13,6 +13,7 @@ final class AtticInterior {
     private AtticInterior() {}
 
     static void apply(ComponentContext context, ComponentWorld world, List<BlockIntent> out) {
+        if (context.topRoof().authored() != null) return;
         int floor = context.roofY();
         CellSet.Builder openings = CellSet.builder();
         CellSet.Builder steps = CellSet.builder();

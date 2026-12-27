@@ -196,6 +196,45 @@ class ChapelTest {
             }
             assertNotNull(b.at(cell.x(), 5, cell.z()));
         }
+        // Interior automatic arcade gates at hall splices: the clear passage and
+        // both approach columns (one cell each side) must be open after roof arch
+        // ribs and hanging lantern brackets were generated; wall shoulder stairs stay.
+        for (BayPlan bay : b.house().ground().bayPlans()) {
+            if (!bay.compositionArcade()) continue;
+            int limit = bay.layout().openHeight();
+            for (var wall : bay.walls()) {
+                boolean spans = !wall.spans().isEmpty();
+                int normal = wall.inward();
+                int cross = wall.outerCross();
+                for (int along = wall.start() + 1; along < wall.end(); along++) {
+                    if (!bay.passage(wall, along)) continue;
+                    BayPlan.Span span = wall.spanAt(along);
+                    int openHeight = spans && span != null
+                            ? Math.max(1, Math.min(limit - 1, span.width() + 1)) : limit;
+                    int x = bay.x(cross, along), z = bay.z(cross, along);
+                    int hx = bay.x(cross + normal, along), hz = bay.z(cross + normal, along);
+                    int ax = bay.x(cross - normal, along), az = bay.z(cross - normal, along);
+                    for (int y = 1; y <= openHeight; y++) {
+                        for (int[] column : new int[][]{{x, z}, {hx, hz}, {ax, az}}) {
+                            WorldIntent at = b.at(column[0], y, column[1]);
+                            assertTrue(at == null || at.state().equals(BlockSpec.AIR),
+                                    "arcade gate " + bay.host() + "-" + wall.sideRoom()
+                                            + " doorway and approaches stay open at "
+                                            + column[0] + "," + y + "," + column[1]
+                                            + (at == null ? "" : " owner=" + at.owner()));
+                        }
+                    }
+                    for (int[] column : new int[][]{{hx, hz}, {ax, az}}) {
+                        WorldIntent at = b.at(column[0], openHeight + 1, column[1]);
+                        assertTrue(at == null || at.state().equals(BlockSpec.AIR),
+                                "arcade gate " + bay.host() + "-" + wall.sideRoom()
+                                        + " shoulder approach is truncated at "
+                                        + column[0] + "," + (openHeight + 1) + "," + column[1]
+                                        + (at == null ? "" : " owner=" + at.owner()));
+                    }
+                }
+            }
+        }
         for (var p : entry.cells()) assertNotNull(b.at(p.x(), 0, p.z()));
         assertTrue(entry.bounds().orElseThrow().z0() >= 0);
         var sites = b.house().ground().towers().sites();

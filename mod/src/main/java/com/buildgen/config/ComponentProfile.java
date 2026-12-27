@@ -778,7 +778,8 @@ public enum GlyphFamily {
                         + " cannot use replaceModes; it is placed into empty cells");
             }
             for (TokenAction action : tokens.values()) {
-                // Interior AIR reserves clearance without writing an air block.
+                // Ordinary furniture AIR reserves clearance without writing; shack furniture
+                // renders body-interior AIR as a carve in ShackComponent.renderFurniture.
                 if (action.kind() == TokenKind.DOOR && !cabinet) {
                     throw new ConfigException("furniture template " + id
                             + " cannot use DOOR tokens");

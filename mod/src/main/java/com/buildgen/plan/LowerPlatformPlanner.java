@@ -312,19 +312,16 @@ public final class LowerPlatformPlanner {
         return outside >= 2;
     }
 
+    /** Only the cell directly in front of the door is a sill gap; the jamb columns keep their railing. */
     private static CellSet doorGap(CellSet deck, Door door) {
-        int x = door.wall().x() + door.facing().getStepX();
-        int z = door.wall().z() + door.facing().getStepZ();
-        Direction side = door.facing().getClockWise();
-        CellSet gap = CellSet.of(new RectInt(x, x + 1, z, z + 1));
-        for (int offset : new int[]{-1, 1}) {
-            int gx = x + side.getStepX() * offset;
-            int gz = z + side.getStepZ() * offset;
-            if (deck.contains(gx, gz)) {
-                gap = gap.union(CellSet.of(new RectInt(gx, gx + 1, gz, gz + 1)));
-            }
-        }
-        return gap;
+        return doorGap(deck, door.wall(), door.facing());
+    }
+
+    static CellSet doorGap(CellSet deck, RoofPlan.Column wall, Direction facing) {
+        int x = wall.x() + facing.getStepX();
+        int z = wall.z() + facing.getStepZ();
+        return deck.contains(x, z)
+                ? CellSet.of(new RectInt(x, x + 1, z, z + 1)) : CellSet.of();
     }
 
     private static int centerX(CellSet cells) {

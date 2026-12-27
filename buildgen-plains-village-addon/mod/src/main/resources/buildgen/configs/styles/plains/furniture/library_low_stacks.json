@@ -1,5 +1,0 @@
-{
-  "id":"library_low_stacks","kind":"furniture","placement":{"type":"axial_stacks"},
-  "tokens":{"B":{"slot":"BOOKSHELF","facing":"INTO_ROOM","required":true}},
-  "widths":[{"width":2,"sections":[{"offset":1,"grid":["BB","@@"]}]}]
-}

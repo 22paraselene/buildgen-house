@@ -19,8 +19,10 @@ import net.minecraft.core.Direction;
  * class's furniture pass after doors and before windows.
  *
  * <p>Furniture templates with {@code placement.type="shack"} use the wall-face
- * baseline: the bottom row maps to FLOOR+1 (world floorY+1). Template AIR
- * clearance rows reserve depth; AIR is never written or replaced.</p>
+ * baseline: the bottom row maps to FLOOR+1 (world floorY+1). Template AIR rows
+ * beyond the body depth reserve clearance only; AIR cells inside the body are
+ * hollow passages (the smelting flue) written as air at the furniture priority
+ * so they can cut through the canopy above.</p>
  */
 public final class ShackComponent {
     public static final String ID = "shack";
@@ -160,14 +162,21 @@ public final class ShackComponent {
                         for (int col = 0; col < piece.width(); col++) {
                             char glyph = row.charAt(col);
                             ComponentProfile.TokenAction action = profile.actionAt(glyph);
-                            // AIR clearance markers are reservation only: never write
-                            // and never replace anything, for every furniture piece.
-                            if (action.kind() == ComponentProfile.TokenKind.NONE
-                                    || action.kind() == ComponentProfile.TokenKind.AIR) {
+                            if (action.kind() == ComponentProfile.TokenKind.NONE) {
                                 continue;
                             }
                             int x = placed.x(depthRow, col);
                             int z = placed.z(depthRow, col);
+                            if (action.kind() == ComponentProfile.TokenKind.AIR) {
+                                // Trailing AIR rows only reserve clearance; AIR inside the body
+                                // is a hollow shaft that must cut through whatever covers it.
+                                if (depthRow >= piece.depth()) {
+                                    continue;
+                                }
+                                out.add(new BlockIntent(context.toLocal(x, y, z), BlockSpec.AIR,
+                                        owner, priority));
+                                continue;
+                            }
                             String cellKey = owner + ":" + x + "," + y + "," + z;
                             BlockSpec state = resolver.state(action, glyph, placement, Map.of(),
                                     cellKey);

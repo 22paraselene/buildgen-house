@@ -46,6 +46,47 @@ class RoofEavesTest {
     }
 
     @Test
+    void outerEaveIsPrunedWhenItsInwardNeighbourWasNotGenerated() {
+        TreeMap<RoofPlan.Column, RoofPlan.RoofCell> cells = new TreeMap<>();
+        java.util.Set<RoofPlan.Column> eaves = new java.util.HashSet<>();
+        // Supported eave: the cell one step inward along its facing is a generated slope.
+        RoofPlan.Column supported = new RoofPlan.Column(10, 0);
+        RoofPlan.Column inner = new RoofPlan.Column(9, 0);
+        cells.put(supported, new RoofPlan.RoofCell(66, RoofPlan.Role.EAVE, OWNER, Direction.WEST));
+        eaves.add(supported);
+        cells.put(inner, new RoofPlan.RoofCell(65, RoofPlan.Role.SLOPE, OWNER, Direction.WEST));
+        // Orphan chain: each eave points inward at another orphan eave, then at nothing.
+        RoofPlan.Column outer = new RoofPlan.Column(1, 0);
+        RoofPlan.Column middle = new RoofPlan.Column(2, 0);
+        cells.put(outer, new RoofPlan.RoofCell(66, RoofPlan.Role.EAVE, OWNER, Direction.EAST));
+        cells.put(middle, new RoofPlan.RoofCell(65, RoofPlan.Role.EAVE, OWNER, Direction.EAST));
+        eaves.add(outer);
+        eaves.add(middle);
+        // Wrong piece inward: the cell inside exists but belongs to another roof, so
+        // this outer eave is not backed by its own inner ring.
+        RoofPlan.Column foreign = new RoofPlan.Column(30, 0);
+        cells.put(foreign, new RoofPlan.RoofCell(66, RoofPlan.Role.EAVE, OWNER, Direction.WEST));
+        eaves.add(foreign);
+        cells.put(new RoofPlan.Column(29, 0),
+                new RoofPlan.RoofCell(65, RoofPlan.Role.SLOPE, EVEN_OWNER, Direction.WEST));
+        // A faceless ridge overhang is a slab cap, not a directional eave.
+        RoofPlan.Column cap = new RoofPlan.Column(20, 0);
+        cells.put(cap, new RoofPlan.RoofCell(66, RoofPlan.Role.RIDGE_OVERHANG, OWNER, null));
+        eaves.add(cap);
+
+        java.util.Set<RoofPlan.Column> removed = RoofEaves.pruneOrphanEaves(cells, eaves);
+
+        assertEquals(java.util.Set.of(outer, middle, foreign), removed,
+                "only outer eaves without an own-piece inner ring are truncated");
+        assertEquals(null, cells.get(outer));
+        assertEquals(null, cells.get(middle));
+        assertEquals(RoofPlan.Role.RIDGE_OVERHANG, cells.get(cap).role(),
+                "faceless ridge-overhang caps are not directional eaves and stay untouched");
+        assertSame(Direction.WEST, cells.get(supported).facing());
+        assertEquals(java.util.Set.of(supported, cap), eaves);
+    }
+
+    @Test
     void opposingEavesStillSealAndDifferentElevationsDoNotCompete() {
         var cells = new TreeMap<RoofPlan.Column, RoofPlan.RoofCell>();
         cells.put(new RoofPlan.Column(0, 0), new RoofPlan.RoofCell(67, RoofPlan.Role.SLOPE, OWNER, Direction.WEST));

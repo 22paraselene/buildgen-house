@@ -57,20 +57,24 @@ public final class RoofFoliageComponent implements HouseComponent {
             return;
         }
 
+        ComponentWorld world = ComponentWorld.of(out, context.floorY());
         Protection protection = protection(context, out);
-        List<RoofPlan> annexRoofs = annexRoofs(context, out);
+        List<RoofPlan> annexRoofs = annexRoofs(context, world);
         List<RoofPlan> surfaceRoofs = new ArrayList<>();
         surfaceRoofs.add(context.topRoof());
         context.lowerRoof().ifPresent(surfaceRoofs::add);
         surfaceRoofs.addAll(annexRoofs);
         RoofSurfaceIndex surfaceIndex = RoofSurfaceIndex.of(surfaceRoofs);
+        Set<Long> excluded = new HashSet<>(protection.excluded());
+        for (RoofPlan roof : surfaceRoofs) {
+            excludeAirClearedColumns(excluded, world, context, roof);
+        }
         RoofFoliagePlan plan = RoofFoliagePlanner.plan(
                 context.topRoof(), context.lowerRoof().orElse(null), surfaceIndex,
-                profile, context.seed(), protection.excluded(), protection.junction(), annexRoofs);
+                profile, context.seed(), excluded, protection.junction(), annexRoofs);
         if (plan.leaves().isEmpty()) {
             return;
         }
-        ComponentWorld world = ComponentWorld.of(out, context.floorY());
         Map<Integer, String> accentCache = new HashMap<>();
         Set<LocalPos> placed = new HashSet<>();
         List<BlockIntent> result = new ArrayList<>();
@@ -82,6 +86,7 @@ public final class RoofFoliageComponent implements HouseComponent {
             BlockIntent existing = world.get(pos);
             boolean roofLine = leaf.kind() == RoofFoliagePlan.Kind.CANOPY && existing != null
                     && existing.owner().equals("roof.line");
+            // An explicit AIR intent (cleared flue, gate, void) is a finished hole: never leaf over it.
             if (existing != null && !roofLine) {
                 continue;
             }
@@ -126,14 +131,38 @@ public final class RoofFoliageComponent implements HouseComponent {
         return resolved.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /**
+     * A roof surface cell replaced by AIR (hollow flue, carved gate, void) is no
+     * longer a surface; planning must not count it as coverable roof area.
+     */
+    private static void excludeAirClearedColumns(Set<Long> excluded, ComponentWorld world,
+            ComponentContext context, RoofPlan roof) {
+        Map<RoofPlan.Column, RoofPlan.RoofCell> visible = new LinkedHashMap<>();
+        for (Map<RoofPlan.Column, RoofPlan.RoofCell> layer
+                : List.of(roof.underRoofs(), roof.cells())) {
+            for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : layer.entrySet()) {
+                visible.merge(entry.getKey(), entry.getValue(), (a, b) -> b.y() >= a.y() ? b : a);
+            }
+        }
+        for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : visible.entrySet()) {
+            RoofPlan.Column column = entry.getKey();
+            BlockIntent resolved = world.get(context.toLocal(
+                    column.x(), entry.getValue().y(), column.z()));
+            if (resolved != null && resolved.state().equals(BlockSpec.AIR)) {
+                excluded.add(CellSet.columnKey(column.x(), column.z()));
+            }
+        }
+    }
+
     /** Read-only RoofPlan views of actual surviving annex roof intents. */
-    private static List<RoofPlan> annexRoofs(ComponentContext context, List<BlockIntent> out) {
+    private static List<RoofPlan> annexRoofs(ComponentContext context, ComponentWorld world) {
         List<RoofPlan> result = new ArrayList<>();
         for (AnnexPlan annex : context.ground().floor().annexPlans()) {
             CellSet roofColumns = annex.roofMain().union(annex.eaveLip());
             Map<RoofPlan.Column, Integer> heights = new HashMap<>();
-            for (BlockIntent intent : out) {
-                if (!intent.owner().equals("component.shack.roof")) {
+            for (BlockIntent intent : world.values()) {
+                if (!intent.owner().equals("component.shack.roof")
+                        || intent.state().equals(BlockSpec.AIR)) {
                     continue;
                 }
                 int x = context.planX(intent.pos());

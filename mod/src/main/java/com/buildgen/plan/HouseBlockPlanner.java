@@ -210,6 +210,7 @@ public final class HouseBlockPlanner {
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         HouseComponents.applyAll(context.withDoorSites(doorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
+        clearInteriorGates(out, context, ground, doors, hall, roofY);
         VerticalAttachmentComponent.validate(context, out);
         validateEaveComponents(out, eaves, context, "roof");
         for (BayPlan bay : ground.bayPlans()) BayRenderer.validateAccess(context, bay, out);
@@ -553,6 +554,77 @@ public final class HouseBlockPlanner {
         var columns = CellSet.builder();
         for (RoomPlan room : floor.rooms()) columns.add(room.projectionCube());
         return columns.build();
+    }
+
+    /** Gate air outranks roof ribs and hanging lantern brackets that would otherwise drop into an opening. */
+    static final int GATE_CLEAR_PRIORITY = COMPONENT_PRIORITY + 60;
+
+    /**
+     * Truncates the interior automatic gates at hall splices after roof ribs and
+     * components exist. The open doorway space and one cell on each approach side
+     * are overwritten with AIR unconditionally: a hanging arch pillar must not
+     * survive in the passage. Arcade shoulder stairs (the wall row just above the
+     * clear opening) are never cleared; only the two approach columns are on
+     * that row. Exterior entry gates are excluded because their approach is facade.
+     */
+    private static void clearInteriorGates(List<BlockIntent> out, ComponentContext context,
+            GroundFloorPlan ground, DoorPlan doors, HallClearance hall, int roofY) {
+        int floorY = context.floorY();
+        for (BayPlan bay : ground.bayPlans()) {
+            if (!bay.compositionArcade()) {
+                continue;
+            }
+            for (BayPlan.Wall wall : bay.walls()) {
+                boolean spans = !wall.spans().isEmpty();
+                int limit = bay.layout().openHeight();
+                int normal = wall.inward();
+                int cross = wall.outerCross();
+                for (int along = wall.start() + 1; along < wall.end(); along++) {
+                    if (!bay.passage(wall, along)) {
+                        continue;
+                    }
+                    BayPlan.Span span = wall.spanAt(along);
+                    int openHeight = spans && span != null
+                            ? Math.max(1, Math.min(limit - 1, span.width() + 1)) : limit;
+                    int x = bay.x(cross, along);
+                    int z = bay.z(cross, along);
+                    int hostX = bay.x(cross + normal, along);
+                    int hostZ = bay.z(cross + normal, along);
+                    int annexX = bay.x(cross - normal, along);
+                    int annexZ = bay.z(cross - normal, along);
+                    for (int y = floorY + 1; y <= floorY + openHeight; y++) {
+                        addGateAir(out, x, y, z, floorY);
+                        addGateAir(out, hostX, y, hostZ, floorY);
+                        addGateAir(out, annexX, y, annexZ, floorY);
+                    }
+                    int shoulder = floorY + openHeight + 1;
+                    addGateAir(out, hostX, shoulder, hostZ, floorY);
+                    addGateAir(out, annexX, shoulder, annexZ, floorY);
+                }
+            }
+        }
+        for (HallOpening opening : doors.hallOpenings()) {
+            if (opening.entry()) {
+                continue;
+            }
+            for (CellSet.Cell column : opening.columns()) {
+                int top = floorY;
+                while (top < roofY && hall.contains(column.x(), top + 1, column.z())) {
+                    top++;
+                }
+                for (int y = floorY + 1; y <= top; y++) {
+                    addGateAir(out, column.x(), y, column.z(), floorY);
+                    for (int sign : new int[]{-1, 1}) {
+                        addGateAir(out, column.x() + sign * opening.normal().dx(), y,
+                                column.z() + sign * opening.normal().dz(), floorY);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void addGateAir(List<BlockIntent> out, int x, int y, int z, int floorY) {
+        out.add(intent(x, y, z, BlockSpec.AIR, "doors.gate_clear", GATE_CLEAR_PRIORITY, floorY));
     }
 
     private static void addFoundation(

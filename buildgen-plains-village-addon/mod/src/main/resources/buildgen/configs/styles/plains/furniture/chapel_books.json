@@ -1,6 +1,0 @@
-{
-  "id":"chapel_books", "kind":"furniture", "placement":{"type":"axial_front"},
-  "windowPolicy":"avoid", "wall":{"distance":[0]},
-  "tokens":{"B":{"block":{"id":"minecraft:bookshelf"},"required":true}},
-  "widths":[{"width":2,"sections":[{"offset":1,"grid":["BB","@@"]},{"offset":2,"grid":["BB"]}]}]
-}

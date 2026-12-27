@@ -1,5 +1,0 @@
-{
-  "id":"chapel_lectern", "kind":"furniture", "placement":{"type":"axial_front"},
-  "tokens":{"L":{"block":{"id":"minecraft:lectern"},"properties":{"facing":"INTO_ROOM"},"required":true}},
-  "widths":[{"width":1,"sections":[{"offset":1,"grid":["L","@"]}]}]
-}

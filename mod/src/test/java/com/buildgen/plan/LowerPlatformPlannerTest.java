@@ -164,6 +164,22 @@ class LowerPlatformPlannerTest {
     }
 
     @Test
+    void terraceDoorSillGapRemovesOnlyTheFrontCell() {
+        CellSet deck = CellSet.of(new RectInt(0, 5, 0, 4));
+        CellSet gap = LowerPlatformPlanner.doorGap(deck, new RoofPlan.Column(2, -1), Direction.SOUTH);
+        assertEquals(1, gap.size(), "a terrace door gap is the single cell directly in front of it");
+        assertTrue(gap.contains(2, 0));
+        BuildingShell shell = new BuildingShell(
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                CellSet.of(), CellSet.of(), CellSet.of(), CellSet.of(),
+                CellSet.of(), Map.of(), BuildingShell.NO_ENTRY_WALL);
+        CellSet railing = LowerPlatformPlanner.railingCells(deck, CellSet.of(), shell)
+                .difference(gap);
+        assertTrue(railing.contains(1, 0) && railing.contains(3, 0),
+                "the two railing cells flanking the door front must remain");
+    }
+
+    @Test
     void eaveRingRunsOutsideTheDeckAndFacesInward() {
         for (long seed : SEEDS) {
             LowerPlatformPlanner.PlatformPlan plan = plan(seed);

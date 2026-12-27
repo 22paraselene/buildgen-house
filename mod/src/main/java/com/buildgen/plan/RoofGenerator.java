@@ -946,6 +946,9 @@ public final class RoofGenerator {
         pendingLowerEaves.forEach((column, cell) -> eaveUnder.merge(column, cell,
                 (existing, pending) -> RoofEaves.lowerLayer(pending, existing)));
         extendWingEaves(pieces, cells, eaveUnder, addedEaveCols, atticHoles);
+        Set<RoofPlan.Column> orphanEaves = RoofEaves.pruneOrphanEaves(cells, addedEaveCols);
+        eaveUnder.keySet().removeAll(orphanEaves);
+        pendingLowerEaves.keySet().removeAll(orphanEaves);
         CellSet.Builder eaveFootprint = CellSet.builder();
         for (RoofPlan.Column column : addedEaveCols) {
             eaveFootprint.add(new RectInt(column.x(), column.x() + 1,

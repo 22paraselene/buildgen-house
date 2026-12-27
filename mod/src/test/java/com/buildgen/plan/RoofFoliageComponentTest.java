@@ -72,6 +72,7 @@ class RoofFoliageComponentTest {
         assertConnectedInOrder(foliage);
         assertFoliageOnRoof(assembly, "component.shack.roof");
         assertResidenceLowerRoofFoliage();
+        assertFoliageAvoidsAirClearedFlueColumns();
 
         List<BlockIntent> protectedIntents = assembly.plan().localIntents().stream()
                 .filter(intent -> !intent.owner().startsWith("component.roof_foliage."))
@@ -152,6 +153,40 @@ class RoofFoliageComponentTest {
                             intent.pos().right() + "," + intent.pos().forward());
                     return roofY != null && intent.pos().y() == roofY + 1;
                 });
+    }
+
+    /** AIR cleared by the smelting flue is a finished hole: no foliage may use that column. */
+    private static void assertFoliageAvoidsAirClearedFlueColumns() {
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("blacksmith");
+        for (long seed : new long[]{0, 3, 4}) {
+            HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
+                    "blacksmith", config.category(), config.styleId(), seed,
+                    new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile()));
+            Map<String, Set<Integer>> cleared = new HashMap<>();
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                if (intent.owner().equals(ShackComponent.FURNITURE_OWNER + "smelting_furnace")
+                        && intent.state().equals(BlockSpec.AIR)) {
+                    cleared.computeIfAbsent(intent.pos().right() + ","
+                            + (intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET),
+                            key -> new HashSet<>()).add(intent.pos().y());
+                }
+            }
+            assertFalse(cleared.isEmpty(), "seed " + seed + " smelting flue AIR is planned");
+            boolean anyFoliage = false;
+            for (BlockIntent intent : assembly.plan().localIntents()) {
+                if (!intent.owner().startsWith("component.roof_foliage.")) continue;
+                anyFoliage = true;
+                String column = intent.pos().right() + ","
+                        + (intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+                Set<Integer> airRows = cleared.getOrDefault(column, Set.of());
+                // A leaf directly inside the hole or on the next row above it would cap the flue;
+                // higher roof layers in the same column are a different, intact roof surface.
+                assertFalse(airRows.contains(intent.pos().y()) || airRows.contains(intent.pos().y() - 1),
+                        "seed " + seed + " foliage must not cover an AIR-cleared flue cell at "
+                                + column + ", y=" + intent.pos().y());
+            }
+            assertTrue(anyFoliage, "seed " + seed + " still carries roof foliage");
+        }
     }
 
     private static void assertResidenceLowerRoofFoliage() {

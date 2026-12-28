@@ -17,10 +17,10 @@
       {
         "id": "farmhouse",
         "type": "LIVING",
-        "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 11, "depth": 9, "weight": 35}],
+        "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 9, "depth": 8, "weight": 35}],
         "components": {
           "seed_counter": {"count": 1},
-          "dining_table_set": {"count": 1, "widthPriority": [4]},
+          "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
           "ceiling_light": {"count": 1}
         },
         "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
@@ -28,13 +28,13 @@
       {
         "id": "granary",
         "type": "STORAGE",
-        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 5, "depth": 5, "weight": 35}],
         "components": {"produce_rack": {"count": 1}, "storage_cabinet": {"count": 1}}
       },
       {
         "id": "kitchen",
         "type": "KITCHEN",
-        "dimensions": [{"width": 6, "depth": 5, "weight": 65}, {"width": 8, "depth": 6, "weight": 35}],
+        "dimensions": [{"width": 6, "depth": 5, "weight": 65}, {"width": 6, "depth": 5, "weight": 35}],
         "components": {"kitchen_cabinet": {"count": 1}, "chimney": {"count": 1}}
       },
       {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
@@ -44,7 +44,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"count": 1, "widthPriority": [4]},
+        "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
         "living_cabinet": {"count": 1},
         "ceiling_light": {"count": 1}
       }
@@ -61,7 +61,6 @@
     "terrace_railing_light": {"count": 3},
     "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
     "dormer": {"chance": 80},
-    "attic_ladder": {"count": 1},
-    "crop_field": {"count": 1}
+    "attic_ladder": {"count": 1}
   }
 }

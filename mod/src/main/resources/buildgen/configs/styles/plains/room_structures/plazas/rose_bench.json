@@ -1,0 +1,12 @@
+{
+  "id":"rose_bench", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "X":"PLAZA_PAVER", "G":"PLAZA_GRASS", "B":"PLAZA_BRICK",
+    "R":"PLAZA_POPPY", "F":"PLAZA_DAISY", "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}}
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["X"],"edge":["P"],"center":["XPPPX","BGGGB","XPPPX","XPPPX","XPPPX"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["."],"edge":["."],"center":[".....",".RHF.",".....",".....","....."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

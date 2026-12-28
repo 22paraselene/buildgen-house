@@ -18,14 +18,21 @@ import java.util.Set;
  * model.
  *
  * <p>A room's clear cells {@code R} and its envelope {@code E = R + 1-cell
- * 4-neighbour dilation} are separated on purpose. A candidate room may take
- * clear cells from an older room: those cells move to the candidate and the
- * one-cell band around the candidate is taken from the victim as well, so the
- * victim keeps its own outline (it may become L- or T-shaped) and the cells it
- * loses become either the candidate's floor or the wall complement. No cell is
- * ever inserted into a room's clear set to fake a wall.</p>
+ * 4-neighbour dilation} are separated on purpose. When two rooms overlap, the
+ * one with fewer current clear cells is the biter and keeps its full outline;
+ * the larger victim gives up the overlap and the one-cell band (including the
+ * allowed diagonal corners) around the biter. The incoming room may be either
+ * the biter or the victim; equal areas let the incoming room be the biter.
+ * Every candidate source uses this same rule. Lost cells become the biter's
+ * floor or the wall complement; no cell is inserted into a clear set to fake
+ * a wall.</p>
  *
- * <p>Except for declared open public rooms, two rooms' clear cells stay
+ * <p>Corridors, stair rooms and other non-program public spaces never bite
+ * and are never bitten: any overlap or wall-band encroachment against them
+ * rejects the candidate. A living room whose corridor was merged into it
+ * still participates with its host body, but its reserved corridor cells
+ * neither drive a bite nor may be lost. Except for declared open public
+ * rooms, two rooms' clear cells stay
  * separated, so every commit re-derives the wall band from the candidate
  * envelope. A wall cell is usable for a door
  * only when the candidate sits on one side and a single remaining room owns
@@ -41,8 +48,8 @@ public final class RoomCommitter {
 
     /**
      * Hard bounds for one commit. {@code maxVictimLossPercent} is the largest
-     * share of its own cells an older room may lose to the candidate; 0 means
-     * the candidate may not touch any older clear cell at all. {@code
+     * share of its own current cells any victim (older room or incoming room
+     * bitten by a smaller existing room) may lose; 0 forbids any such loss. {@code
      * minSharedWalls} is the number of door-capable wall cells the candidate
      * must share with the remaining rooms.
      */
@@ -170,17 +177,74 @@ public final class RoomCommitter {
             }
         }
 
-        CellSet band = candidate.cells().ring4();
-        CellSet cornerBand = cornerRing(candidate.cells(), band);
+        CellSet proposed = candidate.cells();
         Set<String> openIds = new java.util.LinkedHashSet<>(candidate.openRoomIds());
         if (candidate.spec().publicSpace()) {
             for (RoomPlan existing : floor.rooms()) {
                 if (existing.spec().publicSpace()
-                        && FloorPlan.sharesEdge(candidate.cells(), existing.cells())) {
+                        && FloorPlan.sharesEdge(proposed, existing.cells())) {
                     openIds.add(existing.id());
                 }
             }
         }
+        // Size decides direction, not age or candidate source: a strictly smaller
+        // existing room keeps its shape and bites the incoming larger proposal,
+        // so the candidate is trimmed around those smaller rooms. Equal areas
+        // keep the incoming room as biter.
+        CellSet candidateLoss = empty();
+        boolean candidateParticipates = candidate.spec().type().isProgramRoom();
+        for (RoomPlan room : floor.rooms()) {
+            if (!candidateParticipates
+                    || !room.spec().type().isProgramRoom()
+                    || openIds.contains(room.id()) || proposed.size() <= room.cells().size()) {
+                continue;
+            }
+            CellSet biterCells = room.wholeShapeCorners()
+                    ? room.cells().difference(room.reservedCells()) : room.cells();
+            CellSet roomBand = biterCells.ring4();
+            CellSet roomCornerBand = cornerRing(biterCells, roomBand);
+            candidateLoss = candidateLoss.union(
+                    biteLoss(biterCells, roomBand, roomCornerBand, proposed));
+        }
+        if (!candidateLoss.isEmpty()) {
+            if ((long) candidateLoss.size() * 100L
+                    > (long) proposed.size() * limits.maxVictimLossPercent()) {
+                return reject(floor, CommitFailure.CANDIDATE_TRIM_LIMIT,
+                        "candidate would lose " + candidateLoss.size()
+                                + " of " + proposed.size() + " cells to smaller rooms",
+                        candidateLoss);
+            }
+            CellSet remainingCandidate = proposed.difference(candidateLoss);
+            if (remainingCandidate.isEmpty()) {
+                return reject(floor, CommitFailure.CANDIDATE_EMPTY,
+                        "candidate is removed by smaller-room bites", candidateLoss);
+            }
+            RectInt remainingBounds = remainingCandidate.bounds().orElseThrow();
+            if (remainingCandidate.size() < limits.minArea()
+                    || remainingBounds.width() < limits.minSide()
+                    || remainingBounds.height() < limits.minSide()) {
+                return reject(floor, CommitFailure.TOO_SMALL,
+                        "candidate falls below min area " + limits.minArea()
+                                + " or min side " + limits.minSide()
+                                + " after smaller-room bites",
+                        candidateLoss);
+            }
+            if (!remainingCandidate.isConnected()) {
+                return reject(floor, CommitFailure.CANDIDATE_DISCONNECTED,
+                        "candidate becomes disconnected after smaller-room bites",
+                        candidateLoss);
+            }
+            CellSet thinCandidate = thinCells(remainingCandidate);
+            if (!thinCandidate.isEmpty()) {
+                return reject(floor, CommitFailure.THIN_APPENDAGE,
+                        "candidate keeps a one-cell appendage after smaller-room bites",
+                        thinCandidate);
+            }
+            candidate = candidate.withCells(remainingCandidate);
+        }
+        CellSet band = candidate.cells().ring4();
+        CellSet cornerBand = cornerRing(candidate.cells(), band);
+        CellSet envelopeAfterBites = candidate.envelopeCells();
         Map<String, RoomPlan> trimmed = new LinkedHashMap<>();
         long totalFloorBefore = floor.floorCells().size();
         for (RoomPlan room : floor.rooms()) {
@@ -194,14 +258,31 @@ public final class RoomCommitter {
                 }
                 continue;
             }
-            CellSet bandLost = band.intersection(room.cells());
-            CellSet lost = taken.union(bandLost);
-            CellSet cornerLost = cornerBand.intersection(room.cells()).difference(lost);
-            if (!cornerLost.isEmpty() && room.cells().size() >= 4
-                    && (long) (lost.size() + cornerLost.size()) * 100L
-                            <= (long) room.cells().size() * 75L) {
-                lost = lost.union(cornerLost);
+            boolean roomParticipates = room.spec().type().isProgramRoom();
+            if (roomParticipates && room.wholeShapeCorners() && !room.reservedCells().isEmpty()) {
+                CellSet reservedBite = biteLoss(candidate.cells(), band, cornerBand,
+                        room.reservedCells());
+                if (!reservedBite.isEmpty()) {
+                    return reject(floor, CommitFailure.PUBLIC_SPACE_BITE,
+                            "merged corridor and other reserved cells do not participate in bites: "
+                                    + candidate.id() + " / " + room.id(),
+                            reservedBite);
+                }
             }
+            if ((!candidateParticipates || !roomParticipates)
+                    && !biteLoss(candidate.cells(), band, cornerBand, room.cells()).isEmpty()) {
+                return reject(floor, CommitFailure.PUBLIC_SPACE_BITE,
+                        "corridor, stair and other non-program public spaces do not bite: "
+                                + candidate.id() + " / " + room.id(),
+                        empty());
+            }
+            if (!roomParticipates) {
+                continue;
+            }
+            if (proposed.size() > room.cells().size()) {
+                continue;
+            }
+            CellSet lost = biteLoss(candidate.cells(), band, cornerBand, room.cells());
             if (lost.isEmpty()) {
                 continue;
             }
@@ -281,7 +362,7 @@ public final class RoomCommitter {
                 }
             }
         }
-        int sharedWalls = countDoorWalls(candidate, envelope, otherRooms, floor.protectedCells());
+        int sharedWalls = countDoorWalls(candidate, envelopeAfterBites, otherRooms, floor.protectedCells());
         int neededWalls = openIds.isEmpty() ? limits.minSharedWalls() : 0;
         if (!floor.rooms().isEmpty() && sharedWalls < neededWalls) {
             return reject(floor, CommitFailure.NO_SHARED_WALL,
@@ -305,9 +386,57 @@ public final class RoomCommitter {
         FloorPlan next = new FloorPlan(
                 floor.level(), floor.floorY(), floor.allowedFootprint(),
                 nextRooms, floor.protectedCells());
+        CellSet openWalls = openPairWalls(next);
+        if (!openWalls.isEmpty()) {
+            return reject(floor, CommitFailure.OPEN_EDGE_WALL,
+                    "open public rooms would share a wall cell", openWalls);
+        }
         return CommitResult.accepted(next,
                 "accepted room " + candidate.id() + " (floor " + totalFloorBefore + " -> "
                         + next.floorCells().size() + " cells)");
+    }
+
+    /** Cells a larger victim gives up around a smaller biter's clear outline. */
+    private static CellSet biteLoss(CellSet biterCells, CellSet biterBand,
+            CellSet biterCornerBand, CellSet victimCells) {
+        CellSet lost = biterCells.intersection(victimCells)
+                .union(biterBand.intersection(victimCells));
+        CellSet cornerLost = biterCornerBand.intersection(victimCells).difference(lost);
+        if (!cornerLost.isEmpty() && victimCells.size() >= 4
+                && (long) (lost.size() + cornerLost.size()) * 100L
+                        <= (long) victimCells.size() * 75L) {
+            lost = lost.union(cornerLost);
+        }
+        return lost;
+    }
+
+    /** A declared open pair may touch along clear edges, but no wall cell may sit between them. */
+    private static CellSet openPairWalls(FloorPlan floor) {
+        CellSet walls = floor.wallCells();
+        if (walls.isEmpty()) {
+            return walls;
+        }
+        CellSet offending = empty();
+        for (int i = 0; i < floor.rooms().size(); i++) {
+            RoomPlan a = floor.rooms().get(i);
+            for (int j = i + 1; j < floor.rooms().size(); j++) {
+                RoomPlan b = floor.rooms().get(j);
+                if (!a.openRoomIds().contains(b.id()) || !b.openRoomIds().contains(a.id())) {
+                    continue;
+                }
+                for (CellSet.Cell wall : walls) {
+                    for (Side side : Side.values()) {
+                        if (a.cells().contains(wall.x() + side.dx(), wall.z() + side.dz())
+                                && b.cells().contains(wall.x() - side.dx(), wall.z() - side.dz())) {
+                            offending = offending.union(CellSet.of(new RectInt(
+                                    wall.x(), wall.x() + 1, wall.z(), wall.z() + 1)));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return offending;
     }
 
     /**

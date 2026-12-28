@@ -104,7 +104,7 @@ class SpecializedBuildingTest {
             assertEquals(RoomType.DINING, config.upperLiving().type());
             assertTrue(config.upperLiving().publicSpace());
             assertTrue(config.hasFloorSpecificRooms());
-            assertEquals(List.of(5, 4), ComponentRuleResolver.resolve(
+            assertEquals(List.of(5, 4, 3, 2, 1), ComponentRuleResolver.resolve(
                     config, "dining_table_set", "upper_dining", 0, 2).widthPriority());
         }
         BuildingConfig residence = BuildingBlueprintRegistry.configFor("residence");
@@ -112,12 +112,12 @@ class SpecializedBuildingTest {
                 .filter(room -> room.id().equals("living_1f")).findFirst().orElseThrow();
         var choices = living.dimensions().choices();
         assertEquals(8, choices.getFirst().target().width());
-        assertEquals(new RoomDimensions(12, 10), choices.getLast().target());
+        assertEquals(new RoomDimensions(10, 9), choices.getLast().target());
         assertEquals(List.of(65, 35), choices.stream().map(c -> c.weight()).toList());
-        assertEquals(List.of(4), ComponentRuleResolver.resolve(
+        assertEquals(List.of(4, 3, 2, 1), ComponentRuleResolver.resolve(
                 residence, "dining_table_set", "living_1f", 0, 1).widthPriority());
         BuildingConfig blacksmith = BuildingBlueprintRegistry.configFor("blacksmith");
-        assertEquals(List.of(4), ComponentRuleResolver.resolve(
+        assertEquals(List.of(4, 3, 2, 1), ComponentRuleResolver.resolve(
                 blacksmith, "dining_table_set", "kitchen_1f", 0, 1).widthPriority());
 
         StylePack style = ConfigLoader.loadBundledStylePack("plains");
@@ -261,7 +261,7 @@ class SpecializedBuildingTest {
                     continue;
                 }
                 GroundFloorPlan ground = assembly.ground();
-                assertPublicRoomsOpen(ground.floor());
+                assertPublicRoomsOpen(ground.floor(), buildingId + " seed=" + seed + " ground");
                 CellSet openGround = openColumns(ground.floor().rooms());
                 if (!openGround.isEmpty()) {
                     openFloors++;
@@ -275,7 +275,7 @@ class SpecializedBuildingTest {
                 }
                 if (assembly.upper().isPresent()) {
                     UpperFloorPlan upper = assembly.upper().orElseThrow();
-                    assertPublicRoomsOpen(upper.rooms());
+                    assertPublicRoomsOpen(upper.rooms(), buildingId + " seed=" + seed + " upper");
                     CellSet openUpper = openColumns(upper.rooms().rooms());
                     if (!openUpper.isEmpty()) {
                         openFloors++;
@@ -339,7 +339,7 @@ class SpecializedBuildingTest {
         return open;
     }
 
-    private static void assertPublicRoomsOpen(FloorPlan floor) {
+    private static void assertPublicRoomsOpen(FloorPlan floor, String label) {
         List<RoomPlan> rooms = floor.rooms();
         for (int i = 0; i < rooms.size(); i++) {
             RoomPlan a = rooms.get(i);
@@ -353,7 +353,7 @@ class SpecializedBuildingTest {
                 }
                 CellSet sharedWalls = sharedWallsBetween(floor, a, b);
                 assertTrue(sharedWalls.isEmpty(),
-                        "public rooms must not share a wall: " + a.id() + " / " + b.id()
+                        label + ": public rooms must not share a wall: " + a.id() + " / " + b.id()
                                 + " walls=" + sharedWalls);
             }
         }

@@ -830,7 +830,7 @@ public final class RoofGenerator {
                 Math.min(a.z0(), b.z0()), Math.max(a.z1(), b.z1()));
     }
 
-    private static RoofPlan emptyPlan(int wallTopY) {
+    static RoofPlan emptyPlan(int wallTopY) {
         return new RoofPlan(CellSet.of(), wallTopY, List.of(), Map.of(), Map.of(),
                 CellSet.of(), CellSet.of(), List.of(), List.of(), CellSet.of());
     }

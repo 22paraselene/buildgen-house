@@ -97,6 +97,10 @@ public record RoofConfig(
             throw new ConfigException("roof.stairAnnex requires rooms and a section without side overhang");
         }
         atticRooms = List.copyOf(atticRooms);
+        if (com.buildgen.plan.RoofCatalog.NONE.equals(kind)
+                && (gableWindows.enabled() || !atticRooms.isEmpty() || ridgeAxis != null || lowerGableTrim != null)) {
+            throw new ConfigException("roof kind 'none' does not accept roof details");
+        }
         if (atticRooms.stream().map(AtticRoom::template).distinct().count() != atticRooms.size()) {
             throw new ConfigException("roof.atticRooms needs distinct nonblank furniture ids");
         }

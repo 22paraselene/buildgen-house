@@ -5,6 +5,8 @@ import com.buildgen.config.MaterialConfig;
 import com.buildgen.config.RoomStructureProfile;
 import com.buildgen.config.RoofFoliageProfile;
 import com.buildgen.config.SpecialRoomTemplate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -101,7 +103,9 @@ public record LoadedStylePack(
         biomes = Set.copyOf(biomes);
         components = Map.copyOf(components);
         roomStructures = Map.copyOf(roomStructures);
-        specialRooms = Map.copyOf(specialRooms);
+        // Special-room fallback order follows pack.json; Map.copyOf does not
+        // preserve that iteration contract across JVMs.
+        specialRooms = Collections.unmodifiableMap(new LinkedHashMap<>(specialRooms));
         furnitureTemplates = Map.copyOf(furnitureTemplates);
         cabinetTemplates = Map.copyOf(cabinetTemplates);
         shackFurnitureTemplates = Map.copyOf(shackFurnitureTemplates);

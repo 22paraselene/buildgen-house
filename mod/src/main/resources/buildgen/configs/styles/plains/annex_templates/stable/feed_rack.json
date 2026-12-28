@@ -1,0 +1,14 @@
+{
+  "id": "feed_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {"P": "CORNER_POST", "H": "HAY", "~": "AIR"},
+  "widths": [{
+    "width": 4,
+    "sections": [
+      {"offset": 1, "grid": ["HHHH", "~~~~", "~~~~"]},
+      {"offset": 2, "grid": ["P..P", "~~~~", "~~~~"]}
+    ]
+  }]
+}

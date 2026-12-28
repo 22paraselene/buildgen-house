@@ -101,10 +101,18 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             GridPos wall, Side outside, int width) {
         List<StoreySpan> storeys = new ArrayList<>();
         storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
-                context.floorY(), context.twoStorey() ? context.upperY() : context.roofY()));
+                context.floorY(), context.upperFloors().isEmpty()
+                        ? context.roofY() : context.upperFloors().getFirst().floorY()));
         if (context.twoStorey()) {
+            int previousY = context.upperFloors().getFirst().floorY();
+            for (int index = 1; index < context.upperFloors().size(); index++) {
+                UpperFloorPlan floor = context.upperFloors().get(index);
+                storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_2,
+                        previousY, floor.floorY()));
+                previousY = floor.floorY();
+            }
             storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_2,
-                    context.upperY(), context.roofY()));
+                    previousY, context.roofY()));
         }
         Direction inward = Orientation.directionOf(outside.opposite());
         return ComponentPlacement.atWall(room, wall.x(), wall.z(), inward,
@@ -152,7 +160,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
         if (context.upper().isEmpty()) {
             return true;
         }
-        List<RoomPlan> upperRooms = context.upper().get().rooms().rooms();
+        List<RoomPlan> upperRooms = context.upperFloors().stream()
+                .flatMap(floor -> floor.rooms().rooms().stream()).toList();
         for (ComponentProfile.SectionSpec section : variant.sections()) {
             for (int depth = 0; depth < section.grid().size(); depth++) {
                 String row = section.grid().get(depth);

@@ -37,7 +37,10 @@ public record ComponentContext(
         CellSet terraceRailing,
         LightEmissionResolver lightEmission,
         GenerationRuntime runtime,
-        ColorPlan colorPlan) {
+        ColorPlan colorPlan,
+        List<UpperFloorPlan> upperFloors,
+        List<BuildingShell> upperShells,
+        List<StairFlight> flights) {
 
     public ComponentContext {
         java.util.Objects.requireNonNull(ground, "ground");
@@ -57,6 +60,9 @@ public record ComponentContext(
         terraceRailing = java.util.Objects.requireNonNull(terraceRailing, "terraceRailing");
         lightEmission = java.util.Objects.requireNonNull(lightEmission, "lightEmission");
         runtime = java.util.Objects.requireNonNull(runtime, "runtime");
+        upperFloors = upperFloors.isEmpty() ? upper.stream().toList() : List.copyOf(upperFloors);
+        upperShells = upperShells.isEmpty() ? upperShell.stream().toList() : List.copyOf(upperShells);
+        flights = flights.isEmpty() ? flight.stream().toList() : List.copyOf(flights);
         colorPlan = colorPlan == null
                 ? new ColorPlan(runtime.colors(), style.colors(), style.maxColors(), seed,
                         style.woods())
@@ -89,7 +95,8 @@ public record ComponentContext(
             GenerationRuntime runtime) {
         this(ground, groundShell, doors, upper, upperShell, flight, materials, orientation,
                 seed, floorY, storey, upperY, roofY, lowerRoof, topRoof, roofSurfaces,
-                config, style, doorSites, terraceRailing, lightEmission, runtime, null);
+                config, style, doorSites, terraceRailing, lightEmission, runtime, null,
+                upper.stream().toList(), upperShell.stream().toList(), flight.stream().toList());
     }
 
     /** Readers that do not need door layer-table sites (tests, component-only passes). */
@@ -206,6 +213,32 @@ public record ComponentContext(
         return upper.isPresent();
     }
 
+    /** Ground plus every upper level, in ascending order. */
+    public int storeyCount() {
+        return upperFloors.size() + 1;
+    }
+
+    public UpperFloorPlan upperForLevel(int level) {
+        if (level < 2 || level >= storeyCount() + 1) {
+            throw new IllegalArgumentException("no upper plan for level " + level);
+        }
+        return upperFloors.get(level - 2);
+    }
+
+    public BuildingShell upperShellForLevel(int level) {
+        if (level < 2 || level >= storeyCount() + 1) {
+            throw new IllegalArgumentException("no upper shell for level " + level);
+        }
+        return upperShells.get(level - 2);
+    }
+
+    public StairFlight flightForLevel(int level) {
+        if (level < 2 || level >= storeyCount() + 1) {
+            throw new IllegalArgumentException("no flight for level " + level);
+        }
+        return flights.get(level - 2);
+    }
+
     /** Converts a plan-space {@code (x, y, z)} block coordinate into house-local space. */
     public LocalPos toLocal(int x, int y, int z) {
         return new LocalPos(x, y - floorY, z + HouseBlockPlanner.FORWARD_OFFSET);
@@ -236,7 +269,7 @@ public record ComponentContext(
         return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,
                 materials, orientation, seed, floorY, storey, upperY, referenceRoofY,
                 lowerRoof, topRoof, roofSurfaces, config, style, doorSites, terraceRailing,
-                lightEmission, runtime, colorPlan);
+                lightEmission, runtime, colorPlan, upperFloors, upperShells, flights);
     }
 
     /** Restricts roof sampling without changing the committed building plan. */
@@ -244,7 +277,7 @@ public record ComponentContext(
         return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,
                 materials, orientation, seed, floorY, storey, upperY, roofY,
                 lowerRoof, topRoof, surfaces, config, style, doorSites, terraceRailing,
-                lightEmission, runtime, colorPlan);
+                lightEmission, runtime, colorPlan, upperFloors, upperShells, flights);
     }
 
     /** Openings must keep the color selections committed by structural components. */
@@ -252,7 +285,7 @@ public record ComponentContext(
         return new ComponentContext(ground, groundShell, doors, upper, upperShell, flight,
                 materials, orientation, seed, floorY, storey, upperY, roofY,
                 lowerRoof, topRoof, roofSurfaces, config, style, sites, terraceRailing,
-                lightEmission, runtime, colorPlan);
+                lightEmission, runtime, colorPlan, upperFloors, upperShells, flights);
     }
 
     /** Resolved component rule for one actual room and storey. */

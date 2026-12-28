@@ -44,6 +44,9 @@ public final class ComponentRuleResolver {
         ComponentRule room = roomRules == null ? null : roomRules.get(componentId);
         if (room != null) {
             ComponentRule roomStorey = room.storey(storey);
+            if (roomStorey == null && storey > 2) {
+                roomStorey = room.storey(2);
+            }
             if (roomStorey != null) {
                 return effective(roomStorey, room, componentId);
             }
@@ -55,7 +58,11 @@ public final class ComponentRuleResolver {
         if (house == null) {
             return disabled(componentId);
         }
-        return effective(house.storey(storey), house, componentId);
+        ComponentRule houseStorey = house.storey(storey);
+        if (houseStorey == null && storey > 2) {
+            houseStorey = house.storey(2);
+        }
+        return effective(houseStorey, house, componentId);
     }
 
     /** House-level rule, used for components that are not room-attached. */

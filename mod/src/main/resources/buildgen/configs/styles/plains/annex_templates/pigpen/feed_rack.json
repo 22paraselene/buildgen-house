@@ -1,0 +1,19 @@
+{
+  "id": "pig_feed_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "P": "CORNER_POST",
+    "H": "HAY",
+    "C": {"block": {"id": "minecraft:composter"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 4,
+    "sections": [
+      {"offset": 1, "grid": ["HHCC", "~~~~", "~~~~"]},
+      {"offset": 2, "grid": ["P..P", "~~~~", "~~~~"]}
+    ]
+  }]
+}

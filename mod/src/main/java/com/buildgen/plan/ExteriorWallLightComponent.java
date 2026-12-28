@@ -51,17 +51,16 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
         ComponentProfile profile = profile(context);
         LightField lightField = LightField.of(context, world);
         List<ComponentPlacement> out = new ArrayList<>();
-        for (int storey = 1; storey <= (context.twoStorey() ? 2 : 1); storey++) {
+        for (int storey = 1; storey <= context.storeyCount(); storey++) {
             List<RoomPlan> rooms = new ArrayList<>(
                     storey == 1 ? context.ground().floor().rooms()
-                            : context.upper().orElseThrow().rooms().rooms());
+                            : context.upperForLevel(storey).rooms().rooms());
             rooms.sort(Comparator.comparing(RoomPlan::id));
             BuildingShell shell = storey == 1
-                    ? context.groundShell() : context.upperShell().orElseThrow();
-            int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
-            int ceiling = storey == 1
-                    ? (context.twoStorey() ? context.upperY() : context.roofY())
-                    : context.roofY();
+                    ? context.groundShell() : context.upperShellForLevel(storey);
+            int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
+            int ceiling = storey < context.storeyCount()
+                    ? context.upperForLevel(storey + 1).floorY() : context.roofY();
             StoreySpan span = new StoreySpan(
                     storey == 1 ? ComponentProfile.Anchor.STOREY_1
                             : ComponentProfile.Anchor.STOREY_2,

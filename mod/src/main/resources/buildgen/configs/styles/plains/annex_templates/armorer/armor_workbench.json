@@ -1,0 +1,12 @@
+{
+  "id": "armor_workbench",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:blast_furnace"}, "properties": {"facing": "INTO_ROOM"}, "required": true},
+    "I": {"block": {"id": "minecraft:iron_block"}},
+    "~": "AIR"
+  },
+  "widths": [{"width": 2, "sections": [{"offset": 1, "grid": ["BI", "~~", "~~"]}]}]
+}

@@ -169,9 +169,10 @@ class GroundFloorPlannerTest {
     }
 
     @Test
-    void carvedLivingRoomKeepsConnectedInteriorAndOpenNotches() {
+    void splicedCorridorLivingKeepsConnectedInteriorAndOpenNotches() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
-                7331883452792878147L, TestPlans.program(1), TestPlans.SITE);
+                7331883452792878147L, TestPlans.program(1), TestPlans.SITE,
+                null, null, layout(LayoutConfig.Mode.ORGANIC));
         RoomPlan living = plan.floor().roomById("living").orElseThrow();
         RectInt bounds = living.cells().bounds().orElseThrow();
         assertTrue(living.cells().size() < bounds.width() * bounds.height(),
@@ -206,6 +207,10 @@ class GroundFloorPlannerTest {
             }
             assertTrue(touchesBoundary, "seed " + seed + " notch is open to the boundary");
             assertTrue(living.cells().isConnected(), "seed " + seed + " living stays connected");
+            assertTrue(plan.floor().rooms().stream()
+                            .filter(room -> !room.id().equals(living.id()))
+                            .anyMatch(room -> !room.cells().intersection(notch).isEmpty()),
+                    "seed " + seed + " notch must include cells transferred to another room");
         }
     }
 
@@ -375,11 +380,11 @@ class GroundFloorPlannerTest {
     }
 
     @Test
-    void threeFloorProgramStillOnlyBuildsTwoFloors() {
+    void threeFloorProgramKeepsItsRequestedFloors() {
         GroundFloorPlan plan = GroundFloorPlanner.plan(
                 12L, TestPlans.program(3), TestPlans.SITE,
                 StairKind.STRAIGHT, 5);
-        assertEquals(2, plan.effectiveFloors());
+        assertEquals(3, plan.effectiveFloors());
     }
 
     @Test

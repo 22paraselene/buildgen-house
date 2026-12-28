@@ -23,6 +23,7 @@ public record RoomProgram(
      * leaves four clear rows above the floor slab.
      */
     public static final int DEFAULT_STOREY_HEIGHT = 5;
+    public static final int MAX_FLOORS = 8;
 
     /** Leave room for the floor, two clear door rows and a roof above the storey. */
     public static String heightProblem(int floors, int height) {
@@ -41,8 +42,8 @@ public record RoomProgram(
     }
 
     public RoomProgram {
-        if (targetFloors < 1 || targetFloors > 3) {
-            throw new IllegalArgumentException("targetFloors must be 1..3: " + targetFloors);
+        if (targetFloors < 1 || targetFloors > MAX_FLOORS) {
+            throw new IllegalArgumentException("targetFloors must be 1.." + MAX_FLOORS + ": " + targetFloors);
         }
         String problem = heightProblem(targetFloors, storeyHeight);
         if (problem != null) {

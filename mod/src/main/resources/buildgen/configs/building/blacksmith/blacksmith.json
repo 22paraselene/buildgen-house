@@ -20,7 +20,12 @@
   ],
   "roomStructure": {"kind": "rectangle", "profile": "default"},
   "rules": {
-    "shack": {"mode": "CORE", "workDoor": true},
+    "shack": {
+      "mode": "CORE",
+      "workDoor": true,
+      "structure": "shack",
+      "furniture": ["anvil", "forging_furnace", "smelting_furnace", "smithing_table"]
+    },
     "slabMode": "CEILING",
     "upperSupport": {"enabled": true, "kind": "poles", "reach": 2, "braces": true},
     "layout": {
@@ -78,7 +83,7 @@
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1, "required": true},
           "kitchen_cabinet": {"enabled": true, "chance": 100, "count": 1},
-          "dining_table_set": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [4]},
+          "dining_table_set": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [4, 3, 2, 1]},
           "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
         }
       },
@@ -102,7 +107,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 4]},
+        "dining_table_set": {"enabled": true, "chance": 100, "required": true, "count": 1, "widthPriority": [5, 4, 3, 2, 1]},
         "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
       }
     },

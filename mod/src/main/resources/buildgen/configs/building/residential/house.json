@@ -66,6 +66,10 @@
       "reach": 2,
       "braces": true
     },
+    "shack": {
+      "structure": "shack",
+      "furniture": ["anvil", "forging_furnace", "smelting_furnace", "smithing_table"]
+    },
     "layout": {
       "roomOrder": {
         "sequence": [],
@@ -132,7 +136,7 @@
       {
         "id": "living",
         "type": "LIVING",
-        "dimensions": [{"width": 10, "depth": 10, "weight": 55}, {"width": 14, "depth": 12, "weight": 45}],
+        "dimensions": [{"width": 9, "depth": 9, "weight": 55}, {"width": 12, "depth": 10, "weight": 45}],
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1},
           "living_cabinet": {"enabled": true, "chance": 100, "count": 1},
@@ -143,7 +147,7 @@
       {
         "id": "kitchen",
         "type": "KITCHEN",
-        "dimensions": [{"width": 8, "depth": 6}],
+        "dimensions": [{"width": 7, "depth": 5}],
         "components": {
           "chimney": {"enabled": true, "chance": 50, "count": 1},
           "kitchen_cabinet": {"enabled": true, "chance": 100, "count": 1}
@@ -169,7 +173,7 @@
         "type": "DINING",
         "chance": 100,
         "maxCount": 1,
-        "dimensions": [{"width": 5, "depth": 6, "weight": 55}, {"width": 6, "depth": 6, "weight": 45}],
+        "dimensions": [{"width": 5, "depth": 6, "weight": 55}, {"width": 5, "depth": 6, "weight": 45}],
         "components": {"dining_table_set": {"enabled": true, "chance": 100, "count": 1}}
       },
       {
@@ -185,7 +189,7 @@
         "preset": "bedroom_reference",
         "chance": 45,
         "maxCount": 1,
-        "dimensions": [{"width": 7, "depth": 8}]
+        "dimensions": [{"width": 6, "depth": 6}]
       }
     ],
     "upperRequired": [

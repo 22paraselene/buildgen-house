@@ -27,7 +27,6 @@ class PlanPreviewTest {
     private static final long[] SEEDS = {0L, 3L, 12L, -8678329067310088068L,
             -3666926356359618212L, 6284605438433549558L,
             -857647304325170318L, 4665667935005930965L};
-    private static final Path PREVIEW_ROOT = Path.of("build", "preview");
     private static final Set<String> VIEW_NAMES = Set.of(
             "top.png",
             "front.png",
@@ -51,7 +50,7 @@ class PlanPreviewTest {
             var input = context(seed);
             HousePlan plan = HouseGenerator.generate(input);
             PlanPreviewRenderer.PreviewResult result =
-                    PlanPreviewRenderer.render(plan, input, PREVIEW_ROOT.resolve("seed-" + seed));
+                    PlanPreviewRenderer.render(plan, input, PreviewPaths.resolve("plan", "plains", "seed-" + seed));
 
             assertEquals(9, result.images().size(), "seed " + seed + " needs nine views");
             assertEquals(seed, result.seed());

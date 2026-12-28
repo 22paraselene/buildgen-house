@@ -47,8 +47,8 @@ public record BuildingConfig(
 
     public record FloorChoice(int floors, int weight) {
         public FloorChoice {
-            if (floors < 1 || floors > 3) {
-                throw new ConfigException("floor count must be 1..3: " + floors);
+            if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                throw new ConfigException("floor count must be 1.." + RoomProgram.MAX_FLOORS + ": " + floors);
             }
             if (weight <= 0) {
                 throw new ConfigException("floor weight must be positive: " + weight);
@@ -75,8 +75,8 @@ public record BuildingConfig(
             components = componentRules(components);
             targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
             for (int floors : targetFloors) {
-                if (floors < 1 || floors > 3) {
-                    throw new ConfigException("room targetFloors must be 1..3: " + id);
+                if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                    throw new ConfigException("room targetFloors must be 1.." + RoomProgram.MAX_FLOORS + ": " + id);
                 }
             }
         }
@@ -109,8 +109,8 @@ public record BuildingConfig(
             components = componentRules(components);
             targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
             for (int floors : targetFloors) {
-                if (floors < 1 || floors > 3) {
-                    throw new ConfigException("optional room targetFloors must be 1..3: " + id);
+                if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                    throw new ConfigException("optional room targetFloors must be 1.." + RoomProgram.MAX_FLOORS + ": " + id);
                 }
             }
         }
@@ -261,6 +261,10 @@ public record BuildingConfig(
         rules = rules == null ? BuildingRules.DEFAULT : rules;
         upperRequiredRooms = upperRequiredRooms == null ? List.of() : List.copyOf(upperRequiredRooms);
         upperOptionalRooms = upperOptionalRooms == null ? List.of() : List.copyOf(upperOptionalRooms);
+        if (com.buildgen.plan.RoofCatalog.NONE.equals(roof.kind())
+                && floors.stream().anyMatch(choice -> choice.floors() != 1)) {
+            throw new ConfigException("roof kind 'none' requires a single storey");
+        }
         if (floors.isEmpty()) {
             throw new ConfigException("building config '" + id + "' needs floor choices");
         }
@@ -379,10 +383,14 @@ public record BuildingConfig(
             }
         }
         if (rules.layout().composed()) {
-            if (floors.stream().anyMatch(choice -> choice.floors() != 1) || !roof.kind().equals("rooms")
+            boolean openAir = com.buildgen.plan.RoofCatalog.NONE.equals(roof.kind());
+            if (floors.stream().anyMatch(choice -> choice.floors() != 1) || (!openAir && !roof.kind().equals("rooms"))
                     || rules.layout().mode() != LayoutConfig.Mode.AXIAL || bays != null
                     || !rules.layout().attached().isEmpty()) {
-                throw new ConfigException("layout.compose currently requires a single-storey axial rooms roof without attached or bays");
+                throw new ConfigException("layout.compose requires single-storey AXIAL with roof 'rooms' or 'none', without attached or bays");
+            }
+            if (openAir && (rules.layout().aisles() != null || rules.layout().vertical() != null)) {
+                throw new ConfigException("layout.aisles and layout.vertical require a rooms roof");
             }
             var anchor = requiredRooms.stream().filter(room -> room.type() == RoomType.LIVING).toList();
             if (anchor.size() != 1 || requiredRooms.stream().anyMatch(room -> room.count() != 1)) {
@@ -428,7 +436,7 @@ public record BuildingConfig(
             for (String member : groupedRooms) {
                 long pieceCount = roof.pieces().values().stream().filter(piece -> piece.rooms().contains(member)
                         && piece.rooms().size() == 1).count();
-                if (!roof.rooms().containsKey(member) && pieceCount != 1) {
+                if (!openAir && !roof.rooms().containsKey(member) && pieceCount != 1) {
                     throw new ConfigException("layout.compose optional room '" + member + "' needs its own roof piece");
                 }
             }

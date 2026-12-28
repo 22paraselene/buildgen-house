@@ -139,7 +139,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
 
     static boolean requiresFurniture(ComponentContext context, String id) {
         return context.ground().floor().rooms().stream().anyMatch(r -> context.rule(r, id, 1).required())
-                || context.upper().stream().flatMap(u -> u.rooms().rooms().stream())
+                || context.upperFloors().stream().flatMap(u -> u.rooms().rooms().stream())
                         .anyMatch(r -> context.rule(r, id, 2).required());
     }
 
@@ -149,7 +149,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         boolean cabinet = "cabinet".equals(placementType);
         Map<String, ComponentProfile> catalog = cabinet
                 ? context.style().cabinetTemplates() : context.style().furnitureTemplates();
-        for (int storey = 1; storey <= (context.twoStorey() ? 2 : 1); storey++) {
+        for (int storey = 1; storey <= context.storeyCount(); storey++) {
             RoomInteriorSupport.StoreyView view =
                     RoomInteriorSupport.storeyView(context, world, storey);
             Set<Long> standingOccupied = standingOccupied(world, context,
@@ -205,7 +205,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         int first = bounds.z0() + 2;
         int last = bounds.z1() - (alongWalls ? 2 : 3);
         for (int z = first; z < last && count < limit; z++) {
-            if (alongWalls && view.storey() == 2 && (z < bounds.z0() + 3 || z >= bounds.z1() - 3)) continue;
+            if (alongWalls && view.storey() >= 2 && (z < bounds.z0() + 3 || z >= bounds.z1() - 3)) continue;
             for (int side : new int[]{-1, 1}) {
                 int x = alongWalls ? (side < 0 ? bounds.x0() : bounds.x1() - 1) : mid + side * 2;
                 Direction facing = (side < 0) == alongWalls ? Direction.EAST : Direction.WEST;
@@ -1501,7 +1501,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     static CellSet terminals(
             ComponentContext context, RoomPlan room, int storey, int ceiling,
             ComponentWorld world, Map<String, RoomPlan> roomsById) {
-        int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
+        int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
         CellSet terminals = CellSet.of();
         for (BlockIntent intent : world.values()) {
             String owner = intent.owner();
@@ -1529,21 +1529,17 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 }
             }
         }
-        if (context.flight().isPresent()) {
-            for (var flight : context.ground().flights(context.flight().orElseThrow())) {
-            if (storey == 1) {
+        if (storey == 1 && !context.flights().isEmpty()) {
+            for (var flight : context.ground().flights(context.flights().getFirst())) {
                 terminals = addCells(terminals, room, flight.entryLanding());
                 terminals = addCells(terminals, room, flight.treadCells());
-            } else {
-                terminals = addCells(terminals, room, flight.exitLanding());
-                terminals = addCells(terminals, room, flight.exitApproach());
             }
-            }
-        }
-        if (storey == 2 && context.upper().isPresent()) {
-            UpperFloorPlan upper = context.upper().orElseThrow();
-            terminals = addCells(terminals, room, upper.exitLanding());
-            terminals = addCells(terminals, room, upper.exitApproach());
+        } else if (storey >= 2) {
+            UpperFloorPlan upper = context.upperForLevel(storey);
+            var flight = context.flightForLevel(storey);
+            terminals = addCells(terminals, room, flight.exitLanding());
+            terminals = addCells(terminals, room, flight.exitApproach());
+            terminals = addCells(terminals, room, upper.entryLanding());
         }
         // Public rooms that share a clean edge have no wall band between them,
         // so the room's side of that open edge must stay passable too.

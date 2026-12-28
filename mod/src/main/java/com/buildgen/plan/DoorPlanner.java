@@ -51,6 +51,10 @@ public final class DoorPlanner {
     }
 
     public static DoorPlan plan(GroundFloorPlan groundFloorPlan, boolean openHalls) {
+        return plan(groundFloorPlan, openHalls, false);
+    }
+
+    static DoorPlan plan(GroundFloorPlan groundFloorPlan, boolean openHalls, boolean openAir) {
         Objects.requireNonNull(groundFloorPlan, "groundFloorPlan");
         return plan(
                 groundFloorPlan.floor(),
@@ -58,7 +62,7 @@ public final class DoorPlanner {
                 groundFloorPlan.stair(),
                 groundFloorPlan.entryLanding(),
                 groundFloorPlan.entranceAnchor(), groundFloorPlan.bayPlans(),
-                openHalls ? groundFloorPlan.compositionHosts() : null);
+                openHalls ? groundFloorPlan.compositionHosts() : null, openAir);
     }
 
     /**
@@ -71,11 +75,12 @@ public final class DoorPlanner {
             Optional<StairReservation> stair,
             CellSet entryLanding,
             BoundaryEdge anchor) {
-        return plan(floor, shell, stair, entryLanding, anchor, List.of(), null);
+        return plan(floor, shell, stair, entryLanding, anchor, List.of(), null, false);
     }
 
     private static DoorPlan plan(FloorPlan floor, BuildingShell shell, Optional<StairReservation> stair,
-            CellSet entryLanding, BoundaryEdge anchor, List<BayPlan> bays, Map<String, String> hallHosts) {
+            CellSet entryLanding, BoundaryEdge anchor, List<BayPlan> bays, Map<String, String> hallHosts,
+            boolean openAir) {
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(shell, "shell");
         Objects.requireNonNull(stair, "stair");
@@ -364,7 +369,7 @@ public final class DoorPlanner {
 
         List<Door> doors = new ArrayList<>();
         var halls = new ArrayList<HallOpening>();
-        if (hallHosts == null) doors.add(entryDoor);
+        if (!openAir && hallHosts == null) doors.add(entryDoor);
         else {
             var cells = CellSet.builder();
             for (CellSet.Cell cell : entryLanding) {
@@ -376,7 +381,7 @@ public final class DoorPlanner {
             halls.add(new HallOpening(entryRoomId, Door.OUTSIDE, entrySide, cells.build(), true));
             for (Door door : regularDoors) {
                 var a = roomsById.get(door.roomA()); var b = roomsById.get(door.roomB());
-                if (!a.configRoomId().equals(hallHosts.get(b.configRoomId()))
+                if (!openAir && !a.configRoomId().equals(hallHosts.get(b.configRoomId()))
                         && !b.configRoomId().equals(hallHosts.get(a.configRoomId()))) continue;
                 var spanning = CellSet.builder();
                 for (CellSet.Cell from : a.cells()) {

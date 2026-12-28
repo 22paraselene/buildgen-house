@@ -1,0 +1,16 @@
+{
+  "id":"waymark", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "G":"PLAZA_GRASS", "C":"PLAZA_COPPER", "S":"WALLB", "R":"PLAZA_POPPY", "F":"PLAZA_DAISY",
+    "T":{"slot":"STRIPPEDA","properties":{"axis":"y"}}, "K":{"slot":"STRIPPEDB","properties":{"axis":"x"}},
+    "L":{"slot":"LANTERN","properties":{"hanging":"false"}}, "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}}
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["S"],"edge":["P"],"center":["PGP","GCG","PGP"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["."],"edge":["."],"center":[".H.","RSF",".F."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["."],"edge":["."],"center":["...",".T.","..."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["."],"edge":["."],"center":["...","KCK","..."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["."],"edge":["."],"center":["...","L.L","..."]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

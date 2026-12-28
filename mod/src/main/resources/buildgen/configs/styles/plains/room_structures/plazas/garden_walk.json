@@ -1,0 +1,16 @@
+{
+  "id":"garden_walk", "base":"PLAZA_GRASS",
+  "tokens":{
+    "P":"PLAZA_PATH", "X":"PLAZA_PAVER", "M":"PLAZA_MOSS", "G":"PLAZA_GRASS", "D":"ANIMAL_PEN_FLOOR",
+    "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}}, "V":{"slot":"PLAZA_AZALEA","properties":{"persistent":"true"}},
+    "R":"PLAZA_POPPY", "A":"PLAZA_ALLIUM", "F":"PLAZA_DAISY", "C":"SLAB:BOTTOM:PLAZA_CURB"
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["MX","XG"],"edge":{"front":["DPD","GPG"],"back":["DPD","GPG"],"left":["MDDDM","GGPGG"],"right":{"mirror":"left"}},
+      "center":["GPG","DPD","PPP","DPD","GPG"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["..",".H"],"edge":{"front":["...","R.A"],"back":["...","A.F"],"left":[".....","F...R"],"right":[".....","A...F"]},
+      "center":["C.C","...","...","...","C.C"]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["..",".V"],"edge":["."],"center":["."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

@@ -121,4 +121,45 @@ class LightingComponentTest {
         }
         assertTrue(lanterns > 0, "sample houses need terrace railing lanterns");
     }
+
+    @Test
+    void candleSupplementsUseLitStatesAndKeepTheirStoneSupports() {
+        for (String building : List.of("church", "library")) {
+            var config = BuildingBlueprintRegistry.configFor(building);
+            long seed = building.equals("church") ? 5L : 0L;
+            var context = new GenerationContext(config.id(), config.category(), config.styleId(), seed,
+                    new GridPos(0, 64, 0), Direction.NORTH, new PlainsStyleProfile());
+            var assembly = HouseGenerator.assemble(context, LightingComponentTest::emission);
+            int floorY = assembly.ground().floor().floorY();
+            ComponentWorld world = ComponentWorld.of(assembly.plan().localIntents(), floorY);
+            LightField field = LightField.of(world.values(), floorY, LightingComponentTest::emission);
+            List<BlockIntent> candles = world.values().stream().filter(intent ->
+                    intent.owner().equals("component.candle_light")
+                            && intent.state().id().equals("minecraft:candle")).toList();
+            assertFalse(candles.isEmpty(), building + " needs at least one supplement in its dark sample");
+            for (BlockIntent candle : candles) {
+                assertEquals("true", candle.state().property("lit").orElse(""));
+                assertTrue(emission(candle.state()) > 0);
+                LocalPos p = candle.pos();
+                BlockIntent support = world.get(new LocalPos(p.right(), p.y() - 1, p.forward()));
+                assertNotNull(support, "candle support");
+                assertEquals("component.candle_light", support.owner());
+                assertTrue(support.state().id().endsWith("_wall"));
+                int x = p.right(), y = p.y() + floorY, z = p.forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                assertTrue(field.brightnessAt(x, y + 1, z) > 0,
+                        "the lit candle must illuminate an adjacent open cell");
+            }
+        }
+    }
+
+    private static int emission(BlockSpec state) {
+        if (state.id().equals("minecraft:candle")) {
+            if (!state.property("lit").orElse("false").equals("true")) return 0;
+            return 3 * Integer.parseInt(state.property("candles").orElse("1"));
+        }
+        if (state.id().equals("minecraft:lantern") || state.id().equals("minecraft:glowstone")) {
+            return 15;
+        }
+        return 0;
+    }
 }

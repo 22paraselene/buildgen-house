@@ -55,6 +55,45 @@
           ]
         }
       ]
+    },
+    {
+      "width": 3,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "~~~",
+            "~↓~",
+            "~T~",
+            "~↑~"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 2,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "~~",
+            "~T",
+            "~↑"
+          ]
+        }
+      ]
+    },
+    {
+      "width": 1,
+      "sections": [
+        {
+          "offset": 1,
+          "grid": [
+            "T",
+            "↑"
+          ]
+        }
+      ]
     }
   ],
   "glyphSlots": {

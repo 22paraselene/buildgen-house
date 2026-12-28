@@ -1,0 +1,15 @@
+{
+  "id":"gathering_court", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "S":"WALLB", "D":"CHAPEL_SLATE", "C":"PLAZA_COPPER", "X":"PLAZA_PAVER",
+    "B":"PLAZA_BRICK", "F":"FENCE", "L":{"slot":"LANTERN","properties":{"hanging":"false"}},
+    "H":{"slot":"PLAZA_AZALEA","properties":{"persistent":"true"}}
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["XS","SB"],"edge":["PXP","PPP"],"center":["PPDPP","PDCDP","PPDPP"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":{"all":["..",".H"],"backLeft":["..",".B"],"backRight":{"mirror":"backLeft"}},"edge":["."],"center":["."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":{"all":["..",".."],"backLeft":["..",".F"],"backRight":{"mirror":"backLeft"}},"edge":["."],"center":["."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":{"all":["..",".."],"backLeft":["..",".L"],"backRight":{"mirror":"backLeft"}},"edge":["."],"center":["."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

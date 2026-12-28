@@ -26,7 +26,6 @@ public final class ShackFurnitureComponent implements HouseComponent {
         for (AnnexPlan annex : context.ground().floor().annexPlans()) {
             if (annex.room().spec().type() == RoomType.SHACK) {
                 out.addAll(ShackComponent.renderFurniture(context, annex.shack()));
-                return;
             }
         }
     }

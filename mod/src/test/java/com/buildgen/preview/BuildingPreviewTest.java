@@ -50,7 +50,7 @@ class BuildingPreviewTest {
                 : isolated ? RoomPreview.generate(target, context, profile, width, depth, storey)
                 : HouseGenerator.generate(context, LightEmissionResolver.NONE, runtime);
         String sample = isolated ? profile + " " + width + "x" + depth + " STOREY_" + storey : null;
-        Path dir = Path.of("build", "preview", target.blueprintId(), target.styleId(), "seed-" + seed);
+        Path dir = PreviewPaths.resolve(target.blueprintId(), target.styleId(), "seed-" + seed);
         if (studio) {
             sample = "Studio " + width + "x" + depth + (chimney ? " chimney" : "")
                     + (window == null ? "" : " " + window) + (furniture == null ? "" : " " + furniture) + (atWindow ? " at-window" : "");
@@ -71,7 +71,8 @@ class BuildingPreviewTest {
         if (y != null) dir = dir.resolve("at-y" + y);
         var result = PlanPreviewRenderer.render(plan, context, dir, y, target.config().storeyHeight(), sample, owner, studio, turn);
         if (y != null) assertTrue(Files.size(dir.resolve("slice-y" + y + ".png")) > 0);
-        assertEquals((isolated ? 7 : 9) + 2 * plan.floors() + (owner == null ? 0 : 3), result.images().size());
+        boolean roofViews = !isolated && !com.buildgen.plan.RoofCatalog.NONE.equals(target.config().roofKind());
+        assertEquals((roofViews ? 9 : 7) + 2 * plan.floors() + (owner == null ? 0 : 3), result.images().size());
         if (isolated) assertTrue(Files.size(dir.resolve("room-iso.png")) > 0);
         assertEquals(result.nonAir() + 1, Files.readAllLines(dir.resolve("blocks.tsv")).size());
         Files.writeString(dir.resolve("plan.txt"), "building=" + target.blueprintId() + " style=" + target.styleId()
@@ -81,7 +82,7 @@ class BuildingPreviewTest {
                  + " viewTurn=" + turn
                 + "\nnotes=" + plan.notes() + "\nids=" + result.blockCounts()
                 + "\nregistered=" + new java.util.TreeSet<>(BuildingBlueprintRegistry.blueprintIds()) + "\n");
-        Path pointer = Path.of("build", "tmp", "buildgen-preview-path.txt");
+        Path pointer = PreviewPaths.resolve(".last-output.txt");
         Files.createDirectories(pointer.getParent());
         Files.writeString(pointer, dir.toAbsolutePath().toString());
     }
@@ -92,7 +93,7 @@ class BuildingPreviewTest {
         var context = new GenerationContext(target.blueprintId(), target.categoryId(), target.styleId(),
                 0, new GridPos(0, 64, 0), Direction.NORTH, target.style());
         var plan = HouseGenerator.generate(context);
-        Path root = Path.of("build", "preview", "view-turn-test");
+        Path root = PreviewPaths.resolve("view-turn-test");
         var forward = PlanPreviewRenderer.render(plan, context, root.resolve("forward"));
         var reverse = PlanPreviewRenderer.render(plan, context, root.resolve("reverse"),
                 null, 5, null, null, false, 180);

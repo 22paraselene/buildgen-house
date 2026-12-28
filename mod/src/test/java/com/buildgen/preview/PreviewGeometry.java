@@ -20,6 +20,16 @@ final class PreviewGeometry {
     static List<Box> boxes(LocalPos pos, Map<LocalPos, BlockSpec> scene, Orientation orientation) {
         BlockSpec state = scene.get(pos);
         String id = state.id();
+        if (id.equals("minecraft:poppy") || id.equals("minecraft:allium") || id.equals("minecraft:oxeye_daisy")) {
+            return List.of(new Box(7, 0, 7, 9, 8, 9), new Box(4, 7, 4, 12, 11, 12));
+        }
+        if (id.equals("minecraft:bell") && state.property("attachment").orElse("").equals("floor")) {
+            boolean alongX = localSide(facing(state), orientation).getAxis() == Direction.Axis.Z;
+            return List.of(new Box(5, 4, 5, 11, 13, 11), new Box(4, 3, 4, 12, 6, 12),
+                    alongX ? new Box(0, 13, 6, 16, 16, 10) : new Box(6, 13, 0, 10, 16, 16),
+                    alongX ? new Box(0, 0, 6, 3, 13, 10) : new Box(6, 0, 0, 10, 13, 3),
+                    alongX ? new Box(13, 0, 6, 16, 13, 10) : new Box(6, 0, 13, 10, 13, 16));
+        }
         if (id.endsWith("_slab")) {
             return switch (state.property("type").orElse("bottom")) {
                 case "bottom" -> List.of(new Box(0, 0, 0, 16, 8, 16));

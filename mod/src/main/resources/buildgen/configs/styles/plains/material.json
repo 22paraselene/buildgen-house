@@ -81,9 +81,38 @@
         "CHAPEL_CREST": {"mode":"fixed","id":"minecraft:deepslate_tile_wall"},
         "CHAPEL_CHAIN": {"mode":"fixed","id":"minecraft:chain"},
         "CHAPEL_PAVING": {"mode":"fixed","id":"minecraft:smooth_stone"},
+        "PLAZA_GRASS": {"mode":"fixed","id":"minecraft:grass_block"},
+        "PLAZA_POPPY": {"mode":"fixed","id":"minecraft:poppy"},
+        "PLAZA_ALLIUM": {"mode":"fixed","id":"minecraft:allium"},
+        "PLAZA_WATER": {"mode":"fixed","id":"minecraft:water"},
+        "PLAZA_BELL": {"mode":"fixed","id":"minecraft:bell"},
+        "PLAZA_DAISY": {"id":"minecraft:oxeye_daisy"},
+        "PLAZA_BLOSSOM": {"id":"minecraft:cherry_leaves"},
+        "PLAZA_HEDGE": {"id":"minecraft:oak_leaves"},
+        "PLAZA_AZALEA": {"id":"minecraft:flowering_azalea_leaves"},
+        "PLAZA_MOSS": {"id":"minecraft:moss_block"},
+        "PLAZA_PATH": {"tiers":[
+            {"ids":["domum_ornamentum:cream_stone_bricks", "domum_ornamentum:beige_stone_bricks"]},
+            {"ids":["minecraft:smooth_stone"]}
+        ]},
+        "PLAZA_PAVER": {"tiers":[
+            {"ids":["domum_ornamentum:brown_stone_bricks", "domum_ornamentum:roan_stone_bricks"]},
+            {"ids":["minecraft:polished_andesite"]}
+        ]},
+        "PLAZA_BRICK": {"tiers":[
+            {"ids":["domum_ornamentum:brown_bricks", "domum_ornamentum:roan_bricks"]},
+            {"ids":["minecraft:bricks"]}
+        ]},
+        "PLAZA_CURB": {"id":"minecraft:brick_slab"},
+        "PLAZA_COPPER": {"id":"minecraft:oxidized_copper"},
+        "PLAZA_SPOUT": {"id":"minecraft:oxidized_cut_copper_slab"},
         "SHACK_FLOOR": {
             "mode": "fixed",
             "id": "minecraft:cobblestone"
+        },
+        "ANIMAL_PEN_FLOOR": {
+            "mode": "fixed",
+            "id": "minecraft:coarse_dirt"
         },
         "CEILING_LIGHT_PLANKS": {
             "mode": "fixed",

@@ -217,7 +217,9 @@ public final class PlanPreviewRenderer {
         List<BlockIntent> roof = resolved.stream()
                 .filter(PlanPreviewRenderer::isRoofLayer)
                 .toList();
-        if (sample == null && roof.isEmpty()) {
+        boolean openAir = sample == null && roof.isEmpty() && com.buildgen.plan.RoofCatalog.NONE.equals(
+                com.buildgen.plan.BuildingBlueprintRegistry.configFor(context.blueprintId()).roofKind());
+        if (sample == null && !openAir && roof.isEmpty()) {
             throw new IllegalStateException("plan has no roof layer");
         }
 
@@ -254,7 +256,7 @@ public final class PlanPreviewRenderer {
         List<PreviewImage> images = new ArrayList<>();
         for (String name : List.of("top", "front", "side", "iso", "roof-top", "roof-iso",
                 "cutaway", "cutaway-front", "cutaway-top")) {
-            if (sample != null && name.startsWith("roof")) continue;
+            if ((sample != null || openAir) && name.startsWith("roof")) continue;
             var blocks = name.startsWith("roof") ? roof : name.startsWith("cutaway") ? cutaway : resolved;
             images.add(write(outputDir, name + ".png", project(blocks, shapes, studio && name.startsWith("cutaway") ? "studio-" + name : name, label)));
         }
@@ -522,6 +524,19 @@ public final class PlanPreviewRenderer {
         }
         if (id.equals("minecraft:barrel") || id.contains("crafting_table") || id.contains("table")) return 0xFF864F31;
         if (id.equals("minecraft:light_gray_concrete")) return 0xFFB6BBC0;
+        if (id.equals("minecraft:water")) return 0xFF429BD5;
+        if (id.equals("minecraft:grass_block")) return 0xFF87AC52;
+        if (id.equals("minecraft:coarse_dirt")) return 0xFF9A7653;
+        if (id.equals("minecraft:moss_block")) return 0xFF697F3A;
+        if (id.equals("minecraft:bell")) return 0xFFFFC343;
+        if (id.equals("minecraft:poppy")) return 0xFFEA4C40;
+        if (id.equals("minecraft:allium")) return 0xFFC084DC;
+        if (id.equals("minecraft:oxeye_daisy")) return 0xFFFFF5D8;
+        if (id.equals("minecraft:cherry_leaves")) return 0xFFF4A9C3;
+        if (id.equals("minecraft:polished_andesite")) return 0xFF98999A;
+        if (id.equals("minecraft:smooth_stone")) return 0xFFBABAB5;
+        if (id.equals("minecraft:bricks") || id.equals("minecraft:brick_slab")) return 0xFFB06751;
+        if (id.equals("minecraft:oxidized_copper") || id.equals("minecraft:oxidized_cut_copper_slab")) return 0xFF52A092;
         if (id.contains("flowering_azalea_leaves")) return 0xFF809C62;
         if (id.endsWith("_leaves")) return 0xFF557441;
         if (id.contains("birch")) return 0xFFD6BC83;

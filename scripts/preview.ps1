@@ -14,10 +14,14 @@ param(
     [ValidateRange(1,2147483647)][int]$Width = 9,
     [ValidateRange(1,2147483647)][int]$Depth = 9,
     [ValidateSet(1,2)][int]$Storey = 1,
-    [ValidateSet(0,180)][int]$Turn = 0
+    [ValidateSet(0,180)][int]$Turn = 0,
+    [string]$OutputRoot
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutputRoot) {
+    $OutputRoot = [System.IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) 'mod\build\preview'))
+}
 if ($AtWindow -and (-not $Window -or -not $Furniture)) { throw 'AtWindow requires -Window and -Furniture.' }
 if ($Studio) {
     if ($Room -or $PSBoundParameters.ContainsKey('Storey')) { throw 'Studio uses its own single room.' }
@@ -36,10 +40,12 @@ Push-Location (Join-Path $PSScriptRoot '..\mod')
 try {
     foreach ($key in 'JAVA_HOME','BUILDGEN_PREVIEW_ID','BUILDGEN_PREVIEW_STYLE','BUILDGEN_PREVIEW_SEED','BUILDGEN_PREVIEW_Y',
             'BUILDGEN_PREVIEW_STUDIO','BUILDGEN_PREVIEW_AT_WINDOW','BUILDGEN_PREVIEW_CHIMNEY','BUILDGEN_PREVIEW_WINDOW','BUILDGEN_PREVIEW_FURNITURE',
-            'BUILDGEN_PREVIEW_ROOM','BUILDGEN_PREVIEW_OWNER','BUILDGEN_PREVIEW_WIDTH','BUILDGEN_PREVIEW_DEPTH','BUILDGEN_PREVIEW_STOREY','BUILDGEN_PREVIEW_TURN') {
+            'BUILDGEN_PREVIEW_ROOM','BUILDGEN_PREVIEW_OWNER','BUILDGEN_PREVIEW_WIDTH','BUILDGEN_PREVIEW_DEPTH','BUILDGEN_PREVIEW_STOREY','BUILDGEN_PREVIEW_TURN',
+            'BUILDGEN_PREVIEW_ROOT') {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
     }
     if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21' }
+    $env:BUILDGEN_PREVIEW_ROOT = [System.IO.Path]::GetFullPath($OutputRoot)
     if ($Building) {
         $env:BUILDGEN_PREVIEW_ID = $Building
         $env:BUILDGEN_PREVIEW_AT_WINDOW = $AtWindow.IsPresent.ToString()
@@ -78,14 +84,14 @@ try {
         throw "Preview failed ($LASTEXITCODE)"
     }
     if ($Building) {
-        $resultDir = Get-Content -LiteralPath 'build\tmp\buildgen-preview-path.txt' -Encoding UTF8
+        $resultDir = Get-Content -LiteralPath (Join-Path $env:BUILDGEN_PREVIEW_ROOT '.last-output.txt') -Encoding UTF8
         if ($Studio) {
             Get-Content -LiteralPath (Join-Path $resultDir 'plan.txt') -Encoding UTF8 | Select-String '^notes=\[.+\]' |
                 ForEach-Object { Write-Warning $_.Line }
         }
         Write-Output $resultDir
     } else {
-        Write-Host (Resolve-Path 'build\preview').Path
+        Write-Output $env:BUILDGEN_PREVIEW_ROOT
     }
 }
 finally {

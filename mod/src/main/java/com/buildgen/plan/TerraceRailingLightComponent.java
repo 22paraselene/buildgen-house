@@ -67,9 +67,10 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
             return List.of();
         }
         StoreySpan span = new StoreySpan(ComponentProfile.Anchor.STOREY_2,
-                context.upperY(), context.roofY());
+                context.upperFloors().getFirst().floorY(),
+                context.upperFloors().getFirst().floorY() + context.storey());
         CellSet railing = context.terraceRailing();
-        CellSet structural = context.upperShell().orElseThrow().structuralCells();
+        CellSet structural = context.upperShellForLevel(2).structuralCells();
         List<Site> sites = new ArrayList<>();
         for (CellSet.Cell cell : railing) {
             int x = cell.x();

@@ -576,6 +576,45 @@ class RoomStructureRendererTest {
         assertEquals("ceiling.fill", center.owner());
     }
 
+    @Test
+    void forgedRoomBaseFollowsOwnedEnvelopeInsteadOfOuterProjectionWall() {
+        CellSet bent = CellSet.of(new RectInt(0, 6, 0, 6))
+                .difference(CellSet.of(new RectInt(4, 6, 4, 6)));
+        BuildingConfig config = ConfigLoader.loadBundledBuilding("house");
+        StylePack style = styleWith(ConfigLoader.loadBundledStylePack("plains").roomStructures());
+        var palette = MaterialResolver.resolve(style, 0L);
+        List<BlockIntent> out = RoomStructureRenderer.renderFloor(
+                config, style, palette, Orientation.of(Direction.NORTH),
+                List.of(roomCells("bent", bent, "default")),
+                1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+
+        // The layout bbox still spans (-1..6, -1..6); (6,4) belongs neither to
+        // the L-shaped room's clear cells, their touching wall band, nor its posts.
+        for (int y = 0; y <= 5; y++) {
+            assertTrue(at(out, 6, y, 4) == null,
+                    "outside owned columns must not receive floor, wall or ceiling at y=" + y);
+        }
+        assertTrue(at(out, 4, 1, 4) != null,
+                "true wall touching the clear side of the notch stays");
+        assertTrue(at(out, 6, 1, 0) != null,
+                "true exterior wall touching clear cells stays");
+
+        // Rectangular rooms own their entire projection cube unchanged.
+        RoomPlan plain = roomCells("plain", CellSet.of(new RectInt(0, 4, 0, 4)), "default");
+        List<BlockIntent> full = RoomStructureRenderer.renderFloor(
+                config, style, palette, Orientation.of(Direction.NORTH),
+                List.of(plain), 1, 64, 69, 64, BuildingConfig.SlabMode.CEILING, false);
+        for (int x = -1; x <= 4; x++) {
+            for (int z = -1; z <= 4; z++) {
+                assertTrue(at(full, x, 0, z) != null, "rectangular floor covers cube column " + x + "," + z);
+                boolean perimeter = x == -1 || x == 4 || z == -1 || z == 4;
+                if (perimeter) {
+                    assertTrue(at(full, x, 1, z) != null, "rectangular wall column " + x + "," + z);
+                }
+            }
+        }
+    }
+
     private static StylePack multiRowStyle() {
         return styleWith(ConfigLoader.parseRoomStructureProfile("""
                 {"id":"nine_test","base":"WALL","tokens":{"W":"WALL","A":"FOUNDATION",

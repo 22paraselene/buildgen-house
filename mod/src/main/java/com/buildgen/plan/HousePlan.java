@@ -35,8 +35,8 @@ public record HousePlan(
         if (generatorVersion < 1) {
             throw new IllegalArgumentException("generatorVersion must be >= 1");
         }
-        if (floors < 1 || floors > 3) {
-            throw new IllegalArgumentException("floors must be 1..3: " + floors);
+        if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+            throw new IllegalArgumentException("floors must be 1.." + RoomProgram.MAX_FLOORS + ": " + floors);
         }
         notes = List.copyOf(notes);
         localIntents = List.copyOf(Objects.requireNonNull(localIntents, "localIntents"));

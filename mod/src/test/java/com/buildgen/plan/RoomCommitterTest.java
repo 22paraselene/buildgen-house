@@ -113,10 +113,86 @@ class RoomCommitterTest {
     }
 
     @Test
-    void biteThatWouldFallBelowTheVictimMinimumIsRejected() {
-        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(1, 4, 1, 4));
+    void smallerExistingRoomBitesLargerIncomingRoom() {
+        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(2, 5, 2, 5));
         FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
-        RoomPlan bedroom = room("bed", RoomType.BEDROOM, 4, 4, new RectInt(3, 7, 1, 5));
+        RoomPlan incoming = room("dining", RoomType.DINING, 4, 4, new RectInt(4, 11, 1, 8));
+        assertEquals(9, living.area());
+        assertEquals(49, incoming.area());
+
+        CommitResult accepted = RoomCommitter.tryCommit(base, incoming, null,
+                new RoomCommitter.Limits(16, 64, 4, 25, 1));
+        assertTrue(accepted.accepted(), () -> accepted.failure() + ": " + accepted.detail());
+        RoomPlan livingAfter = accepted.plan().roomById("living").orElseThrow();
+        RoomPlan diningAfter = accepted.plan().roomById("dining").orElseThrow();
+        assertEquals(living.cells(), livingAfter.cells(), "the smaller existing room stays whole");
+        assertTrue(diningAfter.area() < incoming.area(), "the larger incoming room is bitten around it");
+        assertTrue(diningAfter.cells().isConnected());
+
+        CommitResult overBudget = RoomCommitter.tryCommit(base, incoming, null,
+                new RoomCommitter.Limits(16, 64, 4, 20, 1));
+        assertEquals(CommitFailure.CANDIDATE_TRIM_LIMIT, overBudget.failure(),
+                "loss above the victim budget is a geometry rejection, not a size gate");
+        assertSame(base, overBudget.plan());
+    }
+
+    @Test
+    void expandedPressCandidateFollowsTheSameWholeRoomDirection() {
+        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(0, 5, 0, 5));
+        FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
+        RoomPlan pressed = room("bed", RoomType.BEDROOM, 4, 4, new RectInt(4, 11, 4, 11));
+        RoomCommitter.Limits limits = new RoomCommitter.Limits(16, 64, 4, 25, 1);
+
+        CommitResult oriented = RoomCommitter.tryCommit(base, pressed, null, limits);
+        assertTrue(oriented.accepted(), () -> oriented.failure() + ": " + oriented.detail());
+        assertEquals(living.cells(), oriented.plan().roomById("living").orElseThrow().cells(),
+                "the smaller existing room stays whole and bites the expanded incoming room");
+        assertTrue(oriented.plan().roomById("bed").orElseThrow().area() < pressed.area());
+    }
+
+    @Test
+    void equalAreasLetTheIncomingRoomBite() {
+        RoomPlan living = room("living", RoomType.LIVING, 2, 2, new RectInt(0, 4, 0, 4));
+        FloorPlan base = floorWith(new RectInt(-2, 12, -2, 12), living);
+        RoomPlan incoming = room("storage", RoomType.STORAGE, 2, 2, new RectInt(3, 7, 0, 4));
+
+        CommitResult result = RoomCommitter.tryCommit(base, incoming, null,
+                new RoomCommitter.Limits(4, 64, 2, 100, 1));
+
+        assertTrue(result.accepted(), result.failure() + ": " + result.detail());
+        assertEquals(incoming.cells(), result.plan().roomById("storage").orElseThrow().cells(),
+                "equal areas keep the incoming outline whole");
+        assertTrue(result.plan().roomById("living").orElseThrow().area() < living.area());
+    }
+
+    @Test
+    void laterBitesUseTheCurrentAreaRatherThanTheOriginalRoomSize() {
+        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(2, 7, 2, 7));
+        FloorPlan base = floorWith(new RectInt(-5, 12, 0, 12), living);
+        RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(5, 8, 5, 8));
+        CommitResult first = RoomCommitter.tryCommit(base, storage, null,
+                new RoomCommitter.Limits(9, 24, 3, 100, 1));
+        assertTrue(first.accepted(), first.failure() + ": " + first.detail());
+        RoomPlan currentLiving = first.plan().roomById("living").orElseThrow();
+        assertTrue(currentLiving.area() < living.area());
+
+        RoomPlan incoming = room("dining", RoomType.DINING, 2, 2, new RectInt(-2, 3, 2, 6));
+        assertTrue(incoming.area() > currentLiving.area() && incoming.area() < living.area(),
+                "the fixture must distinguish current area from original area");
+        CommitResult second = RoomCommitter.tryCommit(first.plan(), incoming, null,
+                new RoomCommitter.Limits(1, 100, 1, 100, 0));
+
+        assertTrue(second.accepted(), second.failure() + ": " + second.detail());
+        assertEquals(currentLiving.cells(), second.plan().roomById("living").orElseThrow().cells(),
+                "the currently smaller existing room stays whole and bites the incoming room");
+        assertTrue(second.plan().roomById("dining").orElseThrow().area() < incoming.area());
+    }
+
+    @Test
+    void biteThatWouldFallBelowTheVictimMinimumIsRejected() {
+        RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(1, 6, 1, 6));
+        FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
+        RoomPlan bedroom = room("bed", RoomType.BEDROOM, 4, 4, new RectInt(3, 7, 2, 6));
 
         CommitResult result = RoomCommitter.tryCommit(
                 base, bedroom, null, new RoomCommitter.Limits(16, 36, 4, 100, 1));
@@ -125,7 +201,7 @@ class RoomCommitterTest {
         assertEquals(CommitFailure.VICTIM_BELOW_MIN, result.failure());
         assertSame(base, result.plan());
         assertFalse(result.blockingCells().isEmpty());
-        assertEquals(9, base.roomById("living").orElseThrow().area());
+        assertEquals(25, base.roomById("living").orElseThrow().area());
     }
 
     @Test
@@ -300,15 +376,15 @@ class RoomCommitterTest {
     }
 
     @Test
-    void preexistingEnclosedVoidRejectsTheCommit() {
+    void preexistingEnclosedVoidRejectsTheUnifiedCommit() {
         RoomPlan a = room("a", RoomType.STORAGE, 1, 1, new RectInt(3, 4, 3, 4));
         RoomPlan b = room("b", RoomType.STORAGE, 1, 1, new RectInt(5, 6, 3, 4));
         RoomPlan c = room("c", RoomType.STORAGE, 1, 1, new RectInt(3, 4, 5, 6));
         FloorPlan base = floorWith(new RectInt(0, 10, 0, 10), a, b, c);
-        RoomPlan infill = room("infill", RoomType.STORAGE, 2, 2, new RectInt(1, 3, 1, 3));
+        RoomPlan infill = room("infill", RoomType.STORAGE, 3, 3, new RectInt(0, 3, 0, 3));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, infill, null, new RoomCommitter.Limits(4, 18, 2, 0, 0));
+                base, infill, null, new RoomCommitter.Limits(1, 18, 1, 100, 0));
 
         assertFalse(result.accepted());
         assertEquals(CommitFailure.ENCLOSED_VOID, result.failure());
@@ -320,14 +396,84 @@ class RoomCommitterTest {
         RoomPlan a = room("a", RoomType.STORAGE, 1, 1, new RectInt(3, 4, 3, 4));
         RoomPlan b = room("b", RoomType.STORAGE, 1, 1, new RectInt(5, 6, 3, 4));
         FloorPlan base = floorWith(new RectInt(0, 10, 0, 10), a, b);
-        RoomPlan infill = room("infill", RoomType.STORAGE, 2, 2, new RectInt(1, 3, 1, 3));
+        RoomPlan infill = room("infill", RoomType.STORAGE, 3, 3, new RectInt(0, 3, 0, 3));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, infill, null, new RoomCommitter.Limits(4, 18, 2, 0, 0));
+                base, infill, null, new RoomCommitter.Limits(1, 18, 1, 100, 0));
 
         assertTrue(result.accepted());
         assertEquals(3, result.plan().rooms().size());
         assertTrue(result.plan().roomById("infill").isPresent());
+    }
+
+    @Test
+    void privateRoomsNeverBiteOrTrimAnyPublicSpace() {
+        for (RoomType publicType : List.of(RoomType.CORRIDOR,
+                RoomType.STAIR_ROOM, RoomType.SPIRAL_STAIR_ROOM)) {
+            RoomPlan publicRoom = publicRoom("public", publicType, 1, 1, new RectInt(2, 6, 2, 6));
+            FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), publicRoom);
+
+            RoomPlan smaller = room("storage", RoomType.STORAGE, 3, 3, new RectInt(5, 8, 5, 8));
+            CommitResult candidateBitesPublic = RoomCommitter.tryCommit(base, smaller, null);
+            assertEquals(CommitFailure.PUBLIC_SPACE_BITE, candidateBitesPublic.failure(),
+                    "an incoming smaller private room must not bite " + publicType);
+            assertSame(base, candidateBitesPublic.plan());
+
+            RoomPlan larger = room("storage", RoomType.STORAGE, 5, 5, new RectInt(4, 9, 4, 9));
+            CommitResult publicBitesCandidate = RoomCommitter.tryCommit(base, larger, null);
+            assertEquals(CommitFailure.PUBLIC_SPACE_BITE, publicBitesCandidate.failure(),
+                    publicType + " must not bite the larger incoming private room");
+            assertSame(base, publicBitesCandidate.plan());
+        }
+    }
+
+    @Test
+    void publicCandidatesNeverBiteOrGetTrimmedByPrivateRooms() {
+        for (RoomType publicType : List.of(RoomType.CORRIDOR,
+                RoomType.STAIR_ROOM, RoomType.SPIRAL_STAIR_ROOM)) {
+            RoomPlan older = room("storage", RoomType.STORAGE, 3, 3, new RectInt(3, 6, 3, 6));
+            FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), older);
+
+            RoomPlan smallerPublic = publicRoom("public", publicType, 3, 3, new RectInt(4, 7, 4, 7));
+            CommitResult wouldNewBite = RoomCommitter.tryCommit(base, smallerPublic, null);
+            assertEquals(CommitFailure.PUBLIC_SPACE_BITE, wouldNewBite.failure(),
+                    publicType + " must not bite the older private room");
+            assertSame(base, wouldNewBite.plan());
+
+            RoomPlan largerPublic = publicRoom("public", publicType, 6, 6, new RectInt(0, 6, 0, 6));
+            CommitResult wouldOldBite = RoomCommitter.tryCommit(base, largerPublic, null);
+            assertEquals(CommitFailure.PUBLIC_SPACE_BITE, wouldOldBite.failure(),
+                    publicType + " must not be trimmed by the older private room");
+            assertSame(base, wouldOldBite.plan());
+        }
+    }
+
+    @Test
+    void privateRoomMayStillStandAgainstACirculationRoomWithoutOverlappingIt() {
+        RoomPlan stair = publicRoom("stair_room", RoomType.STAIR_ROOM, 4, 4, new RectInt(0, 4, 0, 4));
+        FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), stair);
+        RoomPlan storage = room("storage", RoomType.STORAGE, 3, 4, new RectInt(5, 8, 0, 4));
+
+        CommitResult result = RoomCommitter.tryCommit(base, storage, null);
+
+        assertTrue(result.accepted(), result.failure() + ": " + result.detail());
+        assertEquals(stair.cells(), result.plan().roomById("stair_room").orElseThrow().cells());
+    }
+
+    @Test
+    void mergedCorridorCellsNeitherBiteForTheLivingRoomNorGetTakenByAPrivateRoom() {
+        CellSet host = CellSet.of(new RectInt(0, 3, 0, 3));
+        CellSet corridor = CellSet.of(new RectInt(3, 5, 0, 2));
+        RoomPlan living = new RoomPlan("living", new RoomSpec(RoomType.LIVING, 3, 3), true,
+                host.union(corridor), corridor, Set.of()).withWholeShapeCorners();
+        FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
+        RoomPlan larger = room("dining", RoomType.DINING, 4, 5, new RectInt(4, 8, 0, 5));
+
+        CommitResult result = RoomCommitter.tryCommit(base, larger, null);
+
+        assertEquals(CommitFailure.PUBLIC_SPACE_BITE, result.failure(), result.detail());
+        assertSame(base, result.plan());
+        assertTrue(result.detail().contains("reserved"));
     }
 
     private static boolean isRectangular(CellSet cells) {
@@ -390,5 +536,11 @@ class RoomCommitterTest {
             String id, RoomType type, int minWidth, int minHeight, CellSet cells) {
         return new RoomPlan(id, new RoomSpec(type, minWidth, minHeight), true,
                 cells, EMPTY, Set.of());
+    }
+
+    private static RoomPlan publicRoom(
+            String id, RoomType type, int minWidth, int minHeight, RectInt cells) {
+        return new RoomPlan(id, new RoomSpec(type, minWidth, minHeight, true), true,
+                CellSet.of(cells), EMPTY, Set.of());
     }
 }

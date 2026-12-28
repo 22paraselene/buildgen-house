@@ -6,6 +6,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.preview.PlanPreviewRenderer;
+import com.buildgen.preview.PreviewPaths;
 import com.buildgen.style.BlockCatalog;
 import com.buildgen.style.StyleRegistry;
 import com.buildgen.style.VanillaMaterialTags;
@@ -286,7 +287,7 @@ class LibraryGalleryTest {
 
     private static void draw(HouseGenerator.HouseAssembly house, Map<GridPos, WorldIntent> blocks,
             GenerationContext ctx, RectInt r, int upper, long seed) throws Exception {
-        Path path = Path.of("build", "preview", "stone-library-v189", "seed-" + seed);
+        Path path = PreviewPaths.resolve("stone-library-v189", "seed-" + seed);
         PlanPreviewRenderer.render(house.plan(), ctx, path);
         var plans = new HashMap<LocalPos, BlockSpec>();
         for (int x=r.x0()-2; x<r.x1()+2; x++) for (int z=r.z0()-2; z<r.z1()+9; z++) {

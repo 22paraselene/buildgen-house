@@ -191,7 +191,7 @@ final class RoomStructureRenderer {
         Map<String, CellSet> structuralByRoom = new HashMap<>();
         for (RoomPlan room : rooms) {
             RectInt override = cubeOverrides.get(room.id());
-            CellSet footprint = room.envelopeCells().union(room.cornerPostCells());
+            CellSet footprint = room.envelopeCells().union(effectiveCornerPosts(rooms, room));
             if (override != null) {
                 footprint = footprint.union(CellSet.of(override));
             }
@@ -254,10 +254,11 @@ final class RoomStructureRenderer {
                 // Double slab: 1F ceiling sits below the shared upper floor row.
                 effectiveCeiling = ceilingY - 1;
             }
-            renderRoom(profile, palette, orientation, room, storeyNumber,
+            renderRoom(profile, palette, orientation, room, effectiveCornerPosts(rooms, room), storeyNumber,
                     floorY, effectiveCeiling, slabMode, winners, clearOwners,
                     cubeOverrides.getOrDefault(room.id(), room.projectionCube()), openWalls, seed,
-                    piece != null || !sharedCeiling && config.roof().rooms().containsKey(room.configRoomId()), bays);
+                    piece != null || !sharedCeiling && config.roof().rooms().containsKey(room.configRoomId()),
+                    RoofCatalog.NONE.equals(config.roofKind()), bays);
             winners.putAll(exteriorPatches.getOrDefault(room.id(), Map.of()));
         }
         if (roof != null) {
@@ -507,13 +508,13 @@ final class RoomStructureRenderer {
     }
 
     /**
-     * Renders an open rectangular annex (the blacksmith shack) from a formal
-     * {@code room_structures/*.json} profile through the same slice/tile and
+     * Renders a rectangular annex from a formal {@code room_structures/*.json}
+     * profile through the same slice/tile and
      * token resolver as ordinary rooms. Unlike a house room there is no hollow
      * base cube: each slice declares a region and writes only its mask:
-     * FLOOR = usable annex cells (cobble + corner logs), POSTS = surviving
-     * rectangle corner columns, ROOF_MAIN = rectangle minus host/structure
-     * bites at the canopy row, EAVE_LIP = outer ring top slabs below it.
+     * FLOOR = usable annex cells (floor and any authored wall rows), POSTS =
+     * surviving rectangle corner columns, ROOF_MAIN = rectangle minus
+     * host/structure bites at the canopy row, EAVE_LIP = outer ring top slabs.
      */
     private static void renderAnnexRoom(
             RoomStructureProfile profile,
@@ -560,7 +561,7 @@ final class RoomStructureRenderer {
             renderSlice(profile, palette, orientation, room, cube,
                     cube.width(), cube.height(), y, floorY, ceilingY, 1,
                     BuildingConfig.SlabMode.CEILING, slice,
-                    winners, rowClaimed, Map.of(), room.cells(), CellSet.of(),
+                    winners, rowClaimed, Map.of(), room.cells(), CellSet.of(), false, CellSet.of(),
                     false, mask, CellSet.of(),
                     roofLayer ? roofOwner : structureOwner,
                         roofLayer ? roofPriority : structurePriority, 0L, null);
@@ -648,6 +649,7 @@ final class RoomStructureRenderer {
             MaterialPalette palette,
             Orientation orientation,
             RoomPlan room,
+            CellSet effectiveCornerPosts,
             int storeyNumber,
             int floorY,
             int ceilingY,
@@ -656,7 +658,7 @@ final class RoomStructureRenderer {
             Map<Long, String> clearOwners,
             RectInt cube,
             CellSet openWalls,
-            long seed, boolean exposedRoof, List<BayPlan> bays) {
+            long seed, boolean exposedRoof, boolean openAirRoom, List<BayPlan> bays) {
         int width = cube.width();
         int height = cube.height();
         CellSet cells = room.cells();
@@ -665,18 +667,30 @@ final class RoomStructureRenderer {
         // Ground rooms own a ceiling aperture; the upper ring owns a floor hole.
         boolean floorOpening = !openAir.isEmpty() && openAir.intersection(cells).isEmpty();
         boolean effectiveCarved = carved && !floorOpening;
-        CellSet cornerPosts = room.cornerPostCells();
+        CellSet cornerPosts = effectiveCornerPosts;
+        CellSet blockedCornerPosts = room.cornerPostCells().difference(cornerPosts);
+        // Explicit cube overrides (copied stair frames) own their whole frame;
+        // ordinary carved rooms own only their clear cells, touching wall band
+        // and declared posts rather than the outer bounding projection.
+        CellSet ownedColumns = effectiveCarved && cube.equals(room.projectionCube())
+                ? room.envelopeCells().union(cornerPosts) : CellSet.of(cube);
         BlockSpec baseState = palette.require(profile.base());
         // Base hollow cube: floor and ceiling full, middle rows perimeter only.
         for (int z = cube.z0(); z < cube.z1(); z++) {
             for (int x = cube.x0(); x < cube.x1(); x++) {
+                if (blockedCornerPosts.contains(x, z)) {
+                    continue;
+                }
+                if (effectiveCarved && !ownedColumns.contains(x, z)) {
+                    continue;
+                }
                 String owner = clearOwners.get(CellSet.columnKey(x, z));
                 if (owner != null && !owner.equals(room.id())) {
                     continue;
                 }
                 boolean boundary = x == cube.x0() || x == cube.x1() - 1
                         || z == cube.z0() || z == cube.z1() - 1;
-                int lastRow = exposedRoof ? ceilingY - 1 : ceilingY;
+                int lastRow = openAirRoom ? floorY : exposedRoof ? ceilingY - 1 : ceilingY;
                 for (int y = floorY; y <= lastRow; y++) {
                     if (bayReplaces(bays, x, y - floorY, z)) continue;
                     boolean solid;
@@ -706,13 +720,16 @@ final class RoomStructureRenderer {
         for (Map.Entry<Integer, List<RoomStructureProfile.Slice>> row
                 : activeRows(profile, storeyNumber, floorY, ceilingY).entrySet()) {
             int y = row.getKey();
-            if (exposedRoof && y == ceilingY) continue;
+            if ((exposedRoof || openAirRoom) && y == ceilingY) continue;
             rowClaimed.clear();
             for (RoomStructureProfile.Slice slice : row.getValue()) {
                 renderSlice(profile, palette, orientation, room, cube, width, height,
                         y, floorY, ceilingY, storeyNumber, slabMode, slice, winners, rowClaimed,
-                        clearOwners, cells, cornerPosts, effectiveCarved, null, openWalls,
-                        null, null, seed, bays);
+                        clearOwners, cells, cornerPosts, room.wholeShapeCorners(), ownedColumns,
+                        effectiveCarved, null, openWalls,
+                        openAirRoom ? (y == floorY ? "floor.ground" : "plaza.feature") : null,
+                        openAirRoom ? (y == floorY ? HouseBlockPlanner.FLOOR_PRIORITY : HouseBlockPlanner.COMPONENT_PRIORITY) : null,
+                        seed, bays);
             }
         }
     }
@@ -740,6 +757,16 @@ final class RoomStructureRenderer {
             }
         }
         return ComponentProfileRenderer.carryForward(explicit, floorY, ceilingY);
+    }
+
+    /** A room's corner posts minus columns already owned by another room. */
+    static CellSet effectiveCornerPosts(List<RoomPlan> rooms, RoomPlan room) {
+        CellSet otherEnvelopes = CellSet.of();
+        for (RoomPlan other : rooms) {
+            if (other.id().equals(room.id())) continue;
+            otherEnvelopes = otherEnvelopes.union(other.envelopeCells());
+        }
+        return room.cornerPostCells().difference(otherEnvelopes);
     }
 
     /**
@@ -945,7 +972,7 @@ final class RoomStructureRenderer {
             int y, int floorY, int ceilingY, int storeyNumber,
             int x, int z, RectInt cube) {
         if (y == floorY) {
-            return storeyNumber == 2 ? "floor.upper" : "floor.ground";
+            return storeyNumber >= 2 ? "floor.upper" : "floor.ground";
         }
         if (y == ceilingY) {
             return "ceiling.fill";
@@ -979,6 +1006,8 @@ final class RoomStructureRenderer {
             Map<Long, String> clearOwners,
             CellSet cells,
             CellSet cornerPosts,
+            boolean wholeShapeCorners,
+            CellSet ownedColumns,
             boolean carved,
             CellSet allowedMask,
             CellSet openWalls,
@@ -993,6 +1022,7 @@ final class RoomStructureRenderer {
         CellSet openAir = room.openAirCells();
         boolean floorOpening = !openAir.isEmpty() && openAir.intersection(cells).isEmpty();
         boolean suppressOpenAir = !openAir.isEmpty() && (floorOpening ? y < ceilingY : y == ceilingY);
+        CellSet blockedCornerPosts = room.cornerPostCells().difference(cornerPosts);
         // A copied stair can omit shaft/landing cells inside its ground-storey frame.
         // Those holes are not new walls. The explicit projection still defines its border.
         boolean copiedFrame = followWalls && !cube.equals(room.projectionCube());
@@ -1000,6 +1030,8 @@ final class RoomStructureRenderer {
                 ? innerCorners(room, slice.innerCorner(), clearOwners) : Map.<Long, Look>of();
         for (int z = cube.z0(); z < cube.z1(); z++) {
             for (int x = cube.x0(); x < cube.x1(); x++) {
+                if (carved && !ownedColumns.contains(x, z)) continue;
+                if (blockedCornerPosts.contains(x, z)) continue;
                 if (bayReplaces(bays, x, y - floorY, z)) continue;
                 Key key = new Key(x, y, z);
                 if (rowClaimed.contains(key)) {
@@ -1052,6 +1084,25 @@ final class RoomStructureRenderer {
                         token = look.token();
                         transform = look.transform();
                     }
+                }
+                if (wholeShapeCorners && role != Role.CORNER
+                        && cornerPosts.contains(x, z) && !cells.contains(x, z)) {
+                    for (int dx : new int[]{-1, 1}) {
+                        for (int dz : new int[]{-1, 1}) {
+                            if (!cells.contains(x + dx, z + dz)) continue;
+                            boolean west = dx > 0;
+                            boolean north = dz > 0;
+                            role = Role.CORNER;
+                            token = NineSlice.tileChar(slice.corner(west, north), 0, 0);
+                            transform = Transform.corner(west, north);
+                            break;
+                        }
+                        if (role == Role.CORNER) break;
+                    }
+                }
+                if (wholeShapeCorners && role == Role.CORNER && !cornerPosts.contains(x, z)) {
+                    rowClaimed.add(key);
+                    continue;
                 }
                 if (!insets.isEmpty()) {
                     Look inset = insets.get(CellSet.columnKey(x, z));
@@ -1154,6 +1205,7 @@ final class RoomStructureRenderer {
 
     private record Look(Role role, char token, Transform transform) {
     }
+
 
     /** A re-entrant turn has three clear quadrants. The missing one anchors tile (0,0). */
     private static Map<Long, Look> innerCorners(RoomPlan room, RoomStructureProfile.Tile tile,
@@ -1391,16 +1443,16 @@ final class RoomStructureRenderer {
             if (role == Role.CORNER
                     && action.kind() == ComponentProfile.TokenKind.MATERIAL
                     && action.slot() == MaterialSlot.CORNER_POST) {
-                return storeyNumber == 2 ? "corner.post.upper" : "corner.post";
+                return storeyNumber >= 2 ? "corner.post.upper" : "corner.post";
             }
             if (role == Role.CENTER) {
-                return storeyNumber == 2 ? "floor.upper" : "floor.ground";
+                return storeyNumber >= 2 ? "floor.upper" : "floor.ground";
             }
             return "wall";
         }
         if (action.kind() == ComponentProfile.TokenKind.MATERIAL
                 && action.slot() == MaterialSlot.CORNER_POST) {
-            return storeyNumber == 2 ? "corner.post.upper" : "corner.post";
+            return storeyNumber >= 2 ? "corner.post.upper" : "corner.post";
         }
         return "wall";
     }
@@ -1421,7 +1473,7 @@ final class RoomStructureRenderer {
             } else {
                 normal = HouseBlockPlanner.WALL_PRIORITY;
             }
-            if (slabMode == BuildingConfig.SlabMode.FLOOR && storeyNumber == 2) {
+            if (slabMode == BuildingConfig.SlabMode.FLOOR && storeyNumber >= 2) {
                 // Keep the shared row below the 1F ceiling priority; the
                 // ceiling must win even when FLOOR mode is requested.
                 return Math.max(normal, HouseBlockPlanner.ROOF_PRIORITY - 2);

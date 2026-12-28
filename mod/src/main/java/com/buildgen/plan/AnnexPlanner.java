@@ -2,16 +2,19 @@ package com.buildgen.plan;
 
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.BuildingRules;
+import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.Direction;
 
 /**
  * Generic pre-pass for annex rooms that are committed to the ground
@@ -67,7 +70,8 @@ final class AnnexPlanner {
             }
             return ground;
         }
-        List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(style);
+        List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(
+                style, config.rules().shackFurniture());
         if (pieces.isEmpty()) {
             if (rule.required()) {
                 throw new PlanValidationException("annex", "required shack has no furniture templates");
@@ -103,7 +107,9 @@ final class AnnexPlanner {
         ComponentWorld existing = ComponentWorld.of(rawOut, floorY);
         ShackFurniturePacker.Site site = new ShackFurniturePacker.Site(
                 ground, groundShell, upper, floorY, config.rules().shackMode() == BuildingRules.ShackMode.CORE);
-        Optional<ShackPlan> selected = ShackFurniturePacker.plan(site, existing, rawOut, pieces);
+        Optional<ShackPlan> selected = ShackFurniturePacker.plan(site, existing, rawOut, pieces,
+                config.rules().shackSize() == BuildingRules.ShackSize.COMPACT
+                        ? ShackFurniturePacker.Policy.COMPACT : ShackFurniturePacker.Policy.STANDARD);
         if (selected.isEmpty()) {
             if (rule.required()) {
                 throw new PlanValidationException("annex", "required shack has no legal site");
@@ -117,8 +123,9 @@ final class AnnexPlanner {
             posts = posts.union(CellSet.of(new RectInt(post.x(), post.x() + 1,
                     post.z(), post.z() + 1)));
         }
+        String structure = config.rules().shackStructure();
         RoomPlan room = new RoomPlan(
-                "shack",
+                structure,
                 new RoomSpec(RoomType.SHACK, rectangle.width(), rectangle.height()),
                 false,
                 shack.floor(),
@@ -127,21 +134,87 @@ final class AnnexPlanner {
                 posts,
                 Set.of(),
                 RoomCeilingPlan.of(shack.floor()),
-                ShackComponent.ID,
+                structure,
                 0,
                 new com.buildgen.config.RoomStructureRef("rectangle",
-                        ShackComponent.ROOF_PROFILE));
+                        structure));
         Optional<DoorSite> door = config.rules().workDoor() && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
                 ? workDoor(site, existing, shack, posts, HouseBlockPlanner.doorCatalog(config, style))
                 : Optional.empty();
+        Optional<DoorSite> exteriorDoor = config.rules().shackExteriorDoor()
+                && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
+                ? exteriorDoor(site, existing, shack, room, posts, door) : Optional.empty();
         AnnexPlan annex = new AnnexPlan(room, rectangle, shack.roofMain(),
-                shack.eaveLip(), shack, door);
+                shack.eaveLip(), shack, door, exteriorDoor);
         ShackComponent.remember(shack, room);
         return ground.withAnnex(annex);
     }
 
+    private record ExteriorCandidate(GridPos wall, Direction facing, int score) {
+    }
+
+    /** A single outward door on the selected annex wall, independent of the host door graph. */
+    static Optional<DoorSite> exteriorDoor(ShackFurniturePacker.Site site, ComponentWorld world,
+            ShackPlan shack, RoomPlan room, CellSet posts, Optional<DoorSite> workDoor) {
+        RectInt rectangle = shack.rectangle();
+        BoundaryEdge entrance = site.ground().entranceAnchor();
+        List<ExteriorCandidate> candidates = new ArrayList<>();
+        // Trailing AIR clearance is walkable by contract. A door may share it,
+        // but the body check below still prevents displacing any solid fixture.
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            int fixed = facing.getStepX() > 0 ? rectangle.x1() - 1
+                    : facing.getStepX() < 0 ? rectangle.x0()
+                    : facing.getStepZ() > 0 ? rectangle.z1() - 1 : rectangle.z0();
+            int start = facing.getAxis() == Direction.Axis.X ? rectangle.z0() + 1 : rectangle.x0() + 1;
+            int end = facing.getAxis() == Direction.Axis.X ? rectangle.z1() - 1 : rectangle.x1() - 1;
+            for (int along = start; along < end; along++) {
+                int x = facing.getAxis() == Direction.Axis.X ? fixed : along;
+                int z = facing.getAxis() == Direction.Axis.X ? along : fixed;
+                GridPos wall = new GridPos(x, site.floorY(), z);
+                GridPos inside = wall.offset(-facing.getStepX(), 0, -facing.getStepZ());
+                GridPos outside = wall.offset(facing.getStepX(), 0, facing.getStepZ());
+                if (!shack.floor().contains(x, z) || !shack.floor().contains(inside.x(), inside.z())
+                        || shack.bodies().contains(x, z)
+                        || shack.bodies().contains(inside.x(), inside.z())
+                        || posts.contains(x, z) || posts.contains(inside.x(), inside.z())
+                        || site.ground().entryLanding().contains(outside.x(), outside.z())
+                        || !HouseGenerator.SITE.contains(outside.x(), outside.z())
+                        || workDoor.map(DoorSite::wallCell).filter(wall::equals).isPresent()) {
+                    continue;
+                }
+                if (site.groundShell().structuralCells().contains(outside.x(), outside.z())
+                        || !clear(world, site, outside) || !clear(world, site, inside)) {
+                    continue;
+                }
+                int score = Math.max(Math.abs(x - entrance.x()), Math.abs(z - entrance.z()));
+                candidates.add(new ExteriorCandidate(wall, facing, score));
+            }
+        }
+        candidates.sort(Comparator.comparingInt(ExteriorCandidate::score)
+                .thenComparingInt(c -> c.wall().x()).thenComparingInt(c -> c.wall().z())
+                .thenComparingInt(c -> c.facing().ordinal()));
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        ExteriorCandidate selected = candidates.getFirst();
+        DoorVariantPlanner.Layout layout = new DoorVariantPlanner.Layout(DoorProfile.ROOM_SINGLE,
+                List.of(new DoorVariantPlanner.Leaf(selected.wall(), false)));
+        return Optional.of(new DoorSite(room, selected.wall(), selected.facing(), layout,
+                site.floorY(), "door." + room.configRoomId() + "_external"));
+    }
+
+    private static boolean clear(ComponentWorld world, ShackFurniturePacker.Site site, GridPos pos) {
+        for (int dy = 1; dy <= 2; dy++) {
+            BlockIntent intent = world.get(site.toLocal(pos.x(), pos.y() + dy, pos.z()));
+            if (intent != null && !intent.state().equals(BlockSpec.AIR)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** The annex remains outside the required door graph. Both approaches must already
-     * exist, and neither a shelf nor a furnace may be displaced to open this door. */
+     * exist, and no committed fixture may be displaced to open this door. */
     static Optional<DoorSite> workDoor(ShackFurniturePacker.Site site, ComponentWorld world,
             ShackPlan shack, CellSet posts, DoorVariantPlanner.Catalog catalog) {
         var ground = site.ground();

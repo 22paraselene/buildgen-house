@@ -144,6 +144,7 @@ public final class StairFlightPlanner {
                 java.util.Optional.empty(),
                 java.util.Optional.of(ascent),
                 treads,
+                reservation.entryDoorEdge(),
                 reservation.upperDoorEdge());
     }
 
@@ -216,6 +217,7 @@ public final class StairFlightPlanner {
                 java.util.Optional.of(turn),
                 java.util.Optional.empty(),
                 treads,
+                reservation.entryDoorEdge(),
                 reservation.upperDoorEdge());
     }
 

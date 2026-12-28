@@ -9,6 +9,7 @@ import com.buildgen.config.RoofConfig;
 import com.buildgen.csg.CsgBuilding;
 import com.buildgen.geom.CellSet;
 import com.buildgen.preview.PlanPreviewRenderer;
+import com.buildgen.preview.PreviewPaths;
 import com.buildgen.preview.PlanPreviewRenderer.GridPanel;
 import com.buildgen.preview.PlanPreviewRenderer.GridSlice;
 import com.buildgen.style.StyleRegistry;
@@ -34,7 +35,7 @@ import org.junit.jupiter.api.Test;
 
 class ChapelPreviewTest {
     private static final String ID = "church";
-    private static final Path OUTPUT = Path.of("build", "preview", "chapel-review");
+    private static final Path OUTPUT = PreviewPaths.resolve("chapel-review");
     private static final Path REFERENCES = Path.of("..", "saves", "新的世界 (2)", "generated", "minecraft", "structures");
     private static final Comparator<LocalPos> CELL_ORDER = Comparator.comparingInt(LocalPos::forward)
             .thenComparingInt(LocalPos::y).thenComparingInt(LocalPos::right);

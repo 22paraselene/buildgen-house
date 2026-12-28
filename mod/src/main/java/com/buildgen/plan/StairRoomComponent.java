@@ -39,22 +39,49 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
     }
 
     @Override
-    protected List<ComponentPlacement> planPlacements(
+    protected List<RenderTask> planRenders(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
-        var placements = new java.util.ArrayList<ComponentPlacement>();
+        var tasks = new java.util.ArrayList<RenderTask>();
         for (var reservation : context.ground().stairs()) {
-            var site = placement(context, context.ground().stairRoomFor(reservation), reservation);
-            if (site == null) throw new PlanValidationException("stair_room", "committed stair has no fitting frame");
-            placements.add(site);
+            if (context.upperFloors().isEmpty()) {
+                var span = new ComponentPlacement.StoreySpan(ComponentProfile.Anchor.STOREY_1,
+                        context.floorY(), context.floorY() + context.ground().program().storeyHeight() + 1);
+                tasks.add(new RenderTask(placement(context, context.ground().stairRoomFor(reservation),
+                        reservation, List.of(span)), context, null));
+                continue;
+            }
+            int lowerY = context.floorY();
+            for (int index = 0; index < context.upperFloors().size(); index++) {
+                UpperFloorPlan floor = context.upperFloors().get(index);
+                StairFlight flight = context.flights().get(index);
+                boolean mirror = flight.kind() == StairKind.STRAIGHT
+                        && !flight.lowerDoorEdge().equals(reservation.entryDoorEdge());
+                var lowerSpan = new ComponentPlacement.StoreySpan(
+                        ComponentProfile.Anchor.STOREY_1, lowerY, floor.floorY());
+                var lower = placement(context, context.ground().stairRoomFor(reservation),
+                        reservation, List.of(lowerSpan));
+                tasks.add(new RenderTask(mirror ? mirror(lower) : lower, context, null));
+                int nextY = index + 1 < context.upperFloors().size()
+                        ? context.upperFloors().get(index + 1).floorY() : context.roofY();
+                var upperSpan = new ComponentPlacement.StoreySpan(
+                        ComponentProfile.Anchor.STOREY_2, floor.floorY(), nextY);
+                var placement = placement(context, context.ground().stairRoomFor(reservation),
+                        reservation, List.of(upperSpan));
+                tasks.add(new RenderTask(mirror ? mirror(placement) : placement, context,
+                        index + 1 == context.upperFloors().size()
+                                ? null : (cell, y, token) -> y == floor.floorY()));
+                lowerY = floor.floorY();
+            }
         }
-        return placements;
+        return List.copyOf(tasks);
     }
 
     private static ComponentPlacement placement(
-            ComponentContext context, RoomPlan annex, StairReservation reservation) {
+            ComponentContext context, RoomPlan annex, StairReservation reservation,
+            List<ComponentPlacement.StoreySpan> spans) {
         RectInt room = annex.bounds().orElse(null);
         if (room == null) {
-            return null;
+            throw new PlanValidationException("stair_room", "committed stair has no fitting frame");
         }
         RectInt outer = new RectInt(
                 room.x0() - 1, room.x1() + 1, room.z0() - 1, room.z1() + 1);
@@ -71,7 +98,7 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
                         == TurnDirection.CLOCKWISE ? 5 : 7);
         int depth = inward.getAxis() == Direction.Axis.X ? outer.width() : outer.height();
         if (depth != (reservation.kind() == StairKind.STRAIGHT ? 4 : 7)) {
-            return null;
+            throw new PlanValidationException("stair_room", "committed stair has no fitting frame");
         }
         int hostX = switch (host) {
             case EAST -> outer.x1() - 1;
@@ -85,22 +112,23 @@ public final class StairRoomComponent extends ProfiledHouseComponent {
         };
         int x = hostX + inward.getStepX();
         int z = hostZ + inward.getStepZ();
-        List<ComponentPlacement.StoreySpan> spans = new java.util.ArrayList<>();
-        if (context.twoStorey()) {
-            spans.add(new ComponentPlacement.StoreySpan(
-                    ComponentProfile.Anchor.STOREY_1,
-                    context.floorY(), context.upperY()));
-            spans.add(new ComponentPlacement.StoreySpan(
-                    ComponentProfile.Anchor.STOREY_2,
-                    context.upperY(), context.roofY()));
-        } else {
-            spans.add(new ComponentPlacement.StoreySpan(
-                    ComponentProfile.Anchor.STOREY_1,
-                    context.floorY(),
-                    context.floorY() + context.ground().program().storeyHeight() + 1));
+        if (spans.isEmpty()) {
+            throw new PlanValidationException("stair_room", "stair placement has no storey span");
         }
         return new ComponentPlacement(
                 annex, x, z, inward, tangent, inward.getOpposite(), width, spans, false);
+    }
+
+    private static ComponentPlacement mirror(ComponentPlacement placement) {
+        RectInt room = placement.room().bounds().orElseThrow().expand(1);
+        int x = placement.tangent().getStepX() == 0 ? placement.x()
+                : room.x0() + room.x1() - 1 - placement.x();
+        int z = placement.tangent().getStepZ() == 0 ? placement.z()
+                : room.z0() + room.z1() - 1 - placement.z();
+        return new ComponentPlacement(placement.room(), x, z, placement.inward(),
+                placement.tangent().getOpposite(), placement.glyphNorth(), placement.width(),
+                placement.storeys(), placement.confinedToRoom(), placement.profileVariant(),
+                placement.owner());
     }
 
     private static int center(int low, int highExclusive) {

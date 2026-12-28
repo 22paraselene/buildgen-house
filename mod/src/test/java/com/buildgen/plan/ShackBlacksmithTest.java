@@ -224,7 +224,7 @@ class ShackBlacksmithTest {
                 "forging_furnace", new int[]{4, 4, 3, 6},
                 "smelting_furnace", new int[]{3, 3, 7, 5},
                 "smithing_table", new int[]{2, 1, 1, 3});
-        List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(pack);
+        List<ShackComponent.FurniturePiece> pieces = ShackComponent.pieces(pack, FIXTURES);
         assertEquals(Set.copyOf(FIXTURES), pieces.stream().map(ShackComponent.FurniturePiece::id)
                 .collect(java.util.stream.Collectors.toSet()));
         for (ShackComponent.FurniturePiece piece : pieces) {
@@ -268,8 +268,8 @@ class ShackBlacksmithTest {
                         && pack.furnitureTemplates().values().stream()
                                 .noneMatch(profile -> "shack".equals(profile.placement())),
                 "ordinary furnitureTemplates() never contains shack templates");
-        assertEquals(Set.copyOf(FIXTURES), pack.shackFurnitureTemplates().keySet(),
-                "shack templates come from the dedicated annex_templates list/accessor");
+        assertTrue(pack.shackFurnitureTemplates().keySet().containsAll(FIXTURES),
+                "the dedicated annex_templates list keeps the blacksmith fixtures available");
         ComponentProfile forging = pack.shackFurnitureTemplates().get("forging_furnace");
         ComponentProfile smelting = pack.shackFurnitureTemplates().get("smelting_furnace");
         assertEquals(MaterialSlot.of("COBBLED_DEEPSLATE_STAIRS"),

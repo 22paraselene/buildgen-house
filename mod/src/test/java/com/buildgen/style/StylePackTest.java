@@ -9,6 +9,9 @@ import com.buildgen.config.ConfigException;
 import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ConfigLoader;
 import com.buildgen.config.ContentConfig;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Folder-pack loading is the only production source of material/component data. */
@@ -41,6 +44,19 @@ class StylePackTest {
         assertTrue(pack.components().containsKey("entry_door_single"));
         assertThrows(ConfigException.class,
                 () -> ConfigLoader.loadBundledStylePack("missing_pack"));
+    }
+
+    @Test
+    void specialRoomsKeepTheirPackDeclarationOrder() throws java.io.IOException {
+        List<String> declared;
+        try (var input = StylePackTest.class.getResourceAsStream(
+                "/buildgen/configs/styles/plains/pack.json")) {
+            declared = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("specialRooms").asList().stream()
+                    .map(element -> element.getAsString()).toList();
+        }
+        assertEquals(declared, List.copyOf(StylePackRegistry.defaultPack().specialRooms().keySet()),
+                "special-room fallback order is part of the pack declaration");
     }
 
     @Test

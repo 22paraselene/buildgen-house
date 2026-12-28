@@ -249,10 +249,11 @@ public final class ShellBuilder {
         FloorPlan rooms = upper.rooms();
         CellSet site = rooms.allowedFootprint();
         CellSet structural = upper.structuralCells();
-        CellSet exitFloors = upper.exitLanding().union(upper.exitApproach());
+        CellSet exitFloors = upper.exitLanding().union(upper.exitApproach()).union(upper.entryLanding());
         CellSet floorCells = upper.floorCells();
         CellSet openAir = upper.openAirCells();
-        CellSet shaft = upper.stairCoreCells().difference(upper.exitLanding());
+        CellSet shaft = upper.stairCoreCells()
+                .difference(upper.exitLanding()).difference(upper.entryLanding());
         CellSet wall = CsgShellPlan.wallColumns(upper).intersection(structural).difference(shaft);
         CellSet openOutdoor = site.difference(structural);
 

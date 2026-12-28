@@ -21,6 +21,7 @@ public final class RoofCatalog {
     public static final String DEFAULT = "default";
     public static final String SECTION = "section";
     public static final String ROOMS = "rooms";
+    public static final String NONE = "none";
 
     public record RoofRequest(
             List<RoomPlan> rooms,
@@ -78,7 +79,8 @@ public final class RoofCatalog {
                     request.wallTopY(), request.rootSeed(), request.extraRoomBounds(),
                     request.gableWalls(), request.gableWindows(), shape(config)),
             SECTION, RoofCatalog::generateSection,
-            ROOMS, RoofCatalog::generateRooms);
+            ROOMS, RoofCatalog::generateRooms,
+            NONE, (config, request) -> RoofGenerator.emptyPlan(request.wallTopY()));
 
     private static RoofPlan generateRooms(RoofConfig config, RoofRequest request) {
         Map<String, Bound> bound = new LinkedHashMap<>();

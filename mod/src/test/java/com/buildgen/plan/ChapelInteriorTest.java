@@ -6,6 +6,7 @@ import com.buildgen.config.ConfigLoader;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.preview.PlanPreviewRenderer;
+import com.buildgen.preview.PreviewPaths;
 import com.buildgen.preview.PlanPreviewRenderer.GridPanel;
 import com.buildgen.preview.PlanPreviewRenderer.GridSlice;
 import com.buildgen.style.BlockCatalog;
@@ -24,7 +25,7 @@ class ChapelInteriorTest {
     private static final String BENCH = "another_furniture:oak_bench";
     private static final String SEAT = "component.chapel_pew";
     private static final String CANDLES = "component.chapel_candles";
-    private static final Path OUTPUT = Path.of("build", "preview", "chapel-interior");
+    private static final Path OUTPUT = PreviewPaths.resolve("chapel-interior");
 
     @Test
     void benchesRemainSymmetricAndAllTransitionsAreWalkableWithOrWithoutMod() throws Exception {

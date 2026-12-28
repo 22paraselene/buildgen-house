@@ -31,6 +31,7 @@ public record StairFlight(
         Optional<TurnDirection> turnDirection,
         Optional<Orientation> ascentFacing,
         List<StairTread> treads,
+        BoundaryEdge lowerDoorEdge,
         BoundaryEdge upperDoorEdge) {
 
     public StairFlight {
@@ -46,6 +47,7 @@ public record StairFlight(
         Objects.requireNonNull(turnDirection, "turnDirection");
         Objects.requireNonNull(ascentFacing, "ascentFacing");
         Objects.requireNonNull(treads, "treads");
+        Objects.requireNonNull(lowerDoorEdge, "lowerDoorEdge");
         Objects.requireNonNull(upperDoorEdge, "upperDoorEdge");
 
         int expectedRise = kind == StairKind.STRAIGHT
@@ -126,6 +128,9 @@ public record StairFlight(
         }
         if (!exitLanding.contains(upperDoorEdge.x(), upperDoorEdge.z())) {
             throw new IllegalArgumentException("upper door edge must sit on the exit landing");
+        }
+        if (!entryLanding.contains(lowerDoorEdge.x(), lowerDoorEdge.z())) {
+            throw new IllegalArgumentException("lower door edge must sit on the entry landing");
         }
         if (exitLanding.contains(
                 upperDoorEdge.x() + upperDoorEdge.side().dx(),
@@ -231,5 +236,30 @@ public record StairFlight(
     /** Clear interior height above the lower floor: rise minus the upper slab. */
     public int clearHeight() {
         return floorRise() - 1;
+    }
+
+    /** Reuses the same horizontal flight one storey above, with no tread overlap. */
+    public StairFlight nextStorey() {
+        int rise = floorRise();
+        if (kind == StairKind.STRAIGHT) {
+            List<StairTread> raised = new java.util.ArrayList<>();
+            for (int index = treads.size() - 1; index >= 0; index--) {
+                StairTread source = treads.get(index);
+                raised.add(new StairTread(source.footprint(), lowerY + rise + 1 + raised.size(),
+                        Orientation.of(source.facing().facing().getOpposite()),
+                        source.shape(), source.half()));
+            }
+            return new StairFlight(kind, hostRoomId, lowerY + rise, upperY + rise,
+                    exitLanding, entryLanding, exitApproach, openingCells, centerColumn,
+                    turnDirection, ascentFacing.map(facing ->
+                            Orientation.of(facing.facing().getOpposite())), raised,
+                    upperDoorEdge, lowerDoorEdge);
+        }
+        List<StairTread> raised = treads.stream().map(tread -> new StairTread(
+                tread.footprint(), tread.blockY() + rise, tread.facing(), tread.shape(), tread.half()))
+                .toList();
+        return new StairFlight(kind, hostRoomId, lowerY + rise, upperY + rise,
+                entryLanding, exitLanding, exitApproach, openingCells, centerColumn,
+                turnDirection, ascentFacing, raised, lowerDoorEdge, upperDoorEdge);
     }
 }

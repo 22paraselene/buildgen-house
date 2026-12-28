@@ -22,9 +22,10 @@ public record MultiFloorPlan(
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(upper, "upper");
         Objects.requireNonNull(stair, "stair");
-        if (ground.effectiveFloors() != 2) {
+        if (ground.effectiveFloors() < 2) {
             throw new PlanValidationException("multi_floor",
-                    "C1 builds exactly two effective floors, got " + ground.effectiveFloors());
+                    "multi-floor planning requires at least two effective floors, got "
+                            + ground.effectiveFloors());
         }
         StairReservation reservation = ground.stair()
                 .orElseThrow(() -> new PlanValidationException("multi_floor",
@@ -120,6 +121,7 @@ public record MultiFloorPlan(
         }
 
         CellSet expectedFloor = upper.rooms().floorCells()
+                .union(upper.entryLanding())
                 .union(geometry.landing())
                 .union(geometry.approach());
         CellSet mismatch = upper.floorCells().difference(expectedFloor)

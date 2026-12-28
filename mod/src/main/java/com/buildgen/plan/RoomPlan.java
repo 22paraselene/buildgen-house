@@ -40,7 +40,8 @@ public record RoomPlan(
         String configRoomId,
         int copyIndex,
         RoomStructureRef roomStructure,
-        CellSet openAirCells) {
+        CellSet openAirCells,
+        boolean wholeShapeCorners) {
 
     /** Compatibility constructor for rooms without a template-authored floor opening. */
     public RoomPlan(
@@ -49,7 +50,17 @@ public record RoomPlan(
             Set<String> openRoomIds, RoomCeilingPlan ceilingPlan,
             String configRoomId, int copyIndex, RoomStructureRef roomStructure) {
         this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
-                openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure, CellSet.of());
+                openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure, CellSet.of(), false);
+    }
+
+    public RoomPlan(
+            String id, RoomSpec spec, boolean required, CellSet cells,
+            CellSet reservedCells, Set<String> doorIds, CellSet cornerPostCells,
+            Set<String> openRoomIds, RoomCeilingPlan ceilingPlan,
+            String configRoomId, int copyIndex, RoomStructureRef roomStructure,
+            CellSet openAirCells) {
+        this(id, spec, required, cells, reservedCells, doorIds, cornerPostCells,
+                openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure, openAirCells, false);
     }
 
     public RoomPlan(
@@ -187,12 +198,6 @@ public record RoomPlan(
 
     /**
      * Returns the four outer corner cells of the rectangle that bounds {@code cells}.
-     *
-     * <p>They are the diagonal cells just outside the rectangle:
-     * {@code (x0-1,z0-1)}, {@code (x1,z0-1)}, {@code (x0-1,z1)}, {@code (x1,z1)}.
-     * A corner post belongs on the outside edge where the two wall bands meet;
-     * the clear-corner cells are the indoor floor and must stay walkable. Two
-     * rooms sharing a wall can therefore share a post cell; the set deduplicates.
      */
     public static CellSet cornerCellsOf(CellSet cells) {
         Objects.requireNonNull(cells, "cells");
@@ -210,14 +215,55 @@ public record RoomPlan(
         return builder.build();
     }
 
+    /** Every convex outer corner of the whole polyomino outline. */
+    public static CellSet convexCornerCellsOf(CellSet cells) {
+        Objects.requireNonNull(cells, "cells");
+        if (cells.isEmpty()) {
+            throw new IllegalArgumentException("cells must not be empty");
+        }
+        CellSet owned = cells.dilate4();
+        CellSet.Builder builder = CellSet.builder();
+        for (CellSet.Cell cell : cells) {
+            for (int dx : new int[]{-1, 1}) {
+                for (int dz : new int[]{-1, 1}) {
+                    int x = cell.x() + dx;
+                    int z = cell.z() + dz;
+                    if (owned.contains(x, z)) {
+                        continue;
+                    }
+                    if (!cells.contains(cell.x() + dx, cell.z())
+                            && !cells.contains(cell.x(), cell.z() + dz)) {
+                        builder.add(new RectInt(x, x + 1, z, z + 1));
+                    }
+                }
+            }
+        }
+        return builder.build();
+    }
+
     /**
      * Returns a copy whose projection, corner posts and ceiling all follow the
      * new clear-cell rectangle.
      */
     public RoomPlan withCells(CellSet newCells) {
         return new RoomPlan(id, spec, required, newCells, reservedCells, doorIds,
-                cornerCellsOf(newCells), openRoomIds, RoomCeilingPlan.of(newCells),
-                configRoomId, copyIndex, roomStructure, CellSet.of());
+                wholeShapeCorners ? convexCornerCellsOf(newCells) : cornerCellsOf(newCells),
+                openRoomIds, RoomCeilingPlan.of(newCells),
+                configRoomId, copyIndex, roomStructure, CellSet.of(), wholeShapeCorners);
+    }
+
+    /** Marks the merged-corridor living room as owning all convex corners of its whole shape. */
+    public RoomPlan withWholeShapeCorners() {
+        return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
+                convexCornerCellsOf(cells), openRoomIds, RoomCeilingPlan.of(cells),
+                configRoomId, copyIndex, roomStructure, openAirCells, true);
+    }
+
+    /** Keeps additional owned cells (for example spliced corridor cells) from later bites. */
+    public RoomPlan withReservedCells(CellSet nextReservedCells) {
+        return new RoomPlan(id, spec, required, cells, nextReservedCells, doorIds,
+                cornerPostCells, openRoomIds, RoomCeilingPlan.of(cells),
+                configRoomId, copyIndex, roomStructure, openAirCells, wholeShapeCorners);
     }
 
     /**
@@ -234,18 +280,18 @@ public record RoomPlan(
         next.add(otherId);
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
                 cornerPostCells, next, ceilingPlan, configRoomId, copyIndex, roomStructure,
-                openAirCells);
+                openAirCells, wholeShapeCorners);
     }
 
     /** Returns a copy whose corner posts are written from this rectangle. */
     public RoomPlan withCornerPostsWritten() {
-        CellSet corners = cornerCellsOf(cells);
+        CellSet corners = wholeShapeCorners ? convexCornerCellsOf(cells) : cornerCellsOf(cells);
         if (corners.equals(cornerPostCells)) {
             return this;
         }
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
                 corners, openRoomIds, ceilingPlan, configRoomId, copyIndex, roomStructure,
-                openAirCells);
+                openAirCells, wholeShapeCorners);
     }
 
     /** Returns a copy with template-authored AIR cells kept as the upper floor opening. */
@@ -253,6 +299,6 @@ public record RoomPlan(
         Objects.requireNonNull(nextOpenAirCells, "nextOpenAirCells");
         return new RoomPlan(id, spec, required, cells, reservedCells, doorIds,
                 cornerPostCells, openRoomIds, ceilingPlan, configRoomId, copyIndex,
-                roomStructure, nextOpenAirCells);
+                roomStructure, nextOpenAirCells, wholeShapeCorners);
     }
 }

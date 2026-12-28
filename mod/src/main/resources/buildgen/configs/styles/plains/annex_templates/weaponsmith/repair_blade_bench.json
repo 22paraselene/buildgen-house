@@ -1,0 +1,12 @@
+{
+  "id": "repair_blade_bench",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "G": {"block": {"id": "minecraft:grindstone"}, "properties": {"face": "floor", "facing": "TOWARD_WALL"}, "required": true},
+    "A": {"block": {"id": "minecraft:anvil"}, "properties": {"facing": "ALONG_TANGENT"}},
+    "~": "AIR"
+  },
+  "widths": [{"width": 2, "sections": [{"offset": 1, "grid": ["GA", "~~", "~~"]}]}]
+}

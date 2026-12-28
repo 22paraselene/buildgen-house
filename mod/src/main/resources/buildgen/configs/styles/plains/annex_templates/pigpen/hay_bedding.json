@@ -1,0 +1,8 @@
+{
+  "id": "hay_bedding",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {"H": "HAY", "~": "AIR"},
+  "widths": [{"width": 3, "sections": [{"offset": 1, "grid": ["...", ".H.", ".H.", ".H.", "~~~", "~~~"]}]}]
+}

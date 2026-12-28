@@ -54,8 +54,9 @@ public record ComponentRule(
         if (storeys != null) {
             for (Map.Entry<Integer, ComponentRule> entry : storeys.entrySet()) {
                 Integer storey = Objects.requireNonNull(entry.getKey(), "storey");
-                if (storey < 1 || storey > 3) {
-                    throw new ConfigException("component storey must be 1..3: " + storey);
+                if (storey < 1 || storey > com.buildgen.plan.RoomProgram.MAX_FLOORS) {
+                    throw new ConfigException("component storey must be 1.."
+                            + com.buildgen.plan.RoomProgram.MAX_FLOORS + ": " + storey);
                 }
                 ComponentRule rule = Objects.requireNonNull(entry.getValue(), "storey rule");
                 if (rule.storeys != null && !rule.storeys.isEmpty()) {

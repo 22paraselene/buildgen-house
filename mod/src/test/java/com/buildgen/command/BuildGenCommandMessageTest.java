@@ -1,6 +1,7 @@
 package com.buildgen.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,7 +46,7 @@ class BuildGenCommandMessageTest {
     }
 
     @Test
-    void downgradeNoteIsAppendedAfterFloors() {
+    void multiStoreySuccessHasNoDowngradeNote() {
         HousePlan plan = HouseGenerator.generate(new GenerationContext(
                 "residential", "plains", 11L, new GridPos(0, 64, 0), Direction.NORTH,
                 new PlainsStyleProfile()));
@@ -53,7 +54,9 @@ class BuildGenCommandMessageTest {
         String message = BuildGenCommand.successMessage(
                 "house", "residential", "plains", 11L, plan.localIntents().size(),
                 new GridPos(0, 64, 0), plan);
-        assertTrue(message.contains("层数=2（三层尚未实现，已生成两层）"), message);
+        assertTrue(message.contains("层数=2"), message);
+        assertFalse(message.contains("尚未实现"), message);
+        assertFalse(message.contains("未能生成"), message);
     }
 
     /** The floor replaces the terrain surface block, not the air row at the player's feet. */

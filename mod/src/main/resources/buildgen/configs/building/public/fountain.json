@@ -1,37 +1,31 @@
 {
-  "id": "fountain",
-  "category": "public",
-  "style": "plains",
-  "content": "village_content",
-  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
-  "floors": [{"floors": 1, "weight": 100}],
-  "rooms": {
-    "required": [
-      {
-        "id": "rest_hall",
-        "type": "LIVING",
-        "dimensions": [{"width": 8, "depth": 7, "weight": 65}, {"width": 10, "depth": 8, "weight": 35}],
-        "components": {"sofa_set": {"count": 1}, "living_cabinet": {"count": 1}, "ceiling_light": {"count": 1}},
-        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
-      },
-      {
-        "id": "dining",
-        "type": "DINING",
-        "dimensions": [{"width": 7, "depth": 6, "weight": 65}, {"width": 9, "depth": 7, "weight": 35}],
-        "components": {
-          "dining_table_set": {"count": 1, "widthPriority": [4]},
-          "living_cabinet": {"count": 1},
-          "ceiling_light": {"count": 1}
-        }
-      }
+  "id":"fountain", "category":"public", "style":"plains", "content":"village_content",
+  "roof":{"kind":"none"}, "storeyHeight":7, "floors":[{"floors":1,"weight":100}],
+  "rules":{"layout":{"mode":"AXIAL", "compose":[
+    {"id":"banks", "choices":[
+      {"room":"bank_w", "mirror":"bank_e", "host":"water_court", "sides":["WEST"], "offsetMin":2, "offsetMax":5, "inside":1, "weight":3},
+      {"room":"bank_w", "host":"water_court", "sides":["WEST","EAST"], "offsetMin":1, "offsetMax":5, "weight":4},
+      {"room":"grove", "host":"water_court", "sides":["EAST","WEST"], "offsetMin":1, "offsetMax":4, "weight":3}
+    ]},
+    {"id":"promenade", "choices":[
+      {"room":"pool_steps", "hosts":["water_court","grove","bank_w","bank_e"], "sides":["SOUTH"], "offsetMin":0, "offsetMax":3, "weight":3},
+      {"room":"flowers", "host":"water_court", "sides":["SOUTH","WEST","EAST"], "offsetMin":1, "offsetMax":4, "inside":1, "weight":2}
+    ]},
+    {"id":"marker", "emptyWeight":5, "choices":[
+      {"room":"beacon", "host":"water_court", "sides":["WEST","EAST","SOUTH"], "offsetMin":1, "offsetMax":6, "inside":1, "weight":3}
+    ]}
+  ]}},
+  "rooms":{
+    "required":[
+      {"id":"water_court", "type":"LIVING", "dimensions":[{"width":11,"depth":11},{"width":11,"depth":13}], "roomStructure":{"kind":"rectangle","profile":"fountain_court"}}
+    ],
+    "optional":[
+      {"id":"bank_w", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"rose_bench"}, "components":{"garden_bench":{"required":true,"count":1}}},
+      {"id":"bank_e", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"rose_bench"}, "components":{"garden_bench":{"required":true,"count":1}}},
+      {"id":"grove", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"linden_seat"}, "components":{"garden_table":{"required":true,"count":1}}},
+      {"id":"pool_steps", "type":"DINING", "dimensions":[{"width":5,"depth":5},{"width":7,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"gathering_court"}},
+      {"id":"flowers", "type":"DINING", "dimensions":[{"width":5,"depth":5},{"width":5,"depth":7}], "roomStructure":{"kind":"rectangle","profile":"garden_walk"}},
+      {"id":"beacon", "type":"DINING", "dimensions":[{"width":3,"depth":3}], "roomStructure":{"kind":"rectangle","profile":"waymark"}}
     ]
-  },
-  "components": {
-    "doors": {"count": 1},
-    "exterior_wall_light": {"count": 1},
-    "wall_light": {"count": 1},
-    "roof_foliage": {"count": 1},
-    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
-    "stone_fountain": {"count": 1}
   }
 }

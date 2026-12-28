@@ -185,7 +185,8 @@ public final class HouseBlockPlanner {
                 ground.rootSeed(), null, shell.wallCells(), config.roof().gableWindows(), ground.bays(), ground.compositionHosts(),
                 config.rules().layout().compositionGroups().stream().flatMap(group -> group.choices().stream())
                         .flatMap(choice -> choice.members().stream()).collect(java.util.stream.Collectors.toSet()), ground.aisles()));
-        HallClearance hall = HallClearance.of(doors, topRoof, floorY);
+        boolean openAir = RoofCatalog.NONE.equals(config.roofKind());
+        HallClearance hall = openAir ? HallClearance.NONE : HallClearance.of(doors, topRoof, floorY);
         List<BlockIntent> out = new ArrayList<>();
         addFoundation(out, shell.structuralCells().union(posts), floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
@@ -210,7 +211,7 @@ public final class HouseBlockPlanner {
         HouseComponents.applyAll(context, components, out, HouseComponent.Phase.BEFORE_OPENINGS);
         HouseComponents.applyAll(context.withDoorSites(doorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
-        clearInteriorGates(out, context, ground, doors, hall, roofY);
+        if (!openAir) clearInteriorGates(out, context, ground, doors, hall, roofY);
         VerticalAttachmentComponent.validate(context, out);
         validateEaveComponents(out, eaves, context, "roof");
         for (BayPlan bay : ground.bayPlans()) BayRenderer.validateAccess(context, bay, out);
@@ -296,6 +297,28 @@ public final class HouseBlockPlanner {
             StyleProfile styleProfile,
             LightEmissionResolver lightEmission,
             GenerationRuntime runtime) {
+        return multiFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
+                palette, orientation, components, config, styleProfile,
+                List.of(upper), List.of(upperShell), List.of(flight), lightEmission, runtime);
+    }
+
+    static List<BlockIntent> multiFloors(
+            GroundFloorPlan ground,
+            BuildingShell groundShell,
+            DoorPlan groundDoors,
+            UpperFloorPlan upper,
+            BuildingShell upperShell,
+            StairFlight flight,
+            MaterialPalette palette,
+            Orientation orientation,
+            List<ComponentSetting> components,
+            com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile,
+            List<UpperFloorPlan> upperFloors,
+            List<BuildingShell> upperShells,
+            List<StairFlight> flights,
+            LightEmissionResolver lightEmission,
+            GenerationRuntime runtime) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(groundShell, "groundShell");
@@ -305,14 +328,22 @@ public final class HouseBlockPlanner {
         Objects.requireNonNull(flight, "flight");
         Objects.requireNonNull(palette, "palette");
         Objects.requireNonNull(orientation, "orientation");
+        if (upperFloors.isEmpty() || upperShells.size() != upperFloors.size()
+                || flights.size() != upperFloors.size()) {
+            throw new PlanValidationException("block_plan", "upper floor/shell/flight chain is incomplete");
+        }
+        UpperFloorPlan topUpper = upperFloors.getLast();
+        BuildingShell topShell = upperShells.getLast();
+        StairFlight topFlight = flights.getLast();
         int floorY = ground.floor().floorY();
         int storey = ground.program().storeyHeight();
-        int upperY = flight.upperY();
-        if (upper.floorY() != upperY) {
+        int upperY = topFlight.upperY();
+        int firstUpperY = flight.upperY();
+        if (topUpper.floorY() != upperY) {
             throw new PlanValidationException("block_plan",
-                    "上层楼板高度 " + upper.floorY() + " 与楼梯上层高度 " + upperY + " 不一致");
+                    "顶层楼板高度 " + topUpper.floorY() + " 与楼梯上层高度 " + upperY + " 不一致");
         }
-        if (flight.floorRise() != storey) {
+        if (topFlight.floorRise() != storey) {
             throw new PlanValidationException("block_plan",
                     "楼梯层高 " + flight.floorRise() + " 与楼层高度 " + storey + " 不一致");
         }
@@ -327,7 +358,8 @@ public final class HouseBlockPlanner {
                 ground.floor(), groundShell, groundDoors, ground.rootSeed(),
                 plannedCornerPosts(ground.floor()).difference(baseDoorCells), doorCatalog);
         LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
-                ground, upper, upperShell, upperY, roofY, ground.rootSeed(), config.roof().stairAnnex() == null);
+                ground, upper, upperShell, firstUpperY, firstUpperY + storey,
+                ground.rootSeed(), config.roof().stairAnnex() == null && upperFloors.size() == 1);
         Set<Long> terraceDoorColumns = new HashSet<>();
         for (RoofPlan.Column column : platform.doors().keySet()) {
             terraceDoorColumns.add(key(column.x(), column.z()));
@@ -346,6 +378,7 @@ public final class HouseBlockPlanner {
         // is exactly the cap that makes the column end under a cover. Only the
         // upper shell is cut out, so the deck never overwrites upper floor.
         CellSet upperSolid = CsgBuilding.ofUpper(upper).solidXZ();
+        CellSet topSolid = CsgBuilding.ofUpper(topUpper).solidXZ();
         // D1 supported overhang: the upper shell may sit one cell outside the
         // ground ring. Each such cell gets an outdoor column and a beam under the
         // upper slab, so the overhang rests on a continuous load path to the
@@ -363,7 +396,7 @@ public final class HouseBlockPlanner {
                 floorY, palette);
         List<BlockIntent> groundStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
                 config, stylePack(styleProfile), palette, orientation,
-                ground.floor(), 1, floorY, upperY, floorY,
+                ground.floor(), 1, floorY, firstUpperY, floorY,
                 config.rules().slabMode(), true, ground.rootSeed()));
         groundStructure = replaceDoorCornerPosts(groundStructure, groundDoorCells, palette);
         out.addAll(groundStructure);
@@ -371,11 +404,14 @@ public final class HouseBlockPlanner {
         // footprint actually has to stay open. Everything else in the shaft is
         // floored so the upper storey has a slab around the stair mouth; treads,
         // the opening and the centre column are subtracted so no slab covers them.
-        CellSet stairInfill = upperShell.shaftCells()
-                .difference(upper.stairShaftOpeningCells())
-                .difference(upper.centerColumn());
-        addLayer(out, stairInfill, upperY, palette.floor(), "floor.upper.infill",
-                FLOOR_PRIORITY, floorY);
+        for (UpperFloorPlan floor : upperFloors) {
+            BuildingShell shell = upperShells.get(floor.level() - 2);
+            CellSet stairInfill = shell.shaftCells()
+                    .difference(floor.stairShaftOpeningCells())
+                    .difference(floor.centerColumn());
+            addLayer(out, stairInfill, floor.floorY(), palette.floor(), "floor.upper.infill",
+                    FLOOR_PRIORITY, floorY);
+        }
 
         // Lower roof: only the weather-required 1F cells and the one-cell ring
         // on their real open-air or deck edges. The upper floor, stair shaft,
@@ -385,8 +421,8 @@ public final class HouseBlockPlanner {
         RectInt stairEnvelope = ground.stairRoom()
                 .flatMap(RoomPlan::bounds).orElse(null);
         RoofPlan upperPlan = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
-                upper.rooms().rooms(), upperSolid,
-                upper.stairShaftOpeningCells().union(upper.centerColumn()),
+                topUpper.rooms().rooms(), topSolid,
+                topUpper.stairShaftOpeningCells().union(topUpper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
                 upperShell.wallCells(), config.roof().gableWindows(), null, Map.of(), Set.of(), List.of(),
                 ground.stairs().stream().map(stair -> new RoofCatalog.StairRoofSite(
@@ -418,7 +454,7 @@ public final class HouseBlockPlanner {
             }
             return intent.pos().y() > foot;
         });
-        addLayer(out, platform.floor(), upperY,
+        addLayer(out, platform.floor(), firstUpperY,
                 BlockSpec.slab(palette.slab().id(), true), "roof.terrace",
                 FLOOR_PRIORITY, floorY);
         BlockSpec lowerGableWall = config.roof().stairAnnex() == null
@@ -453,67 +489,72 @@ public final class HouseBlockPlanner {
                             runtime.stateMappings()),
                     "roof.terrace.eave", ROOF_PRIORITY + 2, floorY));
         }
-        addLayer(out, platform.railing(), upperY + 1, palette.fence(),
+        addLayer(out, platform.railing(), firstUpperY + 1, palette.fence(),
                 "roof.terrace.railing", ROOF_PRIORITY, floorY);
         List<Map.Entry<RoofPlan.Column, Direction>> terraceDoors =
                 new ArrayList<>(platform.doors().entrySet());
         for (Map.Entry<RoofPlan.Column, Direction> door : terraceDoors) {
             addDoorLeaf(out, door.getKey().x(), door.getKey().z(),
-                    orientation.toWorldDirection(door.getValue()), upperY, floorY,
+                    orientation.toWorldDirection(door.getValue()), firstUpperY, floorY,
                     palette.door(), "door.terrace", false);
         }
 
         Map<String, RectInt> upperCubeOverrides = new HashMap<>();
         ground.stairs().stream().map(ground::stairRoomFor).forEach(stair -> upperCubeOverrides.put(
                 "upper_" + stair.id(), stair.projectionCube()));
-        List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
-                config, stylePack(styleProfile), palette, orientation,
-                upper.rooms().rooms(), 2, upperY, roofY, floorY,
-                config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed(), upperPlan));
-        CellSet upperStairOpen = upper.stairShaftOpeningCells().union(upper.centerColumn());
-        upperStructure.removeIf(intent -> intent.pos().y() + floorY == upperY
-                && upperStairOpen.contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET));
-        // Overhang columns outside the ground rooms yield their low-priority
-        // structural wall/post intents so the upper floor/structure can own the
-        // new footprint. The 1F ceiling skin at the shared row (ceiling.* including
-        // the 9-slice ceiling.post corner log, priority ROOF_PRIORITY-1) is NOT
-        // part of that clearance: where 1F has a ceiling it stays and wins over
-        // the upper floor plank/wall (lower priority); only columns with no 1F
-        // ceiling get the exposed upper floor pattern.
-        CellSet upperOverlapColumns = upperFloorColumns(upper).difference(
-                ground.floor().floorCells());
-        out.removeIf(intent -> intent.pos().y() + floorY == upperY
-                && upperOverlapColumns.contains(intent.pos().right(),
-                        intent.pos().forward() - FORWARD_OFFSET)
-                && intent.priority() < ROOF_PRIORITY - 2
-                && (intent.owner().equals("wall")
-                        || intent.owner().startsWith("corner.post")));
-        out.addAll(upperStructure);
-        extendStairPosts(out, stairPosts, upper.floorCells(), upperShell.wallCells(),
-                upperY, roofY, ground.stairProfile() == null ? palette.cornerPost() : palette.require(MaterialSlot.of("WALLB")), floorY);
+        for (int index = 0; index < upperFloors.size(); index++) {
+            UpperFloorPlan floor = upperFloors.get(index);
+            BuildingShell shell = upperShells.get(index);
+            int layerRoofY = index + 1 < upperFloors.size()
+                    ? upperFloors.get(index + 1).floorY() : roofY;
+            List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
+                    config, stylePack(styleProfile), palette, orientation,
+                    floor.rooms().rooms(), floor.level(), floor.floorY(), layerRoofY, floorY,
+                    config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed(),
+                    index == upperFloors.size() - 1 ? upperPlan : null));
+            CellSet upperStairOpen = floor.stairShaftOpeningCells().union(floor.centerColumn());
+            upperStructure.removeIf(intent -> intent.pos().y() + floorY == floor.floorY()
+                    && upperStairOpen.contains(intent.pos().right(),
+                            intent.pos().forward() - FORWARD_OFFSET));
+            CellSet previousFloorCells = index == 0
+                    ? ground.floor().floorCells() : upperFloors.get(index - 1).floorCells();
+            CellSet upperOverlapColumns = upperFloorColumns(floor).difference(previousFloorCells);
+            out.removeIf(intent -> intent.pos().y() + floorY == floor.floorY()
+                    && upperOverlapColumns.contains(intent.pos().right(),
+                            intent.pos().forward() - FORWARD_OFFSET)
+                    && intent.priority() < ROOF_PRIORITY - 2
+                    && (intent.owner().equals("wall")
+                            || intent.owner().startsWith("corner.post")));
+            out.addAll(upperStructure);
+            extendStairPosts(out, stairPosts, floor.floorCells(), shell.wallCells(),
+                    floor.floorY(), layerRoofY,
+                    ground.stairProfile() == null ? palette.cornerPost() : palette.require(MaterialSlot.of("WALLB")), floorY);
+        }
         RoofSurfaceIndex roofSurfaces = RoofSurfaceIndex.of(lowerPlan, upperPlan);
         ComponentContext componentContext = new ComponentContext(
-                ground, groundShell, groundDoors, Optional.of(upper), Optional.of(upperShell),
-                Optional.of(flight), palette, orientation, ground.rootSeed(),
+                ground, groundShell, groundDoors, Optional.of(topUpper), Optional.of(topShell),
+                Optional.of(topFlight), palette, orientation, ground.rootSeed(),
                 floorY, storey, upperY, roofY, Optional.of(lowerPlan), upperPlan,
                 roofSurfaces, config, stylePack(styleProfile), List.of(),
-                platform.railing(), lightEmission, runtime);
+                platform.railing(), lightEmission, runtime, null,
+                upperFloors, upperShells, flights);
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
                 runtime.stateMappings(), ROOF_PRIORITY, lowerPlan, componentContext);
         Map<LocalPos, AuthoredEave> eaves = authoredEaves(out, componentContext, "roof.upper");
         // Terrace doors already exist. Upper room doors are selected after the chimney.
         HouseComponents.applyAll(componentContext, components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
-        Set<Long> componentRing = ComponentWorld.componentRing(out, true);
+        Set<Long> componentRing = ComponentWorld.componentRing(out, true, ground.floor().annexPlans());
         List<DoorSite> groundDoorSites = groundDoorSites(
                 ground, groundDoors, groundDoorVariants);
         // Upper doors are chosen now so they can yield to a chimney; when no wall
         // remains, the doors win and the chimney placement is dropped whole.
-        List<DoorSite> upperDoorSites;
+        List<DoorSite> upperDoorSites = new ArrayList<>();
         try {
-            upperDoorSites = addUpperDoors(upper, upperShell, flight,
-                    ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
+            for (int index = 0; index < upperFloors.size(); index++) {
+                upperDoorSites.addAll(addUpperDoors(upperFloors.get(index), upperShells.get(index),
+                        flights.get(index), ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog));
+            }
         } catch (PlanValidationException noUpperDoor) {
             boolean requiredChimney = out.stream()
                     .anyMatch(intent -> intent.owner().startsWith("component.chimney"))
@@ -528,9 +569,12 @@ public final class HouseBlockPlanner {
             if (!out.removeIf(intent -> intent.owner().startsWith("component.chimney"))) {
                 throw noUpperDoor;
             }
-            componentRing = ComponentWorld.componentRing(out, true);
-            upperDoorSites = addUpperDoors(upper, upperShell, flight,
-                    ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog);
+            componentRing = ComponentWorld.componentRing(out, true, ground.floor().annexPlans());
+            upperDoorSites.clear();
+            for (int index = 0; index < upperFloors.size(); index++) {
+                upperDoorSites.addAll(addUpperDoors(upperFloors.get(index), upperShells.get(index),
+                        flights.get(index), ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog));
+            }
         }
         List<DoorSite> allDoorSites = new ArrayList<>(groundDoorSites);
         allDoorSites.addAll(upperDoorSites);
@@ -1192,7 +1236,10 @@ public final class HouseBlockPlanner {
             RoomPlan room = ground.floor().roomById(door.roomA()).orElse(null);
             sites.add(DoorSite.ground(door, room, layout));
         }
-        for (var annex : ground.floor().annexPlans()) annex.workDoor().ifPresent(sites::add);
+        for (var annex : ground.floor().annexPlans()) {
+            annex.workDoor().ifPresent(sites::add);
+            annex.exteriorDoor().ifPresent(sites::add);
+        }
         return List.copyOf(sites);
     }
 
@@ -1299,7 +1346,7 @@ public final class HouseBlockPlanner {
                 continue;
             }
             WallInfo info = shell.walls().get(pos);
-            if (info.exterior() || info.shaftAdjacent() || !info.roomIds().contains(roomId)) {
+            if (info.shaftAdjacent() || !info.roomIds().contains(roomId)) {
                 continue;
             }
             Side roomSide = null;
@@ -1326,6 +1373,8 @@ public final class HouseBlockPlanner {
             if (straightOnly && roomSide != publicSide.opposite()) {
                 continue;
             }
+            // Exterior only means that another face touches outdoors. The door
+            // itself still opens into a public room, including at a corner wall.
             // Face the door toward the corridor side; the hinge is cosmetic.
             return new UpperDoorLocation(pos.x(), pos.z(), Orientation.directionOf(publicSide));
         }

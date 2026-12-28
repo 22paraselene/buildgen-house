@@ -12,6 +12,14 @@
     "stair_straight": {"template": "stair_room", "chance": 100, "count": 1},
     "stair_spiral": {"template": "stair_room_spiral", "chance": 100, "count": 1}
   },
+  "rules": {
+    "shack": {
+      "structure": "smithy",
+      "furniture": ["armor_workbench", "anvil", "water_trough"],
+      "size": "COMPACT",
+      "exteriorDoor": true
+    }
+  },
   "rooms": {
     "required": [
       {
@@ -24,7 +32,7 @@
       {
         "id": "ingots",
         "type": "STORAGE",
-        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 6, "depth": 5, "weight": 35}],
         "components": {"metal_rack": {"count": 1}, "storage_cabinet": {"count": 1}}
       },
       {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
@@ -34,7 +42,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"count": 1, "widthPriority": [4]},
+        "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
         "living_cabinet": {"count": 1},
         "ceiling_light": {"count": 1}
       }
@@ -51,6 +59,7 @@
     "terrace_railing_light": {"count": 3},
     "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
     "dormer": {"chance": 80},
-    "attic_ladder": {"count": 1}
+    "attic_ladder": {"count": 1},
+    "shack": {"count": 1, "required": true}
   }
 }

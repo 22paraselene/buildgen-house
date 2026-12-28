@@ -28,8 +28,8 @@ public record BuildingBlueprint(
 
     public record FloorWeight(int floors, int weight) {
         public FloorWeight {
-            if (floors < 1 || floors > 3) {
-                throw new IllegalArgumentException("floors must be 1..3: " + floors);
+            if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                throw new IllegalArgumentException("floors must be 1.." + RoomProgram.MAX_FLOORS + ": " + floors);
             }
             if (weight <= 0) {
                 throw new IllegalArgumentException("floor weight must be positive: " + weight);
@@ -56,8 +56,8 @@ public record BuildingBlueprint(
             roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
             targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
             for (int floors : targetFloors) {
-                if (floors < 1 || floors > 3) {
-                    throw new IllegalArgumentException("room targetFloors must be 1..3");
+                if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                    throw new IllegalArgumentException("room targetFloors must be 1.." + RoomProgram.MAX_FLOORS);
                 }
             }
         }
@@ -101,8 +101,8 @@ public record BuildingBlueprint(
             roomStructure = roomStructure == null ? RoomStructureRef.DEFAULT : roomStructure;
             targetFloors = Set.copyOf(targetFloors == null ? Set.of() : targetFloors);
             for (int floors : targetFloors) {
-                if (floors < 1 || floors > 3) {
-                    throw new IllegalArgumentException("optional room targetFloors must be 1..3");
+                if (floors < 1 || floors > RoomProgram.MAX_FLOORS) {
+                    throw new IllegalArgumentException("optional room targetFloors must be 1.." + RoomProgram.MAX_FLOORS);
                 }
             }
         }

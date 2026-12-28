@@ -1,0 +1,14 @@
+{
+  "id":"lily_pool", "base":"PLAZA_MOSS",
+  "tokens":{
+    "M":"PLAZA_MOSS", "G":"PLAZA_GRASS", "S":"WALLB", "X":"PLAZA_PAVER", "P":"PLAZA_PATH",
+    "A":"PLAZA_ALLIUM", "F":"PLAZA_DAISY", "W":{"slot":"PLAZA_WATER","properties":{"level":"0"}},
+    "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}}, "L":{"slot":"LANTERN","properties":{"hanging":"false"}}
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["MX","XG"],"edge":["PPP","XSX"],"center":["SSS","SSS","SSS"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["."],"edge":["."],"center":["F.S.A",".SWS.","SWWWS",".SWS.","H.S.F"]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["."],"edge":["."],"center":[".....",".....","L....",".....","....."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

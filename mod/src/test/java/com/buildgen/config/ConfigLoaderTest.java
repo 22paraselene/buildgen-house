@@ -159,8 +159,8 @@ class ConfigLoaderTest {
                 blueprint.optionalRooms().get(blueprint.optionalRooms().size() - 1).type());
         var living = building.requiredRooms().getFirst().dimensions().choices();
         assertEquals(List.of(55, 45), living.stream().map(RoomDimensionsConfig.Choice::weight).toList());
-        assertEquals(List.of(new com.buildgen.plan.RoomDimensions(10, 10),
-                new com.buildgen.plan.RoomDimensions(14, 12)),
+        assertEquals(List.of(new com.buildgen.plan.RoomDimensions(9, 9),
+                new com.buildgen.plan.RoomDimensions(12, 10)),
                 living.stream().map(RoomDimensionsConfig.Choice::target).toList());
         assertEquals(RoomStructureRef.DEFAULT, building.roomStructureFor("living"));
         assertEquals(2, building.upperRequiredRooms().size());
@@ -195,7 +195,13 @@ class ConfigLoaderTest {
         for (var structure : pack.roomStructures().values()) {
             assertSlot(material, structure, structure.base());
             for (var slice : structure.slices()) {
-                for (var tile : List.of(slice.corner(), slice.edge(), slice.center())) {
+                var tiles = new java.util.LinkedHashSet<>(List.of(slice.corner(), slice.edge(), slice.center()));
+                tiles.addAll(slice.cornerTiles());
+                tiles.addAll(slice.edgeTiles());
+                tiles.addAll(slice.innerEdges().values());
+                tiles.addAll(slice.outerTiles());
+                if (slice.innerCorner() != null) tiles.add(slice.innerCorner());
+                for (var tile : tiles) {
                     assertGridSlots(material, structure, tile.grid());
                 }
             }
@@ -206,6 +212,11 @@ class ConfigLoaderTest {
         for (String row : grid) {
             for (char glyph : row.toCharArray()) {
                 if (glyph == '.' || glyph == ' ') continue;
+                if (profile instanceof RoomStructureProfile structure && structure.textures().containsKey(glyph)) {
+                    // Textures contain ordinary symbols only; check every possible sample, not one seed.
+                    assertGridSlots(material, structure, structure.textures().get(glyph).tile().grid());
+                    continue;
+                }
                 var action = profile.actionAt(glyph);
                 assertSlot(material, profile, action.slot());
                 for (var choice : action.choices()) assertSlot(material, profile, choice.slot());
@@ -531,7 +542,6 @@ class ConfigLoaderTest {
         assertEquals(2, layout.finalAlign().step());
         assertEquals(0, layout.passChance("corridor", 50));
         assertEquals(100, layout.passChance("weldGaps", 100));
-        assertEquals(100, layout.passChance("carve", 100));
 
         assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding(
                 valid.replace("\"mode\":\"CYCLIC\"", "\"mode\":\"RANDOM\"")));

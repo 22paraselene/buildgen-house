@@ -17,13 +17,13 @@
       {
         "id": "workshop",
         "type": "LIVING",
-        "dimensions": [{"width": 8, "depth": 7, "weight": 65}, {"width": 10, "depth": 8, "weight": 35}],
+        "dimensions": [{"width": 8, "depth": 7, "weight": 65}, {"width": 9, "depth": 7, "weight": 35}],
         "components": {"bow_bench": {"required": true, "count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}}
       },
       {
         "id": "shafts",
         "type": "STORAGE",
-        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
+        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 6, "depth": 5, "weight": 35}],
         "components": {"storage_cabinet": {"count": 1}}
       },
       {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
@@ -33,7 +33,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"count": 1, "widthPriority": [4]},
+        "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
         "living_cabinet": {"count": 1},
         "ceiling_light": {"count": 1}
       }

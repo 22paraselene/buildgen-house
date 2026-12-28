@@ -1,0 +1,11 @@
+{
+  "id": "pig_water_trough",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "V": {"block": {"id": "minecraft:water_cauldron"}, "properties": {"level": "3"}},
+    "~": "AIR"
+  },
+  "widths": [{"width": 2, "sections": [{"offset": 1, "grid": ["VV", "~~", "~~"]}]}]
+}

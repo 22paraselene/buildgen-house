@@ -153,8 +153,9 @@ public record GroundFloorPlan(
             }
         }
 
-        if (effectiveFloors < 1 || effectiveFloors > 3) {
-            throw new IllegalArgumentException("effectiveFloors must be 1..3: " + effectiveFloors);
+        if (effectiveFloors < 1 || effectiveFloors > RoomProgram.MAX_FLOORS) {
+            throw new IllegalArgumentException("effectiveFloors must be 1.." + RoomProgram.MAX_FLOORS
+                    + ": " + effectiveFloors);
         }
         if (effectiveFloors > program.targetFloors()) {
             throw new IllegalArgumentException(

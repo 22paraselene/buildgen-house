@@ -2659,9 +2659,14 @@ public final class ConfigLoader {
         }
         BuildingRules.ShackMode mode = BuildingRules.ShackMode.ADAPTIVE;
         boolean workDoor = false;
+        String shackStructure = "shack";
+        List<String> shackFurniture = List.of();
+        boolean shackExteriorDoor = false;
+        BuildingRules.ShackSize shackSize = BuildingRules.ShackSize.STANDARD;
         if (rules.has("shack")) {
             var shack = requiredObject(rules, "shack", "building rules");
-            strictKeys(shack, Set.of("mode", "workDoor"), "rules.shack");
+            strictKeys(shack, Set.of("mode", "workDoor", "structure", "furniture", "exteriorDoor", "size"),
+                    "rules.shack");
             if (shack.has("mode")) {
                 String name = requiredString(shack, "mode", "rules.shack");
                 try {
@@ -2671,8 +2676,24 @@ public final class ConfigLoader {
                 }
             }
             workDoor = optionalBoolean(shack, "workDoor", false);
+            if (shack.has("structure")) {
+                shackStructure = requiredString(shack, "structure", "rules.shack");
+            }
+            if (shack.has("furniture")) {
+                shackFurniture = stringList(requiredArray(shack, "furniture", "rules.shack"));
+            }
+            shackExteriorDoor = optionalBoolean(shack, "exteriorDoor", false);
+            if (shack.has("size")) {
+                String name = requiredString(shack, "size", "rules.shack");
+                try {
+                    shackSize = BuildingRules.ShackSize.valueOf(name);
+                } catch (IllegalArgumentException failure) {
+                    throw new ConfigException("rules.shack.size requires STANDARD or COMPACT: " + name);
+                }
+            }
         }
-        return new BuildingRules(support, layout, slabMode, mode, workDoor);
+        return new BuildingRules(support, layout, slabMode, mode, workDoor,
+                shackStructure, shackFurniture, shackExteriorDoor, shackSize);
     }
 
     private static LayoutConfig parseLayout(JsonObject layout) {

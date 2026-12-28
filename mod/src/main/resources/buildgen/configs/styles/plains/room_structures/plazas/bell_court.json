@@ -1,0 +1,26 @@
+{
+  "id":"bell_court", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "S":"WALLB", "D":"CHAPEL_SLATE", "C":"PLAZA_COPPER", "X":"PLAZA_PAVER", "G":"PLAZA_GRASS",
+    "B":{"slot":"PLAZA_BELL","properties":{"attachment":"floor","facing":"north"}},
+    "T":{"slot":"STRIPPEDA","properties":{"axis":"y"}}, "K":{"slot":"STRIPPEDB","properties":{"axis":"x"}},
+    "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}}, "A":"PLAZA_ALLIUM", "F":"PLAZA_DAISY",
+    "L":{"slot":"LANTERN","properties":{"hanging":"false"}}, "R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB",
+    "a":"STAIR:ALONG_TANGENT:TOP:STAIRS", "b":"STAIR:AGAINST_TANGENT:TOP:STAIRS"
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["XSX","SGG","XGP"],"edge":["SPPPS","XPDPX","SPPPS"],
+      "center":["XPCPX","PDDDP","SDCDS","PDDDP","XPCPX"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["..",".H"],"edge":{"all":[".......","F.....A"],"left":[".......","A.....F"],"right":{"mirror":"left"}},
+      "center":[".......",".......",".......",".S.D.S.",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......",".......",".T.B.T.",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......",".......",".Tb.aT.",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......",".......","KCKKKCK",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......",".......",".L.R.L.",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":6,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

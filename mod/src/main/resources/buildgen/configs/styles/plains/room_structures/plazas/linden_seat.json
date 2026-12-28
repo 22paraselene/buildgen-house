@@ -1,0 +1,17 @@
+{
+  "id":"linden_seat", "base":"PLAZA_GRASS",
+  "tokens":{
+    "G":"PLAZA_GRASS", "M":"PLAZA_MOSS", "P":"PLAZA_PATH", "X":"PLAZA_PAVER", "A":"PLAZA_ALLIUM", "F":"PLAZA_DAISY",
+    "T":{"slot":"CORNER_POST","properties":{"axis":"y"}}, "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}},
+    "V":{"slot":"PLAZA_AZALEA","properties":{"persistent":"true"}}
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["MX","XP"],"edge":["PXP","PPP"],"center":["GGG","GMG","PPP"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["..",".."],"edge":["."],"center":["AFA","HTH","..."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["."],"edge":["."],"center":[".....",".....","..T..",".....","....."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["."],"edge":["."],"center":[".....",".VHH.",".HTV.",".HHH.","....."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["."],"edge":["."],"center":["..H..",".HHH.","VHHHV",".HHH.","..V.."]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["..",".."],"edge":["."],"center":[".H.","HVH",".H."]},
+    {"anchors":["STOREY_1"],"offset":6,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

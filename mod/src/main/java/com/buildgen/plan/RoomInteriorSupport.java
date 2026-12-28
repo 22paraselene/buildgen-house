@@ -42,17 +42,16 @@ final class RoomInteriorSupport {
      * storey so every interior planner reads the same room order and terminals.
      */
     static StoreyView storeyView(ComponentContext context, ComponentWorld world, int storey) {
-        int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
-        int ceiling = storey == 1
-                ? (context.twoStorey() ? context.upperY() : context.roofY())
-                : context.roofY();
+        int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
+        int ceiling = storey < context.storeyCount()
+                ? context.upperForLevel(storey + 1).floorY() : context.roofY();
         ComponentProfile.Anchor storeyAnchor = storey == 1
                 ? ComponentProfile.Anchor.STOREY_1 : ComponentProfile.Anchor.STOREY_2;
         BuildingShell shell = storey == 1
-                ? context.groundShell() : context.upperShell().orElseThrow();
+                ? context.groundShell() : context.upperShellForLevel(storey);
         List<RoomPlan> rooms = new ArrayList<>(storey == 1
                 ? context.ground().floor().rooms()
-                : context.upper().orElseThrow().rooms().rooms());
+                : context.upperForLevel(storey).rooms().rooms());
         Map<String, RoomPlan> roomsById = new HashMap<>();
         for (RoomPlan room : rooms) {
             roomsById.put(room.id(), room);

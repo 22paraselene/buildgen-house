@@ -23,8 +23,8 @@ public final class WindowComponent extends ProfiledHouseComponent {
     @Override
     public Phase phase() {
         // Runs right after the shack (before ordinary furniture and cabinets):
-        // ground-storey windows avoid the shack component ring, while upper
-        // windows ignore the ground-only annex because it cannot cover 2F.
+        // ground-storey windows avoid the shack component ring; upper windows
+        // use the annex's actual height so tall fixtures still block their rows.
         // Later cabinets and furniture see the selected windows.
         return Phase.AFTER_OPENINGS;
     }

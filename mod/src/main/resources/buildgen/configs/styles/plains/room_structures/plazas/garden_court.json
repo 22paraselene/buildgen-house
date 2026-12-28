@@ -1,0 +1,28 @@
+{
+  "id":"garden_court", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "S":"PLAZA_PAVER", "G":"PLAZA_GRASS", "M":"PLAZA_MOSS", "D":"ANIMAL_PEN_FLOOR",
+    "A":"PLAZA_ALLIUM", "R":"PLAZA_POPPY", "F":"PLAZA_DAISY", "C":"SLAB:BOTTOM:PLAZA_CURB",
+    "B":{"slot":"PLAZA_BLOSSOM","properties":{"persistent":"true"}},
+    "H":{"slot":"PLAZA_AZALEA","properties":{"persistent":"true"}},
+    "T":{"slot":"CORNER_POST","properties":{"axis":"y"}}, "K":{"slot":"CORNER_POST","properties":{"axis":"x"}},
+    "L":{"slot":"LANTERN","properties":{"hanging":"false"}}, "W":"WALLB"
+  },
+  "textures":{"X":{"random":["D","D","D","S","M"]}},
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["MMS","MGG","SGG"],"edge":["MXPXM","GMPMG","GXSXG"],
+      "center":["XXPXX","SSPSS","SGGGS","PGMGP","SGGGS","SSPSS","XXPXX"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["...",".WF",".RA"],"edge":[".....","H...H","F...A"],
+      "center":[".....",".....",".CFC.",".ATA.",".CRC.",".....","....."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["...",".L.","..."],"edge":["."],"center":[".....",".....",".....","..T..",".....",".....","....."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......",".......",".......","..KTK..",".......",".......",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......","....BB.","...BBB.",".BKTKB.",".BBB...",".BB....",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["..",".."],"edge":["."],
+      "center":[".......","...BB..","..BBBB.",".BBBBBB","BBBBBBB","BBBBBB.",".BBBB..","..BB...","......."]},
+    {"anchors":["STOREY_1"],"offset":6,"corner":["..",".."],"edge":["."],
+      "center":[".......",".......","...B...","..BBB..","..BBBB.","..BBB..","...B...",".......","......."]},
+    {"anchors":["STOREY_1"],"offset":7,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

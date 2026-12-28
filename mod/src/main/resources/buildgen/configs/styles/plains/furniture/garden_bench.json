@@ -1,0 +1,9 @@
+{
+  "id":"garden_bench", "kind":"furniture", "placement":{"type":"room"},
+  "tokens":{
+    "L":{"kind":"STAIR","slot":"BENCH","facing":"INTO_ROOM","connection":"LEFT","required":true},
+    "M":{"kind":"STAIR","slot":"BENCH","facing":"INTO_ROOM","connection":"MIDDLE","required":true},
+    "R":{"kind":"STAIR","slot":"BENCH","facing":"INTO_ROOM","connection":"RIGHT","required":true}
+  },
+  "widths":[{"width":5,"sections":[{"offset":1,"grid":[".....",".....","~LMR~","~@@@~","~~~~~"]}]}]
+}

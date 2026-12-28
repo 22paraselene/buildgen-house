@@ -26,13 +26,13 @@
   }},
   "rooms":{
     "required":[
-      {"id":"nave","type":"LIVING","roomStructure":{"kind":"rectangle","profile":"chapel_nave"},"dimensions":[{"width":11,"depth":19,"weight":2},{"width":13,"depth":23,"weight":5}],"components":{"altar":{"required":true,"count":1},"chapel_lectern":{"required":true,"count":1},"chapel_books":{"count":1},"chapel_pew":{"count":7},"chapel_candles":{"count":2}}},
+      {"id":"nave","type":"LIVING","roomStructure":{"kind":"rectangle","profile":"chapel_nave"},"dimensions":[{"width":11,"depth":19,"weight":2},{"width":13,"depth":23,"weight":5}],"components":{"altar":{"required":true,"count":1},"chapel_lectern":{"required":true,"count":1},"chapel_books":{"count":1},"chapel_pew":{"count":7},"chapel_candles":{"count":2},"candle_light":{"count":2}}},
       {"id":"vestibule","type":"ENTRY_HALL","publicSpace":true,"dimensions":[{"width":3,"depth":3}]}
     ],
     "optional":[
-      {"id":"cross","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":13,"depth":7},{"width":17,"depth":7}]},
-      {"id":"arm_w","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}]},
-      {"id":"arm_e","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}]}
+      {"id":"cross","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":13,"depth":7},{"width":17,"depth":7}],"components":{"candle_light":{"count":2}}},
+      {"id":"arm_w","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}],"components":{"candle_light":{"count":2}}},
+      {"id":"arm_e","type":"DINING","publicSpace":true,"maxCount":1,"chance":100,"dimensions":[{"width":7,"depth":7},{"width":9,"depth":7}],"components":{"candle_light":{"count":2}}}
     ]
   },
   "roof":{"kind":"rooms","profiles":{

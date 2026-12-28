@@ -1,0 +1,12 @@
+{
+  "id": "repair_tool_bench",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "T": {"block": {"id": "minecraft:smithing_table"}, "required": true},
+    "C": {"block": {"id": "minecraft:crafting_table"}},
+    "~": "AIR"
+  },
+  "widths": [{"width": 2, "sections": [{"offset": 1, "grid": ["TC", "~~", "~~"]}]}]
+}

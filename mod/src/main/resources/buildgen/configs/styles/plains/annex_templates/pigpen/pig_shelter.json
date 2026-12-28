@@ -1,0 +1,22 @@
+{
+  "id": "pig_shelter",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "P": "CORNER_POST",
+    "F": "FENCE",
+    "B": {"block": {"id": "minecraft:dark_oak_fence_gate"}, "properties": {"facing": "TOWARD_WALL"}},
+    "H": "HAY",
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 5,
+    "sections": [
+      {"offset": 1, "grid": ["PFBFP", "F~~~F", "F~H~F", "~~~~~", "~~~~~"]},
+      {"offset": 2, "grid": ["P~~~P", "F~~~F", "F~~~F", "~~~~~", "~~~~~"]},
+      {"offset": 3, "grid": ["P~L~P", "~~~~~", "~~~~~", "~~~~~", "~~~~~"]}
+    ]
+  }]
+}

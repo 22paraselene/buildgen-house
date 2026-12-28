@@ -5,12 +5,19 @@
   "content": "village_content",
   "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
   "floors": [{"floors": 1, "weight": 100}],
+  "rules": {
+    "shack": {
+      "structure": "animal_pen",
+      "furniture": ["pig_shelter", "pig_feed_rack", "pig_water_trough", "hay_bedding"],
+      "exteriorDoor": true
+    }
+  },
   "rooms": {
     "required": [
       {
         "id": "feed_store",
         "type": "LIVING",
-        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
+        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 6, "depth": 6, "weight": 35}],
         "components": {"produce_rack": {"count": 1}, "seed_counter": {"count": 1}, "ceiling_light": {"count": 1}},
         "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
       },
@@ -23,6 +30,6 @@
     "wall_light": {"count": 1},
     "roof_foliage": {"count": 1},
     "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
-    "paddock": {"count": 1}
+    "shack": {"count": 1, "required": true}
   }
 }

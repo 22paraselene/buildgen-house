@@ -158,10 +158,11 @@ public final class RoofFoliageComponent implements HouseComponent {
     private static List<RoofPlan> annexRoofs(ComponentContext context, ComponentWorld world) {
         List<RoofPlan> result = new ArrayList<>();
         for (AnnexPlan annex : context.ground().floor().annexPlans()) {
+            String roofOwner = "component." + annex.room().roomStructure().profile() + ".roof";
             CellSet roofColumns = annex.roofMain().union(annex.eaveLip());
             Map<RoofPlan.Column, Integer> heights = new HashMap<>();
             for (BlockIntent intent : world.values()) {
-                if (!intent.owner().equals("component.shack.roof")
+                if (!intent.owner().equals(roofOwner)
                         || intent.state().equals(BlockSpec.AIR)) {
                     continue;
                 }

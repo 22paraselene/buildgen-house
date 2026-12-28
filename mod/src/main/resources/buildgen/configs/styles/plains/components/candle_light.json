@@ -1,0 +1,30 @@
+{
+  "id": "candle_light",
+  "kind": "component",
+  "origin": [0, 1],
+  "lighting": {
+    "mode": "supplement",
+    "lightToken": "C",
+    "mountToken": "S",
+    "minExistingBrightness": 6,
+    "minSpacing": 3,
+    "brightnessWeight": 10000000,
+    "distanceWeight": 1
+  },
+  "tokens": {
+    "S": {"slot": "STONE_WALL", "properties": {"up": "true"}},
+    "C": {
+      "block": {"id": "minecraft:candle"},
+      "properties": {"candles": "4", "lit": "true", "waterlogged": "false"},
+      "required": true
+    }
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": [".S."]},
+      {"offset": 2, "grid": [".C."]},
+      {"offset": 3, "grid": ["..."]}
+    ]
+  }]
+}

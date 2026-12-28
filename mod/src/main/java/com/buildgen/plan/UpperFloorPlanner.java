@@ -48,9 +48,9 @@ public final class UpperFloorPlanner {
     public static UpperFloorPlan plan(GroundFloorPlan ground, BuildingConfig config) {
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(config, "config");
-        if (ground.effectiveFloors() != 2) {
+        if (ground.effectiveFloors() < 2) {
             throw new PlanValidationException(STAGE,
-                    "C2 builds exactly two effective floors, got " + ground.effectiveFloors());
+                    "upper planning requires at least two effective floors, got " + ground.effectiveFloors());
         }
         StairReservation reservation = ground.stair()
                 .orElseThrow(() -> new PlanValidationException(STAGE,

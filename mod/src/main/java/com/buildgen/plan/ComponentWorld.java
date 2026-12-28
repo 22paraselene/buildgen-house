@@ -2,9 +2,11 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -84,15 +86,35 @@ final class ComponentWorld {
     }
 
     /** Door planning sees raw structural intents; windows see the merged world.
-     * Both exclude the ground-only shack from upper-storey clearance. */
+     * Ground-only annex intents are excluded from upper-storey clearance. */
     static Set<Long> componentRing(Iterable<BlockIntent> intents, boolean upper) {
+        return componentRing(intents, upper, List.of());
+    }
+
+    static Set<Long> componentRing(Iterable<BlockIntent> intents, boolean upper,
+            Collection<AnnexPlan> annexes) {
+        List<String> groundOnlyOwners = groundOnlyComponentOwners(annexes);
         Set<Long> ring = new HashSet<>();
         for (BlockIntent intent : intents) {
             if (!intent.owner().startsWith("component.")
-                    || upper && intent.owner().startsWith("component.shack.")) continue;
+                    || upper && groundOnlyOwners.stream().anyMatch(intent.owner()::startsWith)) {
+                continue;
+            }
             addClearance(ring, intent.pos().right(), intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
         }
         return ring;
+    }
+
+    static List<String> groundOnlyComponentOwners(Collection<AnnexPlan> annexes) {
+        List<String> owners = new ArrayList<>();
+        if (annexes.isEmpty()) {
+            owners.add(ShackComponent.OWNER);
+        }
+        for (AnnexPlan annex : annexes) {
+            owners.add("component." + annex.room().roomStructure().profile());
+            owners.add(ShackComponent.FURNITURE_OWNER);
+        }
+        return owners;
     }
 
     static void addClearance(Set<Long> columns, int x, int z) {

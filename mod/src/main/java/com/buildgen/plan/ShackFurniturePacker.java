@@ -28,16 +28,13 @@ import net.minecraft.core.Direction;
  * from the entrance anchor, may hug any entrance-side, corner or side wall, and
  * are scored for closeness/compactness. Each fixture reserves its body plus
  * at least two clearance rows, including any deeper authored AIR rows.
- * Furnaces are preferably backed by a real host wall and always avoid the 2F
- * projection; the roof pass drops any column already owned by the host at or
+ * The two largest wall fixtures are preferably backed by a real host wall and
+ * always avoid the 2F projection; the roof pass drops any host-owned column at or
  * above the canopy row, so 2F floors, walls and columns naturally pierce it.</p>
  */
 final class ShackFurniturePacker {
     /** Minimum cell distance between the entrance anchor and any shed rectangle cell. */
     static final int MIN_ENTRY_GAP = 3;
-    private static final int MIN_RECT_SIDE = 9;
-    private static final int MAX_RECT_SIDE = 13;
-    private static final int MIN_USABLE = 78;
     /** Contacts counted per side before the two-face preference is saturated. */
     private static final int ADJACENT_FACE_CONTACT_CAP = 6;
     /** Score reduction per host contact on the weaker of two adjacent sides. */
@@ -99,6 +96,12 @@ final class ShackFurniturePacker {
     private record RawRect(RectInt rect, int score) {
     }
 
+    record Policy(int minRectSide, int maxRectSide, int minUsable,
+            int minBigRoom, int minRoofMain, int minBigAvail) {
+        static final Policy STANDARD = new Policy(9, 13, 78, 44, 30, 42);
+        static final Policy COMPACT = new Policy(7, 11, 45, 28, 20, 24);
+    }
+
     private record Prepared(RectInt rect, CellSet usable, CellSet roofMain, CellSet eaveLip,
             List<CellSet.Cell> posts, CellSet postSet, CellSet upperProjection,
             CellSet bigAvail, CellSet smallAvail) {
@@ -113,6 +116,11 @@ final class ShackFurniturePacker {
 
     static Optional<ShackPlan> plan(Site site, ComponentWorld existing,
             List<BlockIntent> rawOut, List<FurniturePiece> pieces) {
+        return plan(site, existing, rawOut, pieces, Policy.STANDARD);
+    }
+
+    static Optional<ShackPlan> plan(Site site, ComponentWorld existing,
+            List<BlockIntent> rawOut, List<FurniturePiece> pieces, Policy policy) {
         if (pieces.size() < 3) {
             return Optional.empty();
         }
@@ -222,12 +230,12 @@ final class ShackFurniturePacker {
         }
 
         List<RawRect> rawRects = collectRectangles(site, existing, siteRect, structural, landing,
-                entrance, upperProjection);
+                entrance, upperProjection, policy);
         rawRects.sort(ORDER);
         for (RawRect raw : rawRects) {
             Optional<Prepared> prepared = prepare(raw.rect(), site, existing, siteRect, structural,
                     landing, wallCells, entrance, floorY, upperProjection,
-                    doorAbove4, protectedRoof, protectedEave);
+                    doorAbove4, protectedRoof, protectedEave, policy);
             if (prepared.isEmpty()) {
                 continue;
             }
@@ -283,14 +291,15 @@ final class ShackFurniturePacker {
     static CellSet preferredArea(GroundFloorPlan ground, BuildingShell shell) {
         var site = new Site(ground, shell, Optional.empty(), ground.floor().floorY(), true);
         return collectRectangles(site, null, HouseGenerator.SITE.bounds().orElseThrow(),
-                shell.structuralCells(), ground.entryLanding(), ground.entranceAnchor(), CellSet.of())
+                shell.structuralCells(), ground.entryLanding(), ground.entranceAnchor(), CellSet.of(),
+                Policy.STANDARD)
                 .stream().min(ORDER).map(r -> CellSet.of(r.rect()).difference(shell.structuralCells()))
                 .orElse(CellSet.of());
     }
 
     private static List<RawRect> collectRectangles(Site site,
             ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
-            BoundaryEdge entrance, CellSet upperProjection) {
+            BoundaryEdge entrance, CellSet upperProjection, Policy policy) {
         List<RawRect> out = new ArrayList<>();
         var boundary = structural.boundaryEdges();
         int ex = entrance.x();
@@ -320,8 +329,8 @@ final class ShackFurniturePacker {
                 row.next[k] = row.host[k + 1] == row.host[k] ? k : row.next[k + 1];
             }
         }
-        for (int width = MIN_RECT_SIDE; width <= MAX_RECT_SIDE; width++) {
-            for (int depth = MIN_RECT_SIDE; depth <= MAX_RECT_SIDE; depth++) {
+        for (int width = policy.minRectSide(); width <= policy.maxRectSide(); width++) {
+            for (int depth = policy.minRectSide(); depth <= policy.maxRectSide(); depth++) {
                 // A rectangle containing both a bite and usable ground must cross
                 // at least one real boundary edge. Union the feasible origins of
                 // each edge; interior and detached rectangles are never scanned.
@@ -375,16 +384,16 @@ final class ShackFurniturePacker {
                                 southHostContacts += row.south[right] - row.south[left];
                                 westHostContacts += row.west[right] - row.west[left];
                             }
-                            if (width * depth - bite < MIN_USABLE) {
+                            if (width * depth - bite < policy.minUsable()) {
                                 gapOk = false;
                                 break;
                             }
                         }
-                        if (!gapOk || bite == 0 || usable < MIN_USABLE
+                        if (!gapOk || bite == 0 || usable < policy.minUsable()
                                 || minDist == Integer.MAX_VALUE) {
                             continue;
                         }
-                        if (bigRoom < 44) {
+                        if (bigRoom < policy.minBigRoom()) {
                             continue;
                         }
                         // Prefer near-entrance compact rectangles with a meaningful bite;
@@ -424,7 +433,7 @@ final class ShackFurniturePacker {
             ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance,
             int floorY, CellSet upperProjection, Set<Long> doorAbove4, CellSet protectedRoof,
-            CellSet protectedEave) {
+            CellSet protectedEave, Policy policy) {
         CellSet.Builder usableBuilder = CellSet.builder();
         CellSet.Builder roofBuilder = CellSet.builder();
         for (int x = rect.x0(); x < rect.x1(); x++) {
@@ -442,8 +451,8 @@ final class ShackFurniturePacker {
         }
         CellSet usable = usableBuilder.build();
         CellSet roofMain = roofBuilder.build();
-        if (usable.size() < MIN_USABLE || !usable.isConnected()
-                || roofMain.size() < 30 || !roofMain.isConnected()) {
+        if (usable.size() < policy.minUsable() || !usable.isConnected()
+                || roofMain.size() < policy.minRoofMain() || !roofMain.isConnected()) {
             return Optional.empty();
         }
         // Four-corner posts follow the full shed rectangle; a corner bitten by
@@ -454,12 +463,12 @@ final class ShackFurniturePacker {
             add(postBuilder, post.x(), post.z());
         }
         CellSet postSet = postBuilder.build();
-        // Big furnaces also keep off host main-roof/ceiling columns so a tall
-        // smelting flue (now reaching y+5/y+6) can never replace the main roof.
+        // Large wall fixtures also keep off host main-roof/ceiling columns so
+        // tall tokens such as the smelting flue can never replace the main roof.
         CellSet bigAvail = usable.difference(postSet).difference(upperProjection)
                 .difference(protectedRoof);
         CellSet smallAvail = usable.difference(postSet);
-        if (bigAvail.size() < 42) {
+        if (bigAvail.size() < policy.minBigAvail()) {
             return Optional.empty();
         }
         CellSet.Builder lip = CellSet.builder();
@@ -507,7 +516,7 @@ final class ShackFurniturePacker {
             FurniturePiece piece = pieces.get(i);
             boolean big = i < wallCount;
             CellSet allowed = big ? prep.bigAvail() : prep.smallAvail();
-            // Furnace pieces must back onto the host wall or the shed boundary.
+            // Large wall fixtures must back onto the host wall or the shed boundary.
             List<Candidate> candidates = generate(piece, allowed, prep, wallCells, entrance, big);
             if (candidates.isEmpty()) {
                 return Optional.empty();

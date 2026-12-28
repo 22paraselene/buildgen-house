@@ -1,0 +1,8 @@
+{
+  "id":"garden_table", "kind":"furniture", "placement":{"type":"room"},
+  "tokens":{
+    "S":{"kind":"SLAB","slot":"STOOL","half":"BOTTOM","required":true},
+    "T":{"slot":"TABLE","facing":"INTO_ROOM","required":true,"properties":{"bottom":"true","distance":"0","waterlogged":"false"}}
+  },
+  "widths":[{"width":5,"sections":[{"offset":1,"grid":[".....",".....",".....","~STS~","~@@@~"]}]}]
+}

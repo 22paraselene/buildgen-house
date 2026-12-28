@@ -49,7 +49,7 @@ class BuildingBlueprintTest {
         assertEquals(45, bedroom.chance());
         assertEquals(1, bedroom.maxCount());
         assertEquals(1, bedroom.dimensions().choices().size());
-        assertEquals(new RoomDimensions(7, 8), bedroom.dimensions().choose(0, "test"));
+        assertEquals(new RoomDimensions(6, 6), bedroom.dimensions().choose(0, "test"));
     }
 
     @Test

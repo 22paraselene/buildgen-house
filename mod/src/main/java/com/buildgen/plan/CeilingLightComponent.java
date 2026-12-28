@@ -51,21 +51,20 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
         ComponentProfile profile = profile(context);
         requirePendant(profile);
         List<ComponentPlacement> out = new ArrayList<>();
-        int storeys = context.twoStorey() ? 2 : 1;
+        int storeys = context.storeyCount();
         for (int storey = 1; storey <= storeys; storey++) {
             List<RoomPlan> rooms = new ArrayList<>(
                     storey == 1 ? context.ground().floor().rooms()
-                            : context.upper().orElseThrow().rooms().rooms());
+                            : context.upperForLevel(storey).rooms().rooms());
             Map<Long, String> clearOwners = new HashMap<>();
             for (RoomPlan room : rooms) {
                 for (CellSet.Cell cell : room.cells()) {
                     clearOwners.put(CellSet.columnKey(cell.x(), cell.z()), room.id());
                 }
             }
-            int ceilingY = storey == 1
-                    ? (context.twoStorey() ? context.upperY() : context.roofY())
-                    : context.roofY();
-            int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
+            int ceilingY = storey < context.storeyCount()
+                    ? context.upperForLevel(storey + 1).floorY() : context.roofY();
+            int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
             ComponentProfile.Anchor anchor = storey == 1
                     ? ComponentProfile.Anchor.STOREY_1
                     : ComponentProfile.Anchor.STOREY_2;

@@ -54,4 +54,10 @@ public enum RoomType {
             default -> true;
         };
     }
+
+    /** Corridors and stairs may anchor other rooms, but never move their own corners. */
+    public boolean isCirculation() {
+        return this == CORRIDOR || this == STAIR_ROOM || this == SPIRAL_STAIR_ROOM;
+    }
+
 }

@@ -1,8 +1,10 @@
 package com.buildgen.plan;
 
 import com.buildgen.config.ComponentProfile;
+import com.buildgen.config.ConfigException;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -11,8 +13,8 @@ import java.util.Optional;
 import net.minecraft.core.Direction;
 
 /**
- * Shared constants and template-derived furniture rendering for the blacksmith
- * shack annex. Structure is no longer attached here: the annex is a formal
+ * Shared constants and template-derived furniture rendering for a formal
+ * annex. Structure is not attached here: the annex is a formal
  * SHACK {@link RoomPlan} committed to {@link FloorPlan#annexes()} and rendered
  * by the main {@link RoomStructureRenderer} floor pass from
  * {@code room_structures/annexes/shack.json}. {@link ShackFurnitureComponent} runs this
@@ -87,18 +89,27 @@ public final class ShackComponent {
     }
 
     static List<FurniturePiece> pieces(ComponentContext context) {
-        return pieces(context.style());
+        return pieces(context.style(), context.config().rules().shackFurniture());
     }
 
     static List<FurniturePiece> pieces(StylePack style) {
+        return pieces(style, List.of());
+    }
+
+    /** Selects one building's fixtures; an empty selection retains the legacy whole-pack view. */
+    static List<FurniturePiece> pieces(StylePack style, Collection<String> selectedIds) {
         List<FurniturePiece> pieces = new ArrayList<>();
-        for (Map.Entry<String, ComponentProfile> entry
-                : style.shackFurnitureTemplates().entrySet()) {
-            ComponentProfile profile = entry.getValue();
+        Collection<String> ids = selectedIds.isEmpty()
+                ? style.shackFurnitureTemplates().keySet() : selectedIds;
+        for (String id : ids) {
+            ComponentProfile profile = style.shackFurnitureTemplates().get(id);
+            if (profile == null) {
+                throw new ConfigException("style '" + style.id()
+                        + "' has no shack furniture template '" + id + "'");
+            }
             if (!"shack".equals(profile.placement()) || profile.widths().isEmpty()) {
                 continue;
             }
-            String id = entry.getKey();
             ComponentProfile.WidthProfile variant = profile.widths().get(0);
             int depth = 0;
             int reservedDepth = 0;

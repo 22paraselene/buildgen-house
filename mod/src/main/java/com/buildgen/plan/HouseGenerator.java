@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
 public final class HouseGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
-    public static final int GENERATOR_VERSION = 197;
+    public static final int GENERATOR_VERSION = 209;
     /** Fixed planning site; the outer terrain is never modified. */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
@@ -45,7 +45,16 @@ public final class HouseGenerator {
             DoorPlan doors,
             Optional<UpperFloorPlan> upper,
             Optional<BuildingShell> upperShell,
-            Optional<StairFlight> flight) {
+            Optional<StairFlight> flight,
+            List<UpperFloorPlan> upperFloors,
+            List<BuildingShell> upperShells,
+            List<StairFlight> flights) {
+
+        HouseAssembly {
+            upperFloors = upperFloors.isEmpty() ? upper.stream().toList() : List.copyOf(upperFloors);
+            upperShells = upperShells.isEmpty() ? upperShell.stream().toList() : List.copyOf(upperShells);
+            flights = flights.isEmpty() ? flight.stream().toList() : List.copyOf(flights);
+        }
     }
 
     public static HousePlan generate(GenerationContext context) {
@@ -208,7 +217,8 @@ public final class HouseGenerator {
             ground = expandTemplateOpenAir(ground, stylePack, config, seed);
         }
         BuildingShell groundShell = ShellBuilder.build(ground);
-        DoorPlan groundDoors = DoorPlanner.plan(ground, config.rules().layout().openHalls());
+        DoorPlan groundDoors = DoorPlanner.plan(ground, config.rules().layout().openHalls(),
+                RoofCatalog.NONE.equals(config.roofKind()));
         MaterialPalette palette = MaterialResolver.resolveStyle(
                 context.style(), runtime.blocks(), seed, config.materialRoles());
 
@@ -216,15 +226,28 @@ public final class HouseGenerator {
         UpperFloorPlan upper = null;
         BuildingShell upperShell = null;
         StairFlight flight = null;
+        List<UpperFloorPlan> upperFloors = new ArrayList<>();
+        List<BuildingShell> upperShells = new ArrayList<>();
+        List<StairFlight> flightChain = new ArrayList<>();
         if (builtFloors >= 2 && ground.stair().isPresent()) {
             flight = StairFlightPlanner.plan(ground);
             upper = UpperFloorPlanner.plan(ground, groundShell, ground.stair().orElseThrow(), flight, config);
+            upperFloors.add(upper);
+            upperShell = ShellBuilder.buildUpper(upper);
+            upperShells.add(upperShell);
+            flightChain.add(flight);
+            for (int level = 3; level <= builtFloors; level++) {
+                StairFlight next = flightChain.getLast().nextStorey();
+                UpperFloorPlan replica = UpperFloorPlan.replicate(upper, level, next);
+                flightChain.add(next);
+                upperFloors.add(replica);
+                upperShells.add(ShellBuilder.buildUpper(replica));
+            }
             if ("blacksmith".equals(config.id())) {
                 ground = KitchenChimneyAligner.align(ground, groundShell, upper);
                 groundShell = ShellBuilder.build(ground);
                 groundDoors = DoorPlanner.plan(ground);
             }
-            upperShell = ShellBuilder.buildUpper(upper);
             // Validates the cross-floor assembly before any block is planned.
             new MultiFloorPlan(ground, upper, flight);
             if (!ground.additionalStairs().isEmpty()) {
@@ -241,9 +264,9 @@ public final class HouseGenerator {
                 Optional.ofNullable(flight), palette, context.orientation(), seed,
                 stylePack, config, components, lightEmission, runtime);
         if (upper != null) {
-            intents = HouseBlockPlanner.twoFloors(
+            intents = HouseBlockPlanner.multiFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
-                    context.orientation(), components, config, context.style(),
+                    context.orientation(), components, config, context.style(), upperFloors, upperShells, flightChain,
                     lightEmission, runtime);
         } else {
             intents = HouseBlockPlanner.singleFloor(
@@ -252,12 +275,8 @@ public final class HouseGenerator {
         }
 
         List<String> notes = new ArrayList<>(GenerationReport.drain());
-        if (requestedFloors >= 3) {
-            notes.add(builtFloors >= 2
-                    ? "三层尚未实现，已生成两层"
-                    : "三层尚未实现，已生成一层");
-        } else if (requestedFloors == 2 && builtFloors < 2) {
-            notes.add("二层未能生成，已生成一层");
+        if (requestedFloors > builtFloors) {
+            notes.add("目标 " + requestedFloors + " 层未能生成，已生成 " + builtFloors + " 层");
         }
         for (String note : notes) {
             LOGGER.warn("buildgen {} seed={}: {}", context.blueprintId(), seed, note);
@@ -277,9 +296,12 @@ public final class HouseGenerator {
                 ground,
                 groundShell,
                 groundDoors,
-                Optional.ofNullable(upper),
-                Optional.ofNullable(upperShell),
-                Optional.ofNullable(flight));
+                Optional.ofNullable(upperFloors.isEmpty() ? null : upperFloors.getLast()),
+                Optional.ofNullable(upperShells.isEmpty() ? null : upperShells.getLast()),
+                Optional.ofNullable(flightChain.isEmpty() ? null : flightChain.getLast()),
+                upperFloors,
+                upperShells,
+                flightChain);
     }
 
     /**

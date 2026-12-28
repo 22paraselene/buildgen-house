@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.buildgen.config.BuildingConfig;
+import com.buildgen.config.ConfigLoader;
 import com.buildgen.csg.CsgBuilding;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.BoundaryEdge;
@@ -15,6 +17,10 @@ import com.buildgen.geom.Side;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,6 +55,23 @@ class HouseBlockPlannerTest {
         BuildingShell upperShell = ShellBuilder.buildUpper(upper);
         List<BlockIntent> intents = HouseBlockPlanner.twoFloors(
                 ground, shell, doors, upper, upperShell, flight, PALETTE, NORTH);
+        return new TwoStorey(ground, shell, doors, flight, upper, upperShell, intents);
+    }
+
+    private static TwoStorey twoStorey(StairKind kind, BuildingConfig config) {
+        GroundFloorPlan ground = kind == StairKind.SPIRAL
+                ? TestPlans.spiral(2L) : TestPlans.straight(4L, 5);
+        BuildingShell shell = ShellBuilder.build(ground);
+        DoorPlan doors = DoorPlanner.plan(ground);
+        StairFlight flight = StairFlightPlanner.plan(ground);
+        UpperFloorPlan upper = UpperFloorPlanner.plan(
+                ground, shell, ground.stair().orElseThrow(), flight, config);
+        BuildingShell upperShell = ShellBuilder.buildUpper(upper);
+        List<ComponentSetting> components = config.componentIds().stream()
+                .map(ComponentSetting::new).toList();
+        List<BlockIntent> intents = HouseBlockPlanner.twoFloors(
+                ground, shell, doors, upper, upperShell, flight, PALETTE, NORTH,
+                components, config, new PlainsStyleProfile());
         return new TwoStorey(ground, shell, doors, flight, upper, upperShell, intents);
     }
 
@@ -134,6 +157,11 @@ class HouseBlockPlannerTest {
     }
 
     private static Set<Long> templatePosts(GroundFloorPlan ground, FloorPlan floor, int storey) {
+        return templatePosts(ground, floor, storey, null);
+    }
+
+    private static Set<Long> templatePosts(
+            GroundFloorPlan ground, FloorPlan floor, int storey, UpperFloorPlan upper) {
         var config = BuildingBlueprintRegistry.configFor("house");
         var style = com.buildgen.style.StylePackRegistry.defaultPack();
         int floorY = floor.floorY();
@@ -142,10 +170,58 @@ class HouseBlockPlannerTest {
         if (storey == 2) {
             ground.stairRoom().ifPresent(r -> overrides.put("upper_" + r.id(), r.projectionCube()));
         }
-        var rendered = RoomStructureRenderer.renderFloor(config, style, PALETTE, NORTH,
-                floor.rooms(), storey, floorY, topY, ground.floor().floorY(),
-                config.rules().slabMode(), false, overrides);
+        List<BlockIntent> rendered;
+        if (storey == 1) {
+            rendered = new ArrayList<>(RoomStructureRenderer.renderFloor(config, style, PALETTE, NORTH,
+                    floor, storey, floorY, topY, ground.floor().floorY(),
+                    config.rules().slabMode(), false, ground.rootSeed(), null,
+                    ground.bayPlans(), ground.compositionHosts()));
+        } else {
+            rendered = new ArrayList<>(RoomStructureRenderer.renderFloor(config, style, PALETTE, NORTH,
+                    floor.rooms(), storey, floorY, topY, ground.floor().floorY(),
+                    config.rules().slabMode(), false, overrides));
+        }
+        if (upper != null) {
+            CellSet open = upper.stairShaftOpeningCells().union(upper.centerColumn());
+            rendered.removeIf(intent -> intent.pos().y() + ground.floor().floorY() == upper.floorY()
+                    && open.contains(intent.pos().right(),
+                            intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET));
+        }
         return planColumnsOf(rendered, storey == 1 ? "corner.post" : "corner.post.upper");
+    }
+
+    /** Columns that the real gate pass deliberately clears, including both approaches. */
+    private static CellSet hallClearedColumns(DoorPlan doors) {
+        CellSet cleared = CellSet.of();
+        for (HallOpening opening : doors.hallOpenings()) {
+            cleared = cleared.union(opening.columns());
+            for (CellSet.Cell cell : opening.columns()) {
+                for (int sign : new int[]{-1, 1}) {
+                    int x = cell.x() + sign * opening.normal().dx();
+                    int z = cell.z() + sign * opening.normal().dz();
+                    cleared = cleared.union(CellSet.of(new RectInt(x, x + 1, z, z + 1)));
+                }
+            }
+        }
+        return cleared;
+    }
+
+    /** Force the existing double-room profile without changing production weights. */
+    private static BuildingConfig doubleRoomDoorConfig() {
+        try (var input = HouseBlockPlannerTest.class.getResourceAsStream(
+                "/buildgen/configs/building/residential/house.json")) {
+            JsonObject root = JsonParser.parseString(new String(
+                    input.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject doubleRule = new JsonObject();
+            doubleRule.addProperty("profile", DoorProfile.ROOM_DOUBLE.id());
+            doubleRule.addProperty("weight", 100);
+            JsonArray roomRules = new JsonArray();
+            roomRules.add(doubleRule);
+            root.getAsJsonObject("doors").add("room", roomRules);
+            return ConfigLoader.parseBuilding(root.toString());
+        } catch (java.io.IOException failure) {
+            throw new AssertionError(failure);
+        }
     }
 
     /**
@@ -225,7 +301,8 @@ class HouseBlockPlannerTest {
                     level == 0 ? "corner.post" : "corner.post.upper");
             Set<Long> clear = planCells(floor.floorCells());
             assertFalse(placed.isEmpty(), "a house always has corner posts");
-            Set<Long> expected = templatePosts(two.ground(), floor, level + 1);
+            Set<Long> expected = templatePosts(two.ground(), floor, level + 1,
+                    level == 0 ? null : two.upper());
             expected.removeAll(level == 0
                     ? doorColumns(two.ground().floor(), two.groundShell(),
                             two.doors(), two.ground().rootSeed())
@@ -260,13 +337,14 @@ class HouseBlockPlannerTest {
                 }
             }
             for (RoomPlan room : floor.rooms()) {
-                RectInt bounds = room.bounds().orElseThrow();
+                CellSet allowedCorners = room.wholeShapeCorners()
+                        ? RoomPlan.convexCornerCellsOf(room.cells()) : RoomPlan.cornerCellsOf(room.cells());
                 for (CellSet.Cell corner : room.cornerPostCells()) {
                     int x = corner.x();
                     int z = corner.z();
-                    assertTrue((x == bounds.x0() - 1 || x == bounds.x1())
-                                    && (z == bounds.z0() - 1 || z == bounds.z1()),
-                            "room " + room.id() + " wrote an inner post at " + x + "," + z);
+                    assertTrue(allowedCorners.contains(x, z),
+                            "room " + room.id() + " wrote a post outside its convex corners at "
+                                    + x + "," + z);
                 }
             }
         }
@@ -308,7 +386,7 @@ class HouseBlockPlannerTest {
             boolean onSlab = two.upperShell().floorCells().contains(x, z)
                     || two.upperShell().wallCells().contains(x, z);
             assertTrue(y >= (onSlab ? upperY + 1 : upperY) && y < upperY + storey,
-                    "2F post at y=" + y + " leaves its storey");
+                    "2F post at " + x + "," + z + " y=" + y + " leaves its storey");
             assertTrue(isVerticalPost(post), "2F corner post state: " + post.state());
             upperBottom = Math.min(upperBottom, y);
         }
@@ -332,7 +410,7 @@ class HouseBlockPlannerTest {
         for (StairKind kind : StairKind.values()) {
             TwoStorey two = twoStorey(kind);
             Set<Long> upperPosts = planColumnsOf(two.intents(), "corner.post.upper");
-            Set<Long> upperCorners = templatePosts(two.ground(), two.upper().rooms(), 2);
+            Set<Long> upperCorners = templatePosts(two.ground(), two.upper().rooms(), 2, two.upper());
             CellSet stairVoid = stairVoidCells(two.ground());
             two.ground().floor().roomById("stair_room").ifPresent(stair ->
                     upperCorners.addAll(planCells(stair.cornerPostCells()
@@ -549,7 +627,7 @@ class HouseBlockPlannerTest {
     }
 
     @Test
-    void roomCornerPostsAreWrittenAtCommitAndSurviveCarving() {
+    void roomCornerPostsAreWrittenAtCommitAndFollowTheCarvedOutline() {
         CellSet site = CellSet.of(new RectInt(-2, 13, -2, 13));
         FloorPlan empty = new FloorPlan(0, FLOOR_Y, site, List.of(), CellSet.of());
         RoomPlan candidate = new RoomPlan("living", new RoomSpec(RoomType.LIVING, 1, 1), true,
@@ -568,8 +646,8 @@ class HouseBlockPlannerTest {
                 new RoomCommitter.Limits(1, 1000, 1, 100, 0));
         assertTrue(second.accepted(), "the overlapping room must commit: " + second.detail());
         RoomPlan carved = second.plan().roomById("living").orElseThrow();
-        assertEquals(corners, planCells(carved.cornerPostCells()),
-                "carving must not recompute the corner posts");
+        assertEquals(planCells(RoomPlan.cornerCellsOf(carved.cells())), planCells(carved.cornerPostCells()),
+                "carving recomputes posts from the whole remaining outline");
         assertFalse(carved.cells().contains(4, 0),
                 "the carved corner cell is reported as no longer part of the room");
     }
@@ -585,7 +663,9 @@ class HouseBlockPlannerTest {
             Set<Long> groundCorners = templatePosts(assembly.ground(), ground, 1);
             groundCorners.removeAll(doorColumns(assembly));
             groundCorners.removeAll(planCells(publicSpaceClear(ground)));
-            Set<Long> groundPosts = planColumnsOf(assembly.plan().localIntents(), "corner.post");
+            groundCorners.removeAll(planCells(hallClearedColumns(assembly.doors())));
+            Set<Long> groundPosts = planColumnsOf(
+                    visibleIntents(assembly.plan().localIntents()), "corner.post");
             assertEquals(groundCorners, groundPosts,
                     "seed " + seed + " must only use ground template posts outside doors");
             assertTrue(java.util.Collections.disjoint(groundPosts,
@@ -603,7 +683,7 @@ class HouseBlockPlannerTest {
             }
             if (assembly.upper().isPresent()) {
                 UpperFloorPlan upper = assembly.upper().orElseThrow();
-                Set<Long> upperCorners = templatePosts(assembly.ground(), upper.rooms(), 2);
+                Set<Long> upperCorners = templatePosts(assembly.ground(), upper.rooms(), 2, upper);
                 upperCorners.addAll(stairRoomUpperCorners(assembly.ground(),
                         assembly.upperShell().orElseThrow()));
                 Set<Long> upperPosts = planColumnsOf(assembly.plan().localIntents(),
@@ -705,7 +785,8 @@ class HouseBlockPlannerTest {
                     // skin; visible 2F post logs begin on the first open row above.
                     assertFalse(rows.getOrDefault(relUpper, Set.of())
                                     .contains("corner.post.upper"),
-                            kind + " 2F post must not replace the floor slab");
+                                    kind + " 2F post at " + cx + "," + cz
+                                            + " must not replace the floor slab");
                 }
             }
             assertTrue(groundColumns > 0, kind + " needs 1F corner posts");
@@ -1461,7 +1542,7 @@ class HouseBlockPlannerTest {
             HouseGenerator.HouseAssembly assembly = HouseGenerator.assemble(new GenerationContext(
                     "residential", "plains", seed, new GridPos(0, 64, 0),
                     Direction.NORTH, new PlainsStyleProfile()));
-            List<BlockIntent> intents = assembly.plan().localIntents();
+            List<BlockIntent> intents = visibleIntents(assembly.plan().localIntents());
             Map<Long, Map<Integer, Set<String>>> owners = ownersByColumn(intents);
             Set<Long> posts = new HashSet<>();
             for (BlockIntent intent : intents) {
@@ -1738,7 +1819,7 @@ class HouseBlockPlannerTest {
     void twoStoreyWidenedDoorsKeepTheMirrorRule() {
         int widenedRooms = 0;
         for (StairKind kind : StairKind.values()) {
-            TwoStorey two = twoStorey(kind);
+            TwoStorey two = twoStorey(kind, doubleRoomDoorConfig());
             Map<String, List<BlockIntent>> upperByOwner = new HashMap<>();
             for (BlockIntent intent : two.intents()) {
                 if (intent.pos().y() == two.upper().floorY() + 1 - FLOOR_Y

@@ -37,13 +37,10 @@ public final class HouseComponents {
         register(components, new TerraceRailingLightComponent());
         register(components, new CeilingLightComponent());
         register(components, new WallLightComponent());
+        register(components, new CandleLightComponent());
         register(components, new ChapelCandlesComponent());
         register(components, new RoofFoliageComponent());
         register(components, new ShackFurnitureComponent());
-        for (String id : List.of("crop_plot", "crop_field", "paddock", "horse_stalls",
-                "fish_pond", "bell_square", "stone_fountain", "flower_garden")) {
-            register(components, new SideYardComponent(id));
-        }
         return Map.copyOf(components);
     }
 
@@ -152,7 +149,8 @@ public final class HouseComponents {
             for (ComponentSetting setting : afterFurniture) {
                 var component = find(setting.id()).orElseThrow();
                 if (component instanceof ProfiledHouseComponent light
-                        && (component instanceof WallLightComponent || component instanceof ChapelCandlesComponent)) {
+                        && (component instanceof WallLightComponent || component instanceof ChapelCandlesComponent
+                        || component instanceof CandleLightComponent)) {
                     light.attach(context, setting, out, interior);
                 } else {
                     component.attach(context, setting, out);

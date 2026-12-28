@@ -61,16 +61,15 @@ public final class WallLightComponent extends ProfiledHouseComponent {
         int cabinetClearance = profile.cabinetClearance();
         Set<GridPos> cabinetCells = cabinetCells(context, world);
         List<ComponentPlacement> out = new ArrayList<>();
-        int storeys = context.twoStorey() ? 2 : 1;
+        int storeys = context.storeyCount();
         for (int storey = 1; storey <= storeys; storey++) {
             List<RoomPlan> rooms = new ArrayList<>(
                     storey == 1 ? context.ground().floor().rooms()
-                            : context.upper().orElseThrow().rooms().rooms());
+                            : context.upperForLevel(storey).rooms().rooms());
             rooms.sort(Comparator.comparing(RoomPlan::id));
-            int storeyFloor = storey == 1 ? context.floorY() : context.upperY();
-            int ceiling = storey == 1
-                    ? (context.twoStorey() ? context.upperY() : context.roofY())
-                    : context.roofY();
+            int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
+            int ceiling = storey < context.storeyCount()
+                    ? context.upperForLevel(storey + 1).floorY() : context.roofY();
             StoreySpan span = new StoreySpan(
                     storey == 1 ? ComponentProfile.Anchor.STOREY_1
                             : ComponentProfile.Anchor.STOREY_2,

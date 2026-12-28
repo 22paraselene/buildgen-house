@@ -17,13 +17,13 @@
       {
         "id": "workshop",
         "type": "LIVING",
-        "dimensions": [{"width": 9, "depth": 7, "weight": 65}, {"width": 11, "depth": 8, "weight": 35}],
+        "dimensions": [{"width": 9, "depth": 7, "weight": 65}, {"width": 9, "depth": 7, "weight": 35}],
         "components": {"map_desk": {"required": true, "count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}}
       },
       {
         "id": "archive",
         "type": "STUDY",
-        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 8, "depth": 7, "weight": 35}],
+        "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 6, "depth": 6, "weight": 35}],
         "components": {"bookcase": {"count": 1}, "storage_cabinet": {"count": 1}, "ceiling_light": {"count": 1}}
       },
       {"id": "bedroom_1f", "preset": "bedroom", "targetFloors": [1]}
@@ -33,7 +33,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"count": 1, "widthPriority": [4]},
+        "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
         "living_cabinet": {"count": 1},
         "ceiling_light": {"count": 1}
       }

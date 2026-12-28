@@ -26,28 +26,53 @@ final class WindowPlanner {
 
     static List<WindowSite> plan(ComponentContext context, ComponentWorld world) {
         List<WindowSite> sites = new ArrayList<>();
-        Set<Long> componentRing = ComponentWorld.componentRing(world.values(), false);
-        int groundCeiling = context.twoStorey() ? context.upperY() : context.roofY();
+        Set<Long> componentRing = ComponentWorld.componentRing(
+                world.values(), false, context.ground().floor().annexPlans());
+        int groundCeiling = context.upperFloors().isEmpty()
+                ? context.roofY() : context.upperFloors().getFirst().floorY();
         addStoreySites(context, world, sites, context.groundShell(),
                 context.ground().floor().rooms(), context.floorY(), groundCeiling,
                 ComponentProfile.Anchor.STOREY_1, 1, "ground",
                 context.ground().stair().map(StairReservation::cells).orElse(CellSet.of()),
                 passageKeys(context.doors()), groundPostKeys(context),
                 componentRing);
-        if (context.twoStorey()) {
-            UpperFloorPlan upper = context.upper().orElseThrow();
-            StairFlight flight = context.flight().orElseThrow();
-            BuildingShell upperShell = context.upperShell().orElseThrow();
-            Set<Long> roofCovered = context.lowerRoof()
-                    .map(lower -> roofCoveredWallColumns(upperShell, lower, context.upperY() + 2))
+        for (int level = 2; level <= context.storeyCount(); level++) {
+            UpperFloorPlan upper = context.upperForLevel(level);
+            StairFlight flight = context.flightForLevel(level);
+            BuildingShell upperShell = context.upperShellForLevel(level);
+            int ceiling = level < context.storeyCount()
+                    ? context.upperForLevel(level + 1).floorY() : context.roofY();
+            Set<Long> roofCovered = (level == 2 ? context.lowerRoof() : java.util.Optional.<RoofPlan>empty())
+                    .map(lower -> roofCoveredWallColumns(upperShell, lower, upper.floorY() + 2))
                     .orElse(Set.of());
+            Set<Long> upperComponents = ComponentWorld.componentRing(
+                    world.values(), true, context.ground().floor().annexPlans());
+            upperComponents.addAll(annexColumnsAtStorey(world.values(),
+                    context.ground().floor().annexPlans(), context.floorY(), upper.floorY(), ceiling));
             addStoreySites(context, world, sites, upperShell,
-                    upper.rooms().rooms(), context.upperY(), context.roofY(),
-                    ComponentProfile.Anchor.STOREY_2, 2, "upper",
+                    upper.rooms().rooms(), upper.floorY(), ceiling,
+                    ComponentProfile.Anchor.STOREY_2, level, "upper" + level,
                     upper.stairCoreCells(), roofCovered, upperPostKeys(context, upper, flight),
-                    ComponentWorld.componentRing(world.values(), true));
+                    upperComponents);
         }
         return List.copyOf(sites);
+    }
+
+    /** Ground annexes yield to upper windows except where their real blocks occupy those rows. */
+    private static Set<Long> annexColumnsAtStorey(
+            Iterable<BlockIntent> intents, List<AnnexPlan> annexes,
+            int houseFloorY, int storeyFloor, int storeyCeiling) {
+        List<String> groundOnly = ComponentWorld.groundOnlyComponentOwners(annexes);
+        Set<Long> columns = new HashSet<>();
+        for (BlockIntent intent : intents) {
+            if (groundOnly.stream().noneMatch(intent.owner()::startsWith)) continue;
+            int absoluteY = intent.pos().y() + houseFloorY;
+            if (absoluteY > storeyFloor && absoluteY < storeyCeiling) {
+                ComponentWorld.addClearance(columns, intent.pos().right(),
+                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
+            }
+        }
+        return columns;
     }
 
     private static void addStoreySites(

@@ -17,6 +17,8 @@ final class RoomAlignment {
         postRange = rules.range();
         wallRange = postRange == 0 ? 0 : rules.wallRange();
         CellSet clear = floor.floorCells();
+        // Every room's declared posts are targets, including a stair frame and
+        // the convex corners of a living room that grew a corridor.
         posts = HouseBlockPlanner.plannedCornerPosts(floor).difference(clear);
         var v = CellSet.builder();
         var h = CellSet.builder();
@@ -37,7 +39,7 @@ final class RoomAlignment {
     }
 
     RectInt snap(RectInt rect, RoomSpec spec) {
-        if (postRange == 0) return rect;
+        if (postRange == 0 || spec.type().isCirculation()) return rect;
         Hit west = null, east = null, north = null, south = null;
         for (int x : new int[]{rect.x0() - 1, rect.x1()}) {
             for (int z : new int[]{rect.z0() - 1, rect.z1()}) {

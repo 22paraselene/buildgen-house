@@ -1,33 +1,25 @@
 {
-  "id": "garden",
-  "category": "public",
-  "style": "plains",
-  "content": "village_content",
-  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 25, "widthPriority": [2, 1]}},
-  "floors": [{"floors": 1, "weight": 100}],
-  "rooms": {
-    "required": [
-      {
-        "id": "garden_lodge",
-        "type": "LIVING",
-        "dimensions": [{"width": 6, "depth": 7, "weight": 65}, {"width": 8, "depth": 8, "weight": 35}],
-        "components": {"seed_counter": {"count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}},
-        "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
-      },
-      {
-        "id": "seeds",
-        "type": "STORAGE",
-        "dimensions": [{"width": 5, "depth": 5, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
-        "components": {"produce_rack": {"count": 1}}
-      }
+  "id":"garden", "category":"public", "style":"plains", "content":"village_content",
+  "roof":{"kind":"none"}, "storeyHeight":8, "floors":[{"floors":1,"weight":100}],
+  "rules":{"layout":{"mode":"AXIAL", "compose":[
+    {"room":"flower_walk", "host":"garden_court", "sides":["WEST","EAST","SOUTH"], "offsetMin":1, "offsetMax":4},
+    {"id":"water_or_shade", "choices":[
+      {"room":"pond", "hosts":["flower_walk","garden_court"], "sides":["EAST","WEST","SOUTH"], "offsetMin":0, "offsetMax":3, "weight":5},
+      {"room":"seat", "hosts":["flower_walk","garden_court"], "sides":["EAST","WEST","SOUTH"], "offsetMin":0, "offsetMax":3, "weight":3}
+    ]},
+    {"id":"garden_end", "emptyWeight":4, "choices":[
+      {"room":"bower", "hosts":["garden_court","flower_walk"], "sides":["WEST","EAST","SOUTH"], "offsetMin":0, "offsetMax":3, "weight":5}
+    ]}
+  ]}},
+  "rooms":{
+    "required":[
+      {"id":"garden_court", "type":"LIVING", "dimensions":[{"width":9,"depth":9},{"width":9,"depth":11}], "roomStructure":{"kind":"rectangle","profile":"garden_court"}},
+      {"id":"flower_walk", "type":"DINING", "dimensions":[{"width":5,"depth":5},{"width":5,"depth":7}], "roomStructure":{"kind":"rectangle","profile":"garden_walk"}}
+    ],
+    "optional":[
+      {"id":"pond", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"lily_pool"}},
+      {"id":"seat", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"rose_bench"}, "components":{"garden_bench":{"required":true,"count":1}}},
+      {"id":"bower", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"linden_seat"}, "components":{"garden_table":{"required":true,"count":1}}}
     ]
-  },
-  "components": {
-    "doors": {"count": 1},
-    "exterior_wall_light": {"count": 1},
-    "wall_light": {"count": 1},
-    "roof_foliage": {"count": 1},
-    "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
-    "flower_garden": {"count": 1}
   }
 }

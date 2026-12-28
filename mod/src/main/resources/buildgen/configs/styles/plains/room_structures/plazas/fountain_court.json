@@ -1,0 +1,23 @@
+{
+  "id":"fountain_court", "base":"PLAZA_PAVER",
+  "tokens":{
+    "P":"PLAZA_PATH", "S":"WALLB", "D":"CHAPEL_SLATE", "X":"PLAZA_PAVER", "C":"PLAZA_COPPER",
+    "G":"PLAZA_GRASS", "A":"PLAZA_ALLIUM", "F":"PLAZA_DAISY", "H":{"slot":"PLAZA_HEDGE","properties":{"persistent":"true"}},
+    "W":{"slot":"PLAZA_WATER","properties":{"level":"0"}}, "L":{"slot":"LANTERN","properties":{"hanging":"false"}},
+    "U":{"kind":"SLAB","slot":"PLAZA_SPOUT","half":"BOTTOM","properties":{"waterlogged":"true"}},
+    "R":"SLAB:BOTTOM:CHAPEL_SLATE_SLAB", "I":"STONE_WALL"
+  },
+  "sections":[
+    {"anchors":["STOREY_1"],"offset":0,"corner":["XSS","SGG","SGD"],"edge":["SPPXPPS","XPPPPPX","PSSCSSP"],
+      "center":["SSPPPSS","SPPCPPS","PPXXXPP","PCXXXCP","PCXCXCP","PCXXXCP","PPXXXPP","SPPCPPS","SSPPPSS"]},
+    {"anchors":["STOREY_1"],"offset":1,"corner":["..",".H"],"edge":{"all":[".....","....."],"front":[".........","F.......A"],"back":[".........","A.......F"],"left":["...........","A.........F"],"right":["...........","F.........A"]},
+      "center":["...SSS...",".RSWWWSR.",".SWWWWWS.","SWWWSWWWS","SWWWSWWWS","SWWSCSWWS","SWWWSWWWS","SWWWSWWWS",".SWWWWWS.",".RSWWWSR.","...SSS..."]},
+    {"anchors":["STOREY_1"],"offset":2,"corner":["..",".."],"edge":["."],
+      "center":[".........",".........",".........","....D....","....D....","...DWD...","....D....","....D....",".........",".........","........."]},
+    {"anchors":["STOREY_1"],"offset":3,"corner":["..",".."],"edge":["."],
+      "center":[".........",".........",".........","....U....","....U....","...UCU...","....U....","....U....",".........",".........","........."]},
+    {"anchors":["STOREY_1"],"offset":4,"corner":["..",".."],"edge":["."],"center":[".........",".........",".........",".........",".........","....I....",".........",".........",".........",".........","........."]},
+    {"anchors":["STOREY_1"],"offset":5,"corner":["..",".."],"edge":["."],"center":[".........",".........",".........",".........",".........","....L....",".........",".........",".........",".........","........."]},
+    {"anchors":["STOREY_1"],"offset":6,"corner":["."],"edge":["."],"center":["."]}
+  ]
+}

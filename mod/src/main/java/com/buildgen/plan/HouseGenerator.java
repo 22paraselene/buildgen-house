@@ -26,7 +26,7 @@ public final class HouseGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(HouseGenerator.class);
     /** Bumped whenever local geometry or block output changes for the same seed. */
     public static final int GENERATOR_VERSION = 209;
-    /** Fixed planning site; the outer terrain is never modified. */
+    /** 单栋布局的局部规划画布，不代表实际占地或地形修整范围。 */
     public static final CellSet SITE = CellSet.of(new RectInt(-28, 44, -10, 46));
 
     private HouseGenerator() {
@@ -43,6 +43,7 @@ public final class HouseGenerator {
             GroundFloorPlan ground,
             BuildingShell groundShell,
             DoorPlan doors,
+            DoorVariantPlanner.Plan doorVariants,
             Optional<UpperFloorPlan> upper,
             Optional<BuildingShell> upperShell,
             Optional<StairFlight> flight,
@@ -222,7 +223,7 @@ public final class HouseGenerator {
         MaterialPalette palette = MaterialResolver.resolveStyle(
                 context.style(), runtime.blocks(), seed, config.materialRoles());
 
-        List<BlockIntent> intents;
+        HouseBlockPlanner.PlannedBlocks blocks;
         UpperFloorPlan upper = null;
         BuildingShell upperShell = null;
         StairFlight flight = null;
@@ -264,12 +265,12 @@ public final class HouseGenerator {
                 Optional.ofNullable(flight), palette, context.orientation(), seed,
                 stylePack, config, components, lightEmission, runtime);
         if (upper != null) {
-            intents = HouseBlockPlanner.multiFloors(
+            blocks = HouseBlockPlanner.multiFloors(
                     ground, groundShell, groundDoors, upper, upperShell, flight, palette,
                     context.orientation(), components, config, context.style(), upperFloors, upperShells, flightChain,
                     lightEmission, runtime);
         } else {
-            intents = HouseBlockPlanner.singleFloor(
+            blocks = HouseBlockPlanner.planSingleFloor(
                     ground, groundShell, groundDoors, palette, context.orientation(),
                     components, config, context.style(), lightEmission, runtime);
         }
@@ -290,12 +291,13 @@ public final class HouseGenerator {
                 Direction.NORTH,
                 builtFloors,
                 notes,
-                intents);
+                blocks.intents());
         return new HouseAssembly(
                 plan,
                 ground,
                 groundShell,
                 groundDoors,
+                blocks.groundDoors(),
                 Optional.ofNullable(upperFloors.isEmpty() ? null : upperFloors.getLast()),
                 Optional.ofNullable(upperShells.isEmpty() ? null : upperShells.getLast()),
                 Optional.ofNullable(flightChain.isEmpty() ? null : flightChain.getLast()),

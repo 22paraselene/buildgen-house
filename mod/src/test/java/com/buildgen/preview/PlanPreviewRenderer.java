@@ -232,18 +232,7 @@ public final class PlanPreviewRenderer {
         Files.createDirectories(outputDir);
         long seed = plan.resolvedSeed();
 
-        var shapes = new LinkedHashMap<LocalPos, List<PreviewGeometry.Box>>();
-        try (var out = Files.newBufferedWriter(outputDir.resolve("blocks.tsv"))) {
-            out.write("right\ty\tforward\tid\tworld_properties\towner\tpriority\tonlyIfReplaceable\tboxes_16\n");
-            for (var block : resolved) {
-                LocalPos p = block.pos();
-                var boxes = PreviewGeometry.boxes(p, scene, orientation);
-                shapes.put(p, boxes);
-                out.write(p.right() + "\t" + p.y() + "\t" + p.forward() + "\t" + block.state().id()
-                        + "\t" + new TreeMap<>(block.state().properties()) + "\t" + block.owner()
-                        + "\t" + block.priority() + "\t" + block.onlyIfReplaceable() + "\t" + boxes + "\n");
-            }
-        }
+        var shapes = writeScene(outputDir, resolved, scene, orientation);
         String label = context.blueprintId() + " / " + context.styleId() + "   seed=" + seed
                 + "   facing=" + buildingFacing + "   v" + plan.generatorVersion();
         if (turnDegrees != 0) label += "   viewTurn=" + turnDegrees;
@@ -304,6 +293,94 @@ public final class PlanPreviewRenderer {
     static List<BlockIntent> interior(List<BlockIntent> blocks, int floor, int height) {
         return blocks.stream().filter(i -> i.pos().y() >= floor && i.pos().y() < floor + Math.min(3, height))
                 .toList();
+    }
+
+    private static Map<LocalPos,List<PreviewGeometry.Box>> writeScene(Path outputDir, List<BlockIntent> resolved,
+            Map<LocalPos,BlockSpec> scene, com.buildgen.plan.Orientation orientation) throws IOException {
+        var shapes = new LinkedHashMap<LocalPos, List<PreviewGeometry.Box>>();
+        try (var out = Files.newBufferedWriter(outputDir.resolve("blocks.tsv"))) {
+            out.write("right\ty\tforward\tid\tworld_properties\towner\tpriority\tonlyIfReplaceable\tboxes_16\n");
+            for (var block : resolved) {
+                LocalPos p = block.pos();
+                var boxes = PreviewGeometry.boxes(p, scene, orientation);
+                shapes.put(p, boxes);
+                out.write(p.right() + "\t" + p.y() + "\t" + p.forward() + "\t" + block.state().id()
+                        + "\t" + new TreeMap<>(block.state().properties()) + "\t" + block.owner()
+                        + "\t" + block.priority() + "\t" + block.onlyIfReplaceable() + "\t" + boxes + "\n");
+            }
+        }
+        return shapes;
+    }
+
+    /** 已经读回的区块方块，不重新调用单栋规划器。局部 +x 朝东，+forward 朝北。 */
+    public static void renderVillage(Map<LocalPos,BlockSpec> scene, Path output, int sectionX, String label) throws IOException {
+        Files.createDirectories(output);
+        var orientation = com.buildgen.plan.Orientation.of(net.minecraft.core.Direction.NORTH);
+        var blocks = new ArrayList<BlockIntent>();
+        scene.forEach((pos,state) -> blocks.add(new BlockIntent(pos,state,"village",0)));
+        var shapes = writeScene(output,blocks,scene,orientation);
+        System.out.println("Unmapped village colors: " + scene.values().stream().map(BlockSpec::id).distinct()
+                .filter(id -> baseColor(id) == 0xFFFF00FF).toList());
+        write(output,"iso.png",project(blocks,shapes,"iso",label));
+        write(output,"top.png",project(blocks,shapes,"top",label));
+        var slice = blocks.stream().filter(b -> b.pos().right() == sectionX).toList();
+        write(output,"section.png",project(slice,shapes,"side",label+"   X="+sectionX));
+    }
+
+    public static void gradeComparison(Map<LocalPos,BlockSpec> scene,Path output,String variant) throws IOException {
+        villagePanel(scene,output,variant,false);
+    }
+
+    public static void automaticVillage(Map<LocalPos,BlockSpec> scene,Path output,long seed) throws IOException {
+        villagePanel(scene,output,"seed-"+seed,true);
+    }
+
+    private static void villagePanel(Map<LocalPos,BlockSpec> scene,Path output,String variant,boolean automatic) throws IOException {
+        Files.createDirectories(output);
+        var orientation = com.buildgen.plan.Orientation.of(net.minecraft.core.Direction.NORTH);
+        var shapes = new java.util.HashMap<LocalPos,List<PreviewGeometry.Box>>();
+        var blocks = new ArrayList<BlockIntent>();
+        scene.forEach((pos,state) -> {
+            shapes.put(pos,PreviewGeometry.boxes(pos,scene,orientation));
+            blocks.add(new BlockIntent(pos,state,"village",0));
+        });
+        var image = project(blocks,shapes,"iso",(automatic ? "Village " : "Grade ")+variant);
+        if (automatic) {
+            var top = project(blocks,shapes,"top","Village "+variant);
+            var pair = new BufferedImage(1800,850,BufferedImage.TYPE_INT_RGB);
+            var graphics = pair.createGraphics();
+            graphics.setColor(new Color(BACKGROUND));
+            graphics.fillRect(0,0,1800,850);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            for (var view : List.of(image,top)) {
+                int width = view==image ? 1060 : 740;
+                double ratio = Math.min((double)width/view.getWidth(),780.0/view.getHeight());
+                int w = (int)(view.getWidth()*ratio), h = (int)(view.getHeight()*ratio);
+                graphics.drawImage(view,(view==image ? 0 : 1060)+(width-w)/2,60+(780-h)/2,w,h,null);
+            }
+            graphics.setColor(Color.DARK_GRAY);
+            graphics.setFont(new Font("Dialog",Font.BOLD,26));
+            graphics.drawString("BuildGen   /   "+variant,32,42);
+            graphics.drawString("SOUTH  ↑",1080,42);
+            graphics.dispose();
+            write(output,variant+".png",pair);
+            return;
+        }
+        var slice = blocks.stream().filter(b -> b.pos().right()==-5).toList();
+        var section = project(slice,shapes,"side","X=-5");
+        var panel = new BufferedImage(900,850,BufferedImage.TYPE_INT_RGB);
+        var g = panel.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.setColor(new Color(BACKGROUND));
+        g.fillRect(0,0,900,850);
+        g.drawImage(image,0,0,900,650,null);
+        int h = section.getHeight()*900/section.getWidth();
+        g.drawImage(section,0,850-h,900,h,null);
+        g.setColor(Color.DARK_GRAY);
+        g.setFont(new Font("Dialog",Font.BOLD,28));
+        g.drawString(variant,28,50);
+        g.dispose();
+        write(output,variant+".png",panel);
     }
 
     static BufferedImage project(List<BlockIntent> blocks,
@@ -525,6 +602,24 @@ public final class PlanPreviewRenderer {
         if (id.equals("minecraft:barrel") || id.contains("crafting_table") || id.contains("table")) return 0xFF864F31;
         if (id.equals("minecraft:light_gray_concrete")) return 0xFFB6BBC0;
         if (id.equals("minecraft:water")) return 0xFF429BD5;
+        if (id.equals("minecraft:dirt")) return 0xFF886447;
+        if (id.equals("minecraft:tripwire")) return 0xFF858984;
+        if (id.equals("minecraft:copper_block")) return 0xFFBB6B4A;
+        if (id.equals("minecraft:composter")) return 0xFF91653C;
+        if (id.equals("minecraft:iron_block")) return 0xFFDBDBDA;
+        if (id.equals("minecraft:blast_furnace")) return 0xFF57585B;
+        if (id.equals("minecraft:potted_azure_bluet")) return 0xFFCFA27B;
+        if (id.equals("minecraft:water_cauldron")) return 0xFF475C68;
+        if (id.equals("minecraft:anvil")) return 0xFF4C494A;
+        if (id.equals("minecraft:brewing_stand")) return 0xFF997647;
+        if (id.equals("minecraft:candle")) return 0xFFEADAAB;
+        if (id.equals("minecraft:gravel")) return 0xFF928C8A;
+        if (id.equals("minecraft:sand")) return 0xFFE1D3A0;
+        if (id.equals("minecraft:clay")) return 0xFFA0A9B7;
+        if (id.equals("minecraft:granite")) return 0xFF986E5E;
+        if (id.equals("minecraft:andesite")) return 0xFF818385;
+        if (id.equals("minecraft:diorite")) return 0xFFC7C5C1;
+        if (id.endsWith("_ore")) return 0xFF696969;
         if (id.equals("minecraft:grass_block")) return 0xFF87AC52;
         if (id.equals("minecraft:coarse_dirt")) return 0xFF9A7653;
         if (id.equals("minecraft:moss_block")) return 0xFF697F3A;

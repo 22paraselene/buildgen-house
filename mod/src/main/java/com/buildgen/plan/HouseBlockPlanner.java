@@ -151,17 +151,20 @@ public final class HouseBlockPlanner {
                 config, styleProfile, lightEmission, GenerationRuntime.defaults());
     }
 
+    record PlannedBlocks(List<BlockIntent> intents, DoorVariantPlanner.Plan groundDoors) {}
+
     static List<BlockIntent> singleFloor(
-            GroundFloorPlan ground,
-            BuildingShell shell,
-            DoorPlan doors,
-            MaterialPalette palette,
-            Orientation orientation,
-            List<ComponentSetting> components,
-            com.buildgen.config.BuildingConfig config,
-            StyleProfile styleProfile,
-            LightEmissionResolver lightEmission,
-            GenerationRuntime runtime) {
+            GroundFloorPlan ground, BuildingShell shell, DoorPlan doors, MaterialPalette palette,
+            Orientation orientation, List<ComponentSetting> components, com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile, LightEmissionResolver lightEmission, GenerationRuntime runtime) {
+        return planSingleFloor(ground, shell, doors, palette, orientation, components, config, styleProfile,
+                lightEmission, runtime).intents();
+    }
+
+    static PlannedBlocks planSingleFloor(
+            GroundFloorPlan ground, BuildingShell shell, DoorPlan doors, MaterialPalette palette,
+            Orientation orientation, List<ComponentSetting> components, com.buildgen.config.BuildingConfig config,
+            StyleProfile styleProfile, LightEmissionResolver lightEmission, GenerationRuntime runtime) {
         Objects.requireNonNull(components, "components");
         Objects.requireNonNull(ground, "ground");
         Objects.requireNonNull(shell, "shell");
@@ -216,7 +219,7 @@ public final class HouseBlockPlanner {
         validateEaveComponents(out, eaves, context, "roof");
         for (BayPlan bay : ground.bayPlans()) BayRenderer.validateAccess(context, bay, out);
         hall.validate(context, out, doors);
-        return List.copyOf(out);
+        return new PlannedBlocks(List.copyOf(out), doorVariants);
     }
 
     static List<BlockIntent> twoFloors(
@@ -299,10 +302,10 @@ public final class HouseBlockPlanner {
             GenerationRuntime runtime) {
         return multiFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
                 palette, orientation, components, config, styleProfile,
-                List.of(upper), List.of(upperShell), List.of(flight), lightEmission, runtime);
+                List.of(upper), List.of(upperShell), List.of(flight), lightEmission, runtime).intents();
     }
 
-    static List<BlockIntent> multiFloors(
+    static PlannedBlocks multiFloors(
             GroundFloorPlan ground,
             BuildingShell groundShell,
             DoorPlan groundDoors,
@@ -581,7 +584,7 @@ public final class HouseBlockPlanner {
         HouseComponents.applyAll(componentContext.withDoorSites(allDoorSites), components, out,
                 HouseComponent.Phase.AFTER_OPENINGS);
         validateEaveComponents(out, eaves, componentContext, "roof.upper");
-        return List.copyOf(out);
+        return new PlannedBlocks(List.copyOf(out), groundDoorVariants);
     }
 
     /**

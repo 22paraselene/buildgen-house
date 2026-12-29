@@ -163,12 +163,7 @@ public final class BuildGenCommand {
         return 1;
     }
 
-    /**
-     * The terrain surface block under the player's feet: the feet row itself is
-     * the air above the ground, so the floor must replace {@code y - 1}. Only
-     * this column is sampled; per-cell levelling would edit terrain outside the
-     * footprint and is out of scope.
-     */
+    /** 命令以玩家脚下的方块为地板原点；脚所在的格子是地板上方的通行空间。 */
     static GridPos originFor(BlockPos playerPos) {
         return new GridPos(playerPos.getX(), playerPos.getY() - 1, playerPos.getZ());
     }

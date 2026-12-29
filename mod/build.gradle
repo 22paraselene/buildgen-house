@@ -48,6 +48,17 @@ tasks.named('test', Test).configure {
     useJUnitPlatform()
 }
 
+tasks.register('terrainBenchmark', JavaExec) {
+    group = 'verification'
+    description = 'Measure terrain prediction on vanilla overworld noise without opening a save.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.buildgen.worldgen.TerrainBenchmark'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    workingDir = layout.buildDirectory.dir('tmp/terrainBenchmark').get().asFile
+    doFirst { workingDir.mkdirs() }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

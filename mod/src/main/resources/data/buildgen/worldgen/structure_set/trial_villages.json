@@ -1,0 +1,4 @@
+{
+  "structures": [{"structure": "buildgen:village_plains", "weight": 1}],
+  "placement": {"type": "buildgen:trial_center"}
+}

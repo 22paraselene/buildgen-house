@@ -31,7 +31,8 @@
 
 ## 工程与验证
 
-- Minecraft 1.21.1 / NeoForge 21.1.268，Java 21，ModDevGradle 2.0.91、Gradle wrapper 8.14.2。工程在 `mod/`，主包 `com.buildgen`，源资源在 `mod/src/main/resources/buildgen/configs/`。只做命令放置，不扩展到自然生成或地形修整。`开发参考/` 只读，除非明确要求修订概念稿。
+- Minecraft 1.21.1 / NeoForge 21.1.268，Java 21，ModDevGradle 2.0.91、Gradle wrapper 8.14.2。工程在 `mod/`，主包 `com.buildgen`，源资源在 `mod/src/main/resources/buildgen/configs/`。`开发参考/` 只读，除非明确要求修订概念稿。
+- 开发范围包括命令放置、自然生成、村庄选址、道路和地形修整。村庄设计与验收见[村庄选址与道路可达性计划案](设计/村庄选址与道路可达性-计划案.md)。按本批目标施工，区分已有实现与规划；扩展世界生成时保留命令入口和显式种子的复现规则。
 - 不动实例 `config/`、日志、存档、`options.txt`。探针、临时脚本和输出放 `mod/build/tmp/`，结束只清理本批创建的临时物。
 - 纯文档批次不跑 Gradle。代码或资源修改在 `mod/` 内运行 `./gradlew.bat test --tests <受影响类>`（选 1–3 套并补必要断言），再 `./gradlew.bat build -x test`；全量仅用户明确要求时跑一次。
 - [离线预览](docs/预览器使用.md)默认不跑。用户要求或确需定位空间关系时才生成并目视，不因屋顶、二层、露台改动自动出图。用几何数据、编译方块和受影响测试验证逻辑；简图不能证明外观、碰撞或邻居更新正确。未实机须说明。

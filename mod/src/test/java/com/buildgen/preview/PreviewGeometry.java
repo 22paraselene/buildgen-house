@@ -20,6 +20,8 @@ final class PreviewGeometry {
     static List<Box> boxes(LocalPos pos, Map<LocalPos, BlockSpec> scene, Orientation orientation) {
         BlockSpec state = scene.get(pos);
         String id = state.id();
+        if (id.equals("minecraft:tripwire")) return List.of(new Box(0,0,0,16,1,16));
+        if (id.equals("minecraft:candle")) return List.of(new Box(7,0,7,9,7,9));
         if (id.equals("minecraft:poppy") || id.equals("minecraft:allium") || id.equals("minecraft:oxeye_daisy")) {
             return List.of(new Box(7, 0, 7, 9, 8, 9), new Box(4, 7, 4, 12, 11, 12));
         }

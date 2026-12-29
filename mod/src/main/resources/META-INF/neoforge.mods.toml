@@ -9,6 +9,9 @@ displayName="BuildGen"
 authors="BuildGen"
 description="Procedural residential building generator (placeholder skeleton)."
 
+[[mixins]]
+config="buildgen.mixins.json"
+
 [[dependencies.buildgen]]
 modId="neoforge"
 type="required"

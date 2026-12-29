@@ -241,6 +241,10 @@ public record ComponentContext(
 
     /** Converts a plan-space {@code (x, y, z)} block coordinate into house-local space. */
     public LocalPos toLocal(int x, int y, int z) {
+        return toLocal(x, y, z, floorY);
+    }
+
+    static LocalPos toLocal(int x, int y, int z, int floorY) {
         return new LocalPos(x, y - floorY, z + HouseBlockPlanner.FORWARD_OFFSET);
     }
 

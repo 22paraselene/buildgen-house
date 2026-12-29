@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.buildgen.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ChunkStatusTasksMixin", "NoiseChunkMixin", "TrialLocateMixin"],
+  "injectors": {"defaultRequire": 1}
+}

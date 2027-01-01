@@ -5,6 +5,11 @@
 - BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed]`；生成不可由本 MOD 撤销，实测用独立世界。
 - v197 检查点为 `03a4ef0`，v198–v209 的代码、配置、测试与文档已推送 `origin/main`。主世界快照、原点试验、平原全域试验均默认关闭，本批未部署。当前 v209 构建 JAR 为 `buildgen-1.0.0.jar`，1,698,772 字节，SHA256 `6891D40E79F60AB2DFDF18D4A1DC537385437A76401BC8D0D7B6BD6BD2AE99E3`。
 
+## 建材兼容工具
+
+- 目标：离线检查模组资源、材料候选、状态映射和多级回退，输出可复核的建议。仅新增开发工具、技能和测试，不修改游戏运行路径或材料表。以合成样本、实际 JAR 及无模组对照验证。
+- [建材兼容 Skill](../../.agents/skills/buildgen-material-compat/SKILL.md) 与 scripts/material_compat.py。Python 3.13 离线测试 8 项通过。五个 NeoForge 1.21.1 模组样本检出两处家具标签引用待复核。四套资源目录各对照 32 个种子、12 个槽的 MaterialResolver 首选候选集合，1,536 次吻合。未改 Java 或游戏配置，未跑 Gradle 全量或实机验证。
+
 ## 2026-12-29 · 平原村庄全域试验
 
 - `buildgen.plainsVillages` 仅接管原版平原起点，布局失败保留原版；两处非原点候选离线重建相符。平原/原点/结构 3+1+1 项及跳测构建通过；未跑全量，实机起点接管、原版定位、重进和性能待测，未部署。

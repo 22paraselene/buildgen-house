@@ -137,7 +137,8 @@ public final class VillageMobComponent implements HouseComponent {
 
         // Enclosed buildings: villagers from beds/workstations + optional stray cat + annex livestock.
         List<Anchor> beds = findBeds(floors, merged, groundFloorY);
-        List<Anchor> stations = findWorkstations(floors, merged, groundFloorY);
+        List<Anchor> stations = findWorkstations(floors, ground.floor().annexPlans(), config, style,
+                merged, groundFloorY);
         boolean hasLivestockAnnex = false;
         for (AnnexPlan annex : ground.floor().annexPlans()) {
             String profileId = RoomStructureRenderer.profile(config, style, annex.room()).id();
@@ -319,7 +320,7 @@ public final class VillageMobComponent implements HouseComponent {
             StableRandom rng,
             Set<LocalPos> occupied,
             List<EntityIntent> out) {
-        int floorLocalY = 0; // Ground annexes share the ground floor Y.
+        int floorLocalY = annex.shack().floorY() - groundFloorY;
         if ("animal_pen".equals(profileId)) {
             List<LocalPos> candidates = collectStandCells(List.of(annex.room()), floorLocalY,
                     merged, 1, 1, occupied);
@@ -425,25 +426,48 @@ public final class VillageMobComponent implements HouseComponent {
     }
 
     private static List<Anchor> findWorkstations(
-            List<FloorView> floors, Map<LocalPos, BlockIntent> merged, int groundFloorY) {
+            List<FloorView> floors,
+            List<AnnexPlan> annexes,
+            BuildingConfig config,
+            StylePack style,
+            Map<LocalPos, BlockIntent> merged,
+            int groundFloorY) {
         List<Anchor> stations = new ArrayList<>();
         for (FloorView floor : floors) {
-            int standY = floor.floorLocalY() + 1;
-            for (RoomPlan room : floor.rooms()) {
-                for (CellSet.Cell cell : sortedCells(room.cells())) {
-                    for (int dy = 0; dy <= 1; dy++) {
-                        LocalPos pos = ComponentContext.toLocal(
-                                cell.x(), groundFloorY + standY + dy, cell.z(), groundFloorY);
-                        BlockIntent intent = merged.get(pos);
-                        if (intent != null && isWorkstation(intent)) {
-                            stations.add(new Anchor(room, floor.floorLocalY(), pos));
-                            break;
-                        }
+            scanWorkstationsInRooms(floor.rooms(), floor.floorLocalY(), groundFloorY, merged, stations);
+        }
+        // Scan non-livestock annexes (e.g. blacksmith smithy) while excluding livestock pens/stables.
+        for (AnnexPlan annex : annexes) {
+            String profileId = RoomStructureRenderer.profile(config, style, annex.room()).id();
+            if (isLivestockAnnex(profileId)) {
+                continue;
+            }
+            int annexFloorLocalY = annex.shack().floorY() - groundFloorY;
+            scanWorkstationsInRooms(List.of(annex.room()), annexFloorLocalY, groundFloorY, merged, stations);
+        }
+        return stations;
+    }
+
+    private static void scanWorkstationsInRooms(
+            List<RoomPlan> rooms,
+            int floorLocalY,
+            int groundFloorY,
+            Map<LocalPos, BlockIntent> merged,
+            List<Anchor> out) {
+        int standY = floorLocalY + 1;
+        for (RoomPlan room : rooms) {
+            for (CellSet.Cell cell : sortedCells(room.cells())) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    LocalPos pos = ComponentContext.toLocal(
+                            cell.x(), groundFloorY + standY + dy, cell.z(), groundFloorY);
+                    BlockIntent intent = merged.get(pos);
+                    if (intent != null && isWorkstation(intent)) {
+                        out.add(new Anchor(room, floorLocalY, pos));
+                        break;
                     }
                 }
             }
         }
-        return stations;
     }
 
     static boolean isBedHead(BlockSpec state) {
@@ -550,16 +574,11 @@ public final class VillageMobComponent implements HouseComponent {
 
     static boolean isSafeStand(
             Map<LocalPos, BlockIntent> merged, LocalPos stand, int widthCells, int heightCells) {
-        BlockIntent support = merged.get(offset(stand, 0, -1, 0));
-        if (support == null || !isWalkableSupport(support)) {
-            return false;
-        }
         int half = widthCells / 2;
-        if (half > 0) {
-            // Wide entities (iron golem, horse) need solid support under their 4-adjacent edge too.
-            for (Direction d : HORIZONTAL) {
-                BlockIntent adj = merged.get(offset(stand, d.getStepX(), -1, d.getStepZ()));
-                if (adj == null || !isWalkableSupport(adj)) {
+        for (int dx = -half; dx <= half; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                BlockIntent support = merged.get(offset(stand, dx, -1, dz));
+                if (support == null || !isWalkableSupport(support)) {
                     return false;
                 }
             }
@@ -583,7 +602,7 @@ public final class VillageMobComponent implements HouseComponent {
 
     static boolean isWalkableSupport(BlockIntent intent) {
         String owner = intent.owner();
-        if (owner.startsWith("roof.") || owner.startsWith("component.roof_foliage")) {
+        if (owner.equals("roof") || owner.startsWith("roof.") || owner.startsWith("component.roof_foliage")) {
             return false;
         }
         BlockSpec state = intent.state();
@@ -600,14 +619,19 @@ public final class VillageMobComponent implements HouseComponent {
         if (path.equals("air") || path.equals("cave_air") || path.equals("void_air")
                 || path.equals("water") || path.equals("lava") || path.equals("fire")
                 || path.equals("soul_fire") || path.equals("campfire") || path.equals("soul_campfire")
-                || path.equals("magma_block") || path.equals("farmland")
+                || path.equals("magma_block") || path.equals("farmland") || path.equals("scaffolding")
+                || path.equals("torch") || path.equals("lantern") || path.equals("candle")
+                || path.equals("cactus") || path.equals("sweet_berry_bush")
+                || path.equals("wither_rose") || path.equals("powder_snow")
                 || path.equals("ladder") || path.equals("chain") || path.equals("iron_bars")
                 || path.equals("tripwire") || path.equals("lever") || path.equals("vine")
                 || path.equals("composter") || path.equals("cauldron") || path.equals("water_cauldron")
+                || path.equals("lava_cauldron") || path.equals("powder_snow_cauldron")
                 || path.equals("brewing_stand") || path.equals("lectern") || path.equals("bell")
                 || path.equals("anvil") || path.equals("chipped_anvil") || path.equals("damaged_anvil")
                 || path.equals("grindstone") || path.equals("stonecutter")
                 || path.equals("chest") || path.equals("trapped_chest") || path.equals("flower_pot")
+                || path.startsWith("potted_")
                 || path.equals("lily_pad") || path.equals("snow") || path.equals("rail")) {
             return false;
         }

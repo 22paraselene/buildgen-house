@@ -83,4 +83,35 @@ class VillageMobComponentTest {
         assertTrue(HouseComponents.supportedIds().contains(VillageMobComponent.ID));
         assertTrue(com.buildgen.config.ComponentCatalog.supportsComponent(VillageMobComponent.ID));
     }
+
+    @Test
+    void walkableSupportAndWideStandRejectUnsafeBlocksAndDiagonalGaps() {
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:torch"), "light", 10, false)));
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:lantern"), "light", 10, false)));
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:candle"), "light", 10, false)));
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:potted_poppy"), "decor", 10, false)));
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:scaffolding"), "decor", 10, false)));
+        assertFalse(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:oak_planks"), "roof", 50, false)));
+        assertTrue(VillageMobComponent.isWalkableSupport(
+                new BlockIntent(new LocalPos(0, 0, 0), BlockSpec.of("minecraft:oak_planks"), "floor", 10, false)));
+
+        // Wide 3x3 mob must require solid support on all 9 cells including diagonal corners.
+        java.util.Map<LocalPos, BlockIntent> merged = new java.util.HashMap<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                LocalPos p = new LocalPos(dx, 0, dz);
+                merged.put(p, new BlockIntent(p, BlockSpec.of("minecraft:cobblestone"), "floor", 10, false));
+            }
+        }
+        assertTrue(VillageMobComponent.isSafeStand(merged, new LocalPos(0, 1, 0), 3, 3));
+        // Removing one diagonal corner must reject wide 3x3 stand.
+        merged.remove(new LocalPos(1, 0, 1));
+        assertFalse(VillageMobComponent.isSafeStand(merged, new LocalPos(0, 1, 0), 3, 3));
+    }
 }

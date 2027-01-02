@@ -1,5 +1,6 @@
 package com.buildgen.world;
 
+import com.buildgen.plan.StableRandom;
 import com.buildgen.plan.VillageMobComponent;
 import com.buildgen.plan.WorldEntityIntent;
 import java.util.List;
@@ -13,12 +14,17 @@ import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.npc.VillagerType;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Single NBT and spawn path for planned entities shared by worldgen
@@ -137,6 +143,20 @@ public final class EntitySpawner {
                 int markings = Math.floorMod(Long.rotateRight(intent.entitySeed(), 17), HORSE_MARKINGS);
                 tag.putInt("Variant", (color & 0xFF) | ((markings & 0xFF) << 8));
                 tag.putBoolean("PersistenceRequired", true);
+                // Vanilla AbstractHorse defaults MAX_HEALTH=53.0 unless randomizeAttributes() runs;
+                // loading from NBT bypasses finalizeSpawn(), so populate legal vanilla-range stats here.
+                StableRandom rng = new StableRandom(intent.entitySeed() ^ 0x6A09E667F3BCC909L);
+                float maxHealth = 15.0f + rng.nextInt(8) + rng.nextInt(9);
+                double movementSpeed = (0.45f + rng.nextDouble() * 0.3 + rng.nextDouble() * 0.3
+                        + rng.nextDouble() * 0.3) * 0.25;
+                double jumpStrength = 0.4f + rng.nextDouble() * 0.2 + rng.nextDouble() * 0.2
+                        + rng.nextDouble() * 0.2;
+                ListTag attributes = new ListTag();
+                attributes.add(attributeTag(Attributes.MAX_HEALTH, maxHealth));
+                attributes.add(attributeTag(Attributes.MOVEMENT_SPEED, movementSpeed));
+                attributes.add(attributeTag(Attributes.JUMP_STRENGTH, jumpStrength));
+                tag.put("attributes", attributes);
+                tag.putFloat("Health", maxHealth);
             }
             default -> {
             }
@@ -145,16 +165,17 @@ public final class EntitySpawner {
     }
 
     /**
-     * Verifies solid floor support and collision-free vertical headroom for the
-     * entity column without reading neighbor chunks. Shared by ProtoChunk
-     * worldgen and live ServerLevel spawning.
+     * Verifies solid non-hazardous floor support and fluid/hazard/collision-free
+     * vertical headroom for the entity column without reading neighbor chunks.
+     * Shared by ProtoChunk worldgen and live ServerLevel spawning.
      */
     public static boolean hasClearance(
             BlockGetter blocks, LevelHeightAccessor height, BlockPos feet, String entityId) {
         if (height.isOutsideBuildHeight(feet.below())) {
             return false;
         }
-        if (!blocks.getBlockState(feet.below()).blocksMotion()) {
+        BlockState below = blocks.getBlockState(feet.below());
+        if (!below.blocksMotion() || !below.getFluidState().isEmpty() || isHazardousFloor(below)) {
             return false;
         }
         int headroom = switch (entityId) {
@@ -164,11 +185,41 @@ public final class EntitySpawner {
         };
         for (int dy = 0; dy < headroom; dy++) {
             BlockPos check = feet.above(dy);
-            if (height.isOutsideBuildHeight(check) || blocks.getBlockState(check).blocksMotion()) {
+            if (height.isOutsideBuildHeight(check)) {
+                return false;
+            }
+            BlockState state = blocks.getBlockState(check);
+            if (state.blocksMotion() || !state.getFluidState().isEmpty() || isHazardousSpace(state)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean isHazardousFloor(BlockState state) {
+        return state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(BlockTags.CAMPFIRES)
+                || state.is(Blocks.CACTUS)
+                || isHazardousSpace(state);
+    }
+
+    private static boolean isHazardousSpace(BlockState state) {
+        return state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(BlockTags.FIRE)
+                || state.is(Blocks.POWDER_SNOW)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.WITHER_ROSE)
+                || state.is(Blocks.CACTUS);
+    }
+
+    private static CompoundTag attributeTag(Holder<Attribute> attribute, double base) {
+        CompoundTag entry = new CompoundTag();
+        entry.putString("id", attribute.unwrapKey().orElseThrow().location().toString());
+        entry.putDouble("base", base);
+        return entry;
     }
 
     /** Spawns planned entities into a live {@link ServerLevel} after blocks are committed. */

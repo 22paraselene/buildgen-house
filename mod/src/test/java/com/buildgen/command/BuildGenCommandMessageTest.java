@@ -95,6 +95,9 @@ class BuildGenCommandMessageTest {
                 "buildgen generate small_house",
                 "buildgen generate small_house true",
                 "buildgen generate small_house false",
+                "buildgen generate small_house 42",
+                "buildgen generate small_house 42 true",
+                "buildgen generate small_house 42 false",
                 "buildgen generate small_house plains",
                 "buildgen generate small_house plains true",
                 "buildgen generate small_house plains false",
@@ -105,5 +108,29 @@ class BuildGenCommandMessageTest {
             assertTrue(parse.getExceptions().isEmpty(), () -> command + ": " + parse.getExceptions());
             assertTrue(parse.getContext().getCommand() != null, () -> "no executable command for: " + command);
         }
+
+        // Omitting style with a numeric seed resolves style=null and seed=<number>.
+        var numSeed = BuildGenCommand.resolveStyleAndSeed("42", java.util.OptionalLong.empty());
+        assertEquals(null, numSeed.styleId());
+        assertEquals(java.util.OptionalLong.of(42L), numSeed.seed());
+
+        var negSeed = BuildGenCommand.resolveStyleAndSeed("-99", java.util.OptionalLong.empty());
+        assertEquals(null, negSeed.styleId());
+        assertEquals(java.util.OptionalLong.of(-99L), negSeed.seed());
+
+        var knownStyle = BuildGenCommand.resolveStyleAndSeed("plains", java.util.OptionalLong.empty());
+        assertEquals("plains", knownStyle.styleId());
+        assertEquals(java.util.OptionalLong.empty(), knownStyle.seed());
+
+        var unknownStyle = BuildGenCommand.resolveStyleAndSeed("desert_missing", java.util.OptionalLong.empty());
+        assertEquals("desert_missing", unknownStyle.styleId());
+        assertEquals(java.util.OptionalLong.empty(), unknownStyle.seed());
+
+        // Tab completion filters by prefix.
+        var buildingSuggestions = dispatcher.getCompletionSuggestions(
+                dispatcher.parse("buildgen generate small_", source)).join().getList();
+        assertFalse(buildingSuggestions.isEmpty());
+        assertTrue(buildingSuggestions.stream().allMatch(s -> s.getText().startsWith("small_")),
+                () -> "unexpected suggestions: " + buildingSuggestions);
     }
 }

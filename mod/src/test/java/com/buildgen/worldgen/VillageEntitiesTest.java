@@ -396,6 +396,57 @@ class VillageEntitiesTest {
     }
 
     @Test
+    void horseNbtUsesVanillaAttributeRangesAndClearanceRejectsFluidsAndHazards() {
+        WorldEntityIntent horseA = new WorldEntityIntent(new GridPos(2, 65, 3),
+                VillageMobComponent.ENTITY_HORSE, Direction.SOUTH,
+                VillageMobComponent.OWNER_LIVESTOCK, true, false, "", 12345L);
+        WorldEntityIntent horseB = new WorldEntityIntent(new GridPos(4, 65, 3),
+                VillageMobComponent.ENTITY_HORSE, Direction.SOUTH,
+                VillageMobComponent.OWNER_LIVESTOCK, true, false, "", 987654321L);
+        CompoundTag tagA = EntitySpawner.toPendingTag(horseA, "minecraft:plains");
+        CompoundTag tagB = EntitySpawner.toPendingTag(horseB, "minecraft:plains");
+
+        assertTrue(tagA.contains("attributes", Tag.TAG_LIST));
+        ListTag attrs = tagA.getList("attributes", Tag.TAG_COMPOUND);
+        Map<String, Double> byId = new HashMap<>();
+        for (int i = 0; i < attrs.size(); i++) {
+            CompoundTag entry = attrs.getCompound(i);
+            byId.put(entry.getString("id"), entry.getDouble("base"));
+        }
+        double maxHp = byId.get("minecraft:generic.max_health");
+        double speed = byId.get("minecraft:generic.movement_speed");
+        double jump = byId.get("minecraft:generic.jump_strength");
+        assertTrue(maxHp >= 15.0 && maxHp <= 30.0, "horse max_health must be in vanilla 15..30, got " + maxHp);
+        assertEquals((float) maxHp, tagA.getFloat("Health"), 1e-6f);
+        assertTrue(speed >= 0.1125 - 1e-6 && speed <= 0.3375 + 1e-6, "speed out of range: " + speed);
+        assertTrue(jump >= 0.4 - 1e-6 && jump <= 1.0 + 1e-6, "jump out of range: " + jump);
+        assertNotEquals(tagA.getList("attributes", Tag.TAG_COMPOUND), tagB.getList("attributes", Tag.TAG_COMPOUND));
+
+        // Clearance must reject water, lava, fire, and magma floors.
+        var proto = new net.minecraft.world.level.chunk.ProtoChunk(
+                new ChunkPos(0, 0),
+                net.minecraft.world.level.chunk.UpgradeData.EMPTY,
+                net.minecraft.world.level.LevelHeightAccessor.create(-64, 384),
+                biomes, null);
+        BlockPos feet = new BlockPos(4, 65, 4);
+        proto.setBlockState(feet.below(), Blocks.OAK_PLANKS.defaultBlockState(), false);
+        assertTrue(EntitySpawner.hasClearance(proto, proto, feet, VillageMobComponent.ENTITY_VILLAGER));
+
+        proto.setBlockState(feet, Blocks.WATER.defaultBlockState(), false);
+        assertFalse(EntitySpawner.hasClearance(proto, proto, feet, VillageMobComponent.ENTITY_VILLAGER));
+
+        proto.setBlockState(feet, Blocks.LAVA.defaultBlockState(), false);
+        assertFalse(EntitySpawner.hasClearance(proto, proto, feet, VillageMobComponent.ENTITY_VILLAGER));
+
+        proto.setBlockState(feet, Blocks.FIRE.defaultBlockState(), false);
+        assertFalse(EntitySpawner.hasClearance(proto, proto, feet, VillageMobComponent.ENTITY_VILLAGER));
+
+        proto.setBlockState(feet, Blocks.AIR.defaultBlockState(), false);
+        proto.setBlockState(feet.below(), Blocks.MAGMA_BLOCK.defaultBlockState(), false);
+        assertFalse(EntitySpawner.hasClearance(proto, proto, feet, VillageMobComponent.ENTITY_VILLAGER));
+    }
+
+    @Test
     void commandPlacementSupportsBlockOnlyAndMobModesWithRollbackSafety() {
         var ctx = context("small_house", 7L, Direction.NORTH, ORIGIN);
         HousePlan plan = HouseGenerator.generate(ctx, LightEmissionResolver.NONE, runtime);

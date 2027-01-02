@@ -591,9 +591,7 @@ public final class VillageTrial {
             LOG.warn("Village trial skipped occupied slice {} at {}",pos,w.pos()); return 0;
         }
         int changed=fitted.blocks().afterCarvers(proto,support);
-        if (changed>0) {
-            works.entities().afterCarvers(proto);
-        }
+        works.entities().afterCarvers(proto);
         if(proto instanceof RoadSurfaceSlice.Holder holder)for(var w:slice){
             var p=w.pos();
             var tile=works.farmSite().roads().tiles().get(new com.buildgen.geom.CellSet.Cell(p.getX(),p.getZ()));

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -55,24 +56,16 @@ public final class BuildGenCommand {
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("generate")
                         .then(Commands.argument("building", StringArgumentType.word())
-                                .suggests((context, builder) -> {
-                                    for (String id : BuildingBlueprintRegistry.blueprintIds()) {
-                                        builder.suggest(id);
-                                    }
-                                    return builder.buildFuture();
-                                })
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                        BuildingBlueprintRegistry.blueprintIds(), builder))
                                 .executes(context -> execute(context, null, OptionalLong.empty(), false))
                                 .then(Commands.literal("true")
                                         .executes(context -> execute(context, null, OptionalLong.empty(), true)))
                                 .then(Commands.literal("false")
                                         .executes(context -> execute(context, null, OptionalLong.empty(), false)))
                                 .then(Commands.argument("style", StringArgumentType.word())
-                                        .suggests((context, builder) -> {
-                                            for (String id : StyleRegistry.ids()) {
-                                                builder.suggest(id);
-                                            }
-                                            return builder.buildFuture();
-                                        })
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                StyleRegistry.ids(), builder))
                                         .executes(context -> execute(
                                                 context,
                                                 StringArgumentType.getString(context, "style"),
@@ -117,10 +110,11 @@ public final class BuildGenCommand {
             return 0;
         }
 
+        ResolvedArgs args = resolveStyleAndSeed(requestedStyleId, requestedSeed);
         String buildingId = StringArgumentType.getString(context, "building");
         BuildTarget target;
         try {
-            target = BuildTarget.resolve(buildingId, requestedStyleId);
+            target = BuildTarget.resolve(buildingId, args.styleId());
         } catch (IllegalArgumentException failure) {
             source.sendFailure(Component.literal(failure.getMessage()));
             return 0;
@@ -138,7 +132,7 @@ public final class BuildGenCommand {
             source.sendFailure(Component.literal("当前位置到世界上限的空间不足以容纳首层及屋顶"));
             return 0;
         }
-        long seed = SeedResolver.resolve(requestedSeed);
+        long seed = SeedResolver.resolve(args.seed());
         GenerationContext generation = new GenerationContext(
                 target.blueprintId(), target.categoryId(), target.styleId(), seed, origin,
                 facing, target.style());
@@ -189,6 +183,24 @@ public final class BuildGenCommand {
                 target.styleId(), seed, result.placed(), origin, plan, result.entitiesPlaced());
         source.sendSuccess(() -> Component.literal(message), false);
         return 1;
+    }
+
+    record ResolvedArgs(String styleId, OptionalLong seed) {
+    }
+
+    /**
+     * Allows omitting {@code style} when passing an explicit numeric seed
+     * ({@code /buildgen generate <building> <seed> [true|false]}).
+     */
+    static ResolvedArgs resolveStyleAndSeed(String requestedStyleId, OptionalLong requestedSeed) {
+        if (requestedSeed.isEmpty() && requestedStyleId != null && StyleRegistry.find(requestedStyleId).isEmpty()) {
+            try {
+                return new ResolvedArgs(null, OptionalLong.of(Long.parseLong(requestedStyleId)));
+            } catch (NumberFormatException ignored) {
+                // Not a numeric seed; let BuildTarget report unknown style.
+            }
+        }
+        return new ResolvedArgs(requestedStyleId, requestedSeed);
     }
 
     /** 命令以玩家脚下的方块为地板原点；脚所在的格子是地板上方的通行空间。 */

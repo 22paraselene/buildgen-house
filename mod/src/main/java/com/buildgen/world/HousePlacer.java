@@ -150,6 +150,11 @@ public final class HousePlacer {
         if (!blocks.success() || planned.isEmpty()) {
             return blocks;
         }
+        if (intents.isEmpty()) {
+            for (WorldEntityIntent entity : planned) {
+                host.loadChunk(toBlockPos(entity.pos()));
+            }
+        }
         int spawned = host.spawnEntities(planned, styleId);
         return PlacementResult.ok(blocks.placed(), spawned);
     }

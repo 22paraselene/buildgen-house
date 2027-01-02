@@ -1,0 +1,20 @@
+{
+  "id": "farm_tool_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "T": {"block": {"id": "minecraft:crafting_table"}, "required": true},
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}},
+    "C": {"block": {"id": "minecraft:composter"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["BTC", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["L..", "~~~", "~~~"]}
+    ]
+  }]
+}

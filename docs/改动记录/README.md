@@ -2,9 +2,15 @@
 
 ## 当前状态
 
-- BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed] [spawnMobs]`；生成不可由本 MOD 撤销，实测用独立世界。
-- Git 基线 `f386e3a`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规包为 2,244,810 字节，SHA256 `AED90EF91D1F8D25CD727A9B2C8B210D008640E15BA9700D2417D03C28FFEB99`，未部署。
+- BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 30 个正式建筑（含 6 个 `wilderness` 野外建筑），`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed] [spawnMobs]`；生成不可由本 MOD 撤销，实测用独立世界。
+- Git 基线 `a08d908`（分支 `feat/wilderness-road-end-buildings`），生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路、村庄支路与路端野外据点（`-Dbuildgen.roadEnds=false` 可关闭），保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,301,188 字节，SHA256 `F91DE7452997C6063A3C3718A15053C1145AFE4CCA3D37B0B9EEFFED3095198C`，未部署。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
+
+## 2027-01-02 六类野外建筑与村庄路网末端自然生成
+
+- 新增 `wilderness` 类别 6 栋 `plains` 建筑：`lumber_camp`（伐木营地）、`mining_camp`（采矿营地）、`outpost_farm`（野外农庄）、`fishing_camp`（捕鱼营地）、`harbor`（港口码头，双层瞭望海关+水畔栈桥）、`hunting_camp`（狩猎营地）；配套新增 4 套附属结构（`timber_yard`、`mine_shed`、`wharf_deck`、`camp_canopy`）与 21 组附属家具模板，并在 `RoomStructureRenderer` 为显式声明 `extendDown: true` 的附属结构角柱启用向下接底。未改 `materials/common.json`、`styles/plains/material.json`、`styles/plains/village.json` 与 `content/village_content.json`。
+- 新增 `RoadEndPlanner` 接入 `RegionRoads` / `RoadPublication` / `RuntimeRoads` / `PlainsVillages`：在自建村公街出口沿 `>= 60°` 夹角拉出最多 2 条限长 `<= 500` 格的乡间断头支路，基于冻结预测网格做显式水域与岸线调查（`surveyWater` + `classify`，区分开阔海域/宽阔湖面→`harbor`、窄河/浅水→`fishing_camp`、林地→`lumber_camp`、山地/高地→`mining_camp`、林缘/稀疏林地→`hunting_camp`、缓坡开阔地→`outpost_farm`），港口自动朝水域附带 3 宽 7 长木栈桥与 `extendDown` 水下木桩，野外农庄自动附带 7×7 灌溉栅栏农田；支持 `RegionRoads` NBT 持久化、存档复原与 `ProjectionGuard` 植被保护。
+- 离线验证：6 栋建筑 `seed=0` 预览渲染（`iso.png`、`floor-1-iso.png` 及 `harbor` `floor-2-iso.png`）目视核对通过且 `notes=[]`；基于 `a08d908` 复跑 18 组专项单测共执行 119/119 全部通过（`WildernessRoadEndTest` 5/5、`ConfigLoaderTest` 40/40、`BuildingBlueprintTest` 5/5、`StylePackTest` 4/4、`VillageMobComponentTest` 4/4、`VillageEntitiesTest` 8/8、`DensityHeightSamplerTest` 7/7、道路与村庄施工专项 46/46，另 `LayoutParityTest` 按环境开关跳过 2 项）；离线打包 `mod/build/libs/buildgen-1.0.0.jar` 通过（2,301,188 字节）。未跑全量单测、未跑 GameTest / 真人实机测试，未部署。
 
 ## 2027-01-02 道路采样成本复核
 

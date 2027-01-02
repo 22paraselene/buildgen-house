@@ -1,0 +1,21 @@
+{
+  "id": "ore_heap",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "R": {"block": {"id": "minecraft:raw_iron_block"}},
+    "I": {"block": {"id": "minecraft:iron_ore"}},
+    "C": {"block": {"id": "minecraft:coal_ore"}},
+    "D": {"block": {"id": "minecraft:cobbled_deepslate"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["RCD", "DIC", "~~~", "~~~"]},
+      {"offset": 2, "grid": [".RL", "...", "~~~", "~~~"]}
+    ]
+  }]
+}

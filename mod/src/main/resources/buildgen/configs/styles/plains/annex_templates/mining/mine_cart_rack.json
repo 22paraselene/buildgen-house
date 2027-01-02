@@ -1,0 +1,20 @@
+{
+  "id": "mine_cart_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "F": {"block": {"id": "minecraft:blast_furnace"}, "properties": {"facing": "INTO_ROOM", "lit": "false"}, "required": true},
+    "G": {"block": {"id": "minecraft:grindstone"}, "properties": {"face": "floor", "facing": "TOWARD_WALL"}},
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["BGF", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["L..", "~~~", "~~~"]}
+    ]
+  }]
+}

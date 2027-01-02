@@ -1,0 +1,19 @@
+{
+  "id": "fletching_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "W": {"block": {"id": "minecraft:fletching_table"}, "required": true},
+    "T": {"block": {"id": "minecraft:target"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["WT", "~~", "~~"]},
+      {"offset": 2, "grid": [".L", "~~", "~~"]}
+    ]
+  }]
+}

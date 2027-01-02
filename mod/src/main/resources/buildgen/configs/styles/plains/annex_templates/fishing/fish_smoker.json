@@ -1,0 +1,19 @@
+{
+  "id": "fish_smoker",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "S": {"block": {"id": "minecraft:smoker"}, "properties": {"facing": "INTO_ROOM", "lit": "false"}, "required": true},
+    "B": "WALLB",
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["SB", "~~", "~~"]},
+      {"offset": 2, "grid": [".L", "~~", "~~"]}
+    ]
+  }]
+}

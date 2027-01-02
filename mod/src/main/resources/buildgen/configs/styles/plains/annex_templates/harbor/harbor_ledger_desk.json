@@ -1,0 +1,19 @@
+{
+  "id": "harbor_ledger_desk",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "K": {"block": {"id": "minecraft:lectern"}, "properties": {"facing": "INTO_ROOM"}, "required": true},
+    "T": {"block": {"id": "minecraft:crafting_table"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["KT", "~~", "~~"]},
+      {"offset": 2, "grid": [".L", "~~", "~~"]}
+    ]
+  }]
+}

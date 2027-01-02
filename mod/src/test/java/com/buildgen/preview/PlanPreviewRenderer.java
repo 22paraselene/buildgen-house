@@ -607,7 +607,15 @@ public final class PlanPreviewRenderer {
         if (id.equals("minecraft:copper_block")) return 0xFFBB6B4A;
         if (id.equals("minecraft:composter")) return 0xFF91653C;
         if (id.equals("minecraft:iron_block")) return 0xFFDBDBDA;
-        if (id.equals("minecraft:blast_furnace")) return 0xFF57585B;
+        if (id.equals("minecraft:raw_iron_block")) return 0xFFA68B73;
+        if (id.equals("minecraft:iron_ore")) return 0xFF8A827A;
+        if (id.equals("minecraft:coal_ore")) return 0xFF555759;
+        if (id.equals("minecraft:magma_block")) return 0xFFA6461E;
+        if (id.equals("minecraft:pumpkin")) return 0xFFD07A22;
+        if (id.equals("minecraft:melon")) return 0xFF7FA632;
+        if (id.equals("minecraft:loom")) return 0xFF9C7B52;
+        if (id.equals("minecraft:target")) return 0xFFD8B898;
+        if (id.equals("minecraft:blast_furnace") || id.equals("minecraft:smoker")) return 0xFF57585B;
         if (id.equals("minecraft:potted_azure_bluet")) return 0xFFCFA27B;
         if (id.equals("minecraft:water_cauldron")) return 0xFF475C68;
         if (id.equals("minecraft:anvil")) return 0xFF4C494A;

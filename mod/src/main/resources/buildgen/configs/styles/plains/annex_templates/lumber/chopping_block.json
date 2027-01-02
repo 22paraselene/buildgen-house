@@ -1,0 +1,18 @@
+{
+  "id": "chopping_block",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "up"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "CORNER_POST", "SLAB": "SLAB"},
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["●B", "~~", "~~"]},
+      {"offset": 2, "grid": ["■.", "~~", "~~"]}
+    ]
+  }]
+}

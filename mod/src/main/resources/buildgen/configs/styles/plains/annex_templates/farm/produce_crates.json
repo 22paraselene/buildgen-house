@@ -1,0 +1,19 @@
+{
+  "id": "produce_crates",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "up"}},
+    "P": {"block": {"id": "minecraft:pumpkin"}},
+    "M": {"block": {"id": "minecraft:melon"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["BM", "~~", "~~"]},
+      {"offset": 2, "grid": ["P.", "~~", "~~"]}
+    ]
+  }]
+}

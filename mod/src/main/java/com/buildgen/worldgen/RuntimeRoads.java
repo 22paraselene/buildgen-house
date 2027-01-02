@@ -171,17 +171,67 @@ public final class RuntimeRoads {
     static void build(ProtoChunk chunk,RoadPublication.Slice slice){
         var stone=net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         slice.surface().restoreBase(chunk,stone);
-        var bridge=slice.bridge();if(bridge.worldIntents().isEmpty())return;
-        var blocks=new LinkedHashMap<BlockPos,BlockState>();
-        for(var w:bridge.worldIntents()){
-            var p=w.pos();var at=new BlockPos(p.x(),p.y(),p.z());
-            if(chunk.isOutsideBuildHeight(at)||chunk.getBlockState(at).hasBlockEntity()||chunk.getBlockEntityNbt(at)!=null)return;
-            blocks.put(at,com.buildgen.world.HousePlacer.toBlockState(w.state()));
+        var bridge=slice.bridge();
+        if(!bridge.worldIntents().isEmpty()){
+            var blocks=new LinkedHashMap<BlockPos,BlockState>();
+            boolean safe=true;
+            for(var w:bridge.worldIntents()){
+                var p=w.pos();var at=new BlockPos(p.x(),p.y(),p.z());
+                if(chunk.isOutsideBuildHeight(at)||chunk.getBlockState(at).hasBlockEntity()||chunk.getBlockEntityNbt(at)!=null){safe=false;break;}
+                blocks.put(at,com.buildgen.world.HousePlacer.toBlockState(w.state()));
+            }
+            if(safe){
+                var plan=supportBridge(chunk,bridge,net.minecraft.world.level.block.Blocks.STONE_BRICKS.defaultBlockState());
+                if(plan.probes().stream().noneMatch(p->p.kind()==ColumnSupport.Kind.PROTECTED)){
+                    for(var w:plan.writes())chunk.setBlockState(w.pos(),w.state(),false);
+                    blocks.forEach((p,s)->chunk.setBlockState(p,s,false));
+                    protectDeck(chunk,blocks.keySet());
+                }
+            }
         }
-        var plan=supportBridge(chunk,bridge,net.minecraft.world.level.block.Blocks.STONE_BRICKS.defaultBlockState());
-        if(plan.probes().stream().anyMatch(p->p.kind()==ColumnSupport.Kind.PROTECTED))return;
-        for(var w:plan.writes())chunk.setBlockState(w.pos(),w.state(),false);
-        blocks.forEach((p,s)->chunk.setBlockState(p,s,false));
-        protectDeck(chunk,blocks.keySet());
+        buildOutpost(chunk,slice.outpost());
+    }
+
+    private static void buildOutpost(ProtoChunk chunk,RoadPublication.OutpostSlice outpost){
+        if(outpost==null || outpost.blocks().isEmpty())return;
+        var fixed=new HashSet<BlockPos>();
+        for(var w:outpost.blocks()){
+            var at=new BlockPos(w.pos().x(),w.pos().y(),w.pos().z());
+            if(chunk.isOutsideBuildHeight(at))return;
+            if(!w.onlyIfReplaceable()){
+                if(chunk.getBlockState(at).hasBlockEntity()||chunk.getBlockEntityNbt(at)!=null)return;
+                fixed.add(at);
+            }
+        }
+        var extensions=new ArrayList<ColumnSupport.Extension>();
+        var feet=ColumnSupport.feet(outpost.blocks());
+        for(var e:feet.entrySet()){
+            var footPos=e.getKey();
+            if(chunk.isOutsideBuildHeight(footPos)||fixed.contains(footPos))continue;
+            ColumnSupport.down(footPos,com.buildgen.world.HousePlacer.toBlockState(e.getValue()),
+                    chunk::isOutsideBuildHeight,chunk::getBlockState,
+                    p->fixed.contains(p)||chunk.getBlockEntityNbt(p)!=null,extensions);
+        }
+        for(var ext:extensions)chunk.setBlockState(ext.pos(),ext.state(),false);
+        Map<BlockPos,BlockState> claims=chunk instanceof VillageOreGuard.Claims ? new HashMap<>() : null;
+        for(var w:outpost.blocks()){
+            var at=new BlockPos(w.pos().x(),w.pos().y(),w.pos().z());
+            var state=com.buildgen.world.HousePlacer.toBlockState(w.state());
+            if(w.onlyIfReplaceable() && !chunk.getBlockState(at).canBeReplaced())continue;
+            chunk.setBlockState(at,state,false);
+            if(claims!=null && !state.isAir() && !w.onlyIfReplaceable() && chunk.getBlockState(at)==state)claims.put(at,state);
+            if(VillageBlocks.needsConnections(state))chunk.markPosForPostprocessing(at);
+            if(state.hasBlockEntity()){
+                if(!w.lootTable().isEmpty()){
+                    chunk.setBlockEntityNbt(com.buildgen.world.ContainerLoot.pendingLootTag(state,at,w.lootTable(),w.lootSeed()));
+                }else{
+                    var tag=new net.minecraft.nbt.CompoundTag();
+                    tag.putInt("x",at.getX());tag.putInt("y",at.getY());tag.putInt("z",at.getZ());
+                    tag.putString("id","DUMMY");
+                    chunk.setBlockEntityNbt(tag);
+                }
+            }
+        }
+        if(claims!=null && !claims.isEmpty())VillageOreGuard.publish(chunk,claims);
     }
 }

@@ -1,0 +1,54 @@
+{
+  "id": "lumber_camp",
+  "category": "wilderness",
+  "style": "plains",
+  "content": "village_content",
+  "materialRoles": {
+    "post": "spruce",
+    "roof": "dark_oak",
+    "trim_a": "spruce",
+    "fence": "spruce"
+  },
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 35, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rules": {
+    "shack": {
+      "structure": "timber_yard",
+      "furniture": ["lumber_sawbench", "timber_stack", "chopping_block", "lumber_campfire"]
+    }
+  },
+  "rooms": {
+    "required": [
+      {
+        "id": "lumber_lodge",
+        "type": "LIVING",
+        "dimensions": [{"width": 7, "depth": 6, "weight": 60}, {"width": 8, "depth": 6, "weight": 40}],
+        "components": {
+          "chimney": {"enabled": true, "chance": 100, "count": 1},
+          "dining_table_set": {"priority": "preferred", "count": 1, "widthPriority": [4, 3, 2, 1]},
+          "storage_cabinet": {"count": 1},
+          "ceiling_light": {"count": 1}
+        },
+        "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
+      },
+      {
+        "id": "tool_shed",
+        "type": "STORAGE",
+        "dimensions": [{"width": 5, "depth": 5, "weight": 100}],
+        "components": {
+          "produce_rack": {"count": 1},
+          "storage_chest": {"count": 1}
+        }
+      },
+      {"id": "bunkroom", "preset": "bedroom"}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 70, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "shack": {"count": 1, "required": true}
+  }
+}

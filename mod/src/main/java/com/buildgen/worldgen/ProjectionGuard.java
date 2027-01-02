@@ -28,6 +28,27 @@ final class ProjectionGuard {
             rows[i]=Math.min(rows[i],bottom);rows[i+256]=Math.max(rows[i+256],top);
         }
     }
+    void merge(ProjectionGuard other){
+        if(other==null)return;
+        for(int i=0;i<256;i++){
+            if(other.rows[i]<=other.rows[i+256]){
+                rows[i]=Math.min(rows[i],other.rows[i]);
+                rows[i+256]=Math.max(rows[i+256],other.rows[i+256]);
+            }
+        }
+    }
+    ProjectionGuard copy(){return new ProjectionGuard(rows.clone());}
+    static ProjectionGuard fromIntents(ChunkPos cp,java.util.List<com.buildgen.plan.WorldIntent> intents){
+        var mask=new ProjectionGuard();
+        int minX=cp.getMinBlockX()-1,maxX=cp.getMaxBlockX()+1,minZ=cp.getMinBlockZ()-1,maxZ=cp.getMaxBlockZ()+1;
+        for(var w:intents){
+            var p=w.pos();
+            if(p.x()<minX||p.x()>maxX||p.z()<minZ||p.z()>maxZ)continue;
+            mask.include(cp,p.x(),p.z(),p.y()-1,p.y()+1);
+        }
+        for(int i=0;i<256;i++)if(mask.rows[i]<=mask.rows[i+256])return mask;
+        return null;
+    }
     static ProjectionGuard slice(ChunkPos cp,VillageSkeleton.Plan plan){
         var mask=new ProjectionGuard();
         for(var plot:plan.plots()){

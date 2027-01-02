@@ -72,6 +72,7 @@ public final class InterRoadPlanner {
             return Math.hypot(x-t*dx,z-t*dz);
         }
         public Collection<TerrainSurvey.Sample> columns(){return grid.columns().values();}
+        PredictionGrid grid(){return grid;}
         public OptionalInt portY(int x,int z) {
             if(!grid.supports(x,z)) return OptionalInt.empty();
             var est=grid.at(x,z);

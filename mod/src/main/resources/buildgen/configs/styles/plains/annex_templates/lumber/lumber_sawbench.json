@@ -1,0 +1,21 @@
+{
+  "id": "lumber_sawbench",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "S": {"block": {"id": "minecraft:stonecutter"}, "properties": {"facing": "INTO_ROOM"}, "required": true},
+    "C": {"block": {"id": "minecraft:crafting_table"}},
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "STRIPPEDA"},
+  "widths": [{
+    "width": 4,
+    "sections": [
+      {"offset": 1, "grid": ["C━━B", ".S..", "~~~~", "~~~~"]},
+      {"offset": 2, "grid": ["L...", "....", "~~~~", "~~~~"]}
+    ]
+  }]
+}

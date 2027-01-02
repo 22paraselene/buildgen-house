@@ -36,5 +36,5 @@
     "upperLiving":{"id":"gallery","type":"DINING","publicSpace":true,
       "components":{"library_bookwall":{"count":18},"wall_light":{"count":4},"candle_light":{"count":2}}}
   },
-  "components":{"doors":{"count":1},"stair_rooms":{"count":1}}
+  "components":{"doors":{"count":1},"stair_rooms":{"count":1},"village_mobs":{"enabled":true}}
 }

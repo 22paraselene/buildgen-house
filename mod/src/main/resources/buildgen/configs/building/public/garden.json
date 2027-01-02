@@ -21,5 +21,6 @@
       {"id":"seat", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"rose_bench"}, "components":{"garden_bench":{"required":true,"count":1}}},
       {"id":"bower", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"linden_seat"}, "components":{"garden_table":{"required":true,"count":1}}}
     ]
-  }
+  },
+  "components": {"village_mobs": {"enabled": true, "chance": 50}}
 }

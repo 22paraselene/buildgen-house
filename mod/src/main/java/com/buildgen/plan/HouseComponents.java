@@ -41,6 +41,7 @@ public final class HouseComponents {
         register(components, new ChapelCandlesComponent());
         register(components, new RoofFoliageComponent());
         register(components, new ShackFurnitureComponent());
+        register(components, new VillageMobComponent());
         return Map.copyOf(components);
     }
 

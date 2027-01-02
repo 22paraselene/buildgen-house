@@ -51,6 +51,7 @@
     "terrace_railing_light": {"count": 3},
     "windows": {"chance": 72, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
     "dormer": {"chance": 80},
-    "attic_ladder": {"count": 1}
+    "attic_ladder": {"count": 1},
+    "village_mobs": {"enabled": true}
   }
 }

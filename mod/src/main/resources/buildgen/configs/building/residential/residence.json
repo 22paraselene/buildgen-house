@@ -155,6 +155,7 @@
     "terrace_railing_light": {"enabled": true, "chance": 100, "count": 4, "widthPriority": [3]},
     "ceiling_light": {"enabled": false, "chance": 100, "count": 1, "widthPriority": [5, 3]},
     "wall_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [3]},
-    "roof_foliage": {"enabled": true, "chance": 100, "count": 1}
+    "roof_foliage": {"enabled": true, "chance": 100, "count": 1},
+    "village_mobs": {"enabled": true}
   }
 }

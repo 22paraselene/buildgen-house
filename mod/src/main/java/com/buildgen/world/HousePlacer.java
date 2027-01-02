@@ -2,6 +2,7 @@ package com.buildgen.world;
 
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.GridPos;
+import com.buildgen.plan.WorldEntityIntent;
 import com.buildgen.plan.WorldIntent;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -58,6 +59,11 @@ public final class HousePlacer {
 
         BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                 BlockPos pos, BlockPos neighborPos);
+
+        /** Spawns planned entities once block placement succeeds; defaults to no-op for block-only hosts. */
+        default int spawnEntities(List<WorldEntityIntent> entities, String styleId) {
+            return 0;
+        }
     }
 
     private record LevelHost(ServerLevel level) implements Host {
@@ -116,10 +122,55 @@ public final class HousePlacer {
                 BlockPos pos, BlockPos neighborPos) {
             return state.updateShape(direction, neighborState, level, pos, neighborPos);
         }
+
+        @Override
+        public int spawnEntities(List<WorldEntityIntent> entities, String styleId) {
+            return EntitySpawner.spawnAll(level, entities, styleId);
+        }
     }
 
     public static PlacementResult place(ServerLevel level, List<WorldIntent> intents) {
         return placeUsing(new LevelHost(level), intents);
+    }
+
+    public static PlacementResult place(
+            ServerLevel level, List<WorldIntent> intents,
+            List<WorldEntityIntent> entities, String styleId) {
+        return placeUsing(new LevelHost(level), intents, entities, styleId);
+    }
+
+    /**
+     * Validates planned entities before touching blocks, writes blocks with full
+     * rollback protection, and only spawns entities if block placement succeeded.
+     */
+    public static PlacementResult placeUsing(
+            Host host, List<WorldIntent> intents,
+            List<WorldEntityIntent> entities, String styleId) {
+        List<WorldEntityIntent> planned = entities == null ? List.of() : entities;
+        if (!planned.isEmpty()) {
+            try {
+                for (WorldEntityIntent entity : planned) {
+                    if (host.isOutsideBuildHeight(entity.pos().y())) {
+                        return PlacementResult.failed(0, 0, 0,
+                                "生物超出世界高度，未写入世界: " + entity.pos());
+                    }
+                }
+                EntitySpawner.validateAll(planned);
+            } catch (RuntimeException e) {
+                return PlacementResult.failed(0, 0, 0, "生物解析失败，未写入世界: " + e.getMessage());
+            }
+        }
+        PlacementResult blocks = placeUsing(host, intents);
+        if (!blocks.success() || planned.isEmpty()) {
+            return blocks;
+        }
+        if (intents.isEmpty()) {
+            for (WorldEntityIntent entity : planned) {
+                host.loadChunk(toBlockPos(entity.pos()));
+            }
+        }
+        int spawned = host.spawnEntities(planned, styleId);
+        return PlacementResult.ok(blocks.placed(), spawned);
     }
 
     /**

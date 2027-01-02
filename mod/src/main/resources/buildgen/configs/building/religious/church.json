@@ -8,7 +8,7 @@
   "materialRoles":{"stone":"stone_bricks","roof":"dark_oak","trim_a":"dark_oak"},
   "roomStructure":{"kind":"rectangle","profile":"chapel_gallery"},
   "doors":{"entry":[{"profile":"entry_door_single","weight":100}],"room":[{"profile":"room_door_single","weight":100}]},
-  "components":{"doors":{"count":1},"vertical_attachment":{"count":1},"chapel_exterior_wall_light":{"count":1}},
+  "components":{"doors":{"count":1},"vertical_attachment":{"count":1},"chapel_exterior_wall_light":{"count":1},"village_mobs":{"enabled":true}},
   "rules":{"layout":{
     "mode":"AXIAL","openHalls":true,
     "compose":[{"room":"vestibule","host":"nave","sides":["NORTH"],"offsetMin":2,"offsetMax":7},{"id":"wings","emptyWeight":2,"choices":[{"room":"cross","host":"nave","sides":["SOUTH"],"offsetMin":-6,"offsetMax":0,"weight":5},{"room":"arm_w","mirror":"arm_e","host":"nave","sides":["WEST"],"offsetMin":7,"offsetMax":17,"inside":4,"weight":4}]}],

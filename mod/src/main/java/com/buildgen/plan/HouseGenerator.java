@@ -529,6 +529,9 @@ public final class HouseGenerator {
             LOGGER.warn("buildgen {} seed={}: {}", context.blueprintId(), seed, note);
         }
 
+        List<EntityIntent> entities = VillageMobComponent.plan(
+                ground, upperFloors, config, recipe.style(), blocks.intents(), seed);
+
         HousePlan plan = new HousePlan(
                 context.categoryId(),
                 context.styleId(),
@@ -537,7 +540,8 @@ public final class HouseGenerator {
                 Direction.NORTH,
                 builtFloors,
                 notes,
-                blocks.intents());
+                blocks.intents(),
+                entities);
         return new HouseAssembly(
                 plan,
                 ground,

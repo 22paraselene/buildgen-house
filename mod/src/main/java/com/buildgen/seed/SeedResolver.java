@@ -52,4 +52,13 @@ public final class SeedResolver {
     public static long lootSeed(long buildingSeed, int x, int y, int z) {
         return derive(buildingSeed, "loot.container." + x + "," + y + "," + z);
     }
+
+    /**
+     * Per-entity seed for a planned spawn: the resolved building seed, final
+     * world standing cell, and entity registry id, never mixed with the world
+     * seed directly. Command placement and village generation share this.
+     */
+    public static long entitySeed(long buildingSeed, int x, int y, int z, String entityId) {
+        return derive(buildingSeed, "entity." + entityId + "." + x + "," + y + "," + z);
+    }
 }

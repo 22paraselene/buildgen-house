@@ -2,14 +2,13 @@
 
 ## 当前状态
 
-- BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed]`；生成不可由本 MOD 撤销，实测用独立世界。
-- Git 基线 `7fbae60`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,195,896 字节，SHA256 `ED7CA4B34A53B110CC28F014E46550D8A224CBFB9DF56CDB5F7AAA7AA99C82C6`，未部署。
+- BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed] [spawnMobs]`；生成不可由本 MOD 撤销，实测用独立世界。
+- Git 基线 `7fbae60`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；合并版隔离构建为 2,236,010 字节，SHA256 `E000FE01992A2D3C3F33984904708500858AF94285FA423E1997BADA060CFF02`，未部署。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
 
-## 2027-01-02 全仓代码审查 B1 修复与性能优化
+## 2027-01-02 社区贡献接入
 
-- 分支 `fix/code-audit-b1`（基于 `main` `7fbae60`，不含内容/JSON 指纹变更的 B2 项）：覆盖 `world`、`worldgen`、`mixin`、`geom`、`config`、`style`、`plan` 与 `scripts/` 的输出不变缺陷修复与性能优化——含 `PlainsVillages.awaitBuildings` 并发写 `AttachmentHolder` 修复、`ProtoChunk` 重载丢路保护与冰山覆路修复、`RegionRoads` 内存泄漏/主线程阻塞/停机竞态与重复通知修复、`VillageConstruction` 末影人误触/存档丢 `arrivals`/默认模式邻接形状刷新与重启复标修复、`HousePlacer` 回滚容器清表防刷物与脚柱前置异常回滚、`VillageMaterials` / `PublicRoom` 后台线程冻结目录化、`ConfigLoader` / `ColorTable` / `WoodTypes` / `RoofSeries` / `MaterialResolver` / `BuildingConfig` 校验与缓存、`plan` 多层楼层/烟囱跨房/自动门/规则继承/3+ 层支撑柱修复，以及 `ComponentWorld` / `LightField` / `RoomStructureRenderer` / `GroundFloorPlanner` / `RoomCommitter` / `FloorPlan` / `GradeField` / `HighlandRoute` / `VillageSkeleton` / `CellSet.Builder` 热点优化。
-- 专项回归 12 组 Java 套件 164/164、核心 `worldgen` 30 组套件（含 `LayoutParityTest`、`PlainsMixTest`、`TaggedVillageTest`、`PlaneVillageTest`、`RegionalVillageTest`、`RuntimeRoadsTest`、`TrunkPlannerTest`、`VillageBranchTest`、`VillageTrialTest`、`VillageConstructionTest` 等）全部通过、`scripts/` Python 单测 19/19，离线构建通过（`2,195,896` 字节，SHA256 `ED7CA4B3...9C82C6`）。基线 `7fbae60` 自身已存在的历史测试漂移（`DistrictIndexTest`/`VillageScaleTest`/`VillageSkeletonTest` 广场起点、`AutoBlockPropertiesTest`、`SupportPostComponentTest`、`ComponentWallLineTest`、`DoorVariantPlannerTest`、`DormerComponentTest`、`MultiFloorPlanTest`、`HouseBlockPlannerTest:916`、`RoofFoliageComponentTest:205`、`ShackBlacksmithTest:739/1037`、`UpperOverhangCeilingTest:247`，以及无字体环境的 `RoadRasterTest.junctions`/`ChapelInteriorTest` 绘图）均对照确认非本批引入。未跑全量、未真人联机实机验证、未提交、未推送、未部署。
+- ElainAwa [PR #3](https://github.com/22paraselene/buildgen-house/pull/3) 村庄生物初次生成、命令双模式；[PR #4](https://github.com/22paraselene/buildgen-house/pull/4) 施工、道路、配置、布局、回滚及工具修复。逐栋先刷新形状、再按稳定身份生成生物、最后推进游标。合并后 Java 专项 16/16、57/57，另测生物组件 4/4、Python 19/19，隔离构建通过。未跑全量，未验实机 POI、异常断电、跨区块实体存储和重启，不向已完工旧村补刷，未部署。
 
 ## 2027-01-02 正式生成默认开启
 
@@ -17,7 +16,6 @@
 
 ## 2027-01-02 探索前投影、地物避让与逐栋续建
 
-- 协作边界：村庄实体生成由外部贡献者负责，本批不实现、不预设接口。待对应 PR 提交后审查再接入。
 - [27A79AD9 验证归档](../../mod/mainline-releases/projection-27A79AD9/)：新村去示例 `house`，平地新旧配方对照 27/27、28/28。地形前绑定投影，取消事后扫描选址；无人双村落 22+13 栋，施工前 9401 列无抽检植被、435 格入户路吻合；重开从 192 续完 24 栋，模拟放箱档保护 1 栋。最终专项 10/10，构建通过；未全量、未真人、未部署。
 
 ## 2027-01-02 Git 更新与社区贡献接入

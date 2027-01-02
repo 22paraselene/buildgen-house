@@ -20,13 +20,21 @@ import net.minecraft.core.Direction;
 /** 世界坐标。地坪 Y 是行走首格，地板在其下一格；外伸投影用于避让，不自动扩张地基。 */
 public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet foundation, CellSet projection,
                             int groundY, Direction outward, CellSet opening, CellSet landing, CellSet approach,
-                            List<WorldIntent> obstructions) {
+                            List<WorldIntent> obstructions, List<WorldEntityIntent> entities) {
     /** 村庄接户起点的固定净宽；道路栅格与临街候选都使用这个契约。 */
     public static final int ROAD_ENTRY_WIDTH = 3;
     public BuildingSite {
         if (!(blocks instanceof RotatedBlocks)) blocks = List.copyOf(blocks);
         obstructions = List.copyOf(obstructions);
+        entities = List.copyOf(entities == null ? List.of() : entities);
         if (foundation.isEmpty() || opening.isEmpty()) throw new IllegalArgumentException("Missing footprint or entry");
+    }
+
+    /** Compatibility constructor for sites without planned entities. */
+    public BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet foundation, CellSet projection,
+                         int groundY, Direction outward, CellSet opening, CellSet landing, CellSet approach,
+                         List<WorldIntent> obstructions) {
+        this(plan, blocks, foundation, projection, groundY, outward, opening, landing, approach, obstructions, List.of());
     }
 
     /** 村庄道路只从同一门外步行带的最外端起铺，不把延伸中的格当成路口。 */
@@ -51,9 +59,11 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
     public BuildingSite translate(int dx, int dy, int dz) {
         UnaryOperator<WorldIntent> move = b -> at(plan.resolvedSeed(),b,b.pos().offset(dx,dy,dz));
         var moved = blocks instanceof RotatedBlocks rotated ? rotated.translate(dx,dy,dz) : blocks.stream().map(move).toList();
+        var movedEntities = entities.isEmpty() ? List.<WorldEntityIntent>of()
+                : entities.stream().map(e -> entityAt(plan.resolvedSeed(), e, e.pos().offset(dx, dy, dz), e.facing())).toList();
         return new BuildingSite(plan,moved,shift(foundation,dx,dz),shift(projection,dx,dz),
                 groundY+dy,outward,shift(opening,dx,dz),shift(landing,dx,dz),shift(approach,dx,dz),
-                obstructions.stream().map(move).toList());
+                obstructions.stream().map(move).toList(),movedEntities);
     }
 
     private static CellSet shift(CellSet cells, int dx, int dz) {
@@ -172,8 +182,12 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
         // 位置双射不改变门叶校验结果；净空冲突必须按旋转后的入口次序重放。
         var clearance=entryClearance(entry,porch,groundY,exit,openHall,occupied);
         var rotatedBlocks=new RotatedBlocks(new Rotation(blocks,rotate,plan.resolvedSeed()),0,0,0);
+        var rotatedEntities=entities.isEmpty() ? List.<WorldEntityIntent>of()
+                : entities.stream().map(e -> entityAt(plan.resolvedSeed(), e, rotate.apply(e.pos()),
+                        target.toWorldDirection(e.facing().getAxis() == Direction.Axis.Z ? e.facing().getOpposite() : e.facing())))
+                        .sorted(BlockIntentCompiler.ENTITY_ORDER).toList();
         return new BuildingSite(plan,rotatedBlocks,rotate(foundation,rotate),rotate(projection,rotate),
-                groundY,exit,entry,porch,rotate(approach,rotate),clearance.obstructions());
+                groundY,exit,entry,porch,rotate(approach,rotate),clearance.obstructions(),rotatedEntities);
     }
 
     private static CellSet rotate(CellSet cells, UnaryOperator<GridPos> rotate) {
@@ -187,6 +201,12 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
         long lootSeed=lootTable.isEmpty()?0L:SeedResolver.lootSeed(buildingSeed,pos.x(),pos.y(),pos.z());
         return new WorldIntent(pos,block.state(),block.owner(),block.priority(),block.onlyIfReplaceable(),
                 lootTable,lootSeed,block.extendDown());
+    }
+
+    private static WorldEntityIntent entityAt(long buildingSeed, WorldEntityIntent entity, GridPos pos, Direction facing) {
+        long entitySeed = SeedResolver.entitySeed(buildingSeed, pos.x(), pos.y(), pos.z(), entity.entityId());
+        return new WorldEntityIntent(pos, entity.entityId(), facing, entity.owner(),
+                entity.persistent(), entity.baby(), entity.variant(), entitySeed);
     }
 
     private static final class Rotation {
@@ -244,16 +264,18 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
             DoorVariantPlanner.Plan variants,CellSet footings,CellSet silhouette,CellSet upper){
         var header=new HousePlan(context.categoryId(),context.styleId(),context.resolvedSeed(),HouseGenerator.GENERATOR_VERSION,
                 Direction.NORTH,ground.effectiveFloors(),List.of(),List.of());
-        return project(context,ground,doors,variants,header,List.of(),footings,silhouette,upper);
+        return project(context,ground,doors,variants,header,List.of(),List.of(),footings,silhouette,upper);
     }
 
     static BuildingSite project(GenerationContext context,HouseGenerator.HouseAssembly assembly) {
         return project(context,assembly.ground(),assembly.doors(),assembly.doorVariants(),assembly.plan(),
-                BlockIntentCompiler.compile(assembly.plan(),context),null,null,null);
+                BlockIntentCompiler.compile(assembly.plan(),context),
+                BlockIntentCompiler.compileEntities(assembly.plan(),context),null,null,null);
     }
 
     private static BuildingSite project(GenerationContext context,GroundFloorPlan ground,DoorPlan doors,
-            DoorVariantPlanner.Plan variants,HousePlan plan,List<WorldIntent> compiled,CellSet land,CellSet outline,CellSet upper){
+            DoorVariantPlanner.Plan variants,HousePlan plan,List<WorldIntent> compiled,
+            List<WorldEntityIntent> entities,CellSet land,CellSet outline,CellSet upper){
         var hall = doors.hallOpenings().stream().filter(HallOpening::entry).findFirst();
         var side = hall.map(HallOpening::normal).orElseGet(() -> doors.doors().stream()
                 .filter(d -> d.kind() == DoorKind.ENTRY).findFirst().orElseThrow().axis());
@@ -312,7 +334,7 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
             approach=extendApproach(approach,obstacles,silhouette,entry,porch,y,outward,occupied);
         }
         return new BuildingSite(plan,compiled,footings,silhouette,y,outward,
-                entry,porch,approach,clearance.obstructions());
+                entry,porch,approach,clearance.obstructions(),entities);
     }
 
     /** 门前平步可从净空足够的上层外挑下经过；三格接户路本身仍须完全位于建筑投影之外。 */

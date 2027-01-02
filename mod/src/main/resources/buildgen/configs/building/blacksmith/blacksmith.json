@@ -147,6 +147,7 @@
     "ceiling_light": {"enabled": false, "chance": 100, "count": 1, "widthPriority": [5, 3]},
     "wall_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [3]},
     "roof_foliage": {"enabled": true, "chance": 100, "count": 1},
-    "shack": {"enabled": true, "chance": 100, "count": 1, "required": true}
+    "shack": {"enabled": true, "chance": 100, "count": 1, "required": true},
+    "village_mobs": {"enabled": true}
   }
 }

@@ -27,6 +27,16 @@ class VillageProgramTest {
         assertThrows(UnsupportedOperationException.class, () -> requests.add(requests.getFirst()));
     }
 
+    @Test void demonstrationHouseIsCommandOnlyForNewVillages() {
+        assertTrue(BuildingBlueprintRegistry.blueprintIds().contains("house"));
+        var current = VillageTrial.INPUT;
+        assertTrue(current.stream().noneMatch(r -> r.id().equals("house")));
+        var prior = VillageProgram.previousPlains(current);
+        assertEquals(current, prior.stream().filter(r -> !r.id().equals("house")).toList());
+        assertEquals(current.size()+1,prior.size());
+        assertEquals(current.stream().filter(Request::required).toList(),prior.stream().filter(Request::required).toList());
+    }
+
     @Test void expandsRepeatsInDeclarationOrderWithoutDroppingCopies() {
         for (int copies : new int[]{18, 38}) {
             var requests = VillageProgram.parse("""

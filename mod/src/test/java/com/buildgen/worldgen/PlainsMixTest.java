@@ -161,21 +161,29 @@ class PlainsMixTest {
         var fixture = MixFixture.create();
         var current = List.copyOf(VillageTrial.INPUT);
         var failures = new ArrayList<Throwable>();
-        var flat = flatControl(fixture, current, failures);
+        var controls = new ArrayList<Attempt>();
+        for(var recipe:List.of(current,VillageProgram.previousPlains(current))) {
+            try { controls.add(flatControl(fixture,recipe,failures)); }
+            catch(AssertionError failure){ failures.add(failure); controls.add(null); }
+        }
+        if(controls.contains(null))throw new MultipleFailuresError("Flat recipe controls", failures);
+        var flat = controls.getFirst();
         var slow = probe(fixture, -1, 2, false, picture(17, -1, 2), failures);
         if (flat.built()) {
             assertEquals(current.size(), flat.plots(), "Flat control did not reach the current recipe target");
-            assertTrue(flat.plots() >= 28, "Flat road-network acceptance requires at least 28 placed plots");
+            assertTrue(flat.plots() >= 27, "Flat road-network acceptance requires the non-demo plots");
             assertEquals(0, flat.naturalChurch(), "Flat control cannot contain natural high ground");
         } else if (!flat.error()) failures.add(new AssertionError("Flat control did not publish: " + flat));
         if (!slow.built() && !slow.error()) failures.add(new AssertionError("Fixed slow anchor did not publish: " + slow));
+        var previous = controls.getLast();
+        assertTrue(previous.built() && previous.plots() >= 28, "Previous flat road-network control: " + previous);
         if (!failures.isEmpty()) throw new MultipleFailuresError("Plains street quick check", failures);
     }
 
     private static Attempt flatControl(MixFixture fixture, List<Request> current, List<Throwable> failures) {
         var anchor = new ChunkPos(1, 1);
         String point = "flat planSeed=3 center=(24,64,24)";
-        String picture = "flat-seed-3";
+        String picture = "flat-seed-3-" + current.size();
         StreetPreview.clear(picture);
         var plains = fixture.biomes().getHolderOrThrow(Biomes.PLAINS);
         BiFunction<Integer, Integer, TerrainSurvey.Sample> flat = (x, z) -> new TerrainSurvey.Sample(x, z, 64, 64,
@@ -183,7 +191,10 @@ class PlainsMixTest {
         var control = screen(anchor, PlainsMixTest::allowedBiome, (x, y, z) -> plains, flat, point);
         var flatResult = expand("new", point, anchor, 3, fixture.runtime(), current, control, flat,
                 new Ownership(null, 0, anchor, false), failures, picture,
-                village -> verifyPublicContract(fixture, village, 3));
+                village -> {
+                    System.out.println("Flat target="+current.size()+" built="+village.outdoors().works().plan().plots().stream().map(p->p.request().id()).toList());
+                    verifyPublicContract(fixture, village, 3);
+                });
         System.out.printf("MIX_CONTROL %s new={%s}%n", point, flatResult);
         return flatResult;
     }

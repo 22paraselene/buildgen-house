@@ -90,8 +90,12 @@ final class StreetLots {
         }
 
         List<Site> sites(BuildingSite shape) {
+            return sites(shape,null);
+        }
+
+        List<Site> sites(BuildingSite shape,CellSet publicExits) {
             if (segments.isEmpty() || !shape.obstructions().isEmpty()) return List.of();
-            var front = Front.of(shape);
+            var front = Front.of(shape,publicExits);
             if (front == null) return List.of();
             var ranked = new HashMap<Position, Ranked>();
             var nearby = new BitSet(segments.size());
@@ -167,7 +171,7 @@ final class StreetLots {
     }
 
     private record Front(RectInt bounds, int nx, int nz, CellSet.Cell exit, int first, int[] depth) {
-        static Front of(BuildingSite shape) {
+        static Front of(BuildingSite shape,CellSet publicExits) {
             int nx = shape.outward().getStepX(), nz = shape.outward().getStepZ();
             if (nx == 0 && nz == 0) return null;
             var sets = List.of(shape.projection(), shape.foundation(), shape.landing(), shape.opening(), shape.approach());
@@ -196,15 +200,16 @@ final class StreetLots {
             CellSet.Cell exit = null;
             double best = Double.POSITIVE_INFINITY;
             int bestDepth = Integer.MIN_VALUE;
-            for (var c : shape.roadApproaches()) {
-                if (shape.landing().contains(c.x(), c.z())) continue;
+            for (var c : publicExits==null?shape.roadApproaches():publicExits) {
+                if (publicExits==null && shape.landing().contains(c.x(), c.z())) continue;
                 int lane = (nx == 0 ? c.x() : c.z()) - first;
                 int v = c.x() * nx + c.z() * nz;
                 boolean blocked = false;
                 for (int i = Math.max(0, lane - ENTRY_HALF); i <= Math.min(depth.length - 1, lane + ENTRY_HALF); i++) {
                     if (depth[i] >= v) { blocked = true; break; }
                 }
-                if (blocked) continue;
+                if (blocked && publicExits==null) continue;
+                if(publicExits!=null && (lane<0 || lane>=depth.length || v<opening.x0()*nx+opening.z0()*nz))continue;
                 double gap = Math.abs(first + lane - mid);
                 if (gap < best || gap == best && v > bestDepth) {
                     best = gap;

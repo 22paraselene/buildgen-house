@@ -58,13 +58,20 @@ public final class VillageSkeleton {
     private static final List<Direction> SIDES=List.of(Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST);
     private final PredictionGrid grid;
     private final RectInt area;
+    interface LegacyFrontage extends BiFunction<Request,Direction,BuildingSite>{}
     interface PlacementFactory extends BiFunction<Request,Direction,BuildingSite>{
+        default boolean legacy(){return false;}
+        default List<RectInt> exclusions(){return List.of();}
         void begin(Request request,int ordinal);
     }
     private void beginPlacement(Request request){
         if(factory instanceof PlacementFactory numbered)numbered.begin(request,plots.size()+1);
     }
     private final BiFunction<Request,Direction,BuildingSite> factory;
+    private boolean courtFront(Request r){
+        return r.role==Role.PUBLIC && !(factory instanceof LegacyFrontage)
+                && !(factory instanceof PlacementFactory f && f.legacy());
+    }
     private final List<Node> nodes=new ArrayList<>();
     private final List<Plot> plots=new ArrayList<>();
     private final List<Edge> streets=new ArrayList<>();
@@ -98,6 +105,9 @@ public final class VillageSkeleton {
         var xs=grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::x).summaryStatistics();
         var zs=grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::z).summaryStatistics();
         area=growing?growthArea:new RectInt(xs.getMin(),xs.getMax()+1,zs.getMin(),zs.getMax()+1);
+        if(factory instanceof PlacementFactory numbered)for(var box:numbered.exclusions())if(box.expand(2).intersects(area)){
+            excluded.add(box.expand(2));excludedRoad.add(box.expand(1));
+        }
         int half=PredictionGrid.STEP/2;
         for (var s : grid.columns().values()) if (!s.dryCandidate() || s.biome().map(VillagePredictor::waterBiome).orElse(false)) {
             // 最近支点在等距时取较小坐标。矩形相交能检出固定间距抽查漏掉的切角。
@@ -986,7 +996,7 @@ public final class VillageSkeleton {
                 if (shape==null || !shape.obstructions().isEmpty()) continue;
                 var footprint=footprint(shape);
                 var bounds=footprint.bounds().orElseThrow();
-                for (var lot:frontages.sites(shape)) {
+                for (var lot:frontages.sites(shape,courtFront(request)?publicExits(shape):null)) {
                     var f=frontage(request,mode,shape,footprint,bounds,lot);
                     if (f!=null) (overlaps(publicRoad,f.choice.box)?soft:clear).add(new Lot(f,direction));
                 }
@@ -1055,7 +1065,7 @@ public final class VillageSkeleton {
                 return new Frontage(new Choice(c.request,shape,c.box,c.dx,c.dz,c.exit,c.point,c.score),planned.foot,planned.score);
             }
             // Recheck this same access against the real footprint rather than publishing a projected entrance.
-            for (var site:frontages.sites(shape)) {
+            for (var site:frontages.sites(shape,courtFront(c.request)?publicExits(shape):null)) {
                 if (site.exit().x()!=c.exit.x() || site.exit().z()!=c.exit.z()
                         || site.foot().x()!=planned.foot.x() || site.foot().z()!=planned.foot.z()) continue;
                 var footprint=footprint(shape);
@@ -1098,7 +1108,9 @@ public final class VillageSkeleton {
             for (var cell:line) {
                 int x=cell.x(),z=cell.z();
                 if ((x-c.exit.x())*c.shape.outward().getStepX()+(z-c.exit.z())*c.shape.outward().getStepZ()<0) continue;
-                if (land(x,z)==null || !ownsPin(x,z) || entries.contains(x,z) || c.shape.projection().contains(x-c.dx,z-c.dz)) return false;
+                if (land(x,z)==null || !ownsPin(x,z) || entries.contains(x,z)) return false;
+                if (courtFront(c.request) ? publicColumns(c.shape).contains(x-c.dx,z-c.dz)
+                        : c.shape.projection().contains(x-c.dx,z-c.dz)) return false;
                 if (!publicRoad.contains(x,z)) cells.add(new RectInt(x,x+1,z,z+1));
             }
             var path=cells.build();

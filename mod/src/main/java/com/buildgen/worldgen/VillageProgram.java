@@ -18,6 +18,16 @@ final class VillageProgram {
 
     static Program bundled(String style) { return new Program(style); }
 
+    // Only accepted when the entire saved worldgen signature matches, including order and seed.
+    static List<Request> previousPlains(List<Request> current) {
+        var old = new ArrayList<>(current);
+        for (int i = 0; i < old.size(); i++) if (old.get(i).id().equals("residence")) {
+            old.add(i, new Request("house", Role.HOUSE, false, false, -1));
+            return List.copyOf(old);
+        }
+        return List.of();
+    }
+
     private record Recipe(List<Request> requests, Map<String, BuildingConfig> courts, String signature) {}
 
     static final class Program extends AbstractList<Request> {

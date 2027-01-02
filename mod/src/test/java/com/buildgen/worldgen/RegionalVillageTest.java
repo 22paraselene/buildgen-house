@@ -52,6 +52,10 @@ class RegionalVillageTest {
         assertEquals(first.architectureSeed(),reopened.architectureSeed());
         assertArrayEquals(saved,Files.readAllBytes(path));
         assertThrows(IOException.class,()->PlainsVillages.loadPlaneMarker(path,true,"other settings",BORDER,null));
+        var preserved=PlainsVillages.loadPlaneMarker(path,true,"new recipe",BORDER,null,0L,FINGERPRINT);
+        assertTrue(preserved.matches(REVISION,FINGERPRINT));
+        assertThrows(IOException.class,()->PlainsVillages.loadPlaneMarker(path,true,"new recipe",BORDER,null,0L,"wrong recipe"));
+        assertArrayEquals(saved,Files.readAllBytes(path));
 
         var zero=new PlainsVillages.Marker(REVISION,FINGERPRINT,BORDER,OptionalLong.of(0));
         assertEquals(OptionalLong.of(0),new PlainsVillages.Marker(zero.save(new CompoundTag(),null)).architectureSeed());

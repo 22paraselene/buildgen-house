@@ -9,7 +9,6 @@
         {"id": "large_farm", "role": "HOUSE", "count": 1},
         {"id": "mason", "role": "HOUSE", "min": 0, "target": 1},
         {"id": "small_house", "role": "HOUSE", "min": 3, "target": 12},
-        {"id": "house", "role": "HOUSE", "min": 0, "target": 1},
         {"id": "residence", "role": "HOUSE", "min": 0, "target": 1},
         {"id": "library", "role": "HOUSE", "min": 0, "target": 1},
         {"id": "small_farm", "role": "HOUSE", "min": 0, "target": 1},

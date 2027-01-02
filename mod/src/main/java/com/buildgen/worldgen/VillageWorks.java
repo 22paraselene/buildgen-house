@@ -64,7 +64,7 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
     }
 
     // 柜子模板的篮子、灰桶在原版环境会回退成农民工作站。村庄内改为无职业的木质收纳块。
-    private static BuildingSite withoutDecorativeJobs(BuildingSite site) {
+    static BuildingSite withoutDecorativeJobs(BuildingSite site) {
         if (site.blocks().stream().noneMatch(VillageWorks::decorativeBin)) return site;
         var blocks=site.blocks().stream().map(b->decorativeBin(b) ? new WorldIntent(b.pos(),BlockSpec.of("minecraft:oak_planks"),
                 b.owner(),b.priority(),b.onlyIfReplaceable()) : b).toList();

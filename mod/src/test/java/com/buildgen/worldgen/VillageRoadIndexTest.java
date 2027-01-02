@@ -20,17 +20,13 @@ class VillageRoadIndexTest {
         assertEquals(List.of(center),VillageRoadIndex.rank(center,List.of(center,new ChunkPos(center.x,center.z-97))));
     }
 
-    @Test void relativeGraphIsStableAndSuppressesOnlyLongerLocalEdges() {
-        var a=endpoint(0,0);var b=endpoint(20,0);var c=endpoint(60,0);var far=endpoint(200,200);
-        var expected=List.of(new VillageRoadIndex.Edge(a,b),new VillageRoadIndex.Edge(b,c));
-        assertEquals(expected,VillageRoadIndex.edges(List.of(far,c,b,a,b)));
-        assertEquals(expected,VillageRoadIndex.edges(List.of(a,b,c,far)));
-        var boundary=endpoint(96,0);var over=endpoint(96,1);
-        assertEquals(List.of(new VillageRoadIndex.Edge(a,boundary)),VillageRoadIndex.edges(List.of(boundary,a)));
-        assertTrue(VillageRoadIndex.edges(List.of(a,over)).isEmpty());
-    }
-
-    private static RuntimeRoads.Endpoint endpoint(int x,int z) {
-        return new RuntimeRoads.Endpoint(new ChunkPos(x,z),"test:village",null,null);
+    @Test void trunkEdgesAreIndependentOfVillageDiscoveryOrder() {
+        var expected=TrunkGraph.near(37,-512,768,1536);
+        assertFalse(expected.isEmpty());
+        var points=List.of(new ChunkPos(1,-20),new ChunkPos(45,1),new ChunkPos(0,0));
+        var origin=new ChunkPos(0,0);
+        assertEquals(VillageRoadIndex.rank(origin,points),VillageRoadIndex.rank(origin,points.reversed()));
+        assertEquals(expected,TrunkGraph.near(37,-512,768,1536));
+        for(var edge:expected)assertEquals(edge,new TrunkGraph.Edge(edge.b(),edge.a()));
     }
 }

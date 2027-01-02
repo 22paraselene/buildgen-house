@@ -52,7 +52,8 @@ import org.slf4j.LoggerFactory;
 
 /** 独立结构集负责选点，原版平原的生成策略不参与本结构的注册或施工。 */
 public final class PlainsVillages {
-    public static final boolean ENABLED=Boolean.getBoolean("buildgen.plainsVillages");
+    public static final boolean ENABLED=Boolean.parseBoolean(System.getProperty("buildgen.plainsVillages",
+            Boolean.toString(!Boolean.getBoolean("buildgen.villageTrial"))));
     public static final boolean ROAD_SURFACE=Boolean.parseBoolean(System.getProperty("buildgen.roadSurface",Boolean.toString(ENABLED)));
     static final String REVISION="independent-plains-plane-2";
     private static final String MARKER_NAME="buildgen_plains";
@@ -63,6 +64,8 @@ public final class PlainsVillages {
     private static final Map<RandomState,World> WORLDS=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<RandomState,RoadPublication> ROADS=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<RandomState,RegionRoads> NETWORKS=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<RandomState,VillageConstruction> WORK=new java.util.concurrent.ConcurrentHashMap<>();
+    static VillageConstruction construction(ServerLevel level){return WORK.get(level.getChunkSource().randomState());}
     public static java.util.concurrent.CompletableFuture<Void> roadDependency(ServerLevel level,ChunkPos pos,int radius){
         if(level.dimension()!=Level.OVERWORLD)return null;
         var network=NETWORKS.get(level.getChunkSource().randomState());
@@ -81,12 +84,36 @@ public final class PlainsVillages {
         var network=NETWORKS.get(state);
         return Optional.ofNullable(network==null?ROADS.get(state):network.snapshot());
     }
+    static List<com.buildgen.geom.RectInt> mainRoads(RandomState state,ChunkPos anchor){
+        var network=NETWORKS.get(state);
+        return network==null?List.of():network.reserve(anchor);
+    }
     private record World(long seed,NoiseBasedChunkGenerator generator,TrialStructure structure,DistrictIndex index,
                          TrialPlacement spread,RandomSpreadStructurePlacement vanilla,Predicate<ChunkPos> inBounds,
                          java.util.concurrent.ExecutorService details) {}
     private static final org.slf4j.Logger LOG=LoggerFactory.getLogger(PlainsVillages.class);
     private record Binding(DistrictIndex.Selection selection) {}
     private static final AttachmentType<Binding> LOCAL=AttachmentType.builder(()->new Binding(null)).build();
+    private static final AttachmentType<ProjectionGuard> PROJECTION=AttachmentType.builder(ProjectionGuard::new)
+            .serialize(ProjectionGuard.CODEC).build();
+    public static boolean protectedPlot(net.minecraft.server.level.WorldGenRegion region,net.minecraft.core.BlockPos pos){
+        if(!ENABLED || region.getLevel().dimension()!=Level.OVERWORLD)return false;
+        var chunk=region.getChunk(pos.getX()>>4,pos.getZ()>>4,ChunkStatus.EMPTY,false);
+        var mask=chunk==null?null:chunk.getExistingDataOrNull(PROJECTION);
+        return mask!=null&&mask.contains(pos);
+    }
+    private static final ThreadLocal<net.minecraft.server.level.WorldGenRegion> FEATURE=new ThreadLocal<>();
+    public static boolean duringFeature(net.minecraft.server.level.WorldGenRegion region,java.util.function.BooleanSupplier place){
+        var previous=FEATURE.get();
+        if(previous==region)return place.getAsBoolean();
+        FEATURE.set(region);
+        try{return place.getAsBoolean();}
+        finally{if(previous==null)FEATURE.remove();else FEATURE.set(previous);}
+    }
+    public static boolean protectedVegetation(net.minecraft.server.level.WorldGenRegion region,net.minecraft.core.BlockPos pos,
+                                               net.minecraft.world.level.block.state.BlockState state){
+        return ENABLED && FEATURE.get()==region && !state.isAir() && ProjectionGuard.vegetation(state) && protectedPlot(region,pos);
+    }
     private static final class Runtime {
         static final GenerationRuntime INSTANCE=new GenerationRuntime(MinecraftBlockCatalog.INSTANCE,
                 ConfigLoader.loadBundledStateMappings(),ConfigLoader.loadBundledColors());
@@ -95,14 +122,17 @@ public final class PlainsVillages {
     public static void register(IEventBus bus) {
         var types=DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES,BuildGen.MODID);
         types.register("plains_generation",()->LOCAL);
+        types.register("plains_projection",()->PROJECTION);
         types.register(bus);
         if (ENABLED || VanillaPlains.DISABLED) {
             NeoForge.EVENT_BUS.addListener(PlainsVillages::load);
             NeoForge.EVENT_BUS.addListener(PlainsVillages::unload);
         }
-        if(ENABLED && ROAD_SURFACE){
+        if(ENABLED){
             NeoForge.EVENT_BUS.addListener(PlainsVillages::tickRoads);
             NeoForge.EVENT_BUS.addListener(PlainsVillages::stopRoads);
+            NeoForge.EVENT_BUS.addListener(VillageConstruction::placed);
+            NeoForge.EVENT_BUS.addListener(VillageConstruction::broken);
         }
     }
 
@@ -116,6 +146,8 @@ public final class PlainsVillages {
         private String roadA="",roadB="";
         private CompoundTag network;
         private RegionRoads activeRoads;
+        private CompoundTag progress;
+        private VillageConstruction activeConstruction;
         private boolean incompatiblePool;
         Marker(String version,String fingerprint,Border border) {
             this(version,fingerprint,border,OptionalLong.empty());
@@ -127,6 +159,10 @@ public final class PlainsVillages {
             this(tag.getString("revision"),tag.getString("worldgen"),new Border(tag.getDouble("minX"),tag.getDouble("maxX"),
                     tag.getDouble("minZ"),tag.getDouble("maxZ")),readArchitectureSeed(tag));
             incompatiblePool=tag.contains("poolFormat") || tag.contains("buildingDraws");
+            if(tag.contains("construction")){
+                if(!tag.contains("construction",Tag.TAG_COMPOUND))throw new IllegalArgumentException("Invalid construction data");
+                progress=tag.getCompound("construction").copy();
+            }
             if(tag.contains("placementVersion")){
                 if(tag.getInt("placementVersion")!=1)throw new IllegalArgumentException("Unsupported placement seed version");
                 numbered=true;
@@ -164,6 +200,8 @@ public final class PlainsVillages {
         @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider provider) {
             tag.putString("revision",version);
             tag.putString("worldgen",fingerprint);
+            if(activeConstruction!=null)tag.put("construction",activeConstruction.snapshot());
+            else if(progress!=null)tag.put("construction",progress.copy());
             if(numbered)tag.putInt("placementVersion",1);
             tag.putDouble("minX",border.minX()); tag.putDouble("maxX",border.maxX());
             tag.putDouble("minZ",border.minZ()); tag.putDouble("maxZ",border.maxZ());
@@ -204,7 +242,11 @@ public final class PlainsVillages {
         return loadPlaneMarker(path,initialized,fingerprint,border,registries,0L);
     }
     static Marker loadPlaneMarker(Path path,boolean initialized,String fingerprint,Border border,
-                                     HolderLookup.Provider registries,long worldSeed) throws IOException {
+                                      HolderLookup.Provider registries,long worldSeed) throws IOException {
+        return loadPlaneMarker(path,initialized,fingerprint,border,registries,worldSeed,null);
+    }
+    static Marker loadPlaneMarker(Path path,boolean initialized,String fingerprint,Border border,
+                                      HolderLookup.Provider registries,long worldSeed,String previous) throws IOException {
         if (Files.notExists(path,LinkOption.NOFOLLOW_LINKS)) {
             if (initialized || !border.valid()) throw new IOException("initialized world without plane marker or invalid border");
             Files.createDirectories(path.toAbsolutePath().getParent());
@@ -221,7 +263,8 @@ public final class PlainsVillages {
         if (!root.contains("data",Tag.TAG_COMPOUND)) throw new IOException("missing plane marker data");
         if(!REVISION.equals(root.getCompound("data").getString("revision")))throw new IOException("plane revision mismatch");
         var marker=new Marker(root.getCompound("data"));
-        if (!marker.matches(REVISION,fingerprint)) throw new IOException("plane revision or generation settings mismatch");
+        if (!marker.matches(REVISION,fingerprint) && (previous==null || !marker.matches(REVISION,previous)))
+            throw new IOException("plane revision or generation settings mismatch");
         if(marker.numbered && marker.architectureSeed().orElseThrow()!=worldSeed)throw new IOException("placement world seed mismatch");
         return marker;
     }
@@ -245,8 +288,12 @@ public final class PlainsVillages {
             LOG.warn("BuildGen plains refused: vanilla village placement is not comparable random spread"); return;
         }
         var vanilla=vanillaSet==null?null:(RandomSpreadStructurePlacement)vanillaSet.placement();
-        String fingerprint;
-        try {fingerprint=fingerprint(level,state,generator,structure);}
+        String fingerprint,previous;
+        var oldProgram=VillageProgram.previousPlains(VillageTrial.INPUT);
+        try {
+            fingerprint=fingerprint(level,state,generator,structure,VillageTrial.INPUT);
+            previous=oldProgram.isEmpty()?null:fingerprint(level,state,generator,structure,oldProgram);
+        }
         catch (RuntimeException failure) {
             LOG.error("BuildGen plains refused: cannot identify effective generation settings",failure); return;
         }
@@ -255,16 +302,23 @@ public final class PlainsVillages {
         var path=level.getServer().getWorldPath(LevelResource.ROOT).resolve("data").resolve(MARKER_NAME+".dat");
         boolean fresh=Files.notExists(path,LinkOption.NOFOLLOW_LINKS);
         Marker marker;
-        try {marker=loadPlaneMarker(path,initialized,fingerprint,Border.initial(level),level.registryAccess(),level.getSeed());}
+        try {marker=loadPlaneMarker(path,initialized,fingerprint,Border.initial(level),level.registryAccess(),level.getSeed(),previous);}
         catch(IOException | RuntimeException failure){
             LOG.error("BuildGen plains refused: incompatible or unwritable plane marker",failure);return;
         }
         storage.set(MARKER_NAME,marker);
-        if (!activate(state,generator,level,structure,vanilla,marker.border::contains,marker.architectureSeed(),marker.numbered)) return;
+        var program=marker.fingerprint.equals(fingerprint)?VillageTrial.INPUT:oldProgram;
+        if (!activate(state,generator,level,structure,vanilla,marker.border::contains,marker.architectureSeed(),marker.numbered,program)) return;
+        if(marker.numbered && program==VillageTrial.INPUT){
+            var world=WORLDS.get(state.randomState());
+            var work=new VillageConstruction(level,world.index(),world.structure(),marker::setDirty,marker.progress);
+            marker.activeConstruction=work;
+            WORK.put(state.randomState(),work);
+        }
         LOG.info("BuildGen building seeds: {}",marker.numbered?"world + anchor + placement":"saved legacy architecture seed");
         if(ROAD_SURFACE && (fresh || marker.network!=null || marker.roadPair.length==2)){
             try {prepareRoads(level,marker,fresh);} catch(RuntimeException failure){
-                LOG.error("BuildGen skipped optional inter-village connection",failure);
+                LOG.error("BuildGen could not initialize the regional road network",failure);
             }
         }
         if (fresh) marker.setDirty();
@@ -291,7 +345,7 @@ public final class PlainsVillages {
             var style=new com.buildgen.style.PlainsStyleProfile();
             var palette=own==null?com.buildgen.style.MaterialResolver.resolve(style,Runtime.INSTANCE.blocks(),world.seed()):own.outdoors().works().palette();
             var material=own==null?RoadPalette.resolve(style,Runtime.INSTANCE.blocks(),world.seed(),palette):own.outdoors().works().materials();
-            var edge=RuntimeRoads.tagged(level.dimension().location()+":"+world.seed(),revision()+"/2",a,b,material,palette,world.seed(),
+            var edge=LegacyRoadPairs.tagged(level.dimension().location()+":"+world.seed(),revision()+"/2",a,b,material,palette,world.seed(),
                     marker.border::contains,(x,z)->TerrainSurvey.predict(world.generator(),random,level,x,z),discovery.protect(a,b));
             LOG.info("BuildGen roads: {} {} -> {} {} published={} restored={}",a.id(),a.anchor(),b.id(),b.anchor(),edge.isPresent(),!fresh);
             if(edge.isPresent()){
@@ -319,7 +373,7 @@ public final class PlainsVillages {
                         other.getMinBlockZ(),other.getMaxBlockZ()+1).expand(range*16));
             }
         }
-        var pub=RuntimeRoads.plan(level.dimension().location()+":"+world.seed(),revision()+"/1",a,b,
+        var pub=LegacyRoadPairs.plan(level.dimension().location()+":"+world.seed(),revision()+"/1",a,b,
                 works.materials(),works.palette(),world.seed(),marker.border::contains,
                 (x,z)->TerrainSurvey.predict(world.generator(),random,level,x,z),protect);
         if(pub.isEmpty()){LOG.info("BuildGen roads: rejected {} -> {}",a.centerChunk(),b.centerChunk());return;}
@@ -340,44 +394,62 @@ public final class PlainsVillages {
     }
 
     private static String fingerprint(ServerLevel level,ChunkGeneratorStructureState state,NoiseBasedChunkGenerator generator,
-                                      TrialStructure structure) {
+                                      TrialStructure structure,List<VillageSkeleton.Request> program) {
         var ops=RegistryOps.create(JsonOps.INSTANCE,level.registryAccess());
         var sets=state.possibleStructureSets().stream().map(h->
                 h.unwrapKey().orElseThrow().location()+":"+StructurePlacement.CODEC.encodeStart(ops,h.value().placement()).getOrThrow())
                 .sorted().toList();
         var biomes=structure.biomes().stream().map(h->h.unwrapKey().orElseThrow().location().toString()).sorted().toList();
         var gen=net.minecraft.world.level.chunk.ChunkGenerator.CODEC.encodeStart(ops,generator).getOrThrow();
-        var requests=VillageOrders.assign(VillageTrial.INPUT);
+        var requests=VillageOrders.assign(program);
         return state.getLevelSeed()+"\n"+sets+"\n"+biomes+"\n"+gen+"\n"+requests+"\n"+VillageTrial.INPUT.courtSignature()
                 +"\nplane="+com.buildgen.plan.HouseGenerator.GENERATOR_VERSION;
     }
 
     static boolean activate(ChunkGeneratorStructureState state,NoiseBasedChunkGenerator generator,LevelHeightAccessor height,
                             TrialStructure structure,RandomSpreadStructurePlacement vanilla,Predicate<ChunkPos> inBounds) {
-        return activate(state,generator,height,structure,vanilla,inBounds,OptionalLong.empty(),false);
+        return activate(state,generator,height,structure,vanilla,inBounds,OptionalLong.empty(),false,VillageTrial.INPUT);
     }
 
     private static boolean activate(ChunkGeneratorStructureState state,NoiseBasedChunkGenerator generator,LevelHeightAccessor height,
                             TrialStructure structure,RandomSpreadStructurePlacement vanilla,Predicate<ChunkPos> inBounds,
-                            OptionalLong architectureSeed,boolean numbered) {
+                            OptionalLong architectureSeed,boolean numbered,List<VillageSkeleton.Request> program) {
         var spread=eligibleSpread(state,structure);
         if (spread==null || generator.getClass()!=NoiseBasedChunkGenerator.class) return false;
         long seed=state.getLevelSeed();
         var bounds=LevelHeightAccessor.create(height.getMinBuildHeight(),height.getHeight());
-        var details=architectureSeed.isPresent()?new java.util.concurrent.ThreadPoolExecutor(2,2,0,
-                java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(4),
-                Thread.ofPlatform().daemon().name("BuildGen-detail-",0).factory(),(work,executor)->{
-                    if(executor.isShutdown())throw new java.util.concurrent.RejectedExecutionException("Village world closed");
-                    work.run();
-                }):null;
+        var details=architectureSeed.isPresent()?java.util.concurrent.Executors.newFixedThreadPool(2,
+                 Thread.ofPlatform().daemon().name("BuildGen-detail-",0).factory()):null;
         var runtime=details==null?Runtime.INSTANCE:VillageMaterials.freeze(Runtime.INSTANCE);
-        var index=new DistrictIndex(seed,spread,vanilla,anchor->prepare(state,generator,bounds,structure,spread,inBounds,anchor,details,architectureSeed.orElse(seed),runtime,numbered));
+        var villages=state.possibleStructureSets().stream().filter(h->h.is(BuiltinStructureSets.VILLAGES))
+                .map(h->h.value()).findFirst().orElse(null);
+        var templates=height instanceof ServerLevel server?server.getServer().getStructureManager():null;
+        var registries=height instanceof ServerLevel server?server.registryAccess():null;
+        var index=new DistrictIndex(seed,spread,vanilla,anchor->{
+            var exclusions=new ArrayList<com.buildgen.geom.RectInt>();
+            if(numbered && program==VillageTrial.INPUT && vanilla!=null && villages!=null && templates!=null){
+                for(var other:DistrictIndex.candidates(vanilla,seed,anchor,PlainsPlanner.WORK_RADIUS+PlainsPlanner.REFERENCE_RADIUS)){
+                    if(!vanilla.isStructureChunk(state,other.x,other.z))continue;
+                    for(var entry:villages.structures()){
+                        var holder=entry.structure();if(VanillaPlains.suppresses(true,holder))continue;
+                        var neighbor=holder.value();
+                        var start=neighbor.generate(registries,generator,generator.getBiomeSource(),state.randomState(),templates,
+                                seed,other,0,bounds,neighbor.biomes()::contains);
+                        if(!start.isValid())continue;
+                        TaggedVillage.footprint(start).ifPresent(tag->exclusions.addAll(tag.protectedAreas()));
+                        break;
+                    }
+                }
+            }
+            return prepare(state,generator,bounds,structure,spread,inBounds,anchor,details,architectureSeed.orElse(seed),runtime,numbered,program,List.copyOf(exclusions));
+        });
         var previous=WORLDS.put(state.randomState(),new World(seed,generator,structure,index,spread,vanilla,inBounds,details));
         closeDetails(previous);
         return true;
     }
 
     static void release(RandomState state) {
+        var work=WORK.remove(state);if(work!=null)work.close();
         var network=NETWORKS.remove(state);if(network!=null)network.close();
         ROADS.remove(state);
         closeDetails(WORLDS.remove(state));
@@ -392,12 +464,14 @@ public final class PlainsVillages {
         var level=event.getServer().overworld();if(level==null)return;
         var network=NETWORKS.get(level.getChunkSource().randomState());
         if(network!=null)network.tick();
+        var work=construction(level);if(work!=null)work.tick(network);
     }
 
     private static void stopRoads(ServerStoppingEvent event){
         var level=event.getServer().overworld();if(level==null)return;
         var network=NETWORKS.get(level.getChunkSource().randomState());
         if(network!=null)network.close();
+        var work=construction(level);if(work!=null)work.close();
     }
 
     private static void unload(LevelEvent.Unload event) {
@@ -416,7 +490,8 @@ public final class PlainsVillages {
 
     private static Optional<VillageTrial.Published> prepare(ChunkGeneratorStructureState state,NoiseBasedChunkGenerator generator,
             LevelHeightAccessor height, TrialStructure structure,TrialPlacement spread,Predicate<ChunkPos> inBounds,ChunkPos anchor,
-             java.util.concurrent.Executor details,long architectureSeed,GenerationRuntime runtime,boolean numbered) {
+             java.util.concurrent.Executor details,long architectureSeed,GenerationRuntime runtime,boolean numbered,List<VillageSkeleton.Request> program,
+             List<com.buildgen.geom.RectInt> exclusions) {
         try {
             if (!inBounds.test(anchor) || !spread.isStructureChunk(state,anchor.x,anchor.z)) return Optional.empty();
             return PlainsPlanner.prepare(generator,state.randomState(),height,state.getLevelSeed(),anchor,
@@ -424,8 +499,8 @@ public final class PlainsVillages {
                             && p.grades().keySet().stream().allMatch(inBounds) && p.workChunks().stream().allMatch(inBounds)
                             && p.blocks().chunks().stream().filter(c->c.getChessboardDistance(anchor)<=PlainsPlanner.REFERENCE_RADIUS)
                              .anyMatch(c->p.blocks().slice(c).stream().anyMatch(w->!w.state().isAir())),
-                      pos->inBounds.test(pos) && anchor.equals(DistrictIndex.owner(spread,state.getLevelSeed(),pos)),
-                        details,architectureSeed,numbered);
+                       pos->inBounds.test(pos) && anchor.equals(DistrictIndex.owner(spread,state.getLevelSeed(),pos)),
+                        details,architectureSeed,numbered,program,exclusions);
         } catch (RuntimeException failure) {
             LocateMetrics.uncertain();
             LOG.error("BuildGen independent plains planning failed at {}",anchor,failure);
@@ -483,6 +558,10 @@ public final class PlainsVillages {
         if (world==null || chunk.getExistingDataOrNull(LOCAL)!=null) return;
         var selection=world.index().select(chunk.getPos(),anchor->registeredPlan(world,cache,anchor));
         var state=context.level().getChunkSource().randomState();
+        if(selection!=null && WORK.containsKey(state)){
+            var mask=ProjectionGuard.slice(chunk.getPos(),selection.plan().outdoors().works().plan());
+            if(mask!=null)chunk.setData(PROJECTION,mask);
+        }
         var network=NETWORKS.get(state);
         var roads=network==null?ROADS.get(state):network.bind(chunk.getPos());
         if(roads!=null && chunk instanceof RoadSurfaceSlice.Holder holder)
@@ -524,6 +603,7 @@ public final class PlainsVillages {
     public static java.util.concurrent.CompletableFuture<?> awaitBuildings(WorldGenContext context,
             StaticCache2D<GenerationChunkHolder> cache,ChunkPos center,int radius){
         if(!ENABLED || context.level().dimension()!=Level.OVERWORLD)return null;
+        if(construction(context.level())!=null)return null;
         for(int z=center.z-radius;z<=center.z+radius;z++)for(int x=center.x-radius;x<=center.x+radius;x++){
             var chunk=cache.get(x,z).getChunkIfPresentUnchecked(ChunkStatus.SURFACE);
             if(chunk==null || chunk.getPersistedStatus()!=ChunkStatus.SURFACE)continue;
@@ -549,7 +629,11 @@ public final class PlainsVillages {
         try {
             var roads=roads(context.level().getChunkSource().randomState()).orElse(null);
             if(roads!=null)roads.slice(chunk.getPos()).ifPresent(slice->RuntimeRoads.build((ProtoChunk)chunk,slice));
-            VillageTrial.applyIndependentSlice((ProtoChunk)chunk,binding.selection(),world.structure(),owner->VillageTrial.publishedStartChunk(cache,owner));
+            var work=construction(context.level());
+            var selection=binding.selection();
+            if(work!=null && selection!=null && !selection.remote() && selection.isFor(selection.plan().centerChunk()))
+                work.discovered(selection.plan().centerChunk());
+            VillageTrial.applyIndependentSlice((ProtoChunk)chunk,selection,world.structure(),owner->VillageTrial.publishedStartChunk(cache,owner),work!=null);
         } finally {
             if(ROAD_SURFACE && chunk instanceof RoadSurfaceSlice.Holder holder) holder.buildgen$setRoadSurface(null);
         }

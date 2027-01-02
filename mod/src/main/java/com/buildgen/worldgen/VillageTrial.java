@@ -192,14 +192,20 @@ public final class VillageTrial {
         private record Order(String id,int slot,int ordinal) {}
         private final Map<Request,Integer> ordinals=new HashMap<>();
         private boolean numbered;
+        boolean legacyFrontage;
+        List<com.buildgen.geom.RectInt> exclusions=List.of();
         void numberPlacements(){numbered=true;}
         private Order order(Request r){return new Order(r.id(),r.slot(),numbered?ordinals.get(r):0);}
         private GenerationContext context(Request r){
             return numbered?VillageOrders.placement(seed,r,ordinals.get(r),style):VillageOrders.context(seed,r,Direction.NORTH,style);
         }
         private BiFunction<Request,Direction,BuildingSite> numbered(BiFunction<Request,Direction,BuildingSite> delegate){
-            if(!numbered)return delegate;
+            if(!numbered)return legacyFrontage?new VillageSkeleton.LegacyFrontage(){
+                public BuildingSite apply(Request r,Direction d){return delegate.apply(r,d);}
+            }:delegate;
             return new VillageSkeleton.PlacementFactory(){
+                public boolean legacy(){return legacyFrontage;}
+                public List<com.buildgen.geom.RectInt> exclusions(){return exclusions;}
                 public void begin(Request request,int ordinal){ordinals.put(request,ordinal);}
                 public BuildingSite apply(Request r,Direction d){return delegate.apply(r,d);}
             };
@@ -533,10 +539,16 @@ public final class VillageTrial {
 
     static int applyIndependentSlice(ProtoChunk proto,DistrictIndex.Selection selection,
                             net.minecraft.world.level.levelgen.structure.Structure structure,Function<ChunkPos,ChunkAccess> starts) {
+        return applyIndependentSlice(proto,selection,structure,starts,false);
+    }
+
+    static int applyIndependentSlice(ProtoChunk proto,DistrictIndex.Selection selection,
+                            net.minecraft.world.level.levelgen.structure.Structure structure,Function<ChunkPos,ChunkAccess> starts,
+                            boolean deferred) {
         var pos=proto.getPos();
         if (selection==null || !selection.isFor(pos) || structure==null || proto.isUpgrading()) return 0;
         if(!selection.plan().builds(pos))return 0;
-        var plan=selection.plan().ready().orElse(null);
+        var plan=deferred?selection.plan():selection.plan().ready().orElse(null);
         if (plan==null || !plan.builds(pos)) return 0;
         var center=plan.centerChunk();
         if (selection.remote()) {
@@ -567,7 +579,11 @@ public final class VillageTrial {
             var start=source==null?null:source.getStartForStructure(ref.getKey());
             if (registered!=null && ref.getKey()==structure && owner.equals(center) && start==registered) continue;
             if (start==null || !start.isValid() || (start.getBoundingBox().maxY()>=ys.getMin()
-                    && start.getBoundingBox().minY()<=ys.getMax())) {
+                    && start.getBoundingBox().minY()<=ys.getMax() && (plan.detail()==null || start.getPieces().stream().anyMatch(piece->{
+                        var box=piece.getBoundingBox();
+                        return slice.stream().anyMatch(w->box.isInside(w.pos()))
+                                || support.extensions().stream().anyMatch(w->box.isInside(w.pos()));
+                    })))) {
                 LOG.warn("Village trial skipped conflicting slice {} structure owner={}",pos,owner); return 0;
             }
         }

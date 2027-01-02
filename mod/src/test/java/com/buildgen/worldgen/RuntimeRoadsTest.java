@@ -21,7 +21,7 @@ class RuntimeRoadsTest {
         assertTrue(RuntimeRoads.withinRange(a,new net.minecraft.world.level.ChunkPos(12,70)));
         assertFalse(RuntimeRoads.withinRange(a,a));
         var far=new RuntimeRoads.Endpoint(new net.minecraft.world.level.ChunkPos(49,0),"far",null,null);
-        assertTrue(RuntimeRoads.tagged("w","v",new RuntimeRoads.Endpoint(a,"a",null,null),far,null,null,0,
+        assertTrue(LegacyRoadPairs.tagged("w","v",new RuntimeRoads.Endpoint(a,"a",null,null),far,null,null,0,
                 p->fail("no publication"),(x,z)->fail("no sampling"),List.of()).isEmpty());
     }
     @Test void requiresAllThreeCompiledLanesAtTheOuterPublicEdge() {

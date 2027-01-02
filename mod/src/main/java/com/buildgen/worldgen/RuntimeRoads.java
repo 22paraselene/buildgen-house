@@ -9,19 +9,14 @@ import com.buildgen.plan.GridPos;
 import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialSlot;
 import java.util.*;
-import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.RandomState;
 
-/** 可选的有限村际路预规划；不寻找村庄、不加载区块、不修改已接受布局。 */
+/** 道路接点与地表施工。旧版端点对仅供已登记存档复原。 */
 public final class RuntimeRoads {
     private static final int MAX_DISTANCE=1536, REPS_PER_VILLAGE=12;
     private static final List<Direction> SIDES=List.of(Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST);
@@ -46,10 +41,10 @@ public final class RuntimeRoads {
             for(var c:mask)tiles.put(c,placeholder);
             return ports(mask,tiles,target,obstacles);
         }
-        InterRoadPlanner.Port atGrade(InterRoadPlanner.Port port,InterRoadPlanner.Session session,boolean perimeter){
-            if(!perimeter && own!=null)return port;
+        InterRoadPlanner.Port atGrade(InterRoadPlanner.Port port,InterRoadPlanner.Session session){
+            if(own!=null)return port;
             var p=port.point();var d=port.outward();
-            int back=perimeter?0:2;
+            int back=2;
             var y=session.portY(p.x()-back*d.getStepX(),p.z()-back*d.getStepZ());
             return y.isEmpty()?null:new InterRoadPlanner.Port(new GridPos(p.x(),y.getAsInt(),p.z()),d);
         }
@@ -57,167 +52,6 @@ public final class RuntimeRoads {
             if(own!=null)protect(own,into);
             else {into.addAll(external.protectedAreas());into.addAll(external.streets().rectangles());}
         }
-    }
-
-    /** 调用方必须独占首次生成调度，确认全部受影响区块尚未开始噪声。该谓词不是调度屏障。 */
-    public static Optional<RoadPublication> plan(String worldKey,String revision,VillageTrial.Published first,
-            VillageTrial.Published second,NoiseBasedChunkGenerator generator,RandomState random,LevelHeightAccessor height,
-            RoadProfile.Materials materials,MaterialPalette palette,long seed,Predicate<ChunkPos> beforeNoise) {
-        if(generator.getClass()!=NoiseBasedChunkGenerator.class || first.centerChunk().equals(second.centerChunk())) return Optional.empty();
-        return plan(worldKey,revision,first,second,materials,palette,seed,beforeNoise,
-                (x,z)->TerrainSurvey.predict(generator,random,height,x,z),List.of());
-    }
-
-    static Optional<RoadPublication> plan(String worldKey,String revision,VillageTrial.Published first,VillageTrial.Published second,
-            RoadProfile.Materials materials,MaterialPalette palette,long seed,Predicate<ChunkPos> beforeNoise,
-             java.util.function.BiFunction<Integer,Integer,TerrainSurvey.Sample> predict) {
-        return plan(worldKey,revision,first,second,materials,palette,seed,beforeNoise,predict,List.of());
-    }
-
-    static Optional<RoadPublication> plan(String worldKey,String revision,VillageTrial.Published first,VillageTrial.Published second,
-            RoadProfile.Materials materials,MaterialPalette palette,long seed,Predicate<ChunkPos> beforeNoise,
-            java.util.function.BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<RectInt> exclusions) {
-        Objects.requireNonNull(beforeNoise);
-        if(first.centerChunk().equals(second.centerChunk())
-                || distance(first.centerPos().getX(),first.centerPos().getZ(),second.centerPos().getX(),second.centerPos().getZ())>MAX_DISTANCE)
-            return Optional.empty();
-        var a=first.outdoors().works();var b=second.outdoors().works();
-        var ax=ports(a,b.plan().centerPlot().map(VillageSkeleton.Plot::access).orElse(null));
-        var bx=ports(b,a.plan().centerPlot().map(VillageSkeleton.Plot::access).orElse(null));
-        var protect=new ArrayList<RectInt>(exclusions);
-        protect(first,protect);protect(second,protect);
-        return connect(worldKey,revision,materials,palette,seed,beforeNoise,predict,protect,ax,bx,null,null);
-    }
-
-    static Optional<RoadPublication> tagged(String worldKey,String revision,Endpoint a,Endpoint b,
-            RoadProfile.Materials materials,MaterialPalette palette,long seed,Predicate<ChunkPos> beforeNoise,
-            java.util.function.BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<RectInt> exclusions){
-        if(!withinRange(a.anchor,b.anchor))return Optional.empty();
-        var protect=new ArrayList<RectInt>(exclusions);a.reserve(protect);b.reserve(protect);
-        return connect(worldKey,revision,materials,palette,seed,beforeNoise,predict,protect,
-                 a.outlets(b.target(),protect),b.outlets(a.target(),protect),a,b);
-    }
-
-    /** Returns one complete edge for the caller to validate against its already accepted network. */
-    static Optional<InterRoadPlanner.Published> route(Endpoint a,Endpoint b,
-            BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<RectInt> exclusions) {
-        if(!withinRange(a.anchor,b.anchor))return Optional.empty();
-        var left=new ArrayList<RectInt>();var right=new ArrayList<RectInt>();a.reserve(left);b.reserve(right);
-        var protect=new ArrayList<RectInt>(exclusions);protect.addAll(left);protect.addAll(right);
-        return solveCandidates(predict,protect,perimeter(left,b.target(),protect),perimeter(right,a.target(),protect),a,b,true,
-                Optional::of);
-    }
-
-    // Outermost occupied cell on each scan line, not the empty corners of an enclosing rectangle.
-    static List<InterRoadPlanner.Port> perimeter(List<RectInt> areas,GridPos target,List<RectInt> obstacles){
-        var choices=new ArrayList<InterRoadPlanner.Port>();
-        for(var side:SIDES){
-            int dx=side.getStepX(),dz=side.getStepZ(),sign=dx+dz;
-            var edge=new HashMap<Integer,Integer>();
-            for(var r:areas){
-                int lo=dx==0?r.x0():r.z0(),hi=dx==0?r.x1():r.z1();
-                int face=dx==0?(sign>0?r.z1()-1:r.z0()):(sign>0?r.x1()-1:r.x0());
-                for(int i=lo;i<hi;i++)edge.merge(i,face*sign,Math::max);
-            }
-            for(var entry:edge.entrySet()){
-                int face=(entry.getValue()+8)*sign;
-                int x=dx==0?entry.getKey():face,z=dx==0?face:entry.getKey();
-                if((target.x()-x)*dx+(target.z()-z)*dz<=0)continue;
-                int half=RoadRaster.STANDARD.street()/2;
-                var lead=new RectInt(Math.min(x,x+4*dx)-half,Math.max(x,x+4*dx)+half+1,
-                        Math.min(z,z+4*dz)-half,Math.max(z,z+4*dz)+half+1);
-                if(obstacles.stream().noneMatch(lead::intersects))choices.add(new InterRoadPlanner.Port(new GridPos(x,0,z),side));
-            }
-        }
-        return representatives(choices,target);
-    }
-
-    private static Optional<RoadPublication> connect(String worldKey,String revision,RoadProfile.Materials materials,
-            MaterialPalette palette,long seed,Predicate<ChunkPos> beforeNoise,
-            java.util.function.BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<RectInt> protect,
-             List<InterRoadPlanner.Port> ax,List<InterRoadPlanner.Port> bx,Endpoint a,Endpoint b){
-        return solveCandidates(predict,protect,ax,bx,a,b,false,road->{
-            var pub=new RoadPublication(worldKey,revision);
-            try { pub.publish(List.of(road),protect,materials,bridgeDesign(palette,seed)); }
-            catch(IllegalArgumentException rejected) { return Optional.empty(); }
-            return pub.chunks().stream().sorted(Comparator.comparingInt((ChunkPos c)->c.x).thenComparingInt(c->c.z)).allMatch(beforeNoise)
-                    ?Optional.of(pub):Optional.empty();
-        });
-    }
-
-    private static <T> Optional<T> solveCandidates(BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<RectInt> protect,
-            List<InterRoadPlanner.Port> ax,List<InterRoadPlanner.Port> bx,Endpoint a,Endpoint b,boolean diverse,
-            Function<InterRoadPlanner.Published,Optional<T>> accept) {
-        var log=org.slf4j.LoggerFactory.getLogger(RuntimeRoads.class);
-        log.info("Road outlets: {} / {}",ax.size(),bx.size());
-        if(ax.isEmpty() || bx.isEmpty()) return Optional.empty();
-        var ranked=pairs(ax,bx);
-        var initial=ranked.stream().limit(InterRoadPlanner.MAX_ATTEMPTS).toList();
-        if(initial.isEmpty()) return Optional.empty();
-        var area=sampleArea(initial);
-        var candidates=diverse?disperse(ranked,area):initial;
-        var grid=InterRoadPlanner.Session.sample(area,predict,initial.getFirst().a.point(),initial.getFirst().b.point());
-        if(grid.isEmpty()) return Optional.empty();
-        log.info("Road survey columns={} local16={}",grid.get().columns().size(),grid.get().refinedColumns());
-        for(var raw:candidates) {
-            var pair=a==null?raw:new Pair(a.atGrade(raw.a,grid.get(),diverse),b.atGrade(raw.b,grid.get(),diverse),raw.distance);
-            if(pair.a==null || pair.b==null){
-                if(diverse)log.info("Road pair {} -> {}: no dry modeled endpoint",raw.a,raw.b);
-                continue;
-            }
-            var result=InterRoadPlanner.solve(pair.a,pair.b,protect,grid.orElseThrow(),diverse);
-            if(result.road().isEmpty()){
-                if(diverse)log.info("Road pair {} -> {} rejected: {}",raw.a,raw.b,result.reason());
-                else log.info("Road rejected: {}",result.reason());
-                continue;
-            }
-            var road=result.road().orElseThrow();
-            if(!preservesJoin(road.tiles(),pair.a) || !preservesJoin(road.tiles(),pair.b)) continue;
-            var accepted=accept.apply(road);
-            if(accepted.isPresent())return accepted;
-        }
-        return Optional.empty();
-    }
-
-    private record Pair(InterRoadPlanner.Port a,InterRoadPlanner.Port b,double distance) {}
-    private static List<Pair> pairs(List<InterRoadPlanner.Port> a,List<InterRoadPlanner.Port> b) {
-        var out=new ArrayList<Pair>();
-        for(var p:a) for(var q:b) {
-            var from=p.point();var to=q.point();
-            int dx=to.x()-from.x(), dz=to.z()-from.z();
-            double d=Math.hypot(dx,dz);
-            if(d>0 && d<=MAX_DISTANCE && dx*p.outward().getStepX()+dz*p.outward().getStepZ()>=0
-                    && dx*q.outward().getStepX()+dz*q.outward().getStepZ()<=0) out.add(new Pair(p,q,d));
-        }
-        out.sort(Comparator.comparingDouble(Pair::distance));
-        return out;
-    }
-
-    private static List<Pair> disperse(List<Pair> byDistance,RectInt area) {
-        var selected=new ArrayList<Pair>();
-        var usedA=new HashSet<Long>();var usedB=new HashSet<Long>();
-        // Stay inside the original nearest-eight envelope: no wider prediction window or extra samples.
-        for(int distinct=2;distinct>=0;distinct--) for(var p:byDistance) {
-            if(selected.size()==InterRoadPlanner.MAX_ATTEMPTS)return List.copyOf(selected);
-            long a=portRegion(p.a),b=portRegion(p.b);
-            if((usedA.contains(a)?0:1)+(usedB.contains(b)?0:1)<distinct || selected.contains(p)
-                    || !inEnvelope(p,area))continue;
-            selected.add(p);usedA.add(a);usedB.add(b);
-        }
-        return List.copyOf(selected);
-    }
-
-    private static boolean inEnvelope(Pair pair,RectInt area) {
-        int margin=3*PredictionGrid.STEP;
-        for(var p:List.of(pair.a.point(),pair.b.point()))
-            if(p.x()<area.x0()+margin || p.x()>=area.x1()-margin || p.z()<area.z0()+margin || p.z()>=area.z1()-margin)
-                return false;
-        return true;
-    }
-
-    private static long portRegion(InterRoadPlanner.Port port) {
-        var p=port.point();
-        return CellSet.columnKey(Math.floorDiv(p.x(),PredictionGrid.STEP),Math.floorDiv(p.z(),PredictionGrid.STEP));
     }
 
     static List<InterRoadPlanner.Port> ports(VillageWorks village,GridPos target) {
@@ -277,16 +111,7 @@ public final class RuntimeRoads {
         return true;
     }
 
-    private static RectInt sampleArea(List<Pair> candidates) {
-        int minX=Integer.MAX_VALUE,minZ=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,maxZ=Integer.MIN_VALUE;
-        for(var c:candidates) for(var p:List.of(c.a.point(),c.b.point())) {
-            minX=Math.min(minX,p.x());minZ=Math.min(minZ,p.z());maxX=Math.max(maxX,p.x());maxZ=Math.max(maxZ,p.z());
-        }
-        int margin=3*PredictionGrid.STEP;
-        return new RectInt(minX-margin,maxX+margin+1,minZ-margin,maxZ+margin+1);
-    }
-
-    private static void protect(VillageTrial.Published village,List<RectInt> into) {
+    static void protect(VillageTrial.Published village,List<RectInt> into) {
         var works=village.outdoors().works();
         works.plan().plots().forEach(p->into.add(p.bounds()));
         var occupied=CellSet.builder();

@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.buildgen.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["ChunkStatusTasksMixin", "NoiseChunkMixin", "RoadChunkMapAccessor", "RoadGenerationTaskMixin", "RoadSurfaceHolderMixin", "RoadSurfaceRulesMixin", "RoadLeavesMixin", "TrialLocateMixin", "VanillaPlainsMixin", "VanillaPlainsLocateMixin", "LocateCommandMixin", "ProtoChunkOreClaimsMixin", "OreFeatureMixin", "SinglePoolElementAccessor"],
+  "mixins": ["ChunkStatusTasksMixin", "NoiseChunkMixin", "RoadChunkMapAccessor", "RoadGenerationTaskMixin", "RoadSurfaceHolderMixin", "RoadSurfaceRulesMixin", "RoadLeavesMixin", "PlotTreeMixin", "PlotVegetationMixin", "PlotFeatureScopeMixin", "TrialLocateMixin", "VanillaPlainsMixin", "VanillaPlainsLocateMixin", "LocateCommandMixin", "ProtoChunkOreClaimsMixin", "OreFeatureMixin", "SinglePoolElementAccessor"],
   "injectors": {"defaultRequire": 1}
 }

@@ -45,13 +45,13 @@ final class PlainsPlanner {
     static Optional<VillageTrial.Published> prepare(NoiseBasedChunkGenerator generator, RandomState state,
             LevelHeightAccessor height, long worldSeed, ChunkPos anchor, Predicate<Holder<Biome>> allowed,
             GenerationRuntime runtime, Predicate<VillageTrial.Published> ownsInfluence, Predicate<ChunkPos> ownsChunk) {
-        return prepare(generator,state,height,worldSeed,anchor,allowed,runtime,ownsInfluence,ownsChunk,null,worldSeed,false);
+        return prepare(generator,state,height,worldSeed,anchor,allowed,runtime,ownsInfluence,ownsChunk,null,worldSeed,false,VillageTrial.INPUT,List.of());
     }
 
     static Optional<VillageTrial.Published> prepare(NoiseBasedChunkGenerator generator,RandomState state,
              LevelHeightAccessor height,long worldSeed,ChunkPos anchor,Predicate<Holder<Biome>> allowed,
              GenerationRuntime runtime,Predicate<VillageTrial.Published> ownsInfluence,Predicate<ChunkPos> ownsChunk,
-             java.util.concurrent.Executor details,long architectureSeed,boolean numbered) {
+             java.util.concurrent.Executor details,long architectureSeed,boolean numbered,List<VillageSkeleton.Request> program,List<RectInt> exclusions) {
         var source = generator.getBiomeSource();
         long seed = VillageOrders.villageSeed(worldSeed,anchor);
         BiFunction<Integer, Integer, TerrainSurvey.Sample> predict =
@@ -62,15 +62,19 @@ final class PlainsPlanner {
                     Consumer<String> diagnostics=message->LOG.debug("BuildGen plains rejected layout at {}: {}", anchor, message);
                     if(details!=null){
                         long start=System.nanoTime();
-                        var requests=VillageOrders.assign(VillageTrial.INPUT);
+                        var requests=VillageOrders.assign(program);
                         var batch=VillageTrial.batch(VillageOrders.villageSeed(architectureSeed,anchor),runtime,requests,ownsChunk);
+                        var reserved=new java.util.ArrayList<>(exclusions);
+                        if(numbered && program==VillageTrial.INPUT)reserved.addAll(PlainsVillages.mainRoads(state,anchor));
+                        batch.exclusions=List.copyOf(reserved);
+                        batch.legacyFrontage=program!=VillageTrial.INPUT;
                         if(numbered)batch.numberPlacements();
                         return arrangePlanes(survey,batch,requests,predict,ownsInfluence,diagnostics).map(plane->{
                             LOG.info("Village plane {} plots={} elapsedMs={}",anchor,plane.outdoors().works().plan().plots().size(),(System.nanoTime()-start)/1000000);
                             return batch.schedule(plane,details);
                         });
                     }
-                    return expand(survey,seed,runtime,VillageTrial.INPUT,predict,ownsInfluence,ownsChunk,diagnostics);
+                    return expand(survey,seed,runtime,program,predict,ownsInfluence,ownsChunk,diagnostics);
                 });
     }
 

@@ -3,8 +3,17 @@
 ## 当前状态
 
 - BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed]`；生成不可由本 MOD 撤销，实测用独立世界。
-- 源码检查点 `d933ba2`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`，JVM 开关 `-Dbuildgen.plainsVillages=true`；平面指纹变化，不自动升级旧档。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,136,303 字节，SHA256 `D050F221150B1B0A80DA5CD593F193B19D2F232E073CA91DD4E9FD89468E444B`，未部署。
+- Git 基线 `8e8edd9`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,184,411 字节，SHA256 `051DA5D2F9A82C39902A35AFC208438B04428F5624F6DA433D78CA9EE3A6077F`，未部署。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
+
+## 2027-01-02 正式生成默认开启
+
+- [051DA5D2 验证归档](../../mod/mainline-releases/default-051DA5D2/)：新档移除村村直连，旧端点对仅作兼容复原。专项 29/29、构建通过；无功能参数隔离新档及重开 2/2，13 条主路共 32 段，双村 22+13 栋，435 格入户路匹配，1 条支路两端 18/18。另 4 处未接通，不保证每村必通。未验全量、真人、跨顺序全域一致性及真实旧档，未部署。
+
+## 2027-01-02 探索前投影、地物避让与逐栋续建
+
+- 协作边界：村庄实体生成由外部贡献者负责，本批不实现、不预设接口。待对应 PR 提交后审查再接入。
+- [27A79AD9 验证归档](../../mod/mainline-releases/projection-27A79AD9/)：新村去示例 `house`，平地新旧配方对照 27/27、28/28。地形前绑定投影，取消事后扫描选址；无人双村落 22+13 栋，施工前 9401 列无抽检植被、435 格入户路吻合；重开从 192 续完 24 栋，模拟放箱档保护 1 栋。最终专项 10/10，构建通过；未全量、未真人、未部署。
 
 ## 2027-01-02 Git 更新与社区贡献接入
 

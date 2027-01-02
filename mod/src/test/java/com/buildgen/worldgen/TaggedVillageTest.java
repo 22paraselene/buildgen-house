@@ -30,26 +30,18 @@ class TaggedVillageTest {
         Bootstrap.bootStrap();
     }
 
-    @Test void roadlessSitesUseActualOuterFacesAndNeverCrossThePieces(){
+    @Test void roadlessSitesProtectTheirPiecesAndNeverInventAnOutlet(){
         var left=List.of(new RectInt(-50,-20,-10,10),new RectInt(-20,0,4,10));
         var right=List.of(new RectInt(300,320,-12,14));
         var empty=CellSet.builder().build();
         var a=new RuntimeRoads.Endpoint(new ChunkPos(-2,0),"test:west",null,new TaggedVillage(new ChunkPos(-2,0),empty,left));
         var b=new RuntimeRoads.Endpoint(new ChunkPos(19,0),"test:east",null,new TaggedVillage(new ChunkPos(19,0),empty,right));
         var areas=new java.util.ArrayList<>(left);areas.addAll(right);
-        var ports=RuntimeRoads.perimeter(left,b.target(),areas);
-        assertFalse(ports.isEmpty());
-        for(var port:ports){
-            var p=port.point();var d=port.outward();
-            assertTrue(left.stream().anyMatch(r->r.contains(p.x()-8*d.getStepX(),p.z()-8*d.getStepZ())));
-            assertFalse(areas.stream().anyMatch(r->r.contains(p.x(),p.z())));
-        }
-        var route=RuntimeRoads.route(a,b,(x,z)->new TerrainSurvey.Sample(x,z,64,64,java.util.Optional.empty(),
-                TerrainSurvey.Source.NOISE_COLUMN,true),List.of()).orElseThrow();
-        assertTrue(route.tiles().keySet().stream().noneMatch(c->areas.stream().anyMatch(r->r.contains(c.x(),c.z()))));
-        assertTrue(route.tiles().keySet().stream().anyMatch(c->c.x()<=7));
-        assertTrue(route.tiles().keySet().stream().anyMatch(c->c.x()>=292));
-        assertTrue(RuntimeRoads.perimeter(left,new GridPos(320,0,0),List.of(new RectInt(-100,100,-100,100))).isEmpty());
+        var reserved=new java.util.ArrayList<RectInt>();a.reserve(reserved);b.reserve(reserved);
+        assertEquals(areas,reserved);
+        assertTrue(VillageBranch.solve(a,List.of(),(x,z)->fail("no trunk to join"),areas).isEmpty());
+        assertTrue(a.outlets(b.target(),areas).isEmpty(),"A roadless template must not synthesize an exit");
+        assertTrue(b.outlets(a.target(),areas).isEmpty());
     }
 
     @Test void realTemplatesForAllFiveVillagesKeepTheirRotatedRoadColumns() throws IOException {

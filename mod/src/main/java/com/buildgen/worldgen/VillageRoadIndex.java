@@ -23,8 +23,10 @@ final class VillageRoadIndex {
     private final Function<ChunkPos,Optional<VillageTrial.Published>> own;
     private final List<StructureSet> sets;
     private final RandomSpreadStructurePlacement vanilla;
+    private final Map<ChunkPos,List<RectInt>> vanillaPieces=new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<StructureSet,List<ChunkPos>> rings=new IdentityHashMap<>();
+    private final Function<ChunkPos,List<RectInt>> piecesAt;
     private record Hint(ChunkPos pos,StructureSet set) {}
-    record Edge(Endpoint a,Endpoint b) {}
 
     VillageRoadIndex(ServerLevel level,Predicate<ChunkPos> inside,Function<ChunkPos,Optional<VillageTrial.Published>> own){
         this.level=level;this.inside=inside;this.own=own;seed=level.getSeed();
@@ -34,7 +36,25 @@ final class VillageRoadIndex {
                 .map(RandomSpreadStructurePlacement.class::cast).findFirst().orElse(null);
         sets=state.possibleStructureSets().stream().filter(h->h.value().structures().stream().anyMatch(e->e.structure().is(VillageStyles.VILLAGE)))
                 .sorted(Comparator.comparing(h->h.unwrapKey().map(k->k.location().toString()).orElse("")))
-                .map(h->h.value()).toList();
+                 .map(h->h.value()).toList();
+        for(var set:sets)if(set.placement() instanceof ConcentricRingsStructurePlacement placement){
+            var positions=state.getRingPositionsFor(placement);
+            if(positions!=null)rings.put(set,List.copyOf(positions));
+        }
+        var registry=level.registryAccess();var templates=level.getServer().getStructureManager();
+        var generator=level.getChunkSource().getGenerator();var random=state.randomState();
+        var bounds=net.minecraft.world.level.LevelHeightAccessor.create(level.getMinBuildHeight(),level.getHeight());
+        var villageSet=sets.stream().filter(s->s.placement()==vanilla).findFirst().orElse(null);
+        piecesAt=pos->{
+            if(villageSet==null||!vanilla.isStructureChunk(state,pos.x,pos.z))return List.of();
+            for(var entry:villageSet.structures()){
+                if(VanillaPlains.suppresses(true,entry.structure()))continue;
+                var structure=entry.structure().value();
+                var start=structure.generate(registry,generator,generator.getBiomeSource(),random,templates,seed,pos,0,bounds,structure.biomes()::contains);
+                if(start.isValid())return TaggedVillage.footprint(start).map(TaggedVillage::protectedAreas).orElse(List.of());
+            }
+            return List.of();
+        };
     }
 
     boolean supports(net.minecraft.core.Holder<net.minecraft.world.level.levelgen.structure.Structure> type){
@@ -62,18 +82,6 @@ final class VillageRoadIndex {
             var one=restore(a,first,true);var two=restore(b,second,true);
             return one!=null && two!=null?List.of(one,two):List.of();
         }
-        var spawn=new ChunkPos(level.getChunkSource().randomState().sampler().findSpawnPosition());
-        var hints=around(spawn);hints.sort(near(spawn));
-        var window=new ArrayList<>(hints.stream().limit(LIMIT).toList());
-        Endpoint a=null;
-        while(!window.isEmpty()){
-            var hint=window.removeFirst();
-            if(a!=null && !RuntimeRoads.withinRange(a.anchor(),hint.pos))continue;
-            var candidate=resolve(hint);
-            if(candidate==null)continue;
-            if(a!=null)return List.of(a,candidate);
-            a=candidate;window.sort(near(a.anchor()));
-        }
         return List.of();
     }
 
@@ -83,31 +91,12 @@ final class VillageRoadIndex {
         return rank(center,around(center).stream().map(Hint::pos).toList());
     }
 
-    List<ChunkPos> neighborhood(ChunkPos center){
-        checkThread();
-        return around(center).stream().map(Hint::pos).filter(p->p.equals(center)||RuntimeRoads.withinRange(center,p))
-                .distinct().sorted(Comparator.comparingLong((ChunkPos p)->distanceSquared(center,p))
-                        .thenComparingLong(ChunkPos::toLong)).toList();
-    }
-    private final Set<ChunkPos> unrecognized=new HashSet<>();
-    boolean uncertain(ChunkPos pos){return unrecognized.contains(pos);}
-
-    Endpoint locatedStreet(ChunkPos target,String id){
-        checkThread();
-        for(var set:sets)if(set.placement()==vanilla && set.structures().stream().noneMatch(e->e.structure().is(TrialRegistry.KEY))){
-            var endpoint=resolve(new Hint(target,set));
-            if(endpoint!=null && endpoint.id().equals(id))return endpoint;
-        }
-        return null;
-    }
-
-    List<ChunkPos> independentHints(ChunkPos center,List<ChunkPos> ranked){
+    List<ChunkPos> independentOnly(List<ChunkPos> ranked){
         checkThread();
         if(sets.stream().anyMatch(s->!(s.placement() instanceof RandomSpreadStructurePlacement)))return List.of();
         for(var set:sets)if(set.placement() instanceof TrialPlacement p && set.structures().size()==1
                 && set.structures().getFirst().structure().is(TrialRegistry.KEY))
-            return ranked.stream().filter(pos->RuntimeRoads.withinRange(center,pos)
-                    && p.getPotentialStructureChunk(seed,pos.x,pos.z).equals(pos) && p.canWarm(seed,pos)
+            return ranked.stream().filter(pos->p.getPotentialStructureChunk(seed,pos.x,pos.z).equals(pos) && p.canWarm(seed,pos)
                     && sets.stream().noneMatch(s->s!=set && ((RandomSpreadStructurePlacement)s.placement())
                         .getPotentialStructureChunk(seed,pos.x,pos.z).equals(pos))).toList();
         return List.of();
@@ -134,30 +123,6 @@ final class VillageRoadIndex {
         return Optional.empty();
     }
 
-    /** Relative neighborhood: a closer common neighbor suppresses the longer edge. */
-    static List<Edge> edges(List<Endpoint> endpoints){
-        var unique=new LinkedHashMap<ChunkPos,Endpoint>();
-        endpoints.stream().sorted(Comparator.comparingInt((Endpoint e)->e.anchor().x)
-                .thenComparingInt(e->e.anchor().z).thenComparing(Endpoint::id))
-                .forEach(e->unique.putIfAbsent(e.anchor(),e));
-        var nodes=List.copyOf(unique.values());
-        var result=new ArrayList<Edge>();
-        for(int i=0;i<nodes.size();i++)for(int j=i+1;j<nodes.size();j++){
-            var a=nodes.get(i);var b=nodes.get(j);
-            if(!RuntimeRoads.withinRange(a.anchor(),b.anchor()))continue;
-            var d=distanceSquared(a.anchor(),b.anchor());
-            boolean shadowed=false;
-            for(var c:nodes){
-                if(RuntimeRoads.withinRange(a.anchor(),c.anchor()) && RuntimeRoads.withinRange(b.anchor(),c.anchor())
-                        && distanceSquared(a.anchor(),c.anchor())<d && distanceSquared(b.anchor(),c.anchor())<d){
-                    shadowed=true;break;
-                }
-            }
-            if(!shadowed)result.add(new Edge(a,b));
-        }
-        return List.copyOf(result);
-    }
-
     private static long distanceSquared(ChunkPos a,ChunkPos b){
         long dx=(long)a.x-b.x,dz=(long)a.z-b.z;
         return dx*dx+dz*dz;
@@ -167,12 +132,6 @@ final class VillageRoadIndex {
         if(!level.getServer().isSameThread())throw new IllegalStateException("Village road hints require the server thread");
     }
 
-    private static Comparator<Hint> near(ChunkPos c){
-        return Comparator.comparingDouble((Hint h)->Math.hypot(h.pos.x-c.x,h.pos.z-c.z)).thenComparingLong(h->h.pos.toLong());
-    }
-    Endpoint restore(ChunkPos p,String id){
-        return restore(p,id,false);
-    }
     private Endpoint restore(ChunkPos p,String id,boolean legacy){
         checkThread();
         for(var hint:around(p))if(hint.pos.equals(p)){
@@ -182,7 +141,7 @@ final class VillageRoadIndex {
     }
 
     private Endpoint resolve(Hint h){
-        return resolve(h,false);
+        return resolve(h,true);
     }
     private Endpoint resolve(Hint h,boolean legacy){
         var pos=h.pos;if(!h.set.placement().isStructureChunk(state,pos.x,pos.z))return null;
@@ -204,17 +163,43 @@ final class VillageRoadIndex {
             if(!start.isValid())continue;
             if(!holder.is(VillageStyles.VILLAGE)||id.isEmpty())return null;
             var street=legacy?TaggedVillage.inspect(level,start):TaggedVillage.footprint(start);
-            if(street.isEmpty())unrecognized.add(pos);
             return street.map(v->new Endpoint(pos,id,null,v)).orElse(null);
         }
         return null;
     }
 
-    List<RectInt> protect(Endpoint a,Endpoint b){
+    // A potential BuildGen start is not an occupied district. Its projection reserves the main road instead.
+    List<RectInt> trunkProtection(TrunkGraph.Edge edge){
+        var mid=new ChunkPos(((edge.a().x()+edge.b().x())>>1)>>4,((edge.a().z()+edge.b().z())>>1)>>4);
+        int span=Math.max(Math.abs(edge.a().x()-edge.b().x()),Math.abs(edge.a().z()-edge.b().z()));
+        int range=Math.ceilDiv(span,32)+16+PlainsPlanner.WORK_RADIUS;
         var result=new ArrayList<RectInt>();
-        var center=new ChunkPos((a.anchor().x+b.anchor().x)>>1,(a.anchor().z+b.anchor().z)>>1);
+        for(var set:sets){
+            if(set.placement() instanceof TrialPlacement)continue;
+            int radius=PlainsPlanner.REFERENCE_RADIUS;
+            var candidates=set.placement() instanceof RandomSpreadStructurePlacement spread?
+                    DistrictIndex.candidates(spread,seed,mid,range):rings.getOrDefault(set,List.of());
+            for(var p:candidates){
+                if(p.getChessboardDistance(mid)>range)continue;
+                if(set.placement()==vanilla)result.addAll(vanillaPieces.computeIfAbsent(p,piecesAt));
+                else result.add(new RectInt(p.getMinBlockX(),p.getMaxBlockX()+1,p.getMinBlockZ(),p.getMaxBlockZ()+1).expand(radius*16));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    List<RectInt> protect(Endpoint a,Endpoint b){
+        return protect(new ChunkPos((a.anchor().x+b.anchor().x)>>1,(a.anchor().z+b.anchor().z)>>1),Set.of(a.anchor(),b.anchor()));
+    }
+
+    List<RectInt> protect(ChunkPos center,Set<ChunkPos> except){
+        var result=new ArrayList<RectInt>();
         for(var hint:around(center)){
-            var p=hint.pos;if(p.equals(a.anchor())||p.equals(b.anchor()))continue;
+            var p=hint.pos;if(except.contains(p))continue;
+            if(except.size()==1&&hint.set.placement()==vanilla){
+                if(p.getChessboardDistance(center)<=64)result.addAll(vanillaPieces.computeIfAbsent(p,piecesAt));
+                continue;
+            }
             // DistrictIndex excludes BuildGen starts inside any vanilla village's reference radius.
             if(hint.set.placement() instanceof TrialPlacement && vanilla!=null &&
                     !DistrictIndex.candidates(vanilla,seed,p,PlainsPlanner.REFERENCE_RADIUS).isEmpty())continue;

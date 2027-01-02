@@ -1,0 +1,4 @@
+interface:
+  display_name: "BuildGen 建材兼容"
+  short_description: "扫描模组 JAR，检查家具与屋面材料的候选、方块状态和多级回退"
+  default_prompt: "使用 $buildgen-material-compat 检查我提供的模组与现有风格的建材兼容性，先给出有无模组的差异和待确认项。"

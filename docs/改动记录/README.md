@@ -10,6 +10,8 @@
 
 - 进行中：核对当前源码和文档，排除本地归档，审查 PR #1、#2，验证两套离线工具、村庄专项和构建后推送主线。
 
+- [PR #1](https://github.com/22paraselene/buildgen-house/pull/1) · [建材兼容 Skill](../../.agents/skills/buildgen-material-compat/SKILL.md) 与[离线扫描工具](../../scripts/material_compat.py)，本地 8/8。贡献者报告五个模组样本中两处家具标签引用待复核，1,536 次首选候选集合对照吻合；未修改材料表。
+
 ## 2027-01-02 路网放行与自建村延迟施工
 
 - [隔离试验与日志](../../mod/mainline-releases/late-D050F221/)：最终 GameTest 2/2，主路预算完成后中心 FULL 1.792/1.746 秒，正常落 5/5、模拟修改保护 1 栋并落 4/5，入口 26/26；[路网六组](../../mod/mainline-releases/late-D050F221/verified/README.md)正反整条 9/9、分段 7/9、未筛选 6/9，12 格路面异常。单村夹具，未验重启、全村及真人，未跑全量、未改正式包。

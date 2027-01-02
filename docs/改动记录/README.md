@@ -3,7 +3,7 @@
 ## 当前状态
 
 - BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 30 个正式建筑（24 个既有建筑 + 6 个 `wilderness` 野外建筑），`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed] [spawnMobs]`；生成不可由本 MOD 撤销，实测用独立世界。
-- 生成器 v220，独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路、村庄支路与路端野外据点（`-Dbuildgen.roadEnds=false` 可关闭据点），保留原版村庄。稳定主线 v215 指纹 `5D1AC319` 未动；常规合并构建 2,314,781 字节，SHA256 `29DEC4881CAE5980793A9B43E8F04FB9C417FB371443BF4561C9C3D190A190D2`，未部署。
+- 生成器 v220，独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路、村庄支路与路端野外据点（`-Dbuildgen.roadEnds=false` 可关闭据点），保留原版村庄。稳定主线 v215 指纹 `5D1AC319` 未动；主线 `2c0cf80` 常规构建 2,315,052 字节，SHA256 `BF57550580BB88E4DC4A4C5D55E9BCDC14779DF65AD0E8EEEACA63D89B4BDCD0`，未部署。隔离复验包 `29DEC488` 与主线包 770 个编译类一致，资源仅换行和空目录差异。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
 
 ## 2027-01-02 PR #5 野外建筑接入与共享缓存发布

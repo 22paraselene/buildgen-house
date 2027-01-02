@@ -3,14 +3,15 @@
 ## 当前状态
 
 - BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed]`；生成不可由本 MOD 撤销，实测用独立世界。
-- 上一阶段检查点 `c1b8665` 已推送 `origin/main`。工作树生成器 v220，普通独立平原新档 `independent-plains-plane-2`，JVM 开关 `-Dbuildgen.plainsVillages=true`；平面指纹变化，不自动升级旧档。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,136,303 字节，SHA256 `D050F221150B1B0A80DA5CD593F193B19D2F232E073CA91DD4E9FD89468E444B`，含暂停风格等未提交改动，未部署。
-- 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。工作树混有其他会话改动。测试包不等于玩家实例，不擅自部署。
+- 源码检查点 `d933ba2`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`，JVM 开关 `-Dbuildgen.plainsVillages=true`；平面指纹变化，不自动升级旧档。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,136,303 字节，SHA256 `D050F221150B1B0A80DA5CD593F193B19D2F232E073CA91DD4E9FD89468E444B`，未部署。
+- 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
 
-## 当前批次 · 2027-01-02 Git 更新与社区贡献接入
+## 2027-01-02 Git 更新与社区贡献接入
 
-- 进行中：核对当前源码和文档，排除本地归档，审查 PR #1、#2，验证两套离线工具、村庄专项和构建后推送主线。
+- v220 源码与两项离线工具合并；村庄程序、道路发布、风格注册专项 13/13，构建通过，包指纹不变。未跑全量、未复测贡献者的第三方样本、未部署。
 
 - [PR #1](https://github.com/22paraselene/buildgen-house/pull/1) · [建材兼容 Skill](../../.agents/skills/buildgen-material-compat/SKILL.md) 与[离线扫描工具](../../scripts/material_compat.py)，本地 8/8。贡献者报告五个模组样本中两处家具标签引用待复核，1,536 次首选候选集合对照吻合；未修改材料表。
+- [PR #2](https://github.com/22paraselene/buildgen-house/pull/2) · [蓝图风格提取](../离线风格提取.md)，本地 11/11。贡献者报告五组风格共 2,363 张蓝图的尺寸、瓦材和灯笼统计一致；柱距、层位、坡面仅供设计参考。
 
 ## 2027-01-02 路网放行与自建村延迟施工
 

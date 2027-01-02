@@ -9,6 +9,7 @@ import com.buildgen.plan.GridPos;
 import com.buildgen.plan.HouseGenerator;
 import com.buildgen.plan.HousePlan;
 import com.buildgen.plan.PlanValidationException;
+import com.buildgen.plan.WorldEntityIntent;
 import com.buildgen.plan.WorldIntent;
 import com.buildgen.seed.SeedResolver;
 import com.buildgen.style.StyleRegistry;
@@ -17,6 +18,7 @@ import com.buildgen.world.MinecraftBlockCatalog;
 import com.buildgen.world.MinecraftLightEmission;
 import com.buildgen.world.PlacementResult;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -34,13 +36,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Registers and executes {@code /buildgen generate <building> [style] [seed]}.
+ * Registers and executes {@code /buildgen generate <building> [style] [seed] [spawnMobs]}.
  *
  * <p>The building id is the configuration identity (it selects the structure
  * blueprint, its content package and its default style); the optional style id
- * overrides the material package for this build. The old category argument is
- * gone: the category is now a property of the building config and is only
- * recorded on the plan for grouping.</p>
+ * overrides the material package for this build. Both block-only (default /
+ * {@code false}) and entity-spawning ({@code true}) modes are supported, with or
+ * without specifying {@code style} or {@code seed}.</p>
  */
 public final class BuildGenCommand {
     private static final Logger LOGGER = LoggerFactory.getLogger(BuildGenCommand.class);
@@ -59,7 +61,11 @@ public final class BuildGenCommand {
                                     }
                                     return builder.buildFuture();
                                 })
-                                .executes(context -> execute(context, null, OptionalLong.empty()))
+                                .executes(context -> execute(context, null, OptionalLong.empty(), false))
+                                .then(Commands.literal("true")
+                                        .executes(context -> execute(context, null, OptionalLong.empty(), true)))
+                                .then(Commands.literal("false")
+                                        .executes(context -> execute(context, null, OptionalLong.empty(), false)))
                                 .then(Commands.argument("style", StringArgumentType.word())
                                         .suggests((context, builder) -> {
                                             for (String id : StyleRegistry.ids()) {
@@ -70,20 +76,38 @@ public final class BuildGenCommand {
                                         .executes(context -> execute(
                                                 context,
                                                 StringArgumentType.getString(context, "style"),
-                                                OptionalLong.empty()))
+                                                OptionalLong.empty(),
+                                                false))
+                                        .then(Commands.argument("spawnMobs", BoolArgumentType.bool())
+                                                .executes(context -> execute(
+                                                        context,
+                                                        StringArgumentType.getString(context, "style"),
+                                                        OptionalLong.empty(),
+                                                        BoolArgumentType.getBool(context, "spawnMobs"))))
                                         .then(Commands.argument("seed", LongArgumentType.longArg())
                                                 .executes(context -> execute(
                                                         context,
                                                         StringArgumentType.getString(
                                                                 context, "style"),
                                                         OptionalLong.of(LongArgumentType.getLong(
-                                                                context, "seed")))))))));
+                                                                context, "seed")),
+                                                        false))
+                                                .then(Commands.argument("spawnMobs", BoolArgumentType.bool())
+                                                        .executes(context -> execute(
+                                                                context,
+                                                                StringArgumentType.getString(
+                                                                        context, "style"),
+                                                                OptionalLong.of(LongArgumentType.getLong(
+                                                                        context, "seed")),
+                                                                BoolArgumentType.getBool(
+                                                                        context, "spawnMobs")))))))));
     }
 
     private static int execute(
             CommandContext<CommandSourceStack> context,
             String requestedStyleId,
-            OptionalLong requestedSeed) {
+            OptionalLong requestedSeed,
+            boolean spawnMobs) {
         CommandSourceStack source = context.getSource();
         ServerPlayer player;
         try {
@@ -133,8 +157,10 @@ public final class BuildGenCommand {
         }
 
         List<WorldIntent> intents;
+        List<WorldEntityIntent> entities;
         try {
             intents = BlockIntentCompiler.compile(plan, generation);
+            entities = spawnMobs ? BlockIntentCompiler.compileEntities(plan, generation) : List.of();
         } catch (PlanValidationException e) {
             source.sendFailure(Component.literal("校验阶段失败[" + e.stage() + "]: " + e.getMessage()));
             return 0;
@@ -146,7 +172,9 @@ public final class BuildGenCommand {
 
         PlacementResult result;
         try {
-            result = HousePlacer.place(level, intents);
+            result = spawnMobs
+                    ? HousePlacer.place(level, intents, entities, target.styleId())
+                    : HousePlacer.place(level, intents);
         } catch (RuntimeException e) {
             LOGGER.error("BuildGen placement failed", e);
             source.sendFailure(Component.literal("放置阶段异常: " + e.getMessage()));
@@ -158,7 +186,7 @@ public final class BuildGenCommand {
         }
 
         String message = successMessage(target.blueprintId(), target.categoryId(),
-                target.styleId(), seed, result.placed(), origin, plan);
+                target.styleId(), seed, result.placed(), origin, plan, result.entitiesPlaced());
         source.sendSuccess(() -> Component.literal(message), false);
         return 1;
     }
@@ -175,7 +203,17 @@ public final class BuildGenCommand {
     static String successMessage(
             String buildingId, String categoryId, String styleId, long seed, int placed,
             GridPos origin, HousePlan plan) {
-        String notes = plan.notes().isEmpty() ? "" : "（" + String.join("；", plan.notes()) + "）";
+        return successMessage(buildingId, categoryId, styleId, seed, placed, origin, plan, 0);
+    }
+
+    static String successMessage(
+            String buildingId, String categoryId, String styleId, long seed, int placed,
+            GridPos origin, HousePlan plan, int entitiesPlaced) {
+        java.util.List<String> extra = new java.util.ArrayList<>(plan.notes());
+        if (entitiesPlaced > 0) {
+            extra.add("生物=" + entitiesPlaced);
+        }
+        String notes = extra.isEmpty() ? "" : "（" + String.join("；", extra) + "）";
         return "已生成 " + buildingId + "（" + categoryId + "/" + styleId + "）"
                 + "，种子=" + seed
                 + "，方块=" + placed

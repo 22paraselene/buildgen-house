@@ -23,7 +23,8 @@ public record HousePlan(
         Direction entranceFacing,
         int floors,
         List<String> notes,
-        List<BlockIntent> localIntents) {
+        List<BlockIntent> localIntents,
+        List<EntityIntent> localEntities) {
     public HousePlan {
         Objects.requireNonNull(categoryId, "categoryId");
         Objects.requireNonNull(styleId, "styleId");
@@ -40,6 +41,21 @@ public record HousePlan(
         }
         notes = List.copyOf(notes);
         localIntents = List.copyOf(Objects.requireNonNull(localIntents, "localIntents"));
+        localEntities = List.copyOf(localEntities == null ? List.of() : localEntities);
+    }
+
+    /** Compatibility constructor for plans without planned entities. */
+    public HousePlan(
+            String categoryId,
+            String styleId,
+            long resolvedSeed,
+            int generatorVersion,
+            Direction entranceFacing,
+            int floors,
+            List<String> notes,
+            List<BlockIntent> localIntents) {
+        this(categoryId, styleId, resolvedSeed, generatorVersion, entranceFacing, floors, notes,
+                localIntents, List.of());
     }
 
     /** Convenience for single-storey plans without a downgrade note. */
@@ -50,6 +66,7 @@ public record HousePlan(
             int generatorVersion,
             Direction entranceFacing,
             List<BlockIntent> localIntents) {
-        this(categoryId, styleId, resolvedSeed, generatorVersion, entranceFacing, 1, List.of(), localIntents);
+        this(categoryId, styleId, resolvedSeed, generatorVersion, entranceFacing, 1, List.of(),
+                localIntents, List.of());
     }
 }

@@ -21,7 +21,12 @@ import net.minecraft.core.BlockPos;
 /** 每村只解析一次 ROAD；道路、公共面与门前补铺共享同一份材料。 */
 public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicSpaces.Layout spaces,
                            RoadProfile.Materials materials, FarmSite farmSite,VillageSkeleton.Plan plan,
-                           com.buildgen.style.MaterialPalette palette) {
+                           com.buildgen.style.MaterialPalette palette, VillageEntities entities) {
+    public VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicSpaces.Layout spaces,
+                        RoadProfile.Materials materials, FarmSite farmSite, VillageSkeleton.Plan plan,
+                        com.buildgen.style.MaterialPalette palette) {
+        this(grade, blocks, spaces, materials, farmSite, plan, palette, VillageEntities.EMPTY);
+    }
     public record Planting(VillageBlocks blocks,List<FarmPlots.Field> fields) {}
     public record FarmSite(List<FarmPlots.Parcel> parcels, RoadNetwork.Result roads, PredictionGrid grid,
                            long seed, BlockSpec fence, int remainingJobs) {}
@@ -58,9 +63,10 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
         var spaces=PublicSpaces.plan(plan,network);
         var grade=VillageGradePlan.works(network,sites,publicSites,spaces.paving());
         var blocks=VillageBlocks.works(grade,sites,network,materials,support,spaces);
+        var entities=VillageEntities.plan(plan,blocks,seed,style.id());
         var existing=java.util.stream.Stream.concat(sites.stream().flatMap(s->s.blocks().stream()),spaces.features().stream())
                 .filter(b->b.state().id().equals("minecraft:composter")).limit(2).count();
-        return new VillageWorks(grade,blocks,spaces,materials,new FarmSite(FarmPlots.candidates(plan,network,grid),network,grid,seed,palette.fence(),2-(int)existing),plan,palette);
+        return new VillageWorks(grade,blocks,spaces,materials,new FarmSite(FarmPlots.candidates(plan,network,grid),network,grid,seed,palette.fence(),2-(int)existing),plan,palette,entities);
     }
 
     // 柜子模板的篮子、灰桶在原版环境会回退成农民工作站。村庄内改为无职业的木质收纳块。
@@ -69,7 +75,7 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
         var blocks=site.blocks().stream().map(b->decorativeBin(b) ? new WorldIntent(b.pos(),BlockSpec.of("minecraft:oak_planks"),
                 b.owner(),b.priority(),b.onlyIfReplaceable()) : b).toList();
         return new BuildingSite(site.plan(),blocks,site.foundation(),site.projection(),site.groundY(),site.outward(),
-                site.opening(),site.landing(),site.approach(),site.obstructions());
+                site.opening(),site.landing(),site.approach(),site.obstructions(),site.entities());
     }
 
     private static boolean decorativeBin(WorldIntent b) {

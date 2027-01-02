@@ -613,7 +613,7 @@ class ConfigLoaderTest {
         BuildingConfig demo = ConfigLoader.loadBundledBuilding("house");
         assertEquals(100, demo.roomRules("living").get("chimney").chance());
         assertEquals(50, demo.roomRules("kitchen").get("chimney").chance());
-        assertEquals(11, demo.components().size());
+        assertEquals(12, demo.components().size());
         assertTrue(demo.components().containsKey("stair_rooms"));
         assertFalse(demo.components().containsKey("chimney"));
         assertTrue(demo.components().containsKey("doors"));
@@ -626,6 +626,7 @@ class ConfigLoaderTest {
         assertTrue(demo.components().containsKey("ceiling_light"));
         assertTrue(demo.components().containsKey("wall_light"));
         assertTrue(demo.components().containsKey("shack"));
+        assertTrue(demo.components().containsKey("village_mobs"));
 
         String valid = "{\"id\":\"x\",\"category\":\"residential\","
                 + "\"style\":\"plains\",\"content\":\"house_content\","

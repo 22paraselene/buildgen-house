@@ -1,6 +1,8 @@
 package com.buildgen.worldgen;
 
+import com.buildgen.plan.WorldEntityIntent;
 import com.buildgen.world.ContainerLoot;
+import com.buildgen.world.EntitySpawner;
 import com.buildgen.world.HousePlacer;
 import java.util.*;
 import java.util.concurrent.*;
@@ -60,9 +62,9 @@ final class VillageConstruction implements AutoCloseable {
         }
         void next(boolean protect){if(protect)protectedPlots.add(plot);plot++;offset=0;}
     }
-    private record House(String id,List<VillageBlocks.Write> blocks,List<ChunkPos> chunks,
-                         List<VillageBlocks.Write> feet,Set<BlockPos> fixed) {}
-    private record Plan(VillageTrial.Published shell,List<House> houses,List<ChunkPos> terrain,String identity) {}
+    record House(String id,List<VillageBlocks.Write> blocks,List<ChunkPos> chunks,
+                 List<VillageBlocks.Write> feet,Set<BlockPos> fixed,List<WorldEntityIntent> entities) {}
+    record Plan(VillageTrial.Published shell,List<House> houses,List<ChunkPos> terrain,String identity,String styleId) {}
 
     VillageConstruction(ServerLevel level,DistrictIndex index,TrialStructure structure,Runnable dirty,CompoundTag saved){
         this.level=level;this.index=index;this.structure=structure;this.dirty=dirty;
@@ -102,8 +104,11 @@ final class VillageConstruction implements AutoCloseable {
     private void enqueue(ChunkPos p){
         if(!finished.contains(p)&&!jobs.containsKey(p)){jobs.put(p,new Progress());dirty.run();}
     }
-    private static Plan compile(VillageTrial.Published shell,VillageTrial.Published full){
+    static Plan compile(VillageTrial.Published shell,VillageTrial.Published full){
         var houses=new ArrayList<House>();var identity=new StringBuilder();
+        var fullEntities=full.outdoors().works().entities();
+        var remainingEntities=new LinkedHashSet<>(fullEntities.all());
+        remainingEntities.removeAll(shell.outdoors().works().entities().all());
         for(var plot:full.outdoors().works().plan().plots()){
             if(RoadRaster.publicPlot(plot.request().role()))continue;
             var site=VillageWorks.withoutDecorativeJobs(plot.site());
@@ -123,10 +128,18 @@ final class VillageConstruction implements AutoCloseable {
             list.removeIf(w->w.onlyIfReplaceable()&&supports.contains(w.pos()));
             var fixed=new HashSet<BlockPos>();
             for(var block:list)if(!block.onlyIfReplaceable())fixed.add(block.pos());
-            houses.add(new House(plot.request().id(),List.copyOf(list),List.copyOf(chunks),feet,Set.copyOf(fixed)));
+            var entities=new ArrayList<WorldEntityIntent>();
+            for(var entity:site.entities()){
+                if(remainingEntities.remove(entity)){
+                    entities.add(entity);
+                    chunks.add(new ChunkPos(entity.pos().x()>>4,entity.pos().z()>>4));
+                }
+            }
+            EntitySpawner.validateAll(entities);
+            houses.add(new House(plot.request().id(),List.copyOf(list),List.copyOf(chunks),feet,Set.copyOf(fixed),List.copyOf(entities)));
         }
         var terrain=shell.workChunks().stream().sorted(Comparator.comparingInt((ChunkPos p)->p.getChessboardDistance(shell.centerChunk())).thenComparingLong(ChunkPos::toLong)).toList();
-        return new Plan(shell,List.copyOf(houses),terrain,identity.toString());
+        return new Plan(shell,List.copyOf(houses),terrain,identity.toString(),fullEntities.styleId());
     }
     private void ticket(ChunkPos pos){
         if(held.add(pos))level.getChunkSource().addRegionTicket(TICKET,pos,0,anchor);
@@ -194,7 +207,7 @@ final class VillageConstruction implements AutoCloseable {
                 obstacles=List.copyOf(boxes);checked=cursor.offset;
             }
             long begin=System.nanoTime();
-            step(house,cursor,begin);
+            step(house,cursor,begin,plan.styleId());
             peak=Math.max(peak,System.nanoTime()-begin);
         }catch(RuntimeException failure){
             LOG.error("Paused village construction at {}",anchor,failure);
@@ -213,10 +226,13 @@ final class VillageConstruction implements AutoCloseable {
         return true;
     }
     private void next(Progress c,boolean protectedSite){
-        LOG.info("Village {} plot={} protected={} writes={}",anchor,c.plot,protectedSite,c.offset);
+        next(c,protectedSite,0);
+    }
+    private void next(Progress c,boolean protectedSite,int spawned){
+        LOG.info("Village {} plot={} protected={} writes={} entities={}",anchor,c.plot,protectedSite,c.offset,spawned);
         c.next(protectedSite);dirty.run();release();ticket(anchor);
     }
-    private void step(House house,Progress c,long begin){
+    private void step(House house,Progress c,long begin,String styleId){
         var blocks=house.blocks();
         if(c.offset>blocks.size())throw new IllegalStateException("Cursor past plot");
         for(int i=0;checked<blocks.size()&&i<256;i++){
@@ -255,7 +271,8 @@ final class VillageConstruction implements AutoCloseable {
                     throw new IllegalStateException("Cannot place support at "+e.pos());
             }
         }
-        next(c,false);
+        int spawned=EntitySpawner.spawnAll(level,house.entities(),styleId);
+        next(c,false,spawned);
     }
     public void close(){
         if(closed)return;closed=true;

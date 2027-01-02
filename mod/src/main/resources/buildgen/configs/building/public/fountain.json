@@ -27,5 +27,6 @@
       {"id":"flowers", "type":"DINING", "dimensions":[{"width":5,"depth":5},{"width":5,"depth":7}], "roomStructure":{"kind":"rectangle","profile":"garden_walk"}},
       {"id":"beacon", "type":"DINING", "dimensions":[{"width":3,"depth":3}], "roomStructure":{"kind":"rectangle","profile":"waymark"}}
     ]
-  }
+  },
+  "components": {"village_mobs": {"enabled": true, "chance": 50}}
 }

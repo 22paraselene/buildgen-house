@@ -23,5 +23,6 @@
       {"id":"paired_seats", "type":"DINING", "dimensions":[{"width":5,"depth":5}], "roomStructure":{"kind":"rectangle","profile":"rose_bench"}, "components":{"garden_bench":{"required":true,"count":1}}},
       {"id":"sign", "type":"DINING", "dimensions":[{"width":3,"depth":3}], "roomStructure":{"kind":"rectangle","profile":"waymark"}}
     ]
-  }
+  },
+  "components": {"village_mobs": {"enabled": true}}
 }

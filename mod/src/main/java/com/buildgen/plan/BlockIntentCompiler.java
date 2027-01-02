@@ -47,4 +47,34 @@ public final class BlockIntentCompiler {
                 .thenComparingInt(intent -> intent.pos().z()));
         return List.copyOf(result);
     }
+
+    /** Canonical deterministic order for compiled world entity intents. */
+    static final Comparator<WorldEntityIntent> ENTITY_ORDER = Comparator
+            .comparingInt((WorldEntityIntent intent) -> intent.pos().y())
+            .thenComparingInt(intent -> intent.pos().x())
+            .thenComparingInt(intent -> intent.pos().z())
+            .thenComparing(WorldEntityIntent::entityId)
+            .thenComparing(WorldEntityIntent::owner);
+
+    /**
+     * Maps local planned entity spawns into world coordinates and derives a
+     * stable per-entity seed from the resolved building seed and final position.
+     */
+    public static List<WorldEntityIntent> compileEntities(HousePlan plan, GenerationContext context) {
+        if (plan.localEntities().isEmpty()) {
+            return List.of();
+        }
+        Orientation orientation = context.orientation();
+        List<WorldEntityIntent> result = new ArrayList<>(plan.localEntities().size());
+        for (EntityIntent intent : plan.localEntities()) {
+            GridPos worldPos = orientation.toWorld(context.origin(), intent.pos());
+            net.minecraft.core.Direction facing = orientation.toWorldDirection(intent.facing());
+            long entitySeed = SeedResolver.entitySeed(
+                    plan.resolvedSeed(), worldPos.x(), worldPos.y(), worldPos.z(), intent.entityId());
+            result.add(new WorldEntityIntent(worldPos, intent.entityId(), facing, intent.owner(),
+                    intent.persistent(), intent.baby(), intent.variant(), entitySeed));
+        }
+        result.sort(ENTITY_ORDER);
+        return List.copyOf(result);
+    }
 }

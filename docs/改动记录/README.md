@@ -6,6 +6,13 @@
 - Git 基线 `8e8edd9`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,184,411 字节，SHA256 `051DA5D2F9A82C39902A35AFC208438B04428F5624F6DA433D78CA9EE3A6077F`，未部署。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
 
+## 2027-01-02 村庄生物生成组件与双模式命令
+
+- 目标：按原版结构生成方向，在 BuildGen 自有村庄模板与建筑中接入初次生物生成（村民、集会广场铁傀儡、流浪猫、畜棚/马厩动物），以正式建筑组件 `village_mobs` 组织，不修改原版村庄模板；同时适配 `7fbae60` 默认逐栋分批施工（`VillageConstruction`）与初次区块落块（`ProtoChunk`）两条路径，并更新 `/buildgen generate` 命令支持可选是否生成生物的双模式（保持旧参数兼容）。
+- 影响面：`SeedResolver`、`EntityIntent`、`WorldEntityIntent`、`HousePlan`、`BlockIntentCompiler`、`BuildingSite`、`VillageMobComponent`、`HouseComponents`、`HouseGenerator`、`EntitySpawner`、`HousePlacer`、`PlacementResult`、`VillageEntities`、`VillageWorks`、`VillageTrial`、`VillageConstruction`、`BuildGenCommand`，24 个自有建筑 JSON 的 `components.village_mobs` 配置，以及复用清单/配置指南；未改 `pack.json`/`village.json`/`village_content.json`/`common.json`，未改既有方块输出、结构指纹与 `VillageConstruction` 施工游标 `identity`。
+- 结果：基于 `7fbae60` 定向单测 101 项通过（`VillageEntitiesTest` 6/6 含 `VillageConstruction` 拆分/去重/猫上限与净空断言、`VillageMobComponentTest` 3/3、`VillageConstructionTest` 3/3、`BuildGenCommandMessageTest` 5/5、`BuildTargetTest` 5/5、`HousePlacerFailureTest` 3/3、`ConfigLoaderTest` 39/39、`BuildingSiteTest` 8/8、`VillagePackIntegrationTest` 注册项 1/1、`PlaneVillageTest` 5/5、`RegionalVillageTest` 2/2、`TrialStructureTest` 1/1、`VillageProgramTest` 7/7、`VillageTrialTest` 1/1 另 1 项环境开关跳过、`RuntimeRoadsTest` 3/3、`TrunkGraphTest` 3/3、`VillageBranchTest` 4/4、`VillageRoadIndexTest` 2/2）；`gradlew build -x test --offline` 通过，产出 `mod/build/libs/buildgen-1.0.0.jar`（2,219,302 字节，SHA256 `4D664A20DAAFEA104E2DD9D65399007838D41C2FA9FB75BF49EFF1E57F2C0F0E`）。
+- 未跑与遗留：按纪律未跑全量测试、未做游戏客户端/服务端实机验收（待实机确认村民首次认领 POI/床/钟/工作站与寻路、逐栋施工落房后生物生成及受保护地块跳过、铁傀儡巡逻、重启不重复生成及命令双模式）、未部署；此外观察到范围外既有失败（`LootContainerTest.commandPlacementWritesTablesAndSeedsToBlockEntities` 因 `FakeHost.isOutsideBuildHeight` 恒返回 `false` 在 `ColumnSupport.down` 触发 OOM，其余 4/4 通过；以及既有 `VillagePackIntegrationTest` `manor` 种子 11 `gallery` `desk_set`），均未改动。
+
 ## 2027-01-02 正式生成默认开启
 
 - [051DA5D2 验证归档](../../mod/mainline-releases/default-051DA5D2/)：新档移除村村直连，旧端点对仅作兼容复原。专项 29/29、构建通过；无功能参数隔离新档及重开 2/2，13 条主路共 32 段，双村 22+13 栋，435 格入户路匹配，1 条支路两端 18/18。另 4 处未接通，不保证每村必通。未验全量、真人、跨顺序全域一致性及真实旧档，未部署。

@@ -313,6 +313,9 @@
       "enabled": true,
       "chance": 100,
       "count": 1
+    },
+    "village_mobs": {
+      "enabled": true
     }
   }
 }

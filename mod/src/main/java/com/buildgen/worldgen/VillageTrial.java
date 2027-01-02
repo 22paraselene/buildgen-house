@@ -454,7 +454,7 @@ public final class VillageTrial {
                         throw new PlanValidationException("village_entry","Blocked reserved path of "+request.id()+": "+block);
                 }
                 var site=new BuildingSite(moved.plan(),kept,shape.foundation(),shape.projection(),shape.groundY(),
-                        shape.outward(),shape.opening(),shape.landing(),shape.approach(),List.of());
+                        shape.outward(),shape.opening(),shape.landing(),shape.approach(),List.of(),moved.entities());
                 plots.add(new VillageSkeleton.Plot(request,site,plot.bounds(),plot.exit(),plot.access()));
             }
             return new VillageSkeleton.Plan(plan.nodes(),plan.streets(),plots,plan.missing(),plan.removed(),plan.rerouted());
@@ -591,6 +591,9 @@ public final class VillageTrial {
             LOG.warn("Village trial skipped occupied slice {} at {}",pos,w.pos()); return 0;
         }
         int changed=fitted.blocks().afterCarvers(proto,support);
+        if (changed>0) {
+            works.entities().afterCarvers(proto);
+        }
         if(proto instanceof RoadSurfaceSlice.Holder holder)for(var w:slice){
             var p=w.pos();
             var tile=works.farmSite().roads().tiles().get(new com.buildgen.geom.CellSet.Cell(p.getX(),p.getZ()));

@@ -1,0 +1,17 @@
+{
+  "id": "net_bench",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "M": {"block": {"id": "minecraft:loom"}, "properties": {"facing": "INTO_ROOM"}},
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "up"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["MB", "~~", "~~"]}
+    ]
+  }]
+}

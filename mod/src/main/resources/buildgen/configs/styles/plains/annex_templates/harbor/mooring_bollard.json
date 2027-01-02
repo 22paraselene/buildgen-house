@@ -1,0 +1,19 @@
+{
+  "id": "mooring_bollard",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "W": "WALLB",
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "up"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["WB", "~~", "~~"]},
+      {"offset": 2, "grid": ["L.", "~~", "~~"]}
+    ]
+  }]
+}

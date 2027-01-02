@@ -1,0 +1,21 @@
+{
+  "id": "drying_hide_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "F": "FENCE",
+    "V": {"block": {"id": "minecraft:water_cauldron"}, "properties": {"level": "3"}},
+    "C": {"slot": "CHAPEL_CHAIN", "properties": {"axis": "y"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "STRIPPEDA"},
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["FVF", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["FCF", "~~~", "~~~"]},
+      {"offset": 3, "grid": ["━━━", "~~~", "~~~"]}
+    ]
+  }]
+}

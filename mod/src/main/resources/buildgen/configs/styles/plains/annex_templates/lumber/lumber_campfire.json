@@ -1,0 +1,17 @@
+{
+  "id": "lumber_campfire",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "C": {"slot": "CAMPFIRE", "properties": {"lit": "true", "waterlogged": "false"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "STRIPPEDA"},
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["━C━", "~~~", "~~~"]}
+    ]
+  }]
+}

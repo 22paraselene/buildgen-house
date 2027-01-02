@@ -51,7 +51,8 @@ public final class FarmPlots {
     private static List<Parcel> parcels(VillageSkeleton.Plan village, RoadNetwork.Result roads, PredictionGrid grid, Slope slope) {
         if (roads.tiles().isEmpty() || !roads.issues().isEmpty()) return List.of();
         var farms = village.plots().stream().filter(p -> p.site() != null
-                && (p.request().id().equals("small_farm") || p.request().id().equals("large_farm"))).toList();
+                && (p.request().id().equals("small_farm") || p.request().id().equals("large_farm")
+                        || p.request().id().equals("outpost_farm"))).toList();
         if (farms.isEmpty()) return List.of();
         var excluded=exclusions(village);
         var land = new Land(grid, roads.tiles(), excluded, c->forecast(grid,c));

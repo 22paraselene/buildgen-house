@@ -1,0 +1,19 @@
+{
+  "id": "grain_bales",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "H": "HAY",
+    "C": {"block": {"id": "minecraft:composter"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["HHH", "HHC", "~~~", "~~~"]},
+      {"offset": 2, "grid": [".HL", "...", "~~~", "~~~"]}
+    ]
+  }]
+}

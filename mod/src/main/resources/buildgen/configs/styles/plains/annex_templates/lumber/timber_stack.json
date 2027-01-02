@@ -1,0 +1,18 @@
+{
+  "id": "timber_stack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "F": "FENCE",
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "CORNER_POST"},
+  "widths": [{
+    "width": 4,
+    "sections": [
+      {"offset": 1, "grid": ["F━━F", "F━━F", "~~~~", "~~~~"]},
+      {"offset": 2, "grid": [".━━.", "....", "~~~~", "~~~~"]}
+    ]
+  }]
+}

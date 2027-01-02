@@ -1,0 +1,20 @@
+{
+  "id": "bait_barrels",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}, "required": true},
+    "V": {"block": {"id": "minecraft:water_cauldron"}, "properties": {"level": "3"}},
+    "C": {"block": {"id": "minecraft:crafting_table"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["BVC", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["..L", "~~~", "~~~"]}
+    ]
+  }]
+}

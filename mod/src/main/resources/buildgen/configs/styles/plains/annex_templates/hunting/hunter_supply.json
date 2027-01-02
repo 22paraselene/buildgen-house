@@ -1,0 +1,19 @@
+{
+  "id": "hunter_supply",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}},
+    "T": {"block": {"id": "minecraft:crafting_table"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "false"}},
+    "~": "AIR"
+  },
+  "widths": [{
+    "width": 2,
+    "sections": [
+      {"offset": 1, "grid": ["BT", "~~", "~~"]},
+      {"offset": 2, "grid": ["L.", "~~", "~~"]}
+    ]
+  }]
+}

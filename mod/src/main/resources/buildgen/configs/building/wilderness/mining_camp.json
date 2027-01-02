@@ -1,0 +1,55 @@
+{
+  "id": "mining_camp",
+  "category": "wilderness",
+  "style": "plains",
+  "content": "village_content",
+  "materialRoles": {
+    "stone": "stone_bricks",
+    "roof": "dark_oak",
+    "post": "dark_oak",
+    "fence": "dark_oak"
+  },
+  "roof": {"kind": "default", "gableWindows": {"enabled": true, "chance": 30, "widthPriority": [2, 1]}},
+  "floors": [{"floors": 1, "weight": 100}],
+  "rules": {
+    "shack": {
+      "structure": "mine_shed",
+      "furniture": ["smelting_furnace", "ore_heap", "mine_cart_rack", "anvil"]
+    }
+  },
+  "rooms": {
+    "required": [
+      {
+        "id": "mine_office",
+        "type": "LIVING",
+        "dimensions": [{"width": 7, "depth": 7, "weight": 60}, {"width": 8, "depth": 6, "weight": 40}],
+        "components": {
+          "chimney": {"enabled": true, "chance": 100, "count": 1},
+          "desk_set": {"priority": "preferred", "count": 1},
+          "metal_rack": {"count": 1},
+          "ceiling_light": {"count": 1}
+        },
+        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+      },
+      {
+        "id": "ore_vault",
+        "type": "STORAGE",
+        "dimensions": [{"width": 5, "depth": 5, "weight": 100}],
+        "components": {
+          "storage_cabinet": {"count": 1},
+          "storage_chest": {"count": 1}
+        },
+        "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
+      },
+      {"id": "quarters", "preset": "bedroom"}
+    ]
+  },
+  "components": {
+    "doors": {"count": 1},
+    "exterior_wall_light": {"count": 1},
+    "wall_light": {"count": 1},
+    "roof_foliage": {"count": 1},
+    "windows": {"chance": 65, "count": {"min": 1, "max": 2}, "widthPriority": [2, 1], "fallbackOne": true},
+    "shack": {"count": 1, "required": true}
+  }
+}

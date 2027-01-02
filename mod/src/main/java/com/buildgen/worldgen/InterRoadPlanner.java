@@ -39,6 +39,9 @@ public final class InterRoadPlanner {
             return sample(area,predict,null,null);
         }
         static Optional<Session> sample(RectInt area,BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,GridPos a,GridPos b) {
+            return sampleLines(area,predict,a==null||b==null?List.<GridPos[]>of():List.<GridPos[]>of(new GridPos[]{a,b}));
+        }
+        static Optional<Session> sampleLines(RectInt area,BiFunction<Integer,Integer,TerrainSurvey.Sample> predict,List<GridPos[]> lines) {
             return PredictionGrid.sample(area,MAX_SEARCH_COLUMNS,(x,z)-> {
                 if(!onGrid(x,z)) throw new AssertionError("Off-grid prediction: "+x+","+z);
                 return predict.apply(x,z);
@@ -46,13 +49,13 @@ public final class InterRoadPlanner {
                 int coarse=base.columns().size();var refine=new ArrayList<CellSet.Cell>();
                 for(var s:base.columns().values()){
                     int x=s.x(),z=s.z();if(!base.supports(x+STEP,z+STEP))continue;
-                    if(distanceToLine(new CellSet.Cell(x,z),a,b)>STEP*2)continue;
+                    if(distanceToLines(new CellSet.Cell(x,z),lines)>STEP*2)continue;
                     var east=base.nearest(x+STEP,z);var south=base.nearest(x,z+STEP);var corner=base.nearest(x+STEP,z+STEP);
                     if(bank(s,east)||bank(s,south)||bank(east,corner)||bank(south,corner)
                             || steepLand(s,east)||steepLand(s,south)||steepLand(east,corner)||steepLand(south,corner)
                             || steepLand(s,corner)||steepLand(east,south))refine.add(new CellSet.Cell(x,z));
                 }
-                refine.sort(Comparator.comparingDouble((CellSet.Cell c)->distanceToLine(c,a,b))
+                refine.sort(Comparator.comparingDouble((CellSet.Cell c)->distanceToLines(c,lines))
                         .thenComparingInt(CellSet.Cell::x).thenComparingInt(CellSet.Cell::z));
                 // Bank and slope cells share a single frozen set of chunk centres across all port pairs.
                 return new Session(base.refineRoad(refine,Math.min(MAX_SEARCH_COLUMNS,coarse+96),predict),coarse);
@@ -71,7 +74,14 @@ public final class InterRoadPlanner {
             double t=Math.clamp((x*dx+z*dz)/Math.max(1,dx*dx+dz*dz),0,1);
             return Math.hypot(x-t*dx,z-t*dz);
         }
+        private static double distanceToLines(CellSet.Cell c,List<GridPos[]> lines){
+            if(lines.isEmpty())return 0;
+            double best=Double.POSITIVE_INFINITY;
+            for(var line:lines)best=Math.min(best,distanceToLine(c,line[0],line[1]));
+            return best;
+        }
         public Collection<TerrainSurvey.Sample> columns(){return grid.columns().values();}
+        PredictionGrid grid(){return grid;}
         public OptionalInt portY(int x,int z) {
             if(!grid.supports(x,z)) return OptionalInt.empty();
             var est=grid.at(x,z);

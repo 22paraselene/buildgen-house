@@ -1,10 +1,14 @@
 package com.buildgen.worldgen;
 
+import com.buildgen.config.ConfigLoader;
 import com.buildgen.geom.CellSet.Cell;
 import com.buildgen.geom.RectInt;
+import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.plan.GridPos;
+import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.MaterialResolver;
 import com.buildgen.style.PlainsStyleProfile;
+import com.buildgen.style.StylePack;
 import com.buildgen.world.MinecraftBlockCatalog;
 import com.buildgen.worldgen.InterRoadPlanner.Published;
 import com.buildgen.worldgen.RuntimeRoads.Endpoint;
@@ -55,6 +59,10 @@ final class RegionRoads implements AutoCloseable {
     private volatile TerrainSampleCache terrainCache;
     private final RoadProfile.Materials materials;
     private final Function<BridgeWorks.Span,BridgeWorks.Design> bridges;
+    private final StylePack outpostStyle;
+    private final MaterialPalette outpostPalette;
+    private final GenerationRuntime outpostRuntime;
+    private final Set<ChunkPos> restoredOutposts=new HashSet<>();
     private volatile RoadPublication snapshot;
     private CompletableFuture<Optional<Endpoint>> scouting;
     private CompletableFuture<Boolean> branch;
@@ -93,6 +101,9 @@ final class RegionRoads implements AutoCloseable {
         this.level=level;this.discovery=discovery;this.inside=inside;this.revision=revision+"/3";this.save=save;
         worldKey=level.dimension().location()+":"+level.getSeed();
         var style=new PlainsStyleProfile();var palette=MaterialResolver.resolve(style,MinecraftBlockCatalog.INSTANCE,level.getSeed());
+        this.outpostStyle=style;this.outpostPalette=palette;
+        this.outpostRuntime=new GenerationRuntime(MinecraftBlockCatalog.INSTANCE,
+                ConfigLoader.loadBundledStateMappings(),ConfigLoader.loadBundledColors());
         materials=RoadPalette.resolve(style,MinecraftBlockCatalog.INSTANCE,level.getSeed(),palette);
         bridges=RuntimeRoads.bridgeDesign(palette,level.getSeed());
         var gen=(NoiseBasedChunkGenerator)level.getChunkSource().getGenerator();
@@ -205,6 +216,23 @@ final class RegionRoads implements AutoCloseable {
         }
         accepted.addAll(routes);savedEdges.add(record);snapshot=merged;dirty=true;return true;
     }
+    private boolean publishOutpost(Published route,RoadEndPlanner.Outpost outpost,List<RectInt> protect,CompoundTag record,boolean restoring){
+        var extra=new RoadPublication(worldKey,revision);
+        RoadPublication merged;
+        try{
+            var all=new ArrayList<>(accepted);all.add(route);
+            RoadPublication.validate(all,List.of(),bridges);
+            extra.publishOutpost(route,outpost,protect,materials,bridges);
+            merged=snapshot==null?extra:snapshot.append(extra);
+        }catch(IllegalArgumentException ex){LOG.info("Road-end outpost declined: {}",ex.getMessage());return false;}
+        if(!extra.chunks().stream().allMatch(inside))return false;
+        if(!restoring && extra.chunks().stream().anyMatch(c->started.contains(c.toLong()))){LOG.info("Road-end outpost declined: already bound");return false;}
+        if(!restoring){
+            var parts=new ListTag();parts.add(encode(route,protect));record.put("parts",parts);
+            record.put("outpost",outpost.spec().encode());
+        }
+        accepted.add(route);savedEdges.add(record);snapshot=merged;dirty=true;return true;
+    }
     void start(CompoundTag old){
         samplerVersion=roadSamplerVersion(old);
         var previousCache=terrainCache;
@@ -223,7 +251,15 @@ final class RegionRoads implements AutoCloseable {
                 var tag=(CompoundTag)item;var boxes=new ArrayList<RectInt>();var parts=new ArrayList<Published>();
                 if(legacy)parts.add(decode(tag,boxes));
                 else for(var part:tag.getList("parts",Tag.TAG_COMPOUND))parts.add(decode((CompoundTag)part,parts.isEmpty()?boxes:new ArrayList<>()));
-                if(parts.isEmpty()||!publish(parts,boxes,tag,true))throw new IllegalStateException("Saved road conflict");
+                if(parts.isEmpty())throw new IllegalStateException("Saved road conflict");
+                if(!legacy && tag.contains("outpost",Tag.TAG_COMPOUND)){
+                    var spec=RoadEndPlanner.OutpostSpec.decode(tag.getCompound("outpost"));
+                    var outpost=RoadEndPlanner.materialize(spec,outpostRuntime,outpostStyle,outpostPalette,materials);
+                    if(!publishOutpost(parts.getFirst(),outpost,boxes,tag,true))throw new IllegalStateException("Saved outpost conflict");
+                    if(tag.contains("roadEnd",Tag.TAG_LONG))restoredOutposts.add(new ChunkPos(tag.getLong("roadEnd")));
+                    continue;
+                }
+                if(!publish(parts,boxes,tag,true))throw new IllegalStateException("Saved road conflict");
                 if(legacy)continue;
                 if(tag.contains("edge",Tag.TAG_INT_ARRAY)){
                     var a=tag.getIntArray("edge");if(a.length!=4)throw new IllegalArgumentException("Invalid trunk endpoints");
@@ -271,15 +307,47 @@ final class RegionRoads implements AutoCloseable {
                     if(closed||stopping)return false;
                     var obstacles=List.copyOf(discovery.protect(targetAnchor,Set.of(targetAnchor)));
                     var local=edges.stream().flatMap(e->byEdge.getOrDefault(e,List.of()).stream()).toList();
-                    if(local.isEmpty()){LOG.info("No trunk near {}",endpoint.anchor());return false;}
-                    var route=VillageBranch.solve(endpoint,local,predict,obstacles);
-                    if(route.isEmpty()){LOG.info("No branch from {} to {} main segments",endpoint.anchor(),local.size());return false;}
-                    var protect=new ArrayList<>(obstacles);endpoint.reserve(protect);
-                    var tag=new CompoundTag();tag.putLong("branch",endpoint.anchor().toLong());
-                    synchronized(this){
-                        if(closed||!publish(List.of(route.get()),protect,tag,false))return false;
+                    var knownRoads=new ArrayList<>(local);
+                    boolean linkedTrunk=false;
+                    if(local.isEmpty()){
+                        LOG.info("No trunk near {}",endpoint.anchor());
+                    }else{
+                        var route=VillageBranch.solve(endpoint,local,predict,obstacles);
+                        if(route.isEmpty()){
+                            LOG.info("No branch from {} to {} main segments",endpoint.anchor(),local.size());
+                        }else{
+                            var protect=new ArrayList<>(obstacles);endpoint.reserve(protect);
+                            var tag=new CompoundTag();tag.putLong("branch",endpoint.anchor().toLong());
+                            synchronized(this){
+                                if(!closed && !stopping && publish(List.of(route.get()),protect,tag,false)){
+                                    linkedTrunk=true;knownRoads.add(route.get());
+                                    LOG.info("BuildGen branch {} -> trunk {}",endpoint.anchor(),route.get().waypoints().getLast());
+                                }
+                            }
+                        }
                     }
-                    LOG.info("BuildGen branch {} -> trunk {}",endpoint.anchor(),route.get().waypoints().getLast());return true;
+                    // Optional outposts may miss the pre-noise window; never extend the branch wait for them.
+                    gate.release();
+                    if(!closed && !stopping && RoadEndPlanner.ENABLED && endpoint.own()!=null && !restoredOutposts.contains(endpoint.anchor())){
+                        try{
+                            var outposts=RoadEndPlanner.planForVillage(endpoint,knownRoads,predict,obstacles,
+                                    seed,outpostRuntime,outpostStyle,outpostPalette,materials);
+                            var protect=new ArrayList<>(obstacles);endpoint.reserve(protect);
+                            for(var item:outposts){
+                                var tag=new CompoundTag();tag.putLong("roadEnd",endpoint.anchor().toLong());
+                                synchronized(this){
+                                    if(!closed && !stopping && publishOutpost(item.road(),item.outpost(),protect,tag,false)){
+                                        LOG.info("BuildGen road-end {} ({}) from {} -> {}",
+                                                item.outpost().spec().buildingId(),item.outpost().spec().kind(),
+                                                endpoint.anchor(),item.outpost().spec().terminal());
+                                    }
+                                }
+                            }
+                        }catch(RuntimeException ex){
+                            LOG.error("Road-end outpost planning failed at {}",endpoint.anchor(),ex);
+                        }
+                    }
+                    return linkedTrunk;
                 },executor).whenComplete((result,error)->gate.release());return;
             }
             if(pending.isEmpty()){

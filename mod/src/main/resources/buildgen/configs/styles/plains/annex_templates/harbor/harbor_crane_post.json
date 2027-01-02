@@ -1,0 +1,22 @@
+{
+  "id": "harbor_crane_post",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "up"}, "required": true},
+    "C": {"slot": "CHAPEL_CHAIN", "properties": {"axis": "y"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "true"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "CORNER_POST"},
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["●.B", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["●.L", "~~~", "~~~"]},
+      {"offset": 3, "grid": ["●.C", "~~~", "~~~"]},
+      {"offset": 4, "grid": ["●━━", "~~~", "~~~"]}
+    ]
+  }]
+}

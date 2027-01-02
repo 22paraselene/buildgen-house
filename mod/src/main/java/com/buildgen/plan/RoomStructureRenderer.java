@@ -1420,7 +1420,10 @@ final class RoomStructureRenderer {
         int priority = forcedPriority != null ? forcedPriority
                 : priorityFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
         boolean extendDown = profile.extendDown() && storeyNumber == 1 && y == floorY
-                 && "corner.post".equals(owner) && !state.equals(BlockSpec.AIR);
+                 && ("corner.post".equals(owner) || (forcedOwner != null && forcedOwner.endsWith(".structure")
+                         && action.kind() == ComponentProfile.TokenKind.MATERIAL
+                         && com.buildgen.style.MaterialSlot.CORNER_POST.equals(action.slot())))
+                 && !state.equals(BlockSpec.AIR);
         winners.put(key, new Candidate(state, owner, priority,
                  action.kind() == ComponentProfile.TokenKind.SLAB && !action.top(), extendDown));
     }

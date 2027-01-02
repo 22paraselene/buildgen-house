@@ -19,7 +19,16 @@ import net.minecraft.world.level.ChunkPos;
 
 /** 世界调用方持有一个实例；取片只读取一次不可变发布快照。 */
 public final class RoadPublication {
-    public record Slice(RoadSurfaceSlice surface,BridgeWorks.Slice bridge,boolean hasLandGrade) {}
+    public record OutpostSlice(List<WorldIntent> blocks,ProjectionGuard guard) {
+        public static final OutpostSlice EMPTY=new OutpostSlice(List.of(),null);
+        public OutpostSlice { blocks=List.copyOf(blocks); }
+    }
+    public record Slice(RoadSurfaceSlice surface,BridgeWorks.Slice bridge,boolean hasLandGrade,OutpostSlice outpost) {
+        public Slice(RoadSurfaceSlice surface,BridgeWorks.Slice bridge,boolean hasLandGrade) {
+            this(surface,bridge,hasLandGrade,OutpostSlice.EMPTY);
+        }
+        public Slice { outpost=outpost==null?OutpostSlice.EMPTY:outpost; }
+    }
 
     private final String worldKey,revision;
     private final AtomicBoolean claimed=new AtomicBoolean();
@@ -68,7 +77,77 @@ public final class RoadPublication {
             if(existing!=null && !existing.equals(intent))throw new IllegalArgumentException("Conflicting bridge intent: "+intent.pos());
         }
         var feet=new java.util.LinkedHashSet<>(old.bridge.postFeet());feet.addAll(next.bridge.postFeet());
-        return new Slice(surface,new BridgeWorks.Slice(new ArrayList<>(writes.values()),new ArrayList<>(feet)),old.hasLandGrade||next.hasLandGrade);
+        requireOutpostClear(old.outpost(),next.surface());
+        requireOutpostClear(next.outpost(),old.surface());
+        var outpost=joinOutpost(old.outpost,next.outpost);
+        return new Slice(surface,new BridgeWorks.Slice(new ArrayList<>(writes.values()),new ArrayList<>(feet)),old.hasLandGrade||next.hasLandGrade,outpost);
+    }
+
+    private static void requireOutpostClear(OutpostSlice outpost,RoadSurfaceSlice road) {
+        for(var intent:outpost.blocks()) {
+            if(intent.owner().equals("road.outpost_entry"))continue;
+            var p=intent.pos();
+            if(road.occupies(p.x(),p.z()))
+                throw new IllegalArgumentException("Outpost overlaps a published road column: "+p.x()+","+p.z());
+        }
+    }
+
+    private static OutpostSlice joinOutpost(OutpostSlice a,OutpostSlice b) {
+        if(a.blocks().isEmpty() && a.guard()==null) return b;
+        if(b.blocks().isEmpty() && b.guard()==null) return a;
+        var columns=new HashSet<Long>();
+        for(var intent:a.blocks())columns.add(CellSet.columnKey(intent.pos().x(),intent.pos().z()));
+        for(var intent:b.blocks())if(columns.contains(CellSet.columnKey(intent.pos().x(),intent.pos().z())))
+            throw new IllegalArgumentException("Overlapping outpost columns: "+intent.pos().x()+","+intent.pos().z());
+        var mergedBlocks=new java.util.LinkedHashMap<GridPos,WorldIntent>();
+        for(var intent:a.blocks()) mergedBlocks.put(intent.pos(),intent);
+        for(var intent:b.blocks()) mergedBlocks.put(intent.pos(),intent);
+        ProjectionGuard guard=null;
+        if(a.guard()!=null){guard=a.guard().copy();guard.merge(b.guard());}
+        else if(b.guard()!=null){guard=b.guard().copy();}
+        return new OutpostSlice(new ArrayList<>(mergedBlocks.values()),guard);
+    }
+
+    /** Publish one rural road branch together with its environment-matched road-end outpost. */
+    boolean publishOutpost(InterRoadPlanner.Published route,RoadEndPlanner.Outpost outpost,
+                           List<RectInt> protectedAreas,RoadProfile.Materials materials,
+                           Function<BridgeWorks.Span,BridgeWorks.Design> selectBridge) {
+        if(!claimed.compareAndSet(false,true)) return false;
+        try {
+            var base=new HashMap<>(compile(List.of(route),List.copyOf(protectedAreas),
+                    Objects.requireNonNull(materials),Objects.requireNonNull(selectBridge)));
+            for(var intent:outpost.blocks()) {
+                if(intent.owner().equals("road.outpost_entry"))continue;
+                var p=intent.pos();
+                var slice=base.get(new ChunkPos(p.x()>>4,p.z()>>4).toLong());
+                if(slice!=null && slice.surface().occupies(p.x(),p.z()))
+                    throw new IllegalArgumentException("Outpost overlaps its road column: "+p.x()+","+p.z());
+            }
+            var byChunk=new HashMap<ChunkPos,List<WorldIntent>>();
+            for(var w:outpost.blocks()){
+                byChunk.computeIfAbsent(new ChunkPos(w.pos().x()>>4,w.pos().z()>>4),k->new ArrayList<>()).add(w);
+            }
+            var touched=new HashSet<ChunkPos>();
+            touched.addAll(byChunk.keySet());
+            touched.addAll(outpost.grades().keySet());
+            touched.addAll(outpost.guards().keySet());
+            var emptyBridge=new BridgeWorks.Slice(List.of(),List.of());
+            for(var cp:touched){
+                var open=new HashSet<Cell>();
+                for(var c:outpost.openColumns())if((c.x()>>4)==cp.x && (c.z()>>4)==cp.z)open.add(c);
+                var grade=outpost.grades().get(cp);
+                boolean land=grade!=null;
+                if(grade==null)grade=new TerrainGrade(cp,12,TerrainGrade.OPEN_SKY,.2,true);
+                var surface=new RoadSurfaceSlice(cp,grade,Map.of(),open,materials);
+                var slice=new Slice(surface,emptyBridge,land,
+                        new OutpostSlice(byChunk.getOrDefault(cp,List.of()),outpost.guards().get(cp)));
+                base.merge(cp.toLong(),slice,(oldSlice,newSlice)->join(cp,oldSlice,newSlice));
+            }
+            index=Map.copyOf(base);
+            return true;
+        } finally {
+            if(index==null) claimed.set(false);
+        }
     }
 
     /** 只有完整成功才可见；重发和同时进入的第二个提交不消费调用方配方。 */

@@ -574,8 +574,15 @@ public final class PlainsVillages {
         }
         var network=NETWORKS.get(state);
         var roads=network==null?ROADS.get(state):network.bind(chunk.getPos());
-        if(roads!=null && chunk instanceof RoadSurfaceSlice.Holder holder)
-            roads.slice(chunk.getPos()).ifPresent(slice->holder.buildgen$setRoadSurface(slice.surface()));
+        if(roads!=null)roads.slice(chunk.getPos()).ifPresent(slice->{
+            if(chunk instanceof RoadSurfaceSlice.Holder holder)holder.buildgen$setRoadSurface(slice.surface());
+            var guard=slice.outpost().guard();
+            if(guard!=null){
+                var existing=chunk.getExistingDataOrNull(PROJECTION);
+                if(existing!=null){var combined=existing.copy();combined.merge(guard);chunk.setData(PROJECTION,combined);}
+                else chunk.setData(PROJECTION,guard.copy());
+            }
+        });
         chunk.setData(LOCAL,new Binding(selection));
     }
 

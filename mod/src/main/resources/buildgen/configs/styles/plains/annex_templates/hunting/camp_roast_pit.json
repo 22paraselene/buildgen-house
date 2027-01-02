@@ -1,0 +1,21 @@
+{
+  "id": "camp_roast_pit",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "W": "WALLB",
+    "C": {"slot": "CAMPFIRE", "properties": {"lit": "true", "waterlogged": "false"}, "required": true},
+    "F": "FENCE",
+    "~": "AIR"
+  },
+  "glyphSlots": {"SLAB": "ROOF_SLAB"},
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["WCW", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["F.F", "~~~", "~~~"]},
+      {"offset": 3, "grid": ["■■■", "~~~", "~~~"]}
+    ]
+  }]
+}

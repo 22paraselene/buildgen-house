@@ -1,0 +1,21 @@
+{
+  "id": "fish_drying_rack",
+  "kind": "furniture",
+  "placement": {"type": "shack"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "F": "FENCE",
+    "B": {"block": {"id": "minecraft:barrel"}, "properties": {"facing": "INTO_ROOM"}},
+    "L": {"slot": "LANTERN", "properties": {"hanging": "true"}},
+    "~": "AIR"
+  },
+  "glyphSlots": {"LOG": "STRIPPEDA"},
+  "widths": [{
+    "width": 3,
+    "sections": [
+      {"offset": 1, "grid": ["FBF", "~~~", "~~~"]},
+      {"offset": 2, "grid": ["FLF", "~~~", "~~~"]},
+      {"offset": 3, "grid": ["━━━", "~~~", "~~~"]}
+    ]
+  }]
+}

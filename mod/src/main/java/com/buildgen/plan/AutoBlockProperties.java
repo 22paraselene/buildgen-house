@@ -124,8 +124,8 @@ final class AutoBlockProperties {
         return other != null && other.blockId() != null && isChestId(other.blockId());
     }
 
-    /** Vanilla chest ids are {@code minecraft:chest} / {@code minecraft:trapped_chest}. */
+    /** Vanilla chest ids are {@code minecraft:chest} / {@code minecraft:trapped_chest} (not ender_chest). */
     private static boolean isChestId(String id) {
-        return id.endsWith("chest");
+        return id.endsWith("chest") && !id.endsWith("ender_chest");
     }
 }

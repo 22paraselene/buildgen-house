@@ -241,7 +241,9 @@ public record BlockSelector(List<Candidate> candidates, String fallback) {
             String remapped = WoodTypes.remap(fb, colors.preferredWood());
             if (!remapped.equals(fb) && catalog.available(remapped)) {
                 fb = remapped;
-                color = colors.colorOf(fb);
+                ColorTable.Color remappedColor = colors.colorOf(fb);
+                color = remappedColor != null ? remappedColor
+                        : new ColorTable.Color(ColorTable.WOOD, colors.preferredWood());
             }
         }
         String chosen = colors.useFamily(color.family(), List.of(color.color()), seed);

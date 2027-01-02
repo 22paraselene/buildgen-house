@@ -47,7 +47,10 @@ final class ChapelCandlesComponent extends ProfiledHouseComponent {
                             || !valid(context, world, walkable, terminals, standing, lightY, right, z)) continue;
                     var feet = CellSet.of(unit(left, z)).union(CellSet.of(unit(right, z)));
                     if (!RoomTemplatePlanner.terminalsReachable(room, walkable.difference(feet), terminals)) continue;
-                    int light = field.brightnessAt(left, lightY, z) + field.brightnessAt(right, lightY, z);
+                    int leftLight = field.brightnessAt(left, lightY, z);
+                    int rightLight = field.brightnessAt(right, lightY, z);
+                    if (leftLight < 0 || rightLight < 0) continue;
+                    int light = leftLight + rightLight;
                     if (light >= bestBrightness) continue;
                     bestBrightness = light;
                     best = List.of(new ComponentPlacement(room, left, z, Direction.NORTH, Direction.SOUTH, 3, List.of(storey), true),
@@ -62,6 +65,7 @@ final class ChapelCandlesComponent extends ProfiledHouseComponent {
     private static boolean valid(ComponentContext context, ComponentWorld world, CellSet walkable,
             CellSet terminals, int standing, int lightY, int x, int z) {
         return walkable.contains(x, z) && !terminals.contains(x, z)
+                && clear(world, context, x, lightY, z)
                 && !world.reserved(x, standing, z) && !world.reserved(x, lightY, z)
                 && !clear(world, context, x, standing - 1, z);
     }

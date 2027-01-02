@@ -129,11 +129,11 @@ public final class LowerPlatformPlanner {
     }
 
     private static CellSet projections(List<RoomPlan> rooms) {
-        CellSet out = CellSet.of();
+        CellSet.Builder out = CellSet.builder();
         for (RoomPlan room : rooms) {
-            out = out.union(CellSet.of(room.projectionCube()));
+            out.add(room.projectionCube());
         }
-        return out;
+        return out.build();
     }
 
     private static CellSet expand(CellSet cells) {
@@ -168,14 +168,13 @@ public final class LowerPlatformPlanner {
      * side, so it cannot be a walkable connection between two deck areas.
      */
     private static List<CellSet> terraceComponents(CellSet cells) {
-        CellSet walkable = CellSet.of();
+        CellSet.Builder walkable = CellSet.builder();
         for (CellSet.Cell cell : cells) {
             if (!isOneCellGap(cells, cell.x(), cell.z())) {
-                walkable = walkable.union(CellSet.of(new RectInt(
-                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1)));
+                walkable.addCell(cell.x(), cell.z());
             }
         }
-        return components(walkable);
+        return components(walkable.build());
     }
 
     private static boolean isOneCellGap(CellSet cells, int x, int z) {
@@ -248,17 +247,17 @@ public final class LowerPlatformPlanner {
     }
 
     private static CellSet eaveRing(CellSet deck, CellSet w2) {
-        CellSet out = CellSet.of();
+        CellSet.Builder out = CellSet.builder();
         for (CellSet.Cell cell : deck) {
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 int nx = cell.x() + side.getStepX();
                 int nz = cell.z() + side.getStepZ();
                 if (!deck.contains(nx, nz) && !w2.contains(nx, nz)) {
-                    out = out.union(CellSet.of(new RectInt(nx, nx + 1, nz, nz + 1)));
+                    out.addCell(nx, nz);
                 }
             }
         }
-        return out;
+        return out.build();
     }
 
     private static Map<RoofPlan.Column, Direction> eaveStairs(CellSet eave, CellSet deck) {
@@ -276,7 +275,7 @@ public final class LowerPlatformPlanner {
 
     static CellSet railingCells(
             CellSet deck, CellSet w2, BuildingShell shell) {
-        CellSet out = CellSet.of();
+        CellSet.Builder out = CellSet.builder();
         for (CellSet.Cell cell : deck) {
             int x = cell.x();
             int z = cell.z();
@@ -297,10 +296,10 @@ public final class LowerPlatformPlanner {
                 }
             }
             if (openSide) {
-                out = out.union(CellSet.of(new RectInt(x, x + 1, z, z + 1)));
+                out.addCell(x, z);
             }
         }
-        return out;
+        return out.build();
     }
 
     private static boolean isCorner(CellSet deck, int x, int z) {
@@ -334,12 +333,11 @@ public final class LowerPlatformPlanner {
     }
 
     private static CellSet cellsOf(Iterable<RoofPlan.Column> columns) {
-        CellSet out = CellSet.of();
+        CellSet.Builder out = CellSet.builder();
         for (RoofPlan.Column column : columns) {
-            out = out.union(CellSet.of(new RectInt(
-                    column.x(), column.x() + 1, column.z(), column.z() + 1)));
+            out.addCell(column.x(), column.z());
         }
-        return out;
+        return out.build();
     }
 
     /**

@@ -118,8 +118,14 @@ public final class ColorTable {
         this.prefixColors = List.copyOf(prefixes);
     }
 
+    private static final ColorTable BUILTIN = createBuiltin();
+
     /** Built-in table: the 16 dye colors and the 11 wood tones. */
     public static ColorTable builtin() {
+        return BUILTIN;
+    }
+
+    private static ColorTable createBuiltin() {
         Map<String, List<String>> families = new LinkedHashMap<>();
         families.put(DYE, DYE_COLORS);
         families.put(WOOD, WOOD_COLORS);
@@ -162,7 +168,8 @@ public final class ColorTable {
             path = id.substring(colon + 1);
         }
         for (String color : prefixColors) {
-            if (path.startsWith(color + "_")) {
+            int len = color.length();
+            if (path.length() > len && path.charAt(len) == '_' && path.startsWith(color)) {
                 return new Color(familyOfColor.get(color), color);
             }
         }

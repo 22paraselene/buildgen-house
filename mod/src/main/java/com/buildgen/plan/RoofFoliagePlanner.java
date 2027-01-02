@@ -76,14 +76,15 @@ final class RoofFoliagePlanner {
                 .toList();
         int target = Math.min(ranked.size(),
                 (int) Math.round(ranked.size() * profile.coverage().density() / 100.0));
-        CellSet selectedCells = CellSet.of();
+        CellSet.Builder selectedBuilder = CellSet.builder();
         Map<Long, Surface> selectedByColumn = new HashMap<>();
         for (int i = 0; i < target; i++) {
             Surface surface = ranked.get(i);
-            selectedCells = selectedCells.union(unit(surface.column()));
+            selectedBuilder.addCell(surface.column().x(), surface.column().z());
             selectedByColumn.put(CellSet.columnKey(surface.column().x(), surface.column().z()),
                     surface);
         }
+        CellSet selectedCells = selectedBuilder.build();
 
         List<Leaf> leaves = new ArrayList<>();
         List<Selected> selected = new ArrayList<>();

@@ -144,7 +144,7 @@ public final class HouseGenerator {
             this.explicitConfig = explicitConfig;
         }
 
-        private LayoutRecipe recipe(GenerationContext context) {
+        private synchronized LayoutRecipe recipe(GenerationContext context) {
             if (!source.blueprintId().equals(context.blueprintId())
                     || source.resolvedSeed() != context.resolvedSeed()
                     || !source.styleId().equals(context.styleId()) || source.style() != context.style()) {
@@ -460,8 +460,8 @@ public final class HouseGenerator {
             ground = KitchenChimneyAligner.align(ground, groundShell, upper);
             if (ground != base.floor()) {
                 groundShell = ShellBuilder.build(ground);
+                groundDoors = DoorPlanner.plan(ground, groundShell, false, false);
             }
-            groundDoors = DoorPlanner.plan(ground, groundShell, false, false);
         }
         new MultiFloorPlan(ground, upper, flight);
         if (!ground.additionalStairs().isEmpty()) {

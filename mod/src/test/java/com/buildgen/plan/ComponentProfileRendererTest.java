@@ -2015,6 +2015,56 @@ class ComponentProfileRendererTest {
         assertEquals(Map.of("facing", "south", "lit", "false"), furnace.properties());
     }
 
+    @Test
+    void autoDoorPreservesFixedBlockAndSkipsWholeDoorWhenUpperCellBlockedUnderMode2() {
+        Fixture fixture = Fixture.create();
+        ComponentContext context = fixture.context(Map.of(), fixture.roofY);
+        ComponentPlacement placement = fixture.placement();
+        var chestAction = new ComponentProfile.TokenAction(
+                ComponentProfile.TokenKind.MATERIAL, MaterialSlot.WALL, null,
+                TokenFacing.INTO_ROOM, null, null, null, Map.of(), false);
+        var enderResolved = AutoBlockProperties.resolve(List.of(
+                new AutoBlockProperties.Cell(1, 0, 0, chestAction, "minecraft:ender_chest"),
+                new AutoBlockProperties.Cell(1, 0, 1, chestAction, "minecraft:ender_chest")));
+        assertTrue(enderResolved.isEmpty(), "ender_chest must not be paired as a double chest");
+        var chestResolved = AutoBlockProperties.resolve(List.of(
+                new AutoBlockProperties.Cell(1, 0, 0, chestAction, "minecraft:chest"),
+                new AutoBlockProperties.Cell(1, 0, 1, chestAction, "minecraft:chest")));
+        assertEquals(2, chestResolved.size(), "ordinary chests still pair automatically");
+
+        ComponentProfile profile = ConfigLoader.parseComponentProfile("""
+                {
+                  "id": "auto_door_test",
+                  "tokens": {"D": {"kind": "DOOR", "block": {"id": "minecraft:spruce_door"}}},
+                  "replaceModes": {"D": 2},
+                  "widths": [{
+                    "width": 3,
+                    "sections": [
+                      {"anchors": ["STOREY_1"], "offset": 1, "grid": [".D."]},
+                      {"anchors": ["STOREY_1"], "offset": 2, "grid": ["..."]}
+                    ]
+                  }]
+                }
+                """);
+
+        // Case 1: both cells free -> fixed block minecraft:spruce_door is preserved for lower & upper
+        Map<LocalPos, BlockIntent> clean = byPosition(render(context, profile, placement, List.of()).added);
+        assertEquals(2, clean.size(), "auto-door writes both lower and upper halves");
+        LocalPos lowerPos = pos(placement, context, 1, fixture.floorY + 1);
+        LocalPos upperPos = pos(placement, context, 1, fixture.floorY + 2);
+        assertEquals("minecraft:spruce_door", clean.get(lowerPos).state().id());
+        assertEquals("lower", clean.get(lowerPos).state().property("half").orElse(""));
+        assertEquals("minecraft:spruce_door", clean.get(upperPos).state().id());
+        assertEquals("upper", clean.get(upperPos).state().property("half").orElse(""));
+
+        // Case 2: upper cell already occupied under replaceMode=2 -> neither half is written
+        BlockIntent blocker = new BlockIntent(upperPos, BlockSpec.of("minecraft:stone"),
+                "test.blocker", HouseBlockPlanner.COMPONENT_PRIORITY, false);
+        List<BlockIntent> blocked = render(context, profile, placement, List.of(blocker)).added;
+        assertTrue(blocked.isEmpty(),
+                "replaceMode=2 must not write a half-door when the upper cell is occupied");
+    }
+
     private static final class Fixture {
         private final GroundFloorPlan ground;
         private final BuildingShell shell;

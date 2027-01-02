@@ -23,22 +23,28 @@ public final class VanillaMaterialTags implements BlockCatalog {
         Map<String, List<BlockSpec>> tags = new LinkedHashMap<>();
         tags.put("minecraft:planks", specs(
                 "oak_planks", "spruce_planks", "birch_planks", "jungle_planks",
-                "acacia_planks", "dark_oak_planks", "mangrove_planks", "cherry_planks"));
+                "acacia_planks", "dark_oak_planks", "mangrove_planks", "cherry_planks",
+                "bamboo_planks", "crimson_planks", "warped_planks"));
         tags.put("minecraft:logs", specs(
                 "oak_log", "spruce_log", "birch_log", "jungle_log",
-                "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log"));
+                "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log",
+                "crimson_stem", "warped_stem"));
         tags.put("minecraft:wooden_stairs", specs(
                 "oak_stairs", "spruce_stairs", "birch_stairs", "jungle_stairs",
-                "acacia_stairs", "dark_oak_stairs", "mangrove_stairs", "cherry_stairs"));
+                "acacia_stairs", "dark_oak_stairs", "mangrove_stairs", "cherry_stairs",
+                "bamboo_stairs", "crimson_stairs", "warped_stairs"));
         tags.put("minecraft:wooden_slabs", specs(
                 "oak_slab", "spruce_slab", "birch_slab", "jungle_slab",
-                "acacia_slab", "dark_oak_slab", "mangrove_slab", "cherry_slab"));
+                "acacia_slab", "dark_oak_slab", "mangrove_slab", "cherry_slab",
+                "bamboo_slab", "crimson_slab", "warped_slab"));
         tags.put("minecraft:wooden_doors", specs(
                 "oak_door", "spruce_door", "birch_door", "jungle_door",
-                "acacia_door", "dark_oak_door", "mangrove_door", "cherry_door"));
+                "acacia_door", "dark_oak_door", "mangrove_door", "cherry_door",
+                "bamboo_door", "crimson_door", "warped_door"));
         tags.put("minecraft:wooden_fences", specs(
                 "oak_fence", "spruce_fence", "birch_fence", "jungle_fence",
-                "acacia_fence", "dark_oak_fence", "mangrove_fence", "cherry_fence"));
+                "acacia_fence", "dark_oak_fence", "mangrove_fence", "cherry_fence",
+                "bamboo_fence", "crimson_fence", "warped_fence"));
         tags.put("minecraft:glass_panes", specs("glass_pane"));
         tags.put("minecraft:base_stone_overworld", specs(
                 "stone", "granite", "diorite", "andesite", "deepslate", "tuff"));

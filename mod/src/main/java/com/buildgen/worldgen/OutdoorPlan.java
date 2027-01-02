@@ -1,6 +1,7 @@
 package com.buildgen.worldgen;
 
 import com.buildgen.geom.CellSet.Cell;
+import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.plan.WorldIntent;
 import java.util.*;
 import java.util.function.ToIntFunction;
@@ -15,12 +16,16 @@ record OutdoorPlan(VillageWorks works,List<FarmPlots.Field> fields,Roadside.Plan
     record Slice(VillageBlocks blocks,List<FarmPlots.Field> fields,List<WorldIntent> fixtures) {}
 
     static OutdoorPlan prepare(VillageWorks works,Map<ChunkPos,TerrainGrade> grades) {
+        return prepare(works,grades,null);
+    }
+
+    static OutdoorPlan prepare(VillageWorks works,Map<ChunkPos,TerrainGrade> grades,GenerationRuntime runtime) {
         var site=works.farmSite();
         var grid=site.grid();
         var slope=estimatedGround(grid,works.grade(),grades);
         ToIntFunction<Cell> estimate=c->works.grade().target(c.x(),c.z())!=null ? Integer.MIN_VALUE : slope.applyAsInt(c);
         var fields=VillageWorks.limitJobs(FarmPlots.plant(site.parcels(),site.roads(),grid,site.seed(),estimate,slope),site.remainingJobs());
-        var streets=Roadside.prepare(works,fields,estimate);
+        var streets=Roadside.prepare(works,fields,estimate,runtime);
         var keys=new HashSet<>(streets.chunks());
         for (var f:fields) for (var c:f.heights().keySet()) keys.add(new ChunkPos(c.x()>>4,c.z()>>4));
         return new OutdoorPlan(works,fields,streets,Set.copyOf(keys));

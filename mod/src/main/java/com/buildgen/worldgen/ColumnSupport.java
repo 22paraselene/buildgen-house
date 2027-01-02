@@ -23,14 +23,14 @@ public final class ColumnSupport {
     /** Only surviving, explicitly marked template cells contribute. An authored foundation owns its own layer. */
     public static java.util.Map<BlockPos,com.buildgen.plan.BlockSpec> feet(List<com.buildgen.plan.WorldIntent> blocks){
         var bases=new java.util.HashMap<BlockPos,com.buildgen.plan.BlockSpec>();
-        var lowest=new java.util.HashMap<Long,com.buildgen.plan.WorldIntent>();
+        var lowest=new java.util.LinkedHashMap<Long,com.buildgen.plan.WorldIntent>();
         for(var w:blocks){
             if(w.onlyIfReplaceable() || w.state().equals(com.buildgen.plan.BlockSpec.AIR))continue;
             var p=w.pos();
             if("foundation".equals(w.owner()))bases.put(new BlockPos(p.x(),p.y(),p.z()),w.state());
             if(w.extendDown())lowest.merge(com.buildgen.geom.CellSet.columnKey(p.x(),p.z()),w,(a,b)->a.pos().y()<b.pos().y()?a:b);
         }
-        var result=new java.util.HashMap<BlockPos,com.buildgen.plan.BlockSpec>();
+        var result=new java.util.LinkedHashMap<BlockPos,com.buildgen.plan.BlockSpec>();
         for(var w:lowest.values()){
             var p=w.pos();var first=new BlockPos(p.x(),p.y()-1,p.z());
             var base=bases.get(first);
@@ -66,7 +66,7 @@ public final class ColumnSupport {
             java.util.function.Function<BlockPos,BlockState> read,Predicate<BlockPos> protectedAt,List<Extension> writes){
         if(material.hasBlockEntity() || replaceableByStructure(material))throw new IllegalArgumentException("Invalid pillar material");
         int depth=0,reads=0;boolean wet=false;
-        for(var p=first;!outside.test(p.getY()) && !outside.test(p.getY()-2);p=p.below()){
+        for(var p=first;p.getY()>=Integer.MIN_VALUE+2 && !outside.test(p.getY()) && !outside.test(p.getY()-2);p=p.below()){
             if(protectedAt.test(p))return new Probe(depth,reads,Kind.PROTECTED);
             var state=read.apply(p);reads++;
             if(!replaceableByStructure(state))return new Probe(depth,reads,wet?Kind.GROUNDED_WATER:Kind.GROUNDED_DRY);

@@ -4,6 +4,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.CellSet.Cell;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
+import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.plan.GridPos;
 import com.buildgen.plan.Orientation;
 import com.buildgen.plan.PublicRoom;
@@ -78,11 +79,16 @@ public final class StreetFurniture {
 
     static Selection select(VillageSkeleton.Plan village, RoadNetwork.Result roads, MaterialPalette palette,
                             long seed, ToIntFunction<Cell> surface, boolean singleChunk) {
+        return select(village,roads,palette,seed,surface,singleChunk,null);
+    }
+
+    static Selection select(VillageSkeleton.Plan village, RoadNetwork.Result roads, MaterialPalette palette,
+                            long seed, ToIntFunction<Cell> surface, boolean singleChunk, GenerationRuntime runtime) {
         var planner = new StreetFurniture(roads,surface,singleChunk);
         var center = village.plots().stream().filter(p -> p.request().role()==VillageSkeleton.Role.CENTER).findFirst();
         if (center.isEmpty() || roads.tiles().isEmpty()) return new Selection(List.of(),Set.of());
         var source = center.orElseThrow();
-        var modules = PublicRoom.streetModules(source.request().id(),source.site().plan(),palette,seed);
+        var modules = PublicRoom.streetModules(source.request().id(),source.site().plan(),palette,seed,runtime);
         var edges = planner.edges();
         var rank = new HashMap<Cell,Long>();
         var order = Comparator.comparingLong((Cell c) -> rank.computeIfAbsent(c,

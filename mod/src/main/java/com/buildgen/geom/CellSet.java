@@ -88,8 +88,15 @@ public final class CellSet implements Iterable<CellSet.Cell> {
             return this;
         }
 
-        void addCell(int x, int z) {
+        public Builder addCell(int x, int z) {
             cells.add(new Cell(x, z));
+            return this;
+        }
+
+        public Builder addAll(CellSet other) {
+            Objects.requireNonNull(other, "other");
+            cells.addAll(other.cells);
+            return this;
         }
 
         public CellSet build() {

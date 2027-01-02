@@ -347,31 +347,32 @@ final class ComponentProfileRenderer {
         Map<String, String> props = new java.util.LinkedHashMap<>(base.properties());
         props.put("hinge", hinge);
         int replaceMode = profile.replaceMode(token);
+        LocalPos[] positions = {local(cell[0], y, cell[1], context), local(cell[0], y + 1, cell[1], context)};
+        BlockIntent[] existing = {world.get(positions[0]), world.get(positions[1])};
+        for (int dy = 0; dy < 2; dy++) {
+            if (claimed.contains(positions[dy])
+                    || !canWrite(placement, existing[dy], cell, false)
+                    || (replaceMode == 2 && existing[dy] != null)) {
+                return;
+            }
+        }
+        BlockSpec[] resolved = new BlockSpec[2];
         for (int dy = 0; dy < 2; dy++) {
             int yy = y + dy;
-            LocalPos pos = local(cell[0], yy, cell[1], context);
-            if (claimed.contains(pos)) {
-                continue;
-            }
-            BlockIntent current = world.get(pos);
-            if (!canWrite(placement, current, cell, false)) {
-                continue;
-            }
-            if (replaceMode == 2 && current != null) {
-                continue;
-            }
             ComponentProfile.TokenAction action = new ComponentProfile.TokenAction(
-                    ComponentProfile.TokenKind.DOOR, base.slot(), null, null,
+                    ComponentProfile.TokenKind.DOOR, base.slot(), base.block(), null,
                     dy == 0 ? "LOWER" : "UPPER", null, null, props, base.required());
-            BlockSpec state = resolver.state(action, token, placement, Map.of(),
+            resolved[dy] = resolver.state(action, token, placement, Map.of(),
                     cell[0] + "," + yy + "," + cell[1]);
-            if (state == null) {
-                continue;
+            if (resolved[dy] == null) {
+                return;
             }
-            claimed.add(pos);
-            int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
-                    : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
-            BlockIntent intent = new BlockIntent(pos, state, owner, priority,
+        }
+        for (int dy = 0; dy < 2; dy++) {
+            claimed.add(positions[dy]);
+            int priority = existing[dy] == null ? HouseBlockPlanner.COMPONENT_PRIORITY
+                    : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, existing[dy].priority() + 1);
+            BlockIntent intent = new BlockIntent(positions[dy], resolved[dy], owner, priority,
                     replaceMode == 2);
             out.add(intent);
             world.put(intent);

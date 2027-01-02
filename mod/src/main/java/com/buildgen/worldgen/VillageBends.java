@@ -149,6 +149,7 @@ final class VillageBends {
     }
 
     private static GridPos height(PredictionGrid grid,int x,int z) {
+        if(!grid.supports(x,z)) return null;
         var estimate=grid.at(x,z);
         return grid.land(x,z,estimate)?new GridPos(x,estimate.groundY(),z):null;
     }

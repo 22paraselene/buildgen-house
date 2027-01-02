@@ -1117,7 +1117,8 @@ public final class VillageSkeleton {
             var mouth=path.ring4().intersection(publicRoad);
             if (!path.contains(c.exit.x(),c.exit.z()) || mouth.isEmpty()
                     || !path.ring4().intersection(entries).isEmpty()) return false;
-            if (plots.stream().anyMatch(p -> path.rectangles().stream().anyMatch(p.bounds::intersects))) return false;
+            var pathRects=path.rectangles();
+            if (plots.stream().anyMatch(p -> pathRects.stream().anyMatch(p.bounds::intersects))) return false;
             boolean publicPlot=RoadRaster.publicPlot(c.request.role);
             // path 已去掉门后端帽和当前公共路面，后者仍包含在未裁路网内。
             if (remove==null && replacement==null && publicPlot && !couldReachCourt(c,path)) return false;
@@ -1202,8 +1203,11 @@ public final class VillageSkeleton {
     }
 
     private static boolean overlaps(CellSet cells,RectInt box) {
-        for (int z=box.z0();z<box.z1();z++) for (int x=box.x0();x<box.x1();x++)
-            if (cells.contains(x,z)) return true;
+        var bounds=cells.bounds().orElse(null);
+        if (bounds==null || !bounds.intersects(box)) return false;
+        for (int z=Math.max(box.z0(),bounds.z0());z<Math.min(box.z1(),bounds.z1());z++)
+            for (int x=Math.max(box.x0(),bounds.x0());x<Math.min(box.x1(),bounds.x1());x++)
+                if (cells.contains(x,z)) return true;
         return false;
     }
 
@@ -1355,8 +1359,9 @@ public final class VillageSkeleton {
                 if (blocked || riseLimit<0 || Math.abs(foot.y()-exit.y())>riseLimit+adjustment) continue;
                 var cells=entry.build();
                 var mouth=cells.ring4().intersection(road);
+                var cellRects=cells.rectangles();
                 if (!cells.contains(exit.x(),exit.z()) || mouth.isEmpty() || !cells.isConnected()
-                        || plots.stream().anyMatch(p -> cells.rectangles().stream().anyMatch(p.bounds::intersects))) continue;
+                        || plots.stream().anyMatch(p -> cellRects.stream().anyMatch(p.bounds::intersects))) continue;
                 var fit=adaptGrade(c,foot,riseLimit);
                 if (use.test(new Frontage(fit,foot,f.score))) return true;
             }
@@ -1423,9 +1428,7 @@ public final class VillageSkeleton {
         }
 
         private boolean overlaps(CellSet cells,RectInt box) {
-            for (int z=box.z0();z<box.z1();z++) for (int x=box.x0();x<box.x1();x++)
-                if (cells.contains(x,z)) return true;
-            return false;
+            return VillageSkeleton.overlaps(cells,box);
         }
 
         private boolean levelMouth(Frontage fit) {

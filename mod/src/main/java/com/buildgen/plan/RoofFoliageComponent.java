@@ -178,8 +178,8 @@ public final class RoofFoliageComponent implements HouseComponent {
                 continue;
             }
             Map<RoofPlan.Column, RoofPlan.RoofCell> cells = new HashMap<>();
-            CellSet footprint = CellSet.of();
-            CellSet eaves = CellSet.of();
+            CellSet.Builder footprint = CellSet.builder();
+            CellSet.Builder eaves = CellSet.builder();
             for (Map.Entry<RoofPlan.Column, Integer> entry : heights.entrySet()) {
                 RoofPlan.Column column = entry.getKey();
                 boolean eave = annex.eaveLip().contains(column.x(), column.z());
@@ -188,15 +188,13 @@ public final class RoofFoliageComponent implements HouseComponent {
                         eave ? RoofPlan.Role.EAVE : RoofPlan.Role.FLAT_COVER, null,
                         outward == null ? Direction.NORTH : outward.getOpposite());
                 cells.put(column, cell);
-                CellSet unit = CellSet.of(new RectInt(column.x(), column.x() + 1,
-                        column.z(), column.z() + 1));
-                footprint = footprint.union(unit);
+                footprint.addCell(column.x(), column.z());
                 if (eave) {
-                    eaves = eaves.union(unit);
+                    eaves.addCell(column.x(), column.z());
                 }
             }
             int wallTop = heights.values().stream().mapToInt(Integer::intValue).min().orElse(1) - 1;
-            result.add(new RoofPlan(footprint, wallTop, List.of(), cells, Map.of(), eaves,
+            result.add(new RoofPlan(footprint.build(), wallTop, List.of(), cells, Map.of(), eaves.build(),
                     CellSet.of(), List.of(), List.of(), CellSet.of()));
         }
         return result;
@@ -227,24 +225,23 @@ public final class RoofFoliageComponent implements HouseComponent {
     }
 
     private static Protection protection(ComponentContext context, List<BlockIntent> out) {
-        CellSet general = CellSet.of();
-        CellSet junctionSources = CellSet.of();
+        CellSet.Builder general = CellSet.builder();
+        CellSet.Builder junctionSources = CellSet.builder();
         for (BlockIntent intent : out) {
             if (!protectsFoliage(intent.owner())) {
                 continue;
             }
             int x = context.planX(intent.pos());
             int z = context.planZ(intent.pos());
-            CellSet unit = CellSet.of(new RectInt(x, x + 1, z, z + 1));
             if (intent.owner().startsWith("component.chimney")
                     || intent.owner().startsWith("component.dormer")) {
-                junctionSources = junctionSources.union(unit);
+                junctionSources.addCell(x, z);
             } else {
-                general = general.union(unit);
+                general.addCell(x, z);
             }
         }
-        CellSet sourceClearance = junctionSources.dilate8();
-        CellSet excludedCells = general.dilate8().union(sourceClearance);
+        CellSet sourceClearance = junctionSources.build().dilate8();
+        CellSet excludedCells = general.build().dilate8().union(sourceClearance);
         CellSet junctionRing = sourceClearance.dilate8().difference(excludedCells);
         return new Protection(columnKeys(excludedCells), columnKeys(junctionRing));
     }

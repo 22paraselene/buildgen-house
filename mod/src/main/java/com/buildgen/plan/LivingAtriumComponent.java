@@ -38,7 +38,7 @@ public final class LivingAtriumComponent implements HouseComponent {
         if (!context.twoStorey()) {
             return;
         }
-        Map<String, RoomPlan> rooms = new HashMap<>();
+        Map<String, RoomPlan> rooms = new LinkedHashMap<>();
         for (RoomPlan room : context.upper().orElseThrow().rooms().rooms()) {
             rooms.put(room.id(), room);
         }
@@ -51,7 +51,7 @@ public final class LivingAtriumComponent implements HouseComponent {
         if (living == null || profile == null) {
             return;
         }
-        ComponentRuleResolver.ResolvedRule rule = context.rule(living, ID, 2);
+        ComponentRuleResolver.ResolvedRule rule = context.rule(living, ID, context.storeyCount());
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
             return;
         }
@@ -64,15 +64,27 @@ public final class LivingAtriumComponent implements HouseComponent {
                 .filter(room -> "living".equals(room.configRoomId()))
                 .mapToInt(RoomPlan::area).max().orElse(living.area());
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
-        CellSet replaceable = CellSet.builder().build();
+        CellSet.Builder replaceableBuilder = CellSet.builder();
         for (CellSet.Cell cell : living.cells()) {
             BlockIntent current = world.get(RoomTemplatePlanner.local(
                     context, cell.x(), context.upperY(), cell.z()));
             if (current != null && ComponentProfileRenderer.isOriginalRoomStructure(current.owner())) {
-                replaceable = replaceable.union(CellSet.of(new RectInt(
-                        cell.x(), cell.x() + 1, cell.z(), cell.z() + 1)));
+                replaceableBuilder.addCell(cell.x(), cell.z());
             }
         }
+        CellSet replaceable = replaceableBuilder.build();
+        CellSet.Builder forbiddenBuilder = CellSet.builder();
+        for (BlockIntent existing : world.values()) {
+            int planY = existing.pos().y() + context.floorY();
+            if (planY >= context.upperY() && planY < context.roofY()
+                    && !ComponentProfileRenderer.isOriginalRoomStructure(
+                            existing.owner())) {
+                int x = existing.pos().right();
+                int z = existing.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                forbiddenBuilder.addCell(x, z);
+            }
+        }
+        CellSet forbidden = forbiddenBuilder.build();
         for (ComponentProfile.WidthProfile width : profile.widths()) {
             if (!width.acceptsArea(area)) {
                 continue;
@@ -80,18 +92,6 @@ public final class LivingAtriumComponent implements HouseComponent {
             Template template = Template.of(profile, width);
             if (template == null) {
                 continue;
-            }
-            CellSet forbidden = CellSet.builder().build();
-            for (BlockIntent existing : world.values()) {
-                int planY = existing.pos().y() + context.floorY();
-                if (planY >= context.upperY() && planY < context.roofY()
-                        && !ComponentProfileRenderer.isOriginalRoomStructure(
-                                existing.owner())) {
-                    int x = existing.pos().right();
-                    int z = existing.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-                    forbidden = forbidden.union(CellSet.of(
-                            new RectInt(x, x + 1, z, z + 1)));
-                }
             }
             // Forbidden cells use template-local coordinates until the opening is known.
             LivingAtriumPlanner.Plan plan = LivingAtriumPlanner.plan(context, living, world,
@@ -106,10 +106,11 @@ public final class LivingAtriumComponent implements HouseComponent {
     private static void render(ComponentContext context, RoomPlan living, List<BlockIntent> out,
             ComponentProfile profile, Template template, LivingAtriumPlanner.Plan plan,
             ComponentWorld world) {
+        List<BlockIntent> staged = new ArrayList<>();
         RectInt hole = plan.opening();
         int priority = HouseBlockPlanner.COMPONENT_PRIORITY + 10;
         for (CellSet.Cell cell : LivingAtriumPlanner.cellsFor(hole)) {
-            out.add(new BlockIntent(RoomTemplatePlanner.local(context, cell.x(),
+            staged.add(new BlockIntent(RoomTemplatePlanner.local(context, cell.x(),
                     context.upperY(), cell.z()), BlockSpec.AIR, OWNER,
                     HouseBlockPlanner.COMPONENT_PRIORITY + 5));
         }
@@ -136,7 +137,7 @@ public final class LivingAtriumComponent implements HouseComponent {
                     if (state == null || state.id().equals("minecraft:air")) {
                         continue;
                     }
-                    out.add(new BlockIntent(RoomTemplatePlanner.local(context, x,
+                    staged.add(new BlockIntent(RoomTemplatePlanner.local(context, x,
                             context.roofY() + roof.offset, z), state, CHANDELIER, priority));
                 }
             }
@@ -181,7 +182,7 @@ public final class LivingAtriumComponent implements HouseComponent {
                         properties.put("waterlogged", "false");
                         String owner = y == context.upperY() + 1 && !hole.contains(x, z)
                                 ? RAILING : CHANDELIER;
-                        out.add(new BlockIntent(RoomTemplatePlanner.local(context, x, y, z),
+                        staged.add(new BlockIntent(RoomTemplatePlanner.local(context, x, y, z),
                                 BlockSpec.with(context.materials().fence().id(), properties),
                                 owner, priority));
                         continue;
@@ -197,11 +198,12 @@ public final class LivingAtriumComponent implements HouseComponent {
                     if (state.id().equals("minecraft:air")) {
                         continue;
                     }
-                    out.add(new BlockIntent(RoomTemplatePlanner.local(context, x, y, z),
+                    staged.add(new BlockIntent(RoomTemplatePlanner.local(context, x, y, z),
                             state, CHANDELIER, priority));
                 }
             }
         }
+        out.addAll(staged);
     }
 
     private record Layer(int offset, List<String> grid) {

@@ -31,6 +31,13 @@ public final class WoodTypes {
             "dark_oak", "mangrove", "crimson", "warped", "bamboo", "cherry",
             "spruce", "jungle", "acacia", "birch", "oak");
 
+    private record WoodPattern(String wood, String[] words) {
+    }
+
+    private static final List<WoodPattern> PATTERNS = BY_MATCH_LENGTH.stream()
+            .map(wood -> new WoodPattern(wood, splitWords(wood).toArray(String[]::new)))
+            .toList();
+
     private WoodTypes() {
     }
 
@@ -64,9 +71,10 @@ public final class WoodTypes {
         if (match == null) {
             return blockId;
         }
-        List<String> words = words(pathOf(blockId));
-        List<String> replacement = wordsOf(target);
-        List<String> out = new ArrayList<>(words.subList(0, match.start()));
+        List<String> words = splitWords(pathOf(blockId));
+        List<String> replacement = splitWords(target);
+        List<String> out = new ArrayList<>(words.size() - (match.end() - match.start()) + replacement.size());
+        out.addAll(words.subList(0, match.start()));
         out.addAll(replacement);
         out.addAll(words.subList(match.end(), words.size()));
         String path = String.join("_", out);
@@ -76,8 +84,8 @@ public final class WoodTypes {
 
     /** The first id in {@code ids} whose wood type is {@code wood}. */
     public static String pickForWood(String blockId, String wood) {
-        return woodOf(blockId) == null || wood.equals(woodOf(blockId))
-                ? blockId : remap(blockId, wood);
+        String current = woodOf(blockId);
+        return current == null || wood.equals(current) ? blockId : remap(blockId, wood);
     }
 
     private record Match(String wood, int start, int end) {
@@ -87,19 +95,21 @@ public final class WoodTypes {
         if (blockId == null || blockId.isBlank()) {
             return null;
         }
-        List<String> words = words(pathOf(blockId.trim().toLowerCase(Locale.ROOT)));
-        for (String candidate : BY_MATCH_LENGTH) {
-            List<String> woodWords = wordsOf(candidate);
-            for (int i = 0; i + woodWords.size() <= words.size(); i++) {
+        List<String> words = splitWords(pathOf(blockId.trim().toLowerCase(Locale.ROOT)));
+        int wordCount = words.size();
+        for (WoodPattern pattern : PATTERNS) {
+            String[] woodWords = pattern.words();
+            int pLen = woodWords.length;
+            for (int i = 0; i + pLen <= wordCount; i++) {
                 boolean hit = true;
-                for (int j = 0; j < woodWords.size(); j++) {
-                    if (!words.get(i + j).equals(woodWords.get(j))) {
+                for (int j = 0; j < pLen; j++) {
+                    if (!words.get(i + j).equals(woodWords[j])) {
                         hit = false;
                         break;
                     }
                 }
                 if (hit) {
-                    return new Match(candidate, i, i + woodWords.size());
+                    return new Match(pattern.wood(), i, i + pLen);
                 }
             }
         }
@@ -111,22 +121,20 @@ public final class WoodTypes {
         return colon >= 0 ? blockId.substring(colon + 1) : blockId;
     }
 
-    private static List<String> words(String path) {
+    private static List<String> splitWords(String path) {
         List<String> out = new ArrayList<>();
-        for (String word : path.split("_")) {
-            if (!word.isEmpty()) {
-                out.add(word);
+        int start = 0;
+        int len = path.length();
+        while (start < len) {
+            int sep = path.indexOf('_', start);
+            int end = sep < 0 ? len : sep;
+            if (end > start) {
+                out.add(path.substring(start, end));
             }
-        }
-        return out;
-    }
-
-    private static List<String> wordsOf(String wood) {
-        List<String> out = new ArrayList<>();
-        for (String word : wood.split("_")) {
-            if (!word.isEmpty()) {
-                out.add(word);
+            if (sep < 0) {
+                break;
             }
+            start = sep + 1;
         }
         return out;
     }

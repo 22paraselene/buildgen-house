@@ -76,8 +76,17 @@ public final class FloorPlan {
             requireInside(room.reservedCells(), allowedFootprint,
                     "room " + room.id() + " reservedCells");
         }
+        RectInt[] roomBounds = new RectInt[roomList.size()];
         for (int i = 0; i < roomList.size(); i++) {
+            roomBounds[i] = roomList.get(i).bounds().orElse(null);
+        }
+        for (int i = 0; i < roomList.size(); i++) {
+            RectInt bi = roomBounds[i];
             for (int j = i + 1; j < roomList.size(); j++) {
+                RectInt bj = roomBounds[j];
+                if (bi != null && bj != null && !bi.intersects(bj)) {
+                    continue;
+                }
                 RoomPlan a = roomList.get(i);
                 RoomPlan b = roomList.get(j);
                 if (!a.cells().intersection(b.cells()).isEmpty()) {
@@ -96,9 +105,12 @@ public final class FloorPlan {
             if (!a.spec().publicSpace()) {
                 continue;
             }
+            RectInt bi = roomBounds[i];
             for (int j = i + 1; j < joined.size(); j++) {
                 RoomPlan b = joined.get(j);
+                RectInt bj = roomBounds[j];
                 if (!b.spec().publicSpace()
+                        || (bi != null && bj != null && !boundsTouch(bi, bj))
                         || !sharesEdge(a.cells(), b.cells())) {
                     continue;
                 }
@@ -109,7 +121,12 @@ public final class FloorPlan {
         }
         roomList = List.copyOf(joined);
         for (int i = 0; i < roomList.size(); i++) {
+            RectInt bi = roomBounds[i];
             for (int j = i + 1; j < roomList.size(); j++) {
+                RectInt bj = roomBounds[j];
+                if (bi != null && bj != null && !boundsTouch(bi, bj)) {
+                    continue;
+                }
                 RoomPlan a = roomList.get(i);
                 RoomPlan b = roomList.get(j);
                 if (sharesEdge(a.cells(), b.cells())
@@ -346,6 +363,11 @@ public final class FloorPlan {
     @Override
     public int hashCode() {
         return Objects.hash(level, floorY, allowedFootprint, rooms, protectedCells, annexes);
+    }
+
+    private static boolean boundsTouch(RectInt a, RectInt b) {
+        return a.x0() <= b.x1() && b.x0() <= a.x1()
+                && a.z0() <= b.z1() && b.z0() <= a.z1();
     }
 
     @Override

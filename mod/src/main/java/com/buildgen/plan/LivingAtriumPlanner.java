@@ -26,7 +26,7 @@ final class LivingAtriumPlanner {
             CellSet forbidden) {
         EnumSet<Direction> passage = passageSides(context, living, world, roomsById);
         CellSet terminals = RoomTemplatePlanner.terminals(
-                context, living, 2, context.roofY(), world, roomsById);
+                context, living, context.storeyCount(), context.roofY(), world, roomsById);
         RectInt bounds = living.bounds().orElseThrow();
         int footprint = size + 2;
         Plan bestEdge = null;
@@ -155,16 +155,10 @@ final class LivingAtriumPlanner {
                     }
                 }
                 if (!needed) {
-                    for (BlockIntent intent : world.values()) {
-                        if (!intent.owner().startsWith("door.")
-                                || intent.state().property("hinge").isEmpty()) {
-                            continue;
-                        }
-                        int planY = intent.pos().y() + context.floorY();
-                        int x = intent.pos().right();
-                        int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-                        if (planY > context.upperY() && planY < context.roofY()
-                                && x == nx && z == nz) {
+                    for (int planY = context.upperY() + 1; planY < context.roofY(); planY++) {
+                        BlockIntent intent = world.get(context.toLocal(nx, planY, nz));
+                        if (intent != null && intent.owner().startsWith("door.")
+                                && intent.state().property("hinge").isPresent()) {
                             needed = true;
                             break;
                         }
@@ -238,14 +232,12 @@ final class LivingAtriumPlanner {
 
     private static List<RectInt> maximalRectangles(CellSet cells, RectInt bounds) {
         List<RectInt> out = new ArrayList<>();
-        for (int x0 = bounds.x0(); x0 < bounds.x1(); x0++) {
-            for (int x1 = x0 + 1; x1 <= bounds.x1(); x1++) {
-                for (int z0 = bounds.z0(); z0 < bounds.z1(); z0++) {
-                    for (int z1 = z0 + 1; z1 <= bounds.z1(); z1++) {
+        for (int x0 = bounds.x0(); x0 + 3 <= bounds.x1(); x0++) {
+            for (int x1 = x0 + 3; x1 <= bounds.x1(); x1++) {
+                for (int z0 = bounds.z0(); z0 + 3 <= bounds.z1(); z0++) {
+                    for (int z1 = z0 + 3; z1 <= bounds.z1(); z1++) {
                         RectInt rect = new RectInt(x0, x1, z0, z1);
-                        if (!allClear(cells, rect) || expandable(cells, rect)
-                                || rect.x1() - rect.x0() < 3
-                                || rect.z1() - rect.z0() < 3) {
+                        if (!allClear(cells, rect) || expandable(cells, rect)) {
                             continue;
                         }
                         out.add(rect);

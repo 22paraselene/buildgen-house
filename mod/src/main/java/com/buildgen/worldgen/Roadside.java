@@ -2,6 +2,7 @@ package com.buildgen.worldgen;
 
 import com.buildgen.geom.CellSet.Cell;
 import com.buildgen.plan.BlockSpec;
+import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.plan.GridPos;
 import com.buildgen.plan.WorldIntent;
 import com.buildgen.seed.SeedResolver;
@@ -53,9 +54,14 @@ final class Roadside {
 
     /** Select whole fixtures and spend their village-wide budgets before any chunk fits its own slice. */
     static Plan prepare(VillageWorks works,List<FarmPlots.Field> fields,ToIntFunction<Cell> estimate) {
+        return prepare(works,fields,estimate,null);
+    }
+
+    static Plan prepare(VillageWorks works,List<FarmPlots.Field> fields,ToIntFunction<Cell> estimate,
+                        GenerationRuntime runtime) {
         var heights=available(works,fields,estimate);
         var site=works.farmSite();
-        var points=StreetFurniture.select(works.plan(),site.roads(),works.palette(),site.seed(),heights,true);
+        var points=StreetFurniture.select(works.plan(),site.roads(),works.palette(),site.seed(),heights,true,runtime);
         var groups=new ArrayList<Group>(points.fixtures());
         var taken=new HashSet<>(points.reserved());
         for (var fixture:points.fixtures()) for (var b:fixture.blocksAt(fixture.y())) reserve(taken,cell(b.pos()),1);

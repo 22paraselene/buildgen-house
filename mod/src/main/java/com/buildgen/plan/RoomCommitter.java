@@ -151,10 +151,17 @@ public final class RoomCommitter {
         // keep the incoming room as biter.
         CellSet candidateLoss = empty();
         boolean candidateParticipates = candidate.spec().type().isProgramRoom();
+        RectInt proposedBounds = proposed.bounds().orElse(null);
         for (RoomPlan room : floor.rooms()) {
             if (!candidateParticipates
                     || !room.spec().type().isProgramRoom()
                     || openIds.contains(room.id()) || proposed.size() <= room.cells().size()) {
+                continue;
+            }
+            RectInt roomBounds = room.bounds().orElse(null);
+            if (proposedBounds != null && roomBounds != null
+                    && (proposedBounds.x1() + 1 < roomBounds.x0() || roomBounds.x1() + 1 < proposedBounds.x0()
+                            || proposedBounds.z1() + 1 < roomBounds.z0() || roomBounds.z1() + 1 < proposedBounds.z0())) {
                 continue;
             }
             CellSet biterCells = room.wholeShapeCorners()

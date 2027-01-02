@@ -66,9 +66,9 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
         if (variant == null) {
             return List.of();
         }
+        int terraceY = context.upperFloors().getFirst().floorY();
         StoreySpan span = new StoreySpan(ComponentProfile.Anchor.STOREY_2,
-                context.upperFloors().getFirst().floorY(),
-                context.upperFloors().getFirst().floorY() + context.storey());
+                terraceY, terraceY + context.storey());
         CellSet railing = context.terraceRailing();
         CellSet structural = context.upperShellForLevel(2).structuralCells();
         List<Site> sites = new ArrayList<>();
@@ -79,7 +79,7 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
                     null, x, z, Direction.NORTH, Direction.EAST, Direction.SOUTH,
                     width, List.of(span), false);
             if (!valid(context, world, profile, variant, placement, span,
-                    structural, x, z)) {
+                    structural, terraceY, x, z)) {
                 continue;
             }
             sites.add(new Site(x, z, cornerPriority(railing, x, z)));
@@ -90,7 +90,7 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
         List<ComponentPlacement> out = new ArrayList<>();
         Set<Long> used = new HashSet<>();
         while (out.size() < wanted) {
-            Site chosen = choose(sites, used, random, lightField, context.upperY() + 2);
+            Site chosen = choose(sites, used, random, lightField, terraceY + 2);
             if (chosen == null) {
                 break;
             }
@@ -98,7 +98,7 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
                     null, chosen.x(), chosen.z(), Direction.NORTH, Direction.EAST,
                     Direction.SOUTH, width, List.of(span), false);
             out.add(placement);
-            lightField.addSource(chosen.x(), context.upperY() + 2, chosen.z());
+            lightField.addSource(chosen.x(), terraceY + 2, chosen.z());
             used.add(CellSet.columnKey(chosen.x(), chosen.z()));
             removeNear(sites, chosen.x(), chosen.z());
         }
@@ -109,8 +109,8 @@ public final class TerraceRailingLightComponent extends ProfiledHouseComponent {
             ComponentContext context, ComponentWorld world,
             ComponentProfile profile, ComponentProfile.WidthProfile variant,
             ComponentPlacement placement, StoreySpan span, CellSet structural,
-            int siteX, int siteZ) {
-        String fenceOwner = ownerAt(world, siteX, context.upperY() + 1, siteZ);
+            int terraceY, int siteX, int siteZ) {
+        String fenceOwner = ownerAt(world, siteX, terraceY + 1, siteZ);
         if (fenceOwner == null || !fenceOwner.startsWith("roof.terrace.railing")) {
             return false;
         }

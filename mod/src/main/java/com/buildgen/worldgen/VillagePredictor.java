@@ -111,8 +111,11 @@ public final class VillagePredictor {
                 try { future.complete(evaluate(request)); }
                 catch (Throwable error) { future.completeExceptionally(error); }
             });
-        } catch (RuntimeException error) {
+        } catch (Throwable error) {
             future.completeExceptionally(error);
+            if (error instanceof Error fatal) {
+                throw fatal;
+            }
         }
         return future.minimalCompletionStage();
     }

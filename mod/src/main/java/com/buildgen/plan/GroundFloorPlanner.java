@@ -1188,16 +1188,22 @@ public final class GroundFloorPlanner {
                     ? Math.abs((long) candidate.rect().x0() + candidate.rect().x1() - axis) > 1
                     : 2L * candidate.rect().x1() > axis);
         }
+        if (candidates.isEmpty()) return Optional.empty();
+        CellSet corridorCells = state.cells();
+        CellSet corridorRing = corridorCells.isEmpty() ? CellSet.of() : corridorCells.ring4();
+        Map<Candidate, Integer> sortScores = new java.util.IdentityHashMap<>(candidates.size() * 2);
+        for (Candidate candidate : candidates) {
+            sortScores.put(candidate, candidate.score()
+                    + corridorPriority(candidate.cells(), corridorCells, corridorRing));
+        }
         candidates.sort(Comparator
-                .comparingInt((Candidate candidate) -> candidate.score()
-                        + corridorPriority(candidate.cells(), state.cells()))
+                .comparingInt((Candidate candidate) -> sortScores.get(candidate))
                 .reversed()
                 .thenComparingInt(candidate -> candidate.rect().x0())
                 .thenComparingInt(candidate -> candidate.rect().z0())
                 .thenComparingInt(candidate -> candidate.rect().width())
                 .thenComparingInt(candidate -> candidate.rect().height())
                 .thenComparing(Candidate::hostId));
-        if (candidates.isEmpty()) return Optional.empty();
         Set<String> declaredConfigs = new LinkedHashSet<>();
         for (var attachment : layout.attached()) {
             declaredConfigs.add(attachment.room());
@@ -1635,11 +1641,12 @@ public final class GroundFloorPlanner {
         if (span <= 1) {
             return new int[] {0};
         }
-        LinkedHashSet<Integer> values = new LinkedHashSet<>();
-        values.add(0);
-        values.add((span - 1) / 2);
-        values.add(span - 1);
-        return values.stream().mapToInt(Integer::intValue).toArray();
+        int last = span - 1;
+        int mid = last / 2;
+        if (mid == 0) {
+            return new int[] {0, last};
+        }
+        return new int[] {0, mid, last};
     }
 
     static RectInt expand(RectInt rect, Side side, int amount) {
@@ -1686,13 +1693,13 @@ public final class GroundFloorPlanner {
     /** Highest candidate priority for a room that can splice to the merged corridor. */
     private static final int CORRIDOR_SPLICE_BONUS = 10_000;
 
-    private static int corridorPriority(CellSet cells, CellSet corridorCells) {
+    private static int corridorPriority(CellSet cells, CellSet corridorCells, CellSet corridorRing) {
         if (corridorCells.isEmpty() || !cells.intersection(corridorCells).isEmpty()) {
             return 0;
         }
         CellSet walls = cells.ring4();
         boolean touchesCorridor = !walls.intersection(corridorCells).isEmpty()
-                || !walls.intersection(corridorCells.ring4()).isEmpty();
+                || !walls.intersection(corridorRing).isEmpty();
         return touchesCorridor ? CORRIDOR_SPLICE_BONUS : 0;
     }
 

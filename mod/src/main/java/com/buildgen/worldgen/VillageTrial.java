@@ -419,7 +419,7 @@ public final class VillageTrial {
                 var full=VillageWorks.compile(finished,works.farmSite().roads(),style,runtime.blocks(),seed,BlockSpec.of("minecraft:stone"),works.farmSite().grid());
                 for(var chunk:full.blocks().chunks())if(!plane.builds(chunk))
                     throw new IllegalStateException("Building exceeds planned chunks: "+chunk);
-                var result=new Published(plane.survey(),full.blocks(),plane.grades(),OutdoorPlan.prepare(full,plane.grades()));
+                var result=new Published(plane.survey(),full.blocks(),plane.grades(),OutdoorPlan.prepare(full,plane.grades(),runtime));
                 LOG.info("Village detail {} plots={} elapsedMs={}",plane.centerChunk(),finished.plots().size(),(System.nanoTime()-started)/1000000);
                 return result;
             },executor);
@@ -485,7 +485,7 @@ public final class VillageTrial {
                     keys.add(new ChunkPos(x,z));
             }
             var grades=works.grade().compile();
-            return Optional.of(new Published(survey,works.blocks(),grades,OutdoorPlan.prepare(works,grades),null,Set.copyOf(keys)));
+            return Optional.of(new Published(survey,works.blocks(),grades,OutdoorPlan.prepare(works,grades,runtime),null,Set.copyOf(keys)));
         }
     }
 

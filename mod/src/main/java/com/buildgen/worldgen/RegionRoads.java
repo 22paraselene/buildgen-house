@@ -35,7 +35,7 @@ final class RegionRoads implements AutoCloseable {
     private final Set<Long> windows=new HashSet<>(),seen=new HashSet<>();
     private final Deque<ChunkPos> pending=new ArrayDeque<>();
     private final Deque<ChunkPos> frontier=new ArrayDeque<>();
-    private final Map<ChunkPos,Endpoint> nodes=new LinkedHashMap<>();
+    private final Set<ChunkPos> ownAnchors=new LinkedHashSet<>();
     private final Map<Edge,CompletableFuture<Void>> requested=new HashMap<>();
     private final List<Published> accepted=new ArrayList<>(), mains=new ArrayList<>();
     private final ListTag savedEdges=new ListTag();
@@ -51,16 +51,26 @@ final class RegionRoads implements AutoCloseable {
     private CompletableFuture<Boolean> branch;
     private volatile RoadGate branchGate;
     private ChunkPos active;
+    private volatile boolean stopping;
     private volatile boolean closed;
     private int ticks;
 
     void prioritize(ChunkPos target,net.minecraft.core.Holder<net.minecraft.world.level.levelgen.structure.Structure> type,UUID player){
-        if(closed||legacy||!inside.test(target)||!discovery.supports(type)||type.unwrapKey().isEmpty()){
+        if(closed||stopping||legacy||!inside.test(target)||!discovery.supports(type)||type.unwrapKey().isEmpty()){
             if(player!=null)notices.forget(player);return;
         }
         var destination=new RoadNotices.Target(target,type.unwrapKey().orElseThrow().location().toString());
+        if(settled.contains(target)){
+            if(player!=null){
+                notices.forget(player);
+                var online=level.getServer().getPlayerList().getPlayer(player);
+                if(online!=null && online.serverLevel()==level)
+                    online.sendSystemMessage(net.minecraft.network.chat.Component.literal("[BuildGen] "
+                            +(linked.contains(target)?"附近道路设计已完成，现在可以传送。":"附近道路规划已收敛（该处未接通主路）。")));
+            }
+            return;
+        }
         if(player!=null)notices.locate(player,destination,active!=null);
-        if(settled.contains(target)){notices.finish(destination,linked.contains(target)?1:0,1,0);return;}
         located.put(target,destination);
         if(!target.equals(active)){seen.add(target.toLong());pending.remove(target);pending.addFirst(target);}
     }
@@ -89,7 +99,7 @@ final class RegionRoads implements AutoCloseable {
     }
     RoadPublication snapshot(){return snapshot;}
     void constructionReady(Consumer<ChunkPos> start){
-        if(!closed)for(var node:nodes.values())if(node.own()!=null && settled.contains(node.anchor()))start.accept(node.anchor());
+        if(!closed)for(var anchor:ownAnchors)if(settled.contains(anchor))start.accept(anchor);
     }
     private volatile boolean dirty;
     synchronized RoadPublication bind(ChunkPos pos){if(started.add(pos.toLong()))dirty=true;return snapshot;}
@@ -136,14 +146,16 @@ final class RegionRoads implements AutoCloseable {
         return future;
     }
     List<RectInt> reserve(ChunkPos pos){
-        if(legacy||closed)return List.of();
+        if(legacy)return List.of();
+        if(closed)throw new CancellationException("Road network closed during shutdown");
         var edges=nearby(pos,MARGIN+16*PlainsPlanner.WORK_RADIUS);
         var waits=edges.stream().map(this::request).toList();
         waits.forEach(CompletableFuture::join);
+        if(closed)throw new CancellationException("Road network closed while planning trunks");
         var occupied=com.buildgen.geom.CellSet.builder();
         for(var edge:edges)for(var segment:byEdge.getOrDefault(edge,List.of()))for(var c:segment.tiles().keySet()){
             if(new ChunkPos(c.x()>>4,c.z()>>4).getChessboardDistance(pos)<=PlainsPlanner.WORK_RADIUS+1)
-                occupied.add(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+                occupied.addCell(c.x(),c.z());
         }
         return occupied.build().rectangles().stream().toList();
     }
@@ -207,7 +219,7 @@ final class RegionRoads implements AutoCloseable {
         active=null;scouting=null;branch=null;
     }
     void tick(){
-        if(closed)return;
+        if(closed||stopping)return;
         if(dirty){dirty=false;markDirty.run();}
         if(legacy)return;
         notices.tick(id->{var p=level.getServer().getPlayerList().getPlayer(id);return p!=null && p.serverLevel()==level;});
@@ -218,15 +230,17 @@ final class RegionRoads implements AutoCloseable {
                 if(!scouting.isDone())return;
                 var found=scouting.join();scouting=null;
                 if(found.isEmpty()){finish(false,true);return;}
-                var endpoint=found.get();nodes.put(active,endpoint);
+                var endpoint=found.get();
+                if(endpoint.own()!=null)ownAnchors.add(endpoint.anchor());
                 if(restoredBranches.contains(active)){finish(true,false);return;}
-                var obstacles=List.copyOf(discovery.protect(active,Set.of(active)));
+                var targetAnchor=active;
                 var edges=nearby(active,500+MARGIN+16*PlainsPlanner.WORK_RADIUS);
                 var ready=CompletableFuture.allOf(edges.stream().map(this::request).toArray(CompletableFuture[]::new));
                 int reach=Math.ceilDiv(500,16);
                 var gate=new RoadGate(new ChunkPos(active.x-reach,active.z-reach),new ChunkPos(active.x+reach,active.z+reach));branchGate=gate;
                 branch=ready.thenApplyAsync(ignored->{
-                    if(closed)return false;
+                    if(closed||stopping)return false;
+                    var obstacles=List.copyOf(discovery.protect(targetAnchor,Set.of(targetAnchor)));
                     var local=edges.stream().flatMap(e->byEdge.getOrDefault(e,List.of()).stream()).toList();
                     if(local.isEmpty()){LOG.info("No trunk near {}",endpoint.anchor());return false;}
                     var route=VillageBranch.solve(endpoint,local,predict,obstacles);
@@ -256,8 +270,14 @@ final class RegionRoads implements AutoCloseable {
         return tag;
     }
     private void checkpoint(){save.accept(savedSnapshot());}
+    /** Stops new scouting/branching on ServerStoppingEvent while letting in-flight chunk tasks finish safely. */
+    void stopScheduling(){
+        stopping=true;
+        var gate=branchGate;if(gate!=null)gate.release();
+        checkpoint();
+    }
     public void close(){
-        synchronized(this){if(closed)return;closed=true;for(var future:requested.values())future.complete(null);}
+        synchronized(this){if(closed)return;stopping=true;closed=true;for(var future:requested.values())future.complete(null);}
         var gate=branchGate;if(gate!=null)gate.release();executor.shutdownNow();trunkWorker.shutdownNow();checkpoint();
     }
 

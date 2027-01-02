@@ -265,15 +265,12 @@ public final class ExteriorWallLightComponent extends ProfiledHouseComponent {
 
     private static boolean hasOpeningOwner(
             ComponentWorld world, int x, int z, int floorY, int ceilingY) {
-        for (Map.Entry<GridPos, String> entry : world.owners().entrySet()) {
-            GridPos pos = entry.getKey();
-            if (pos.x() != x || pos.z() != z
-                    || pos.y() < floorY || pos.y() >= ceilingY) {
-                continue;
-            }
-            String owner = entry.getValue();
-            if (owner.startsWith("door.") || owner.startsWith("component.")
-                    || owner.startsWith("roof.")) {
+        Map<GridPos, String> owners = world.owners();
+        for (int y = floorY; y < ceilingY; y++) {
+            String owner = owners.get(new GridPos(x, y, z));
+            if (owner != null && (owner.startsWith("door.")
+                    || owner.startsWith("component.")
+                    || owner.startsWith("roof."))) {
                 return true;
             }
         }

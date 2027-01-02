@@ -284,30 +284,27 @@ public record BuildingConfig(
         if (requiredRooms.isEmpty()) {
             throw new ConfigException("building config '" + id + "' needs required rooms");
         }
+        for (RoomCount room : requiredRooms) {
+            for (int floor : room.targetFloors()) {
+                if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
+                    throw new ConfigException("room '" + room.id()
+                            + "' targets undeclared floor count " + floor);
+                }
+            }
+        }
+        for (OptionalRoom room : optionalRooms) {
+            for (int floor : room.targetFloors()) {
+                if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
+                    throw new ConfigException("optional room '" + room.id()
+                            + "' targets undeclared floor count " + floor);
+                }
+            }
+        }
         for (FloorChoice choice : floors) {
             int target = choice.floors();
             String heightProblem = RoomProgram.heightProblem(target, storeyHeight);
             if (heightProblem != null) {
                 throw new ConfigException("building '" + id + "': " + heightProblem);
-            }
-            for (RoomCount room : requiredRooms) {
-                if (!room.appliesTo(target)) {
-                    continue;
-                }
-                for (int floor : room.targetFloors()) {
-                    if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
-                        throw new ConfigException("room '" + room.id()
-                                + "' targets undeclared floor count " + floor);
-                    }
-                }
-            }
-            for (OptionalRoom room : optionalRooms) {
-                for (int floor : room.targetFloors()) {
-                    if (floors.stream().noneMatch(candidate -> candidate.floors() == floor)) {
-                        throw new ConfigException("optional room '" + room.id()
-                                + "' targets undeclared floor count " + floor);
-                    }
-                }
             }
             if (requiredRooms.stream().filter(room -> room.appliesTo(target))
                     .noneMatch(room -> room.type() == RoomType.LIVING)) {
@@ -340,10 +337,17 @@ public record BuildingConfig(
         for (OptionalRoom room : optionalRooms) {
             validateRoomComponents(room.id(), room.components());
         }
+        Set<String> upperRoomIds = new java.util.LinkedHashSet<>();
         for (RoomCount room : upperRequiredRooms) {
+            if (!upperRoomIds.add(room.id())) {
+                throw new ConfigException("duplicate upper room id '" + room.id() + "'");
+            }
             validateRoomComponents(room.id(), room.components());
         }
         for (OptionalRoom room : upperOptionalRooms) {
+            if (!upperRoomIds.add(room.id())) {
+                throw new ConfigException("duplicate upper room id '" + room.id() + "'");
+            }
             validateRoomComponents(room.id(), room.components());
         }
         if (upperLiving != null) {
@@ -579,10 +583,10 @@ public record BuildingConfig(
         if (id != null && id.startsWith("upper_")) {
             String key = id.substring("upper_".length());
             for (RoomCount room : upperRequiredRooms) {
-                if (room.id().equals(key)) return room.roomStructure();
+                if (room.id().equals(id) || room.id().equals(key)) return room.roomStructure();
             }
             for (OptionalRoom room : upperOptionalRooms) {
-                if (room.id().equals(key)) return room.roomStructure();
+                if (room.id().equals(id) || room.id().equals(key)) return room.roomStructure();
             }
         }
         return null;

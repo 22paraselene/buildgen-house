@@ -3,8 +3,13 @@
 ## 当前状态
 
 - BuildGen 面向 Minecraft 1.21.1 / NeoForge 21.1.268 / JDK 21。`plains` 注册 24 个正式建筑，`house` 仍为默认蓝图。使用 `/buildgen generate <building> [style] [seed]`；生成不可由本 MOD 撤销，实测用独立世界。
-- Git 基线 `8e8edd9`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,184,411 字节，SHA256 `051DA5D2F9A82C39902A35AFC208438B04428F5624F6DA433D78CA9EE3A6077F`，未部署。
+- Git 基线 `7fbae60`，生成器 v220，普通独立平原新档 `independent-plains-plane-2`。开启结构的原版主世界噪声新档默认启用自建村、村内街道、独立主路与村庄支路，保留原版村庄，无需 JVM 参数。新旧配方按完整指纹区分。稳定主线 v215 `mod/build/mainline/buildgen-1.0.0.jar` 指纹 `5D1AC319`；常规 `mod/build/libs/buildgen-1.0.0.jar` 为 2,195,896 字节，SHA256 `ED7CA4B34A53B110CC28F014E46550D8A224CBFB9DF56CDB5F7AAA7AA99C82C6`，未部署。
 - 范围：核心村庄、地形与道路；风格与文化区暂停，战利品为独立批次。`mod/mainline-releases/` 为本地验证归档，不随源码分发。测试包不等于玩家实例，不擅自部署。
+
+## 2027-01-02 全仓代码审查 B1 修复与性能优化
+
+- 分支 `fix/code-audit-b1`（基于 `main` `7fbae60`，不含内容/JSON 指纹变更的 B2 项）：覆盖 `world`、`worldgen`、`mixin`、`geom`、`config`、`style`、`plan` 与 `scripts/` 的输出不变缺陷修复与性能优化——含 `PlainsVillages.awaitBuildings` 并发写 `AttachmentHolder` 修复、`ProtoChunk` 重载丢路保护与冰山覆路修复、`RegionRoads` 内存泄漏/主线程阻塞/停机竞态与重复通知修复、`VillageConstruction` 末影人误触/存档丢 `arrivals`/默认模式邻接形状刷新与重启复标修复、`HousePlacer` 回滚容器清表防刷物与脚柱前置异常回滚、`VillageMaterials` / `PublicRoom` 后台线程冻结目录化、`ConfigLoader` / `ColorTable` / `WoodTypes` / `RoofSeries` / `MaterialResolver` / `BuildingConfig` 校验与缓存、`plan` 多层楼层/烟囱跨房/自动门/规则继承/3+ 层支撑柱修复，以及 `ComponentWorld` / `LightField` / `RoomStructureRenderer` / `GroundFloorPlanner` / `RoomCommitter` / `FloorPlan` / `GradeField` / `HighlandRoute` / `VillageSkeleton` / `CellSet.Builder` 热点优化。
+- 专项回归 12 组 Java 套件 164/164、核心 `worldgen` 30 组套件（含 `LayoutParityTest`、`PlainsMixTest`、`TaggedVillageTest`、`PlaneVillageTest`、`RegionalVillageTest`、`RuntimeRoadsTest`、`TrunkPlannerTest`、`VillageBranchTest`、`VillageTrialTest`、`VillageConstructionTest` 等）全部通过、`scripts/` Python 单测 19/19，离线构建通过（`2,195,896` 字节，SHA256 `ED7CA4B3...9C82C6`）。基线 `7fbae60` 自身已存在的历史测试漂移（`DistrictIndexTest`/`VillageScaleTest`/`VillageSkeletonTest` 广场起点、`AutoBlockPropertiesTest`、`SupportPostComponentTest`、`ComponentWallLineTest`、`DoorVariantPlannerTest`、`DormerComponentTest`、`MultiFloorPlanTest`、`HouseBlockPlannerTest:916`、`RoofFoliageComponentTest:205`、`ShackBlacksmithTest:739/1037`、`UpperOverhangCeilingTest:247`，以及无字体环境的 `RoadRasterTest.junctions`/`ChapelInteriorTest` 绘图）均对照确认非本批引入。未跑全量、未真人联机实机验证、未提交、未推送、未部署。
 
 ## 2027-01-02 正式生成默认开启
 

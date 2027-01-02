@@ -1,6 +1,5 @@
 package com.buildgen.plan;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,13 +30,13 @@ final class LightField {
     private final int height;
     private final int depth;
     private final boolean[] blocked;
-    private final int[] region;
+    private int[] region;
     private final int[] distance;
     private final int[] brightness;
 
     private LightField(
             int minX, int minY, int minZ, int width, int height, int depth,
-            boolean[] blocked, int[] region, int[] distance, int[] brightness) {
+            boolean[] blocked, int[] distance, int[] brightness) {
         this.minX = minX;
         this.minY = minY;
         this.minZ = minZ;
@@ -45,7 +44,6 @@ final class LightField {
         this.height = height;
         this.depth = depth;
         this.blocked = blocked;
-        this.region = region;
         this.distance = distance;
         this.brightness = brightness;
     }
@@ -97,10 +95,8 @@ final class LightField {
         }
         int volume = (int) volumeLong;
         boolean[] blocked = new boolean[volume];
-        int[] region = new int[volume];
         int[] distance = new int[volume];
         int[] brightness = new int[volume];
-        java.util.Arrays.fill(region, -1);
         java.util.Arrays.fill(distance, UNSOURCED);
         List<Source> sources = new ArrayList<>();
         for (Located cell : located) {
@@ -116,10 +112,9 @@ final class LightField {
             }
         }
         LightField field = new LightField(
-                minX, minY, minZ, width, height, depth, blocked, region, distance, brightness);
-        field.assignRegions();
-        ArrayDeque<Integer> initial = new ArrayDeque<>();
-        ArrayDeque<Integer> lit = new ArrayDeque<>();
+                minX, minY, minZ, width, height, depth, blocked, distance, brightness);
+        IntQueue initial = new IntQueue(Math.max(64, sources.size() * 6));
+        IntQueue lit = new IntQueue(Math.max(64, sources.size() * 6));
         for (Source source : sources) {
             field.seedSource(source.x(), source.y(), source.z(), initial);
             field.seedBrightness(source.x(), source.y(), source.z(), source.emission(), lit);
@@ -131,7 +126,7 @@ final class LightField {
 
     private static LightField empty() {
         return new LightField(0, 0, 0, 0, 0, 0,
-                new boolean[0], new int[0], new int[0], new int[0]);
+                new boolean[0], new int[0], new int[0]);
     }
 
     boolean isEmpty() {
@@ -171,7 +166,13 @@ final class LightField {
             return -1;
         }
         int index = index(x, y, z);
-        return index < 0 || blocked[index] ? -1 : region[index];
+        if (index < 0 || blocked[index]) {
+            return -1;
+        }
+        if (region == null) {
+            assignRegions();
+        }
+        return region[index];
     }
 
     boolean isOpen(int x, int y, int z) {
@@ -192,11 +193,11 @@ final class LightField {
         if (isEmpty()) {
             return;
         }
-        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        IntQueue queue = new IntQueue(64);
         seedSource(x, y, z, queue);
         relax(queue);
         if (emission > 0) {
-            ArrayDeque<Integer> lit = new ArrayDeque<>();
+            IntQueue lit = new IntQueue(64);
             seedBrightness(x, y, z, emission, lit);
             relaxBrightness(lit);
         }
@@ -222,7 +223,9 @@ final class LightField {
     }
 
     private void assignRegions() {
-        int[] queue = new int[width * height * depth];
+        region = new int[blocked.length];
+        java.util.Arrays.fill(region, -1);
+        int[] queue = new int[blocked.length];
         int[] local = new int[3];
         int nextRegion = 0;
         for (int start = 0; start < blocked.length; start++) {
@@ -251,7 +254,7 @@ final class LightField {
         }
     }
 
-    private void seedSource(int x, int y, int z, ArrayDeque<Integer> queue) {
+    private void seedSource(int x, int y, int z, IntQueue queue) {
         int index = index(x, y, z);
         if (index < 0) {
             return;
@@ -277,7 +280,7 @@ final class LightField {
         }
     }
 
-    private void relax(ArrayDeque<Integer> queue) {
+    private void relax(IntQueue queue) {
         int[] local = new int[3];
         while (!queue.isEmpty()) {
             int current = queue.poll();
@@ -297,7 +300,7 @@ final class LightField {
         }
     }
 
-    private void seedBrightness(int x, int y, int z, int emission, ArrayDeque<Integer> queue) {
+    private void seedBrightness(int x, int y, int z, int emission, IntQueue queue) {
         if (emission <= 0) {
             return;
         }
@@ -330,7 +333,7 @@ final class LightField {
         }
     }
 
-    private void relaxBrightness(ArrayDeque<Integer> queue) {
+    private void relaxBrightness(IntQueue queue) {
         int[] local = new int[3];
         while (!queue.isEmpty()) {
             int current = queue.poll();
@@ -349,6 +352,48 @@ final class LightField {
                     queue.add(next);
                 }
             }
+        }
+    }
+
+    /** Zero-boxing growable circular queue of packed grid indices. */
+    private static final class IntQueue {
+        private int[] data;
+        private int head;
+        private int tail;
+        private int size;
+
+        IntQueue(int initialCapacity) {
+            int cap = 16;
+            while (cap < initialCapacity) {
+                cap <<= 1;
+            }
+            this.data = new int[cap];
+        }
+
+        boolean isEmpty() {
+            return size == 0;
+        }
+
+        void add(int value) {
+            if (size == data.length) {
+                int[] grown = new int[data.length << 1];
+                int first = data.length - head;
+                System.arraycopy(data, head, grown, 0, first);
+                System.arraycopy(data, 0, grown, first, head);
+                data = grown;
+                head = 0;
+                tail = size;
+            }
+            data[tail] = value;
+            tail = (tail + 1) & (data.length - 1);
+            size++;
+        }
+
+        int poll() {
+            int value = data[head];
+            head = (head + 1) & (data.length - 1);
+            size--;
+            return value;
         }
     }
 

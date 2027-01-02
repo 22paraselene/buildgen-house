@@ -342,5 +342,51 @@ class MaterialResolverTest {
         }
         assertTrue(VanillaMaterialTags.DEFAULT.blockCandidates("mod:unknown").isEmpty());
         assertEquals(FALLBACK.id(), "minecraft:cobblestone");
+        // Verify bamboo, crimson, warped wood families are included in vanilla tables
+        assertTrue(VanillaMaterialTags.DEFAULT.candidates("minecraft:planks")
+                .stream().anyMatch(b -> b.id().equals("minecraft:bamboo_planks")));
+        assertTrue(VanillaMaterialTags.DEFAULT.candidates("minecraft:planks")
+                .stream().anyMatch(b -> b.id().equals("minecraft:crimson_planks")));
+        assertTrue(VanillaMaterialTags.DEFAULT.candidates("minecraft:planks")
+                .stream().anyMatch(b -> b.id().equals("minecraft:warped_planks")));
+    }
+
+    @Test
+    void roofSeriesHonorsHighestPriorityNonEmptyTierAndOptionalSlotFallsBackToParent() {
+        // RoofSeries: tier 1 (oak log roof) must win over tier 2 (oak planks roof) across all seeds
+        var roofRules = pinnedDefaults();
+        var roofTierRule = SlotRule.tiers(List.of(
+                tier(List.of("mcwroofs:oak_roof"), List.of()),
+                tier(List.of("mcwroofs:oak_planks_roof"), List.of())));
+        var topTierRule = SlotRule.tiers(List.of(
+                tier(List.of("mcwroofs:oak_top_roof"), List.of()),
+                tier(List.of("mcwroofs:oak_planks_top_roof"), List.of())));
+        roofRules.put(MaterialSlot.ROOF_SLOPE, roofTierRule);
+        roofRules.put(MaterialSlot.ROOF_TOP, topTierRule);
+        roofRules.put(MaterialSlot.ROOF_SHALLOW_LOWER, topTierRule);
+        roofRules.put(MaterialSlot.ROOF_SHALLOW_UPPER, roofTierRule);
+        roofRules.put(MaterialSlot.ROOF_STEEP_LOWER, roofTierRule);
+        roofRules.put(MaterialSlot.ROOF_STEEP_UPPER, roofTierRule);
+        roofRules.put(MaterialSlot.ROOF_ATTIC, roofTierRule);
+        // Optional slot whose explicit rule resolves empty falls back to inheritFrom() parent
+        roofRules.put(MaterialSlot.ROOF_RIDGE_STAIRS, SlotRule.tiers(List.of(
+                tier(List.of("nonexistent_mod:missing_ridge"), List.of()))));
+        roofRules.put(MaterialSlot.ROOF_STAIRS, SlotRule.pinned(BlockSpec.of("minecraft:oak_stairs")));
+
+        MaterialTags modded = closedTags(Map.of(
+                "test:all", List.of(
+                        BlockSpec.of("minecraft:stone"),
+                        BlockSpec.of("minecraft:oak_stairs"),
+                        BlockSpec.of("mcwroofs:oak_roof"),
+                        BlockSpec.of("mcwroofs:oak_planks_roof"),
+                        BlockSpec.of("mcwroofs:oak_top_roof"),
+                        BlockSpec.of("mcwroofs:oak_planks_top_roof"))));
+        for (long seed = 0; seed < 10; seed++) {
+            MaterialPalette palette = MaterialResolver.resolve(MaterialRules.of(roofRules), modded, seed);
+            assertEquals("mcwroofs:oak_roof", palette.require(MaterialSlot.ROOF_SLOPE).id(),
+                    "higher-priority roof series tier must not be overridden by lower tier (seed=" + seed + ")");
+            assertEquals("minecraft:oak_stairs", palette.require(MaterialSlot.ROOF_RIDGE_STAIRS).id(),
+                    "optional slot with empty explicit resolution must inherit from parent slot");
+        }
     }
 }

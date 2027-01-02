@@ -13,10 +13,12 @@ import com.buildgen.style.MaterialSlot;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import net.minecraft.core.Direction;
 
 /**
@@ -580,7 +582,7 @@ final class RoomStructureRenderer {
             RectInt cube = region == RoomStructureProfile.Region.EAVE_LIP
                     ? rectangle.expand(1) : rectangle;
             // The annex mask owns its region. Later slices can replace its floor at post bases.
-            List<Key> rowClaimed = new ArrayList<>();
+            Set<Key> rowClaimed = new HashSet<>();
             for(var cell:mask){
                 var key=new Key(cell.x(),y,cell.z());
                 var prior=winners.get(key);
@@ -799,7 +801,7 @@ final class RoomStructureRenderer {
             }
         }
 
-        List<Key> rowClaimed = new ArrayList<>();
+        Set<Key> rowClaimed = new HashSet<>();
         for (Map.Entry<Integer, List<RoomStructureProfile.Slice>> row
                 : activeRows(profile, storeyNumber, floorY, ceilingY).entrySet()) {
             int y = row.getKey();
@@ -876,7 +878,7 @@ final class RoomStructureRenderer {
         if (!authored) {
             return patch;
         }
-        List<Key> claimed = new ArrayList<>();
+        Set<Key> claimed = new HashSet<>();
         for (Map.Entry<Integer, List<RoomStructureProfile.Slice>> row
                 : activeRows(profile, storeyNumber, floorY, ceilingY).entrySet()) {
             int y = row.getKey();
@@ -920,7 +922,7 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             RoomStructureProfile.Slice slice,
             Map<Key, Candidate> patch,
-            List<Key> rowClaimed,
+            Set<Key> rowClaimed,
             Exposure exposure) {
         if (slice.outerEdges().isEmpty() && slice.outerCorners().isEmpty()) {
             return;
@@ -951,7 +953,7 @@ final class RoomStructureRenderer {
             Side side,
             RoomStructureProfile.Tile tile,
             Map<Key, Candidate> patch,
-            List<Key> rowClaimed,
+            Set<Key> rowClaimed,
             Exposure exposure) {
         int span = side == Side.NORTH || side == Side.SOUTH
                 ? cube.width() : cube.height();
@@ -1008,7 +1010,7 @@ final class RoomStructureRenderer {
             RoomStructureProfile.Slice.Corner corner,
             RoomStructureProfile.Tile tile,
             Map<Key, Candidate> patch,
-            List<Key> rowClaimed,
+            Set<Key> rowClaimed,
             Exposure exposure) {
         // A corner relief is one authored piece: any blocked cell drops the
         // whole piece instead of writing a partial corner.
@@ -1107,7 +1109,7 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             RoomStructureProfile.Slice slice,
             Map<Key, Candidate> winners,
-            List<Key> rowClaimed,
+            Set<Key> rowClaimed,
             Map<Long, String> clearOwners,
             CellSet cells,
             CellSet cornerPosts,
@@ -1399,7 +1401,7 @@ final class RoomStructureRenderer {
             char token,
             Transform transform,
             Map<Key, Candidate> winners,
-            List<Key> rowClaimed,
+            Set<Key> rowClaimed,
             String forcedOwner,
             Integer forcedPriority) {
         ComponentProfile.TokenAction action = profile.actionAt(token);

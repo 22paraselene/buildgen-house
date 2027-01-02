@@ -5,11 +5,14 @@ import com.buildgen.world.HousePlacer;
 import java.util.*;
 import java.util.concurrent.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import org.slf4j.LoggerFactory;
@@ -34,7 +37,7 @@ final class VillageConstruction implements AutoCloseable {
     private ChunkPos anchor;
     private CompletableFuture<Plan> planning;
     private boolean closed;
-    private int checked,requested,footIndex;
+    private int checked,requested,footIndex,shapeIndex;
     private record Obstacle(String kind,ChunkPos owner,BoundingBox box) {}
     private List<Obstacle> obstacles;
     private long peak;
@@ -78,12 +81,14 @@ final class VillageConstruction implements AutoCloseable {
         }
     }
     CompoundTag snapshot(){
+        for(ChunkPos p;(p=arrivals.poll())!=null;)enqueue(p);
         var tag=new CompoundTag();tag.putInt("version",1);var list=new ListTag();
         jobs.forEach((p,c)->list.add(c.save(p)));tag.put("jobs",list);
         tag.putLongArray("finished",finished.stream().mapToLong(ChunkPos::toLong).toArray());
         tag.putLongArray("edits",edits.stream().mapToLong(Long::longValue).toArray());return tag;
     }
     static void placed(BlockEvent.EntityPlaceEvent e){
+        if(!(e.getEntity() instanceof Player))return;
         if(e instanceof BlockEvent.EntityMultiPlaceEvent many){
             for(var s:many.getReplacedBlockSnapshots())edit(e,s.getPos());
         }else edit(e,e.getPos());
@@ -134,7 +139,7 @@ final class VillageConstruction implements AutoCloseable {
     private boolean loaded(ChunkPos pos){return level.getChunkSource().getChunkNow(pos.x,pos.z)!=null;}
     private void release(){
         for(var pos:held)level.getChunkSource().removeRegionTicket(TICKET,pos,0,anchor);
-        held.clear();checked=0;footIndex=0;obstacles=null;
+        held.clear();checked=0;footIndex=0;shapeIndex=0;obstacles=null;
     }
     private void reset(){release();anchor=null;planning=null;requested=0;peak=0;}
     void tick(RegionRoads roads){
@@ -159,6 +164,11 @@ final class VillageConstruction implements AutoCloseable {
                     throw new IllegalStateException("Start differs from registered village");
                 if(cursor.identity.isEmpty()){cursor.identity=plan.identity();dirty.run();}
                 if(!cursor.identity.equals(plan.identity())||cursor.plot>plan.houses().size())throw new IllegalStateException("Construction identity mismatch");
+                if(cursor.plot==plan.houses().size()){
+                    LOG.info("Village construction {} plots={} protected={} peakUs={}",anchor,cursor.plot,cursor.protectedPlots,peak/1000);
+                    if(cursor.protectedPlots.isEmpty()){finished.add(anchor);jobs.remove(anchor);}else stopped.add(anchor);
+                    dirty.run();reset();return;
+                }
             }
             // Generate outdoor slices in small windows; never pin the entire village at once.
             if(requested<plan.terrain().size()){
@@ -202,10 +212,15 @@ final class VillageConstruction implements AutoCloseable {
         }
     }
     private boolean protectedAt(House house,BlockPos p){
+        return protectedAt(house,p,null);
+    }
+    private boolean protectedAt(House house,BlockPos p,BlockState expected){
         String reason=null;
         if(level.isOutsideBuildHeight(p))reason="height";
         else if(edits.contains(ChunkPos.asLong(p.getX(),p.getZ())))reason="edited";
-        else if(level.getBlockEntity(p)!=null)reason="block entity "+level.getBlockState(p);
+        else if(level.getBlockEntity(p)!=null
+                && (expected==null || !expected.hasBlockEntity() || level.getBlockState(p)!=expected))
+            reason="block entity "+level.getBlockState(p);
         else if(PlainsVillages.roads(level.getChunkSource().randomState()).flatMap(r->r.slice(new ChunkPos(p))).filter(s->s.surface().occupies(p.getX(),p.getZ())).isPresent())reason="external road";
         else for(var obstacle:obstacles)if(obstacle.box().isInside(p)){reason=obstacle.toString();break;}
         if(reason==null)return false;
@@ -220,14 +235,15 @@ final class VillageConstruction implements AutoCloseable {
         var blocks=house.blocks();
         if(c.offset>blocks.size())throw new IllegalStateException("Cursor past plot");
         for(int i=0;checked<blocks.size()&&i<256;i++){
-            if(protectedAt(house,blocks.get(checked++).pos())){next(c,true);return;}
+            var check=blocks.get(checked++);
+            if(protectedAt(house,check.pos(),check.state())){next(c,true);return;}
             if(System.nanoTime()-begin>=SLICE_NS)return;
         }
         if(checked<blocks.size())return;
         int first=c.offset;
         for(int n=0;n<MAX_WRITES && c.offset<blocks.size();n++){
             var write=blocks.get(c.offset);var pos=write.pos();
-            if(protectedAt(house,pos)){next(c,true);return;}
+            if(protectedAt(house,pos,write.state())){next(c,true);return;}
             var old=level.getBlockState(pos);
             if(old!=write.state()&&(!write.onlyIfReplaceable()||old.canBeReplaced())){
                 if(!level.setBlock(pos,write.state(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE))
@@ -253,6 +269,25 @@ final class VillageConstruction implements AutoCloseable {
                 var e=extensions.get(i);
                 if(!level.setBlock(e.pos(),e.state(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE))
                     throw new IllegalStateException("Cannot place support at "+e.pos());
+            }
+        }
+        // Refresh connected shapes (fences, panes, walls, corner stairs, connected furniture) once all blocks exist.
+        for(;shapeIndex<blocks.size();shapeIndex++){
+            if(remaining<=0||System.nanoTime()-begin>=SLICE_NS)return;
+            var write=blocks.get(shapeIndex);
+            if(!VillageBlocks.needsConnections(write.state()))continue;
+            var pos=write.pos();
+            var current=level.getBlockState(pos);
+            if(current.isAir()||!VillageBlocks.needsConnections(current))continue;
+            var refreshed=current;
+            for(var direction:Direction.values()){
+                var neighbour=pos.relative(direction);
+                if(!level.isLoaded(neighbour))continue;
+                refreshed=refreshed.updateShape(direction,level.getBlockState(neighbour),level,pos,neighbour);
+            }
+            if(!refreshed.equals(current)){
+                remaining--;
+                level.setBlock(pos,refreshed,Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE);
             }
         }
         next(c,false);

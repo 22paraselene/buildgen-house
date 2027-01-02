@@ -43,6 +43,10 @@ class ComponentRuleResolverTest {
         assertTrue(living1.enabled());
         assertEquals(100, living1.chance());
         assertEquals(3, living1.count().max());
+        assertEquals(List.of(3, 2, 1), living1.widthPriority(),
+                "room storey override inherits house widthPriority when unspecified");
+        assertTrue(living1.fallbackOne(),
+                "room storey override inherits house fallbackOne when unspecified");
 
         ComponentRuleResolver.ResolvedRule living2 =
                 ComponentRuleResolver.resolve(CONFIG, "windows", "living", 0, 2);

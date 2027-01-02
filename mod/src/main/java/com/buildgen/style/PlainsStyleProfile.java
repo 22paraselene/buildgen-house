@@ -96,4 +96,14 @@ public final class PlainsStyleProfile implements StylePack {
         return PACK.woods();
     }
 
+    @Override
+    public java.util.Set<String> biomes() {
+        return PACK.biomes();
+    }
+
+    @Override
+    public java.util.Set<String> structureTags() {
+        return PACK.structureTags();
+    }
+
 }

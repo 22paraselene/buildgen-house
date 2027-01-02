@@ -3,12 +3,17 @@ package com.buildgen.worldgen;
 import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.GenerationRuntime;
 import com.buildgen.style.BlockCatalog;
+import com.buildgen.world.ContainerLoot;
 import com.buildgen.world.HousePlacer;
 import com.buildgen.world.MinecraftBlockCatalog;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 
 final class VillageMaterials {
     private VillageMaterials() {}
@@ -16,7 +21,7 @@ final class VillageMaterials {
         return new GenerationRuntime(FrozenCatalog.capture(),runtime.stateMappings(),runtime.colors());
     }
 
-    private record FrozenCatalog(Map<String,List<String>> tags) implements BlockCatalog {
+    private record FrozenCatalog(Map<String,List<String>> tags,Set<Block> randomizableContainers) implements BlockCatalog {
         static FrozenCatalog capture() {
             var tags=new HashMap<String,List<String>>();
             var live=MinecraftBlockCatalog.INSTANCE;
@@ -24,7 +29,14 @@ final class VillageMaterials {
                 String id=tag.location().toString();
                 tags.put(id,live.tagIds(id));
             });
-            return new FrozenCatalog(Map.copyOf(tags));
+            var containers=new HashSet<Block>();
+            BuiltInRegistries.BLOCK.forEach(block->{
+                if (block instanceof EntityBlock
+                        && ContainerLoot.isRandomizableContainer(block.defaultBlockState())) {
+                    containers.add(block);
+                }
+            });
+            return new FrozenCatalog(Map.copyOf(tags),Set.copyOf(containers));
         }
 
         @Override public List<String> tagIds(String tag) {
@@ -35,7 +47,7 @@ final class VillageMaterials {
         @Override public boolean available(String id) { return MinecraftBlockCatalog.INSTANCE.available(id); }
 
         @Override public boolean randomizableContainer(BlockSpec state) {
-            return MinecraftBlockCatalog.INSTANCE.randomizableContainer(state);
+            return randomizableContainers.contains(HousePlacer.toBlockState(state).getBlock());
         }
 
         private static void requireStatic(BlockSpec state) {

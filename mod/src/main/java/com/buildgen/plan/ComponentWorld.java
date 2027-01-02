@@ -15,6 +15,7 @@ final class ComponentWorld {
     private final Map<LocalPos, BlockIntent> byPosition = new HashMap<>();
     private final Map<GridPos, String> owners = new HashMap<>();
     private final Map<Long, Set<Long>> windowColumnCache = new HashMap<>();
+    private final Map<Long, CellSet> doorColumnCache = new HashMap<>();
     private final int floorY;
     private final Set<Long> interiorClearance = new HashSet<>();
 
@@ -61,8 +62,25 @@ final class ComponentWorld {
             byPosition.put(candidate.pos(), candidate);
             owners.put(new GridPos(candidate.pos().right(), candidate.pos().y() + floorY,
                     candidate.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET), candidate.owner());
-            windowColumnCache.clear();
+            String prevOwner = existing == null ? null : existing.owner();
+            String nextOwner = candidate.owner();
+            if (!windowColumnCache.isEmpty()
+                    && (isWindowOwner(prevOwner) || isWindowOwner(nextOwner))) {
+                windowColumnCache.clear();
+            }
+            if (!doorColumnCache.isEmpty()
+                    && (isDoorOwner(prevOwner) || isDoorOwner(nextOwner))) {
+                doorColumnCache.clear();
+            }
         }
+    }
+
+    private static boolean isWindowOwner(String owner) {
+        return owner != null && owner.startsWith("component.windows");
+    }
+
+    private static boolean isDoorOwner(String owner) {
+        return owner != null && owner.startsWith("door.");
     }
 
     /**
@@ -126,18 +144,21 @@ final class ComponentWorld {
 
     /** Door columns on one actual storey; other floors do not constrain it. */
     CellSet doorColumns(int storeyFloorY, int ceilingY) {
-        CellSet.Builder doors = CellSet.builder();
-        for (BlockIntent intent : byPosition.values()) {
-            int planY = intent.pos().y() + floorY;
-            if (!intent.owner().startsWith("door.")
-                    || intent.state().property("hinge").isEmpty()
-                    || planY < storeyFloorY || planY >= ceilingY) {
-                continue;
+        long cacheKey = ((long) storeyFloorY << 32) ^ (ceilingY & 0xffffffffL);
+        return doorColumnCache.computeIfAbsent(cacheKey, ignored -> {
+            CellSet.Builder doors = CellSet.builder();
+            for (BlockIntent intent : byPosition.values()) {
+                int planY = intent.pos().y() + floorY;
+                if (!intent.owner().startsWith("door.")
+                        || intent.state().property("hinge").isEmpty()
+                        || planY < storeyFloorY || planY >= ceilingY) {
+                    continue;
+                }
+                int x = intent.pos().right();
+                int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
+                doors.addCell(x, z);
             }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            doors.add(new RectInt(x, x + 1, z, z + 1));
-        }
-        return doors.build();
+            return doors.build();
+        });
     }
 }

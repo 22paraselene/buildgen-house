@@ -84,10 +84,12 @@ public record RoofSectionProfile(
             throw new ConfigException("roof section '" + id + "' eave heights must be 0 relative to B");
         }
         for (int i = 0; i < width; i++) {
-            if (heights.get(i) == null || heights.get(i) < 0) {
+            Integer current = heights.get(i);
+            Integer mirror = heights.get(width - 1 - i);
+            if (current == null || current < 0) {
                 throw new ConfigException("roof section '" + id + "' heights must be non-negative integers");
             }
-            if (heights.get(i) != heights.get(width - 1 - i)) {
+            if (!current.equals(mirror)) {
                 throw new ConfigException("roof section '" + id + "' currently requires a symmetric double pitch");
             }
         }

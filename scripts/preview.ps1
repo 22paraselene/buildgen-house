@@ -29,7 +29,8 @@ if ($Studio) {
 } elseif ($Chimney -or $Window -or $Furniture) {
     throw 'Chimney, Window and Furniture require -Studio.'
 }
-if (-not $Building -and $PSBoundParameters.Count -gt 0) {
+$buildingOnlyParams = @('Seed','Style','SliceY','Owner','Room','Width','Depth','Storey','Turn')
+if (-not $Building -and ($buildingOnlyParams | Where-Object { $PSBoundParameters.ContainsKey($_) })) {
     throw 'Supply -Building when requesting a seed, style or slice.'
 }
 if (-not $Studio -and -not $Room -and ($PSBoundParameters.ContainsKey('Width') -or $PSBoundParameters.ContainsKey('Depth') -or $PSBoundParameters.ContainsKey('Storey'))) {
@@ -44,7 +45,7 @@ try {
             'BUILDGEN_PREVIEW_ROOT') {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
     }
-    if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21' }
+    if (-not $env:JAVA_HOME -and (Test-Path -LiteralPath 'C:\Program Files\Java\jdk-21')) { $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21' }
     $env:BUILDGEN_PREVIEW_ROOT = [System.IO.Path]::GetFullPath($OutputRoot)
     if ($Building) {
         $env:BUILDGEN_PREVIEW_ID = $Building

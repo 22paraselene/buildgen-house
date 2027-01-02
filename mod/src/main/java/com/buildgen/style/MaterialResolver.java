@@ -55,7 +55,9 @@ public final class MaterialResolver {
                 seed, base.allowedStones(), base.maxStones());
         MaterialRules effective = base.forBuilding(
                 selectedWoods, selectedStones, roleOverrides);
-        return resolve(effective, tags, seed, effective.allowedWoods());
+        List<String> effectiveWoods = base.catalog().families().isEmpty()
+                ? selectedWoods : effective.allowedWoods();
+        return resolve(effective, tags, seed, effectiveWoods);
     }
 
     public static MaterialPalette resolve(MaterialRules rules, MaterialTags tags, long seed) {
@@ -99,7 +101,10 @@ public final class MaterialResolver {
                 resolveSlot(slot, rules.require(slot), rules, tags, seed, chosenWood,
                         colorForSlot(slot, colorSlots, chosenColors), resolved, sources, plans,
                         roofSeries);
-                continue;
+                if (resolved.containsKey(slot)) {
+                    continue;
+                }
+                plans.remove(slot);
             }
             MaterialSlot parent = slot.inheritFrom().orElseThrow();
             BlockSpec inherited = resolved.get(parent);
@@ -246,7 +251,7 @@ public final class MaterialResolver {
         return List.copyOf(selected);
     }
 
-    private static String colorForSlot(MaterialSlot slot, List<MaterialSlot> colorSlots,
+    static String colorForSlot(MaterialSlot slot, List<MaterialSlot> colorSlots,
             List<String> chosenColors) {
         if (chosenColors.isEmpty()) {
             return null;
@@ -313,19 +318,19 @@ public final class MaterialResolver {
                 seed, chosenWood, chosenColor));
         List<BlockSpec> winner = null;
         if (slot.isSemanticRoofTile()) {
+            List<List<BlockSpec>> filteredTiers = new ArrayList<>(tierPools.size());
             for (List<BlockSpec> pool : tierPools) {
                 List<BlockSpec> effective = roofSeries == null
                         ? pool.stream().filter(b -> RoofSeries.of(b.id()).isEmpty()).toList()
                         : pool.stream().filter(b -> roofSeries.equals(
                                 RoofSeries.of(b.id()).orElse(null))).toList();
                 if (!effective.isEmpty()) {
-                    winner = effective;
-                    break;
+                    filteredTiers.add(effective);
                 }
             }
-            if (winner != null) {
-                tierPools.remove(winner);
-                tierPools.add(0, winner);
+            tierPools = filteredTiers;
+            if (!tierPools.isEmpty()) {
+                winner = tierPools.get(0);
             }
         } else {
             for (List<BlockSpec> pool : tierPools) {

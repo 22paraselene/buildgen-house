@@ -15,7 +15,7 @@ final class DistrictIndex {
     private final RandomSpreadStructurePlacement spread;
     private final RandomSpreadStructurePlacement vanilla;
     private final Function<ChunkPos,Optional<VillageTrial.Published>> planner;
-    private final Map<ChunkPos,VillageTrial.Published> positive=lru(4);
+    private final Map<ChunkPos,VillageTrial.Published> positive=lru(16);
     private final Map<ChunkPos,Boolean> negative=lru(512);
     private final java.util.concurrent.ConcurrentMap<ChunkPos,java.util.concurrent.CompletableFuture<Optional<VillageTrial.Published>>> inFlight=new java.util.concurrent.ConcurrentHashMap<>();
 

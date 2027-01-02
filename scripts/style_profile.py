@@ -168,7 +168,10 @@ def profile(archive, style):
             if entry.file_size > MAX_ENTRY:
                 raise ValueError(f"{path}: oversized entry")
             try:
-                raw = archive.read(entry)
+                with archive.open(entry) as stream:
+                    raw = stream.read(MAX_ENTRY + 1)
+                if len(raw) > MAX_ENTRY:
+                    raise ValueError(f"{path}: oversized entry")
                 row = analyze(raw)
             except (ValueError, TypeError, KeyError, IndexError, AttributeError, EOFError,
                     gzip.BadGzipFile, zlib.error, zipfile.BadZipFile) as exc:

@@ -148,7 +148,7 @@ public final class DormerComponent extends ProfiledHouseComponent {
         boolean frontOnEdge = false;
         for (int depth = 0; depth < DEPTH; depth++) {
             int expectedY = anchorY + depth - 1;
-            for (int turn = -half; turn <= half; turn++) {
+            for (int turn = -half; turn <= placement.width() - 1 - half; turn++) {
                 int[] cell = placement.cell(depth, turn);
                 RoofPlan.Column column = new RoofPlan.Column(cell[0], cell[1]);
                 RoofPlan.RoofCell surface = roof.cells().get(column);

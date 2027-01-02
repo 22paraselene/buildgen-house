@@ -35,9 +35,6 @@ abstract class ChunkStatusTasksMixin {
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> callback) {
         if (VillageSurveyProbe.ENABLED) VillageSurveyProbe.capture(context, chunk);
         if (VillageTrial.ENABLED) VillageTrial.afterCarvers(context,cache,chunk);
-        if(PlainsVillages.ROAD_SURFACE && chunk instanceof com.buildgen.worldgen.RoadSurfaceSlice.Holder holder
-                && holder.buildgen$roadSurface()!=null && chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)
-            holder.buildgen$roadSurface().protect(proto);
         if (PlainsVillages.ENABLED) PlainsVillages.afterCarvers(context,cache,chunk);
     }
 

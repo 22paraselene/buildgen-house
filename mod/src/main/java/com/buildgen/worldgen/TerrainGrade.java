@@ -59,10 +59,16 @@ public final class TerrainGrade {
 
     /** Copy the strongest field per column. Village pins win ties, except protected open bridge columns. */
     static TerrainGrade join(ChunkPos pos,TerrainGrade village,TerrainGrade road,java.util.Set<com.buildgen.geom.CellSet.Cell> open) {
+        if(village==null && road==null)return null;
         if(village==null && open.isEmpty())return road;
         if(road==null && open.isEmpty())return village;
         var base=village==null?road:village;
         var out=new TerrainGrade(pos,base.depth,base.clearance,base.gradient,base.narrowFill);
+        for(var src:new TerrainGrade[]{village,road}) {
+            if(src!=null && (src.x0!=out.x0 || src.z0!=out.z0 || src.depth!=base.depth || src.clearance!=base.clearance
+                    || src.gradient!=base.gradient || src.narrowFill!=base.narrowFill))
+                throw new IllegalArgumentException("Incompatible terrain slices");
+        }
         for(int i=0;i<256;i++){
             int x=out.x0+(i&15),z=out.z0+(i>>4);
             if(open.contains(new com.buildgen.geom.CellSet.Cell(x,z))){
@@ -73,8 +79,6 @@ public final class TerrainGrade {
             }
             var src=road!=null && (village==null || road.weights[i]>village.weights[i])?road:village;
             if(src==null)continue;
-            if(src.x0!=out.x0 || src.z0!=out.z0 || src.depth!=base.depth || src.clearance!=base.clearance
-                    || src.gradient!=base.gradient || src.narrowFill!=base.narrowFill)throw new IllegalArgumentException("Incompatible terrain slices");
             out.set(x,z,src.target[i],src.weights[i]);
             if(src.supportInset!=null && !Double.isNaN(src.supportInset[i]))
                 out.support(x,z,src.supportDepth[i],src.supportInset[i]);

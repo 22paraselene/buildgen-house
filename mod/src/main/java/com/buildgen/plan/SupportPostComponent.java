@@ -78,8 +78,9 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
     private static List<ComponentPlacement.StoreySpan> spans(
             ComponentContext context, ComponentProfile.WidthProfile variant) {
         List<ComponentPlacement.StoreySpan> spans = new ArrayList<>();
+        int firstUpperY = context.upperFloors().getFirst().floorY();
         int base1 = context.floorY() - 1;
-        int height1 = context.upperY() - base1;
+        int height1 = firstUpperY - base1;
         int required1 = requiredHeight(variant, ComponentProfile.Anchor.STOREY_1);
         spans.add(new ComponentPlacement.StoreySpan(
                 ComponentProfile.Anchor.STOREY_1, base1,
@@ -87,8 +88,8 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
         int required2 = requiredHeight(variant, ComponentProfile.Anchor.STOREY_2);
         if (required2 > 0) {
             spans.add(new ComponentPlacement.StoreySpan(
-                    ComponentProfile.Anchor.STOREY_2, context.upperY(),
-                    context.upperY() + required2));
+                    ComponentProfile.Anchor.STOREY_2, firstUpperY,
+                    firstUpperY + required2));
         }
         return List.copyOf(spans);
     }
@@ -130,11 +131,15 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
         if (!support.enabled() || !context.rule(ID, 1).enabled()) {
             return null;
         }
-        Optional<UpperFloorPlan> upper = context.upper();
-        if (upper.isEmpty() || context.floorY() - 1 >= context.upperY()) {
+        if (context.upperFloors().isEmpty()) {
             return null;
         }
-        CellSet upperSolid = CsgBuilding.ofUpper(upper.get()).solidXZ();
+        UpperFloorPlan firstUpper = context.upperFloors().getFirst();
+        int firstUpperY = firstUpper.floorY();
+        if (context.floorY() - 1 >= firstUpperY) {
+            return null;
+        }
+        CellSet upperSolid = CsgBuilding.ofUpper(firstUpper).solidXZ();
         OverhangSupport.Plan plan = OverhangSupport.plan(
                 context.groundShell().structuralCells(), upperSolid,
                 support.reach(), support.braces());
@@ -142,7 +147,7 @@ public final class SupportPostComponent extends ProfiledHouseComponent {
             return null;
         }
         return new Geometry(plan.overhang(), plan.braces(), plan.anchors(),
-                context.upperY() - 1);
+                firstUpperY - 1);
     }
 
     private record Geometry(

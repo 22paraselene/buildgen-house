@@ -64,6 +64,10 @@ public final class CeilingLightComponent extends ProfiledHouseComponent {
             }
             int ceilingY = storey < context.storeyCount()
                     ? context.upperForLevel(storey + 1).floorY() : context.roofY();
+            if (storey == 1 && context.twoStorey()
+                    && context.config().rules().slabMode() == com.buildgen.config.BuildingConfig.SlabMode.DOUBLE) {
+                ceilingY--;
+            }
             int storeyFloor = storey == 1 ? context.floorY() : context.upperForLevel(storey).floorY();
             ComponentProfile.Anchor anchor = storey == 1
                     ? ComponentProfile.Anchor.STOREY_1

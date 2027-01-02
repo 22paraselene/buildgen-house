@@ -9,6 +9,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.Clearable;
+import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
@@ -65,6 +67,22 @@ public final class ContainerLoot {
         }
         container.setLootTable(ResourceKey.create(Registries.LOOT_TABLE, id));
         container.setLootTableSeed(seed);
+        container.setChanged();
+    }
+
+    /**
+     * Clears any pending loot table and inventory contents before overwriting
+     * or rolling back a container so {@code onRemove} never spills items or
+     * unpacks a failed placement's loot table onto the ground.
+     */
+    static void clearBeforeOverwrite(BlockEntity blockEntity) {
+        if (blockEntity == null) {
+            return;
+        }
+        if (blockEntity instanceof RandomizableContainer container) {
+            container.setLootTable(null);
+        }
+        Clearable.tryClear(blockEntity);
     }
 
     /**
@@ -77,6 +95,9 @@ public final class ContainerLoot {
      * empty container.
      */
     public static CompoundTag pendingLootTag(BlockState state, BlockPos pos, String lootTable, long seed) {
+        if (lootTable == null || lootTable.isBlank() || ResourceLocation.tryParse(lootTable) == null) {
+            throw new IllegalArgumentException("Invalid loot table id: " + lootTable);
+        }
         if (!(state.getBlock() instanceof EntityBlock entityBlock)) {
             throw new IllegalStateException("Loot container state is not an entity block: " + state);
         }

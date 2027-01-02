@@ -43,18 +43,25 @@ public final class PublicRoom {
         var config = BuildingBlueprintRegistry.configFor(blueprint);
         long seed = source.resolvedSeed();
         var materials = MaterialResolver.resolveStyle(style,Bundled.RUNTIME.blocks(),seed,config.materialRoles());
-        return benches(context(config,style,materials,seed));
+        return benches(context(config,style,materials,seed,Bundled.RUNTIME));
     }
 
     /** Street modules share the village's palette, not the plaza building's material draw. */
     public static StreetModules streetModules(String blueprint, HousePlan source, MaterialPalette materials, long seed) {
+        return streetModules(blueprint,source,materials,seed,Bundled.RUNTIME);
+    }
+
+    /** Worker-safe overload that honors a frozen {@link GenerationRuntime} on background threads. */
+    public static StreetModules streetModules(String blueprint, HousePlan source, MaterialPalette materials,
+                                              long seed, GenerationRuntime runtime) {
+        var effective = runtime == null ? Bundled.RUNTIME : runtime;
         var style = StyleRegistry.find(source.styleId()).orElseThrow();
-        var context = context(BuildingBlueprintRegistry.configFor(blueprint),style,materials,seed);
+        var context = context(BuildingBlueprintRegistry.configFor(blueprint),style,materials,seed,effective);
         return new StreetModules(benches(context),waymarks(context));
     }
 
     private static ComponentContext context(com.buildgen.config.BuildingConfig config, StylePack style,
-                                            MaterialPalette materials, long seed) {
+                                            MaterialPalette materials, long seed, GenerationRuntime runtime) {
         // The renderer requires a floor/shell context; only the first room is needed for this unconfined placement.
         var program = RoomProgramPolicy.choose(seed,config.toBlueprint(),config.rules().layout());
         var host = new RoomProgram(1,program.storeyHeight(),List.of(program.required().getFirst()),List.of());
@@ -64,7 +71,7 @@ public final class PublicRoom {
         var roof = RoofGenerator.emptyPlan(host.storeyHeight());
         return new ComponentContext(ground,shell,doors,Optional.empty(),Optional.empty(),Optional.empty(),
                 materials,Orientation.of(Direction.SOUTH),seed,0,1,0,host.storeyHeight(),Optional.empty(),
-                roof,RoofSurfaceIndex.of(roof),config,style,List.of(),CellSet.of(),LightEmissionResolver.NONE,Bundled.RUNTIME);
+                roof,RoofSurfaceIndex.of(roof),config,style,List.of(),CellSet.of(),LightEmissionResolver.NONE,runtime);
     }
 
     private static List<Bench> benches(ComponentContext context) {

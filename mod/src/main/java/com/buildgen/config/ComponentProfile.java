@@ -1002,7 +1002,7 @@ public enum GlyphFamily {
 
     /** Grid cell key for box-glyph neighbour lookup: offset, row, column. */
     public static long boxCellKey(int offset, int row, int col) {
-        return ((long) offset << 32) | ((long) row << 16) | (col & 0xFFFFL);
+        return ((long) offset << 32) | ((row & 0xFFFFL) << 16) | (col & 0xFFFFL);
     }
 
     private static int boxOffset(long key) {

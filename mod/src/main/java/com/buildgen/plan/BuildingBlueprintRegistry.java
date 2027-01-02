@@ -83,7 +83,7 @@ public final class BuildingBlueprintRegistry {
                 throw new IllegalStateException("duplicate building config: " + config.id());
             }
         }
-        return Map.copyOf(configs);
+        return java.util.Collections.unmodifiableMap(configs);
     }
 
     private static Map<String, BuildingBlueprint> blueprintsById() {
@@ -91,7 +91,7 @@ public final class BuildingBlueprintRegistry {
         for (BuildingConfig config : CONFIGS) {
             blueprints.put(config.id(), config.toBlueprint());
         }
-        return Map.copyOf(blueprints);
+        return java.util.Collections.unmodifiableMap(blueprints);
     }
 
     /** The first registered building of a category is its default. */
@@ -100,6 +100,6 @@ public final class BuildingBlueprintRegistry {
         for (BuildingConfig config : CONFIGS) {
             categories.putIfAbsent(config.category(), config.id());
         }
-        return Map.copyOf(categories);
+        return java.util.Collections.unmodifiableMap(categories);
     }
 }

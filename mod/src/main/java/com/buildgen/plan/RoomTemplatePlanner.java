@@ -1280,7 +1280,8 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                     continue;
                 }
             }
-            if (!rollTokenChance(context, room, template, cell, x, y, z)) {
+            int rollY = cell.upperDoor() ? y - 1 : y;
+            if (!rollTokenChance(context, room, template, cell, x, rollY, z)) {
                 if (template.actionAt(cell.glyph()).required()) return null;
                 continue;
             }
@@ -1354,8 +1355,15 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                         cell.glyph(), template.glyphSlots(), shape),
                         cell.glyph(), placement, auto, stateKey);
             } else {
-                state = resolver.state(template.actionAt(cell.glyph()), cell.glyph(),
-                        placement, auto, stateKey);
+                ComponentProfile.TokenAction action = template.actionAt(cell.glyph());
+                if (cell.upperDoor()) {
+                    action = new ComponentProfile.TokenAction(
+                            ComponentProfile.TokenKind.DOOR, action.slot(), action.block(),
+                            action.facing(), "UPPER", action.shape(), action.connection(),
+                            action.properties(), action.required(), action.choices(),
+                            action.chance(), action.scope());
+                }
+                state = resolver.state(action, cell.glyph(), placement, auto, stateKey);
             }
             if (state != null && "minecraft:air".equals(state.id())) {
                 state = null;

@@ -360,7 +360,7 @@ public final class HouseBlockPlanner {
         }
         if (topFlight.floorRise() != storey) {
             throw new PlanValidationException("block_plan",
-                    "楼梯层高 " + flight.floorRise() + " 与楼层高度 " + storey + " 不一致");
+                    "楼梯层高 " + topFlight.floorRise() + " 与楼层高度 " + storey + " 不一致");
         }
         StoreyLevels levels = StoreyLevels.twoStorey(floorY, upperY, storey);
         int roofY = levels.roofBaseY();
@@ -432,7 +432,7 @@ public final class HouseBlockPlanner {
                 topUpper.rooms().rooms(), topSolid,
                 topUpper.stairShaftOpeningCells().union(topUpper.centerColumn()),
                 roofY - 1, ground.rootSeed(), stairEnvelope,
-                upperShell.wallCells(), config.roof().gableWindows(), null, Map.of(), Set.of(), List.of(),
+                topShell.wallCells(), config.roof().gableWindows(), null, Map.of(), Set.of(), List.of(),
                 ground.stairs().stream().map(stair -> new RoofCatalog.StairRoofSite(
                         ground.stairRoomFor(stair), stair.entryDoorEdge().side())).toList()));
         // The lower skin replaces its ceiling frame. Perpendicular stairs are
@@ -479,7 +479,7 @@ public final class HouseBlockPlanner {
                 : List.of(lowerPlan.cells(), lowerPlan.underRoofs())) {
             for (Map.Entry<RoofPlan.Column, RoofPlan.RoofCell> entry : layer.entrySet()) {
                 RoofPlan.RoofCell cell = entry.getValue();
-                if (cell.y() > upperY) {
+                if (cell.y() > firstUpperY) {
                     continue;
                 }
                 out.add(intent(entry.getKey().x(), cell.y(), entry.getKey().z(),
@@ -491,7 +491,7 @@ public final class HouseBlockPlanner {
         }
         for (Map.Entry<RoofPlan.Column, Direction> stair : platform.eaveStairs().entrySet()) {
             RoofPlan.Column column = stair.getKey();
-            out.add(intent(column.x(), upperY, column.z(),
+            out.add(intent(column.x(), firstUpperY, column.z(),
                     roofStairState(roofEaveMaterial(palette),
                             orientation.toWorldDirection(stair.getValue()), false,
                             runtime.stateMappings()),

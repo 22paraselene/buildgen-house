@@ -173,7 +173,8 @@ public record UpperFloorPlan(
         List<RoomPlan> replicas = template.rooms.rooms().stream().map(room -> new RoomPlan(
                 room.id(), room.spec(), room.required(), room.cells(), room.reservedCells(),
                 room.doorIds(), room.cornerPostCells(), room.openRoomIds(), room.ceilingPlan(),
-                room.configRoomId(), room.copyIndex(), room.roomStructure(), room.openAirCells()))
+                room.configRoomId(), room.copyIndex(), room.roomStructure(), room.openAirCells(),
+                room.wholeShapeCorners()))
                 .toList();
         FloorPlan rooms = new FloorPlan(level, flight.upperY(), template.rooms.allowedFootprint(),
                 replicas, template.rooms.protectedCells(), template.rooms.annexPlans());

@@ -80,11 +80,16 @@ class Catalog:
                     continue
                 if m and m["kind"] == "lang" and m["path"] not in {"en_us", "zh_cn"}:
                     continue
-                if entry.file_size > MAX_ENTRY or entry.file_size > self.remaining:
+                limit = min(MAX_ENTRY, self.remaining)
+                if entry.file_size > limit:
                     raise ValueError(f"{path.name}: resource budget exceeded at {name}")
-                self.remaining -= entry.file_size
+                with jar.open(entry) as stream:
+                    raw_bytes = stream.read(limit + 1)
+                if len(raw_bytes) > limit:
+                    raise ValueError(f"{path.name}: resource budget exceeded at {name}")
+                self.remaining -= len(raw_bytes)
                 try:
-                    raw = jar.read(entry).decode("utf-8-sig")
+                    raw = raw_bytes.decode("utf-8-sig")
                     doc = tomllib.loads(raw) if name.endswith(".toml") else json.loads(raw)
                     if not m:
                         for mod in doc.get("mods", [doc]):

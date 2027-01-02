@@ -188,6 +188,19 @@ class TerrainGradeTest {
                 base[9]/1e6,base[18]/1e6,shaped[9]/1e6,shaped[18]/1e6,late[9]/1e6,late[18]/1e6,writes);
     }
 
+    @Test
+    void joinReturnsNullWhenBothSlicesAbsentAndValidatesBothUpfront() {
+        var pos = new ChunkPos(0, 0);
+        var open = java.util.Set.of(new com.buildgen.geom.CellSet.Cell(0, 0));
+        assertNull(TerrainGrade.join(pos, null, null, open));
+
+        var rect = new RectInt(0, 4, 0, 4);
+        var village = new TerrainGrade(pos, rect, (x, z) -> 64, 4, 8, 12, .2);
+        var incompatible = new TerrainGrade(new ChunkPos(1, 0), new RectInt(16, 20, 0, 4), (x, z) -> 64, 4, 8, 12, .2);
+        assertThrows(IllegalArgumentException.class,
+                () -> TerrainGrade.join(pos, village, incompatible, java.util.Set.of()));
+    }
+
     private static int floor(ProtoChunk chunk, int x, int z) {
         return chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG,x,z)+1;
     }

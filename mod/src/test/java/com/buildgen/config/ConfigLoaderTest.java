@@ -1436,5 +1436,79 @@ class ConfigLoaderTest {
         }
     }
 
+    @Test
+    void stateMappingsRoofSectionColorsWoodMirrorAndBuildingValidationHardening() {
+        // StateMappings: null match & immutable VarMap
+        org.junit.jupiter.api.Assertions.assertNull(StateMappings.EMPTY.match(null));
+        var mutable = new java.util.HashMap<>(Map.of("a", "b"));
+        var vm = new StateMappings.VarMap("facing", mutable);
+        mutable.put("c", "d");
+        assertEquals(Map.of("a", "b"), vm.map());
+        assertThrows(UnsupportedOperationException.class, () -> vm.map().put("x", "y"));
+
+        // RoofSectionProfile: symmetric heights >= 128 use value equality
+        var tall = new RoofSectionProfile("tall", List.of(0, 129, 130, 130, 129, 0));
+        assertEquals(130, tall.heights().get(2));
+
+        // ColorTable singleton & WoodTypes multi-word lookup without regex
+        org.junit.jupiter.api.Assertions.assertSame(ColorTable.builtin(), ColorTable.builtin());
+        assertEquals("dark_oak", WoodTypes.woodOf("minecraft:dark_oak_planks"));
+        assertEquals("dark_oak", WoodTypes.woodOf("minecraft:stripped_dark_oak_log"));
+        assertEquals("bamboo", WoodTypes.woodOf("minecraft:bamboo_mosaic_stairs"));
+        assertEquals("minecraft:spruce_planks", WoodTypes.remap("minecraft:dark_oak_planks", "spruce"));
+        assertEquals("light_blue", ColorTable.builtin().of("minecraft:light_blue_wool").color());
+
+        // PlainsStyleProfile delegates biomes & structureTags
+        var plains = new com.buildgen.style.PlainsStyleProfile();
+        assertEquals(ConfigLoader.loadBundledStylePack("plains").biomes(), plains.biomes());
+        assertEquals(ConfigLoader.loadBundledStylePack("plains").structureTags(), plains.structureTags());
+        assertFalse(plains.structureTags().isEmpty());
+
+        // Non-furniture mirror=true is rejected
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseComponentProfile("""
+                {
+                  "id": "bad_mirror",
+                  "tokens": {"A": "WALL"},
+                  "widths": [{"width": 2, "mirror": true, "sections": [{"offset": 0, "grid": ["AA"]}]}]
+                }
+                """));
+
+        // Furniture mirror flips directional horizontal glyphs
+        ComponentProfile mirrored = ConfigLoader.parseFurnitureTemplate("""
+                {
+                  "id": "mirrored_bench",
+                  "placement": {"type": "room"},
+                  "glyphSlots": {"STAIR": "STAIRS"},
+                  "tokens": {"A": "WALL"},
+                  "widths": [{"width": 3, "mirror": true, "sections": [{"offset": 0, "grid": ["←A┌"]}]}]
+                }
+                """);
+        assertEquals(2, mirrored.widths().size());
+        assertEquals(List.of("┐A→"), mirrored.widths().get(1).sections().get(0).grid());
+
+        // BuildingConfig rejects duplicate upper room IDs and undeclared targetFloors
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding("""
+                {"id":"dup_upper","category":"residential","style":"plains",
+                "content":"house_content","roof":{"kind":"default"},
+                "floors":[{"floors":2,"weight":100}],
+                "rooms":{
+                  "required":[{"id":"living","type":"LIVING","dimensions":[{"width":6,"depth":6}]}],
+                  "upperRequired":[{"id":"bed","type":"BEDROOM","dimensions":[{"width":5,"depth":5}]}],
+                  "upperOptional":[{"id":"bed","type":"BEDROOM","dimensions":[{"width":5,"depth":5}],"chance":50,"maxCount":1}]
+                }}
+                """));
+        assertThrows(ConfigException.class, () -> ConfigLoader.parseBuilding("""
+                {"id":"bad_floor_target","category":"residential","style":"plains",
+                "content":"house_content","roof":{"kind":"default"},
+                "floors":[{"floors":1,"weight":100}],
+                "rooms":{
+                  "required":[
+                    {"id":"living","type":"LIVING","dimensions":[{"width":6,"depth":6}]},
+                    {"id":"study","type":"STUDY","dimensions":[{"width":4,"depth":4}],"targetFloors":[2]}
+                  ]
+                }}
+                """));
+    }
+
 
 }

@@ -79,7 +79,26 @@ public final class ConfigLoader {
         return loadBundledStylePack(name).material();
     }
 
+    private static final java.util.regex.Pattern STYLE_PACK_ENTRY =
+            java.util.regex.Pattern.compile("[a-z0-9_][a-z0-9_-]*/pack\\.json");
+
+    private static final class BundledCache {
+        static final ColorTable COLORS = loadColorsFresh();
+        static final StateMappings STATE_MAPPINGS = loadStateMappingsFresh();
+        static final MaterialFamilies.Catalog COMMON_MATERIAL =
+                parseCommonMaterial(readResource(ROOT + "materials/common.json"));
+    }
+
     public static BuildingConfig loadBundledBuilding(String name) {
+        String suffix = "/" + name + ".json";
+        for (String entry : listBundledResourceNames("building")) {
+            if (isBuildingEntry(entry) && (entry.endsWith(suffix) || entry.equals(name + ".json"))) {
+                BuildingConfig candidate = parseBundledBuilding(entry);
+                if (candidate.id().equals(name)) {
+                    return candidate;
+                }
+            }
+        }
         for (BuildingConfig config : loadBundledBuildings()) {
             if (config.id().equals(name)) {
                 return config;
@@ -262,7 +281,7 @@ public final class ConfigLoader {
 
     public static List<String> bundledStyleIds() {
         return listBundledResourceNames("styles").stream()
-                .filter(name->name.matches("[a-z0-9_][a-z0-9_-]*/pack\\.json"))
+                .filter(name->STYLE_PACK_ENTRY.matcher(name).matches())
                 .map(name->name.substring(0,name.indexOf('/'))).toList();
     }
 
@@ -366,6 +385,10 @@ public final class ConfigLoader {
     /** Loads one {@code styles/<name>} package: pack metadata, material, profiles. */
     /** Loads the bundled block color table; a missing file means the built-in table. */
     public static ColorTable loadBundledColors() {
+        return BundledCache.COLORS;
+    }
+
+    private static ColorTable loadColorsFresh() {
         String json = readOptionalResource(ROOT + "colors.json");
         return json == null ? ColorTable.builtin() : parseColors(json);
     }
@@ -801,6 +824,10 @@ public final class ConfigLoader {
 
     /** Loads the bundled block-state mapping table; a missing file means no mappings. */
     public static StateMappings loadBundledStateMappings() {
+        return BundledCache.STATE_MAPPINGS;
+    }
+
+    private static StateMappings loadStateMappingsFresh() {
         String json = readOptionalResource(ROOT + "state_mappings.json");
         return json == null ? StateMappings.EMPTY : parseStateMappings(json);
     }
@@ -1112,8 +1139,7 @@ public final class ConfigLoader {
                         .toLowerCase(java.util.Locale.ROOT));
             }
         }
-        MaterialFamilies.Catalog catalog = parseCommonMaterial(
-                readResource(ROOT + "materials/common.json"));
+        MaterialFamilies.Catalog catalog = BundledCache.COMMON_MATERIAL;
         MaterialRules rules = MaterialRules.merged(slots, catalog, roles, woods,
                 woods.get(0), colors, stones, maxColors, maxWoods, maxStones);
         return new MaterialConfig(id, prototype, rules.rules(), biomes, rules);
@@ -1669,9 +1695,13 @@ public final class ConfigLoader {
                     wall == null ? List.of() : wall.corner(),
                     wall == null ? WallSpec.CornerSide.EITHER : wall.cornerSide());
             for (ParsedComponentWidth item : parsed) {
+                if (item.mirror() && !furniture) {
+                    throw new ConfigException("template '" + id
+                            + "' cannot set mirror=true on non-furniture components");
+                }
                 ComponentProfile.WidthProfile base = shiftWidthRows(
                         item.profile(), targetLine - item.usedWallLine());
-                addWidth(widths, base, item.mirror());
+                addWidth(widths, base, item.mirror(), tokens.keySet());
             }
         } else {
             for (JsonElement element : rootWidths) {
@@ -1680,9 +1710,14 @@ public final class ConfigLoader {
                     throw new ConfigException("template '" + id
                             + "' cannot reference shared width variants");
                 }
+                boolean mirror = optionalBoolean(variant, "mirror", false);
+                if (mirror && !furniture) {
+                    throw new ConfigException("template '" + id
+                            + "' cannot set mirror=true on non-furniture components");
+                }
                 var base = furniture ? parseFurnitureWidth(variant, id, gridSymbols)
                         : parseLegacyCompleteWidth(variant, id);
-                addWidth(widths, base, optionalBoolean(variant, "mirror", false));
+                addWidth(widths, base, mirror, tokens.keySet());
             }
         }
         Map<Character, Integer> replaceModes = new LinkedHashMap<>();
@@ -2009,10 +2044,10 @@ public final class ConfigLoader {
     }
 
     private static void addWidth(List<ComponentProfile.WidthProfile> widths,
-            ComponentProfile.WidthProfile base, boolean mirror) {
+            ComponentProfile.WidthProfile base, boolean mirror, Set<Character> explicitTokens) {
         widths.add(base);
         if (!mirror) return;
-        var reversed = mirrorWidth(base);
+        var reversed = mirrorWidth(base, explicitTokens);
         if (!reversed.sections().equals(base.sections())) widths.add(reversed);
     }
 
@@ -2119,18 +2154,42 @@ public final class ConfigLoader {
                 variant.minRoomArea(), variant.maxRoomArea(), variant.weight(), variant.fallback());
     }
 
-    private static ComponentProfile.WidthProfile mirrorWidth(ComponentProfile.WidthProfile variant) {
+    private static ComponentProfile.WidthProfile mirrorWidth(
+            ComponentProfile.WidthProfile variant, Set<Character> explicitTokens) {
         List<ComponentProfile.SectionSpec> mirrored = new ArrayList<>();
         for (ComponentProfile.SectionSpec section : variant.sections()) {
             List<String> rows = new ArrayList<>();
             for (String row : section.grid()) {
-                rows.add(new StringBuilder(row).reverse().toString());
+                StringBuilder out = new StringBuilder(row.length());
+                for (int i = row.length() - 1; i >= 0; i--) {
+                    char ch = row.charAt(i);
+                    out.append(explicitTokens.contains(ch) ? ch : flipHorizontalGlyph(ch));
+                }
+                rows.add(out.toString());
             }
             mirrored.add(new ComponentProfile.SectionSpec(section.anchors(), section.offset(),
                     section.roofHeight(), section.from(), rows));
         }
         return new ComponentProfile.WidthProfile(variant.width(), mirrored,
                 variant.minRoomArea(), variant.maxRoomArea(), variant.weight(), variant.fallback());
+    }
+
+    private static char flipHorizontalGlyph(char ch) {
+        return switch (ch) {
+            case '←' -> '→';
+            case '→' -> '←';
+            case '⇐' -> '⇒';
+            case '⇒' -> '⇐';
+            case '┌' -> '┐';
+            case '┐' -> '┌';
+            case '└' -> '┘';
+            case '┘' -> '└';
+            case '╔' -> '╗';
+            case '╗' -> '╔';
+            case '╚' -> '╝';
+            case '╝' -> '╚';
+            default -> ch;
+        };
     }
 
     private static ComponentProfile.TokenAction tokenAction(
@@ -2783,17 +2842,16 @@ public final class ConfigLoader {
     }
 
     private static StylePack buildingStylePack(String styleId) {
-        try {
-            StylePack pack = StylePackRegistry.find(styleId).orElse(null);
-            if (pack == null) {
-                pack = loadBundledStylePack(styleId);
+        StylePack pack = StylePackRegistry.find(styleId).orElse(null);
+        if (pack == null) {
+            if (ConfigLoader.class.getResource(ROOT + "styles/" + styleId + "/pack.json") == null) {
+                return null;
             }
-            ComponentCatalog.registerFurnitureTemplates(pack.furnitureTemplates().keySet());
-            ComponentCatalog.registerCabinetTemplates(pack.cabinetTemplates().keySet());
-            return pack;
-        } catch (RuntimeException failure) {
-            return null;
+            pack = loadBundledStylePack(styleId);
         }
+        ComponentCatalog.registerFurnitureTemplates(pack.furnitureTemplates().keySet());
+        ComponentCatalog.registerCabinetTemplates(pack.cabinetTemplates().keySet());
+        return pack;
     }
 
     private static <T> List<T> parseRoomList(JsonObject rooms, String field, String scope,

@@ -59,11 +59,11 @@ final class GradeField {
         for (var tile : tiles) {
             int x0 = tile.x*TILE, z0 = tile.z*TILE;
             if (merge || split) {
-                field.transform(pins,roads,x0,z0,true,rings);
+                field.transform(pins,roads,x0,z0,true,null);
                 for (int z=0; z<TILE; z++) for (int x=0; x<TILE; x++)
                     field.roadWeight[z*TILE+x] = field.weight(field.index(x,z),roadRadius);
             }
-            field.transform(pins,merge || split ? roads : null,x0,z0,false,rings);
+            field.transform(pins,merge || split ? roads : null,x0,z0,false,merge || split ? null : rings);
             if (merge || split) {
                 // 合并只改变强度，标高始终从所有约束中选最近源，再在分界处平滑。
                 for (int z=0; z<TILE; z++) for (int x=0; x<TILE; x++) {
@@ -101,20 +101,21 @@ final class GradeField {
 
     private void transform(Long2ObjectOpenHashMap<Integer> pins, LongSet roads, int x0,int z0,boolean road,
                            Long2IntMap rings) {
+        boolean trackFoundation = foundation != null && rings != null;
         for (int z=0,i=0; z<width; z++) for (int x=0; x<width; x++,i++) {
             long k = CellSet.columnKey(x0+x-halo,z0+z-halo);
             Integer y = pins.get(k);
             boolean source = y != null && (roads == null || roads.contains(k) == road);
             distance[i] = source ? 0 : Double.POSITIVE_INFINITY;
             height[i] = source ? y : 0;
-            if (foundation != null) foundation[i] = source && rings.containsKey(k);
+            if (trackFoundation) foundation[i] = source && rings.containsKey(k);
         }
-        for (int i=0; i<width; i++) line(i*width,1);
-        for (int i=0; i<width; i++) line(i,width);
+        for (int i=0; i<width; i++) line(i*width,1,trackFoundation);
+        for (int i=0; i<width; i++) line(i,width,trackFoundation);
     }
 
     // 一维平方距离变换：保留下包络上的抛物线及交点，平局取坐标较小的源。
-    private void line(int base,int stride) {
+    private void line(int base,int stride,boolean trackFoundation) {
         int last = -1;
         for (int q=0; q<width; q++) {
             int i = base+q*stride;
@@ -130,7 +131,7 @@ final class GradeField {
             starts[last] = start;
             costs[last] = distance[i];
             levels[last] = height[i];
-            if (foundation != null) sources[last] = foundation[i];
+            if (trackFoundation) sources[last] = foundation[i];
         }
         if (last < 0) return;
         for (int q=0,k=0; q<width; q++) {
@@ -138,7 +139,7 @@ final class GradeField {
             int d = q-centers[k], i = base+q*stride;
             distance[i] = costs[k]+d*d;
             height[i] = levels[k];
-            if (foundation != null) foundation[i] = sources[k];
+            if (trackFoundation) foundation[i] = sources[k];
         }
     }
 

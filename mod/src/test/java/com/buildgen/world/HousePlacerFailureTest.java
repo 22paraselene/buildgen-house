@@ -71,6 +71,95 @@ class HousePlacerFailureTest {
         assertFalse(host.writes.contains(new BlockPos(0,60,0)));
     }
 
+    @Test
+    void pendingLootTagRejectsBlankOrInvalidTableIds() {
+        BlockState chest = Blocks.CHEST.defaultBlockState();
+        BlockPos pos = new BlockPos(0, 64, 0);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> ContainerLoot.pendingLootTag(chest, pos, "", 1L));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> ContainerLoot.pendingLootTag(chest, pos, "NOT VALID ID!", 1L));
+    }
+
+    @Test
+    void rollbackClearsNewlyPlacedLootContainerBeforeRemovingBlock() {
+        var registries = net.minecraft.data.registries.VanillaRegistries.createLookup();
+        var lootHost = new ContainerRecordingHost(registries);
+        WorldIntent chest = new WorldIntent(new GridPos(1, 65, 1), BlockSpec.of("minecraft:chest"),
+                "component.storage_chest", 10, false, "minecraft:chests/village/village_plains_house", 42L);
+        WorldIntent invalidLoot = new WorldIntent(new GridPos(2, 65, 1), BlockSpec.of("minecraft:furnace"),
+                "test.fail", 10, false, "minecraft:chests/village/village_plains_house", 43L);
+        PlacementResult res = HousePlacer.placeUsing(lootHost, List.of(chest, invalidLoot));
+        assertFalse(res.success());
+        assertFalse(lootHost.hadLootDuringRollback,
+                "newly placed loot container must clear its loot table before rollback overwrites the block");
+    }
+
+    private static final class ContainerRecordingHost implements HousePlacer.Host {
+        private final HolderLookup.Provider registries;
+        private final Map<BlockPos, BlockState> states = new java.util.HashMap<>();
+        private final Map<BlockPos, BlockEntity> entities = new java.util.HashMap<>();
+        private boolean hadLootDuringRollback;
+
+        ContainerRecordingHost(HolderLookup.Provider registries) {
+            this.registries = registries;
+        }
+
+        @Override
+        public boolean isOutsideBuildHeight(int y) {
+            return y < -64 || y >= 320;
+        }
+
+        @Override
+        public void loadChunk(BlockPos pos) {
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            return states.getOrDefault(pos, Blocks.AIR.defaultBlockState());
+        }
+
+        @Override
+        public void setBlock(BlockPos pos, BlockState state) {
+            setBlock(pos, state, false);
+        }
+
+        @Override
+        public void setBlock(BlockPos pos, BlockState state, boolean rollback) {
+            if (rollback && entities.get(pos) instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity rc
+                    && rc.getLootTable() != null) {
+                hadLootDuringRollback = true;
+            }
+            states.put(pos, state);
+            if (state.hasBlockEntity() && state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock eb) {
+                entities.put(pos, eb.newBlockEntity(pos, state));
+            } else {
+                entities.remove(pos);
+            }
+        }
+
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return entities.get(pos);
+        }
+
+        @Override
+        public HolderLookup.Provider registryAccess() {
+            return registries;
+        }
+
+        @Override
+        public void restoreBlockEntity(BlockPos pos, BlockState state, CompoundTag tag) {
+            entities.put(pos, BlockEntity.loadStatic(pos, state, tag, registries));
+        }
+
+        @Override
+        public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                BlockPos pos, BlockPos neighborPos) {
+            return state;
+        }
+    }
+
     private static final class RecordingHost implements HousePlacer.Host {
         private final List<BlockPos> writes = new ArrayList<>();
         private final Map<BlockPos,BlockState> states=new java.util.HashMap<>();

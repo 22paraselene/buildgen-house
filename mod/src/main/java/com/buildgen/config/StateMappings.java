@@ -42,6 +42,12 @@ public final class StateMappings {
     }
 
     public record VarMap(String name, Map<String, String> map) implements Value {
+        public VarMap {
+            if (name == null || name.isBlank()) {
+                throw new ConfigException("state mapping var name must not be blank");
+            }
+            map = Map.copyOf(Objects.requireNonNull(map, "map"));
+        }
     }
 
     private record Wildcard(String prefix, String suffix, Map<String, Value> state) {
@@ -88,6 +94,9 @@ public final class StateMappings {
 
     /** Matching state map, or null when the block uses the vanilla default state. */
     public Map<String, Value> match(String blockId) {
+        if (blockId == null) {
+            return null;
+        }
         Map<String, Value> direct = exact.get(blockId);
         if (direct != null) {
             return direct;

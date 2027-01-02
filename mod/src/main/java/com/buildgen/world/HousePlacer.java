@@ -5,8 +5,8 @@ import com.buildgen.plan.GridPos;
 import com.buildgen.plan.WorldIntent;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,6 +45,11 @@ public final class HousePlacer {
 
         void setBlock(BlockPos pos, BlockState state);
 
+        /** Writes a block state; rollback suppresses item drops and neighbor breakage on live worlds. */
+        default void setBlock(BlockPos pos, BlockState state, boolean rollback) {
+            setBlock(pos, state);
+        }
+
         BlockEntity getBlockEntity(BlockPos pos);
 
         HolderLookup.Provider registryAccess();
@@ -73,7 +78,14 @@ public final class HousePlacer {
 
         @Override
         public void setBlock(BlockPos pos, BlockState state) {
-            level.setBlock(pos, state, 3);
+            setBlock(pos, state, false);
+        }
+
+        @Override
+        public void setBlock(BlockPos pos, BlockState state, boolean rollback) {
+            int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
+                    | (rollback ? Block.UPDATE_SUPPRESS_DROPS : 0);
+            level.setBlock(pos, state, flags);
         }
 
         @Override
@@ -95,6 +107,8 @@ public final class HousePlacer {
             var chunk = level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
             chunk.removeBlockEntity(pos);
             chunk.addAndRegisterBlockEntity(restored);
+            restored.setChanged();
+            level.sendBlockUpdated(pos, state, state, Block.UPDATE_ALL);
         }
 
         @Override
@@ -133,24 +147,38 @@ public final class HousePlacer {
             return PlacementResult.failed(0, 0, 0, "方块解析失败，未写入世界: " + e.getMessage());
         }
 
-        Map<BlockPos, BlockState> snapshot = new HashMap<>();
+        Map<BlockPos, BlockState> snapshot = new LinkedHashMap<>();
         for (Resolved block : resolved) {
             host.loadChunk(block.pos());
-            snapshot.put(block.pos(), host.getBlockState(block.pos()));
+            snapshot.putIfAbsent(block.pos(), host.getBlockState(block.pos()));
         }
 
         // Resolve footing extensions before writes so the normal rollback covers every added block.
-        var feet=com.buildgen.worldgen.ColumnSupport.feet(intents);
-        if(!feet.isEmpty()){
-            var extensions=new ArrayList<com.buildgen.worldgen.ColumnSupport.Extension>();
-            for(var foot:feet.entrySet()){
-                var state=toBlockState(foot.getValue());
-                com.buildgen.worldgen.ColumnSupport.down(foot.getKey(),state,host::isOutsideBuildHeight,host::getBlockState,
-                        p->snapshot.containsKey(p) || host.getBlockEntity(p)!=null,extensions);
+        var feet = com.buildgen.worldgen.ColumnSupport.feet(intents);
+        if (!feet.isEmpty()) {
+            try {
+                var extensions = new ArrayList<com.buildgen.worldgen.ColumnSupport.Extension>();
+                for (var foot : feet.entrySet()) {
+                    var state = toBlockState(foot.getValue());
+                    com.buildgen.worldgen.ColumnSupport.down(foot.getKey(), state, host::isOutsideBuildHeight,
+                            host::getBlockState, p -> snapshot.containsKey(p) || host.getBlockEntity(p) != null,
+                            extensions);
+                }
+                for (var e : extensions) {
+                    snapshot.putIfAbsent(e.pos(), host.getBlockState(e.pos()));
+                    resolved.add(new Resolved(e.pos(), e.state(), "structure.foot", false, "", 0L));
+                }
+            } catch (RuntimeException e) {
+                return PlacementResult.failed(0, 0, 0, "支撑解析失败，未写入世界: " + e.getMessage());
             }
-            for(var e:extensions){
-                snapshot.put(e.pos(),host.getBlockState(e.pos()));
-                resolved.add(new Resolved(e.pos(),e.state(),"structure.foot",false,"",0L));
+        }
+
+        // Capture all existing block entities up front so attached signs/banners cannot be lost before writes.
+        Map<BlockPos, CompoundTag> blockEntitiesBefore = new LinkedHashMap<>();
+        for (BlockPos pos : snapshot.keySet()) {
+            BlockEntity existing = host.getBlockEntity(pos);
+            if (existing != null) {
+                blockEntitiesBefore.put(pos, existing.saveWithFullMetadata(host.registryAccess()));
             }
         }
 
@@ -161,18 +189,14 @@ public final class HousePlacer {
                 || block.owner().startsWith("component.vertical_attachment.") && block.state().is(Blocks.LADDER)));
         int placed = 0;
         Set<BlockPos> placedPositions = new HashSet<>();
-        Map<BlockPos, CompoundTag> blockEntitiesBefore = new HashMap<>();
         try {
             for (Resolved block : resolved) {
                 if (block.onlyIfReplaceable()
                         && !host.getBlockState(block.pos()).canBeReplaced()) {
                     continue;
                 }
-                BlockEntity existing = host.getBlockEntity(block.pos());
-                if (existing != null) {
-                    blockEntitiesBefore.putIfAbsent(block.pos(),
-                            existing.saveWithFullMetadata(host.registryAccess()));
-                }
+                // Clear existing container contents/loot before overwriting so rollback never duplicates items.
+                ContainerLoot.clearBeforeOverwrite(host.getBlockEntity(block.pos()));
                 host.setBlock(block.pos(), block.state());
                 if (!block.lootTable().isEmpty()) {
                     ContainerLoot.apply(host.getBlockEntity(block.pos()), block.lootTable(),
@@ -182,9 +206,13 @@ public final class HousePlacer {
                 placed++;
             }
             refreshPlacedShapes(host, resolved, placedPositions);
-            if(host instanceof LevelHost live)for(var p:placedPositions){
-                var fluid=live.level().getFluidState(p);
-                if(!fluid.isEmpty())live.level().scheduleTick(p,fluid.getType(),fluid.getType().getTickDelay(live.level()));
+            if (host instanceof LevelHost live) {
+                for (var p : placedPositions) {
+                    var fluid = live.level().getFluidState(p);
+                    if (!fluid.isEmpty()) {
+                        live.level().scheduleTick(p, fluid.getType(), fluid.getType().getTickDelay(live.level()));
+                    }
+                }
             }
         } catch (RuntimeException e) {
             int rolledBack = 0;
@@ -192,7 +220,9 @@ public final class HousePlacer {
             int restoredBlockEntities = 0;
             for (Map.Entry<BlockPos, BlockState> entry : snapshot.entrySet()) {
                 try {
-                    host.setBlock(entry.getKey(), entry.getValue());
+                    // Prevent newly placed loot containers from unpacking onto the ground during rollback.
+                    ContainerLoot.clearBeforeOverwrite(host.getBlockEntity(entry.getKey()));
+                    host.setBlock(entry.getKey(), entry.getValue(), true);
                     rolledBack++;
                 } catch (RuntimeException rollbackError) {
                     rollbackFailures++;

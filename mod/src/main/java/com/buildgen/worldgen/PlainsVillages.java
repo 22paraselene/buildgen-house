@@ -310,10 +310,16 @@ public final class PlainsVillages {
         var program=marker.fingerprint.equals(fingerprint)?VillageTrial.INPUT:oldProgram;
         if (!activate(state,generator,level,structure,vanilla,marker.border::contains,marker.architectureSeed(),marker.numbered,program)) return;
         if(marker.numbered && program==VillageTrial.INPUT){
-            var world=WORLDS.get(state.randomState());
-            var work=new VillageConstruction(level,world.index(),world.structure(),marker::setDirty,marker.progress);
-            marker.activeConstruction=work;
-            WORK.put(state.randomState(),work);
+            try {
+                var world=WORLDS.get(state.randomState());
+                var work=new VillageConstruction(level,world.index(),world.structure(),marker::setDirty,marker.progress);
+                marker.activeConstruction=work;
+                WORK.put(state.randomState(),work);
+            } catch (RuntimeException failure) {
+                LOG.error("BuildGen plains refused: invalid saved construction ledger",failure);
+                release(state.randomState());
+                return;
+            }
         }
         LOG.info("BuildGen building seeds: {}",marker.numbered?"world + anchor + placement":"saved legacy architecture seed");
         if(ROAD_SURFACE && (fresh || marker.network!=null || marker.roadPair.length==2)){
@@ -457,7 +463,7 @@ public final class PlainsVillages {
     }
 
     private static void closeDetails(World world) {
-        if(world!=null && world.details()!=null)world.details().shutdown();
+        if(world!=null && world.details()!=null)world.details().shutdownNow();
     }
 
     private static void tickRoads(ServerTickEvent.Post event){
@@ -470,7 +476,7 @@ public final class PlainsVillages {
     private static void stopRoads(ServerStoppingEvent event){
         var level=event.getServer().overworld();if(level==null)return;
         var network=NETWORKS.get(level.getChunkSource().randomState());
-        if(network!=null)network.close();
+        if(network!=null)network.stopScheduling();
         var work=construction(level);if(work!=null)work.close();
     }
 
@@ -581,6 +587,7 @@ public final class PlainsVillages {
 
     /** Surface runs before the final authorization at CARVERS. Decline early paving if other starts may interfere. */
     public static void bindSurface(WorldGenContext context,StaticCache2D<GenerationChunkHolder> cache,ChunkAccess chunk) {
+        bind(context,cache,chunk);
         var binding=chunk.getExistingDataOrNull(LOCAL);
         if(binding==null || binding.selection()==null || chunk.isUpgrading()
                 || !(chunk instanceof RoadSurfaceSlice.Holder holder)) return;
@@ -604,13 +611,17 @@ public final class PlainsVillages {
             StaticCache2D<GenerationChunkHolder> cache,ChunkPos center,int radius){
         if(!ENABLED || context.level().dimension()!=Level.OVERWORLD)return null;
         if(construction(context.level())!=null)return null;
+        var world=WORLDS.get(context.level().getChunkSource().randomState());
+        if(world==null || world.generator()!=context.generator())return null;
+        // Read-only inspection on worldgenMailbox: never mutate AttachmentHolder on neighbor chunks
+        // because another worker may concurrently run afterCarvers/removeData on that chunk.
         for(int z=center.z-radius;z<=center.z+radius;z++)for(int x=center.x-radius;x<=center.x+radius;x++){
             var chunk=cache.get(x,z).getChunkIfPresentUnchecked(ChunkStatus.SURFACE);
-            if(chunk==null || chunk.getPersistedStatus()!=ChunkStatus.SURFACE)continue;
-            bind(context,cache,chunk);
-            var binding=chunk.getExistingDataOrNull(LOCAL);
-            if(binding==null || binding.selection()==null)continue;
-            var plan=binding.selection().plan();var future=plan.dependency(chunk.getPos());
+            if(chunk==null || chunk.getPersistedStatus()!=ChunkStatus.SURFACE || chunk.isUpgrading()
+                    || !context.level().getWorldBorder().isWithinBounds(chunk.getPos()))continue;
+            var selection=world.index().select(chunk.getPos(),anchor->registeredPlan(world,cache,anchor));
+            if(selection==null)continue;
+            var plan=selection.plan();var future=plan.dependency(chunk.getPos());
             if(future!=null){
                 LOG.debug("Village dependency before CARVERS {} at {}",plan.centerChunk(),chunk.getPos());
                 return future;
@@ -627,13 +638,16 @@ public final class PlainsVillages {
         if (binding==null) return;
         chunk.removeData(LOCAL);
         try {
+            if(ROAD_SURFACE && chunk instanceof RoadSurfaceSlice.Holder holder
+                    && holder.buildgen$roadSurface()!=null)
+                holder.buildgen$roadSurface().protect((ProtoChunk)chunk);
             var roads=roads(context.level().getChunkSource().randomState()).orElse(null);
             if(roads!=null)roads.slice(chunk.getPos()).ifPresent(slice->RuntimeRoads.build((ProtoChunk)chunk,slice));
             var work=construction(context.level());
             var selection=binding.selection();
-            if(work!=null && selection!=null && !selection.remote() && selection.isFor(selection.plan().centerChunk()))
+            int applied=VillageTrial.applyIndependentSlice((ProtoChunk)chunk,selection,world.structure(),owner->VillageTrial.publishedStartChunk(cache,owner),work!=null);
+            if(applied>0 && work!=null && selection!=null && !selection.remote() && selection.isFor(selection.plan().centerChunk()))
                 work.discovered(selection.plan().centerChunk());
-            VillageTrial.applyIndependentSlice((ProtoChunk)chunk,selection,world.structure(),owner->VillageTrial.publishedStartChunk(cache,owner),work!=null);
         } finally {
             if(ROAD_SURFACE && chunk instanceof RoadSurfaceSlice.Holder holder) holder.buildgen$setRoadSurface(null);
         }

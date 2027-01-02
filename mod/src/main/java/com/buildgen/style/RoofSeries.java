@@ -42,10 +42,13 @@ public final class RoofSeries {
             SlotRule rule = rules.require(slot);
             if (rule.isPinned()) return null;
             Set<String> available = new LinkedHashSet<>();
-            int i = 0;
+            String slotColor = MaterialResolver.colorForSlot(slot, colorSlots, chosenColors);
+            // Inspect only the highest-priority non-empty tier so lower tiers never override higher ones.
             for (List<BlockSpec> pool : MaterialResolver.tierPools(slot, rule, rules, tags, seed,
-                    chosenWood, chosenColors.get(Math.floorMod(i++, Math.max(1, chosenColors.size()))))) {
+                    chosenWood, slotColor)) {
+                if (pool.isEmpty()) continue;
                 for (BlockSpec candidate : pool) of(candidate.id()).ifPresent(available::add);
+                break;
             }
             if (available.isEmpty()) return null;
             if (common == null) common = available; else common.retainAll(available);

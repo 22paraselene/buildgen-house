@@ -134,6 +134,25 @@ class ColumnSupportTest {
         for (var pos:List.of(FIRST,FIRST.below(),second)) assertTrue(chunk.getBlockState(pos).isAir());
     }
 
+    @Test void downGuardsAgainstIntegerMinUnderflowAndFeetOrderIsDeterministic() {
+        var writes = new java.util.ArrayList<ColumnSupport.Extension>();
+        var nearBottom = new BlockPos(0, Integer.MIN_VALUE + 4, 0);
+        var probe = ColumnSupport.down(nearBottom, Blocks.STONE.defaultBlockState(),
+                ignored -> false, ignored -> Blocks.AIR.defaultBlockState(), ignored -> false, writes);
+        assertEquals(OUTSIDE_HEIGHT, probe.kind());
+        assertTrue(writes.size() <= 4);
+
+        var blocks = List.of(
+                new com.buildgen.plan.WorldIntent(new com.buildgen.plan.GridPos(5, 64, 0),
+                        com.buildgen.plan.BlockSpec.of("minecraft:stone"), "corner.post", 1, false, "", 0L, true),
+                new com.buildgen.plan.WorldIntent(new com.buildgen.plan.GridPos(1, 64, 0),
+                        com.buildgen.plan.BlockSpec.of("minecraft:stone"), "corner.post", 1, false, "", 0L, true),
+                new com.buildgen.plan.WorldIntent(new com.buildgen.plan.GridPos(3, 64, 0),
+                        com.buildgen.plan.BlockSpec.of("minecraft:stone"), "corner.post", 1, false, "", 0L, true));
+        assertEquals(List.of(new BlockPos(5, 63, 0), new BlockPos(1, 63, 0), new BlockPos(3, 63, 0)),
+                List.copyOf(ColumnSupport.feet(blocks).keySet()));
+    }
+
     private static void put(CountingChunk chunk,BlockPos pos,BlockState state){
         // Heightmap priming during fixture writes uses local coordinates, not the probe's world coordinates.
         chunk.initializing=true;

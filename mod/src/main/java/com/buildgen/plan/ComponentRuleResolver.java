@@ -50,10 +50,10 @@ public final class ComponentRuleResolver {
                 roomStorey = room.storey(2);
             }
             if (roomStorey != null) {
-                return effective(roomStorey, room, componentId);
+                return effective(roomStorey, room, house, componentId);
             }
             if (room.hasExplicitTopLevel()) {
-                return effective(room, room, componentId);
+                return effective(room, room, house, componentId);
             }
             // A room rule with only other-storey entries keeps inheriting.
         }
@@ -64,7 +64,7 @@ public final class ComponentRuleResolver {
         if (houseStorey == null && storey > 2) {
             houseStorey = house.storey(2);
         }
-        return effective(houseStorey, house, componentId);
+        return effective(houseStorey, house, house, componentId);
     }
 
     /** House-level rule, used for components that are not room-attached. */
@@ -74,7 +74,7 @@ public final class ComponentRuleResolver {
     }
 
     private static ResolvedRule effective(
-            ComponentRule storeyRule, ComponentRule top, String componentId) {
+            ComponentRule storeyRule, ComponentRule top, ComponentRule fallbackTop, String componentId) {
         ComponentRule specific = storeyRule == null ? top : storeyRule;
         boolean enabled = specific.enabled() != null
                 ? specific.enabled()
@@ -86,20 +86,36 @@ public final class ComponentRuleResolver {
                 ? specific.count()
                 : top.count() != null ? top.count() : CountSpec.ONE;
         List<Integer> widths = top.widthPriority() != null
-                ? top.widthPriority() : defaultWidths(componentId);
-        int limit = top.storeyLimit() != null ? top.storeyLimit() : 0;
-        boolean fallback = top.fallbackOne() != null && top.fallbackOne();
-        int second = top.secondChance() != null ? top.secondChance() : 0;
-        boolean preferred = top.priority() == ComponentRule.Priority.PREFERRED;
-        boolean priorityExplicit = top.priority() != null;
+                ? top.widthPriority()
+                : (fallbackTop != null && fallbackTop.widthPriority() != null
+                        ? fallbackTop.widthPriority() : defaultWidths(componentId));
+        int limit = top.storeyLimit() != null
+                ? top.storeyLimit()
+                : (fallbackTop != null && fallbackTop.storeyLimit() != null
+                        ? fallbackTop.storeyLimit() : 0);
+        boolean fallback = top.fallbackOne() != null
+                ? top.fallbackOne()
+                : (fallbackTop != null && Boolean.TRUE.equals(fallbackTop.fallbackOne()));
+        int second = top.secondChance() != null
+                ? top.secondChance()
+                : (fallbackTop != null && fallbackTop.secondChance() != null
+                        ? fallbackTop.secondChance() : 0);
+        ComponentRule.Priority prio = top.priority() != null
+                ? top.priority()
+                : (fallbackTop != null ? fallbackTop.priority() : null);
+        boolean preferred = prio == ComponentRule.Priority.PREFERRED;
+        boolean priorityExplicit = prio != null;
         if (!enabled) {
             return new ResolvedRule(false, 0, CountSpec.of(0), widths, limit, false, 0,
                     false, false, preferred, priorityExplicit);
         }
         boolean outside = top.allowOutsideProjection() != null
-                && top.allowOutsideProjection();
+                ? top.allowOutsideProjection()
+                : (fallbackTop != null && Boolean.TRUE.equals(fallbackTop.allowOutsideProjection()));
+        boolean required = top.requiresPlacement()
+                || (fallbackTop != null && fallbackTop.requiresPlacement());
         return new ResolvedRule(true, chance, count, widths, limit, fallback, second,
-                outside, top.requiresPlacement(), preferred, priorityExplicit);
+                outside, required, preferred, priorityExplicit);
     }
 
     private static ResolvedRule disabled(String componentId) {

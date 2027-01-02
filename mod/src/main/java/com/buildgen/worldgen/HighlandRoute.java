@@ -96,6 +96,7 @@ final class HighlandRoute {
     }
 
     private record Node(int x,int z,int y) { GridPos pos(){return new GridPos(x,y,z);} }
+    private record EdgeKey(int ax,int az,int bx,int bz) {}
     private record QueueEntry(Node at,double score,double cost,double run) {}
 
     private static List<GridPos> find(GridPos a,GridPos b,int width,CellSet blocked,Local local) {
@@ -108,6 +109,7 @@ final class HighlandRoute {
         var open=new PriorityQueue<>(Comparator.comparingDouble(QueueEntry::score).thenComparingDouble(QueueEntry::cost)
                 .thenComparingInt(e->e.at.x).thenComparingInt(e->e.at.z).thenComparingInt(e->e.at.y));
         var best=new HashMap<Node,Double>();var previous=new HashMap<Node,Node>();
+        var geomCache=new HashMap<EdgeKey,Boolean>();
         open.add(new QueueEntry(from,direct,0,0));best.put(from,0.0);
         while(!open.isEmpty()) {
             var current=open.remove();var p=current.at;
@@ -131,7 +133,7 @@ final class HighlandRoute {
                 double run=Math.hypot((double)c.x()-p.x,(double)c.z()-p.z);
                 double left=Math.hypot((double)c.x()-b.x(),(double)c.z()-b.z());
                 if(current.run+run+left>2.5*direct || corridor(c.x(),c.z(),a,b)>CORRIDOR || !local.grid.supports(c.x(),c.z()))continue;
-                if(!geometry(p,c,width,blocked,local.grid))continue;
+                if(!geomCache.computeIfAbsent(new EdgeKey(p.x,p.z,c.x(),c.z()),ignored->geometry(p,c,width,blocked,local.grid)))continue;
                 if(usedColumn(current.at,c,previous))continue;
                 boolean target=c.x()==to.x && c.z()==to.z;
                 var terrain=target?OptionalInt.of(to.y):local.height(c);

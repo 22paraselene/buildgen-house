@@ -65,6 +65,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
         List<RoomPlan> rooms = new ArrayList<>(context.ground().floor().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
         List<ComponentPlacement> placements = new ArrayList<>();
+        Set<Long> usedColumns = new HashSet<>();
         for (RoomPlan room : rooms) {
             ComponentRuleResolver.ResolvedRule rule = ComponentRuleResolver.resolve(context.config(),ID,room.configRoomId(),room.copyIndex(),1);
             if (!rule.enabled() || rule.chance() <= 0) {
@@ -76,14 +77,13 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 continue;
             }
             int count = ComponentRuleResolver.chooseCount(rule.count(), random);
-            Set<Long> usedWalls = new HashSet<>();
             int before = placements.size();
             for (int i = 0; i < count; i++) {
-                ComponentPlacement placement = findPlacement(context, room, world, usedWalls);
+                ComponentPlacement placement = findPlacement(context, room, world, usedColumns);
                 if (placement == null) {
                     break;
                 }
-                usedWalls.add(CellSet.columnKey(placement.x(), placement.z()));
+                reserveChimneyColumns(context, placement, usedColumns);
                 placements.add(placement);
             }
             if (world!=null && rule.required() && placements.size() != before + count) {
@@ -92,6 +92,48 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
             }
         }
         return List.copyOf(placements);
+    }
+
+    private static void reserveChimneyColumns(
+            Geometry context, ComponentPlacement placement, Set<Long> usedColumns) {
+        ComponentProfile profile = context.style().component(ID);
+        ComponentProfile.WidthProfile variant = profile.widthVariant(placement.width());
+        if (variant == null) {
+            usedColumns.add(CellSet.columnKey(placement.x(), placement.z()));
+            return;
+        }
+        int half = (placement.width() - 1) / 2;
+        int maxDepth = 0;
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            maxDepth = Math.max(maxDepth, section.grid().size());
+        }
+        for (int depth = 0; depth < maxDepth; depth++) {
+            for (int turn = -half; turn <= placement.width() - 1 - half; turn++) {
+                int[] cell = placement.cell(depth, turn);
+                usedColumns.add(CellSet.columnKey(cell[0], cell[1]));
+            }
+        }
+    }
+
+    private static boolean overlapsUsed(
+            ComponentPlacement placement, ComponentProfile.WidthProfile variant, Set<Long> usedColumns) {
+        if (usedColumns.isEmpty()) {
+            return false;
+        }
+        int half = (placement.width() - 1) / 2;
+        int maxDepth = 0;
+        for (ComponentProfile.SectionSpec section : variant.sections()) {
+            maxDepth = Math.max(maxDepth, section.grid().size());
+        }
+        for (int depth = 0; depth < maxDepth; depth++) {
+            for (int turn = -half; turn <= placement.width() - 1 - half; turn++) {
+                int[] cell = placement.cell(depth, turn);
+                if (usedColumns.contains(CellSet.columnKey(cell[0], cell[1]))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static ComponentPlacement findPlacement(
@@ -118,7 +160,8 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                     : context.style().component(ID).widths()) {
                 ComponentPlacement placement = placement(
                         context, profile, room, wall, outside, variant.width());
-                if (fits(context, placement, variant, world, wallRow)
+                if (!overlapsUsed(placement, variant, usedWalls)
+                        && fits(context, placement, variant, world, wallRow)
                         && (!keepOuterForUpperRooms
                         || outerToUpperRooms(context, placement, variant))) {
                     return placement;

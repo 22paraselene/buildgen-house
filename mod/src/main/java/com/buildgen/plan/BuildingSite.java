@@ -124,7 +124,7 @@ public record BuildingSite(HousePlan plan, List<WorldIntent> blocks, CellSet fou
             return north().site();
         }
 
-        public North north() {
+        public synchronized North north() {
             if (north==null) {
                 var target=withFacing(context,Direction.NORTH);
                 var assembly=HouseGenerator.assemble(layouts,target,lights,runtime);

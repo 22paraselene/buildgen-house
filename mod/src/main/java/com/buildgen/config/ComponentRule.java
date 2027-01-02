@@ -24,9 +24,15 @@ public record ComponentRule(
         Boolean fallbackOne,
         Integer secondChance,
         Boolean allowOutsideProjection,
-        Boolean required) {
+        Boolean required,
+        Priority priority) {
+
+    public enum Priority { REQUIRED, PREFERRED, NORMAL }
 
     public ComponentRule {
+        if (priority != null && required != null) {
+            throw new ConfigException("component rule cannot specify both priority and required");
+        }
         if (enabled != null && Boolean.FALSE.equals(enabled) && chance != null && chance > 0) {
             // The disabled flag wins on purpose; the number is ignored later.
         }
@@ -64,7 +70,8 @@ public record ComponentRule(
                 }
                 if (rule.widthPriority != null || rule.storeyLimit != null
                         || rule.fallbackOne != null || rule.secondChance != null
-                        || rule.allowOutsideProjection != null || rule.required != null) {
+                        || rule.allowOutsideProjection != null || rule.required != null
+                        || rule.priority != null) {
                     throw new ConfigException(
                             "component-specific fields belong on the top-level rule, not a storey");
                 }
@@ -76,12 +83,12 @@ public record ComponentRule(
 
     public static ComponentRule defaults() {
         return new ComponentRule(true, 100, CountSpec.ONE, Map.of(),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public static ComponentRule disabled() {
         return new ComponentRule(false, 0, CountSpec.of(0), Map.of(),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     /** True when this rule says something at all beyond an empty object. */
@@ -89,7 +96,11 @@ public record ComponentRule(
         return enabled != null || chance != null || count != null
                 || widthPriority != null || storeyLimit != null
                 || fallbackOne != null || secondChance != null
-                || allowOutsideProjection != null || required != null;
+                || allowOutsideProjection != null || required != null || priority != null;
+    }
+
+    public boolean requiresPlacement() {
+        return priority == Priority.REQUIRED || Boolean.TRUE.equals(required);
     }
 
     public ComponentRule storey(int storey) {

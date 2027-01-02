@@ -56,9 +56,13 @@ public final class DoorPlanner {
 
     static DoorPlan plan(GroundFloorPlan groundFloorPlan, boolean openHalls, boolean openAir) {
         Objects.requireNonNull(groundFloorPlan, "groundFloorPlan");
+        return plan(groundFloorPlan, ShellBuilder.build(groundFloorPlan), openHalls, openAir);
+    }
+
+    static DoorPlan plan(GroundFloorPlan groundFloorPlan, BuildingShell shell, boolean openHalls, boolean openAir) {
         return plan(
                 groundFloorPlan.floor(),
-                ShellBuilder.build(groundFloorPlan),
+                shell,
                 groundFloorPlan.stair(),
                 groundFloorPlan.entryLanding(),
                 groundFloorPlan.entranceAnchor(), groundFloorPlan.bayPlans(),
@@ -303,8 +307,7 @@ public final class DoorPlanner {
             RootChoice root = choosePublicRoot(
                     candidates, privateId, publicDepth, floor, shell, stair, owners);
             if (root == null) {
-                throw fail("required private room '" + privateId
-                        + "' has no direct door to a public room");
+                throw new MissingRequiredPrivateDoor(privateId);
             }
             roomDoors.add(root.door());
             spannedPrivate.add(privateId);
@@ -900,6 +903,12 @@ public final class DoorPlanner {
 
     private static PlanValidationException fail(String message) {
         return new PlanValidationException(STAGE, message);
+    }
+
+    static final class MissingRequiredPrivateDoor extends PlanValidationException {
+        private MissingRequiredPrivateDoor(String roomId) {
+            super(STAGE, "required private room '" + roomId + "' has no direct door to a public room");
+        }
     }
 
     private record DoorCandidate(GridPos wall, String roomA, String roomB, Side axis) {

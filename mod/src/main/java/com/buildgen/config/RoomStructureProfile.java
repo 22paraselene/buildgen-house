@@ -18,7 +18,14 @@ public record RoomStructureProfile(
         Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots,
         List<Slice> slices,
         boolean centerWorldTiled,
-        Map<Character, Texture> textures, boolean fixedOuterPhase) implements TokenTable {
+        Map<Character, Texture> textures, boolean fixedOuterPhase, boolean extendDown) implements TokenTable {
+
+    public RoomStructureProfile(String id, MaterialSlot base,
+            Map<Character, ComponentProfile.TokenAction> tokens,
+            Map<ComponentProfile.GlyphFamily, MaterialSlot> glyphSlots, List<Slice> slices,
+            boolean centerWorldTiled, Map<Character, Texture> textures, boolean fixedOuterPhase) {
+        this(id, base, tokens, glyphSlots, slices, centerWorldTiled, textures, fixedOuterPhase, false);
+    }
 
     public RoomStructureProfile(String id, MaterialSlot base,
             Map<Character, ComponentProfile.TokenAction> tokens,

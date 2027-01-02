@@ -1,5 +1,6 @@
 package com.buildgen.plan;
 
+import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -21,8 +22,10 @@ public final class BlockIntentCompiler {
 
         for (BlockIntent intent : plan.localIntents()) {
             GridPos worldPos = orientation.toWorld(context.origin(), intent.pos());
+            long lootSeed = intent.lootTable().isEmpty() ? 0L
+                    : SeedResolver.lootSeed(plan.resolvedSeed(), worldPos.x(), worldPos.y(), worldPos.z());
             WorldIntent candidate = new WorldIntent(worldPos, intent.state(), intent.owner(),
-                    intent.priority(), intent.onlyIfReplaceable());
+                     intent.priority(), intent.onlyIfReplaceable(), intent.lootTable(), lootSeed, intent.extendDown());
             WorldIntent existing = resolved.get(worldPos);
             if (existing == null) {
                 resolved.put(worldPos, candidate);

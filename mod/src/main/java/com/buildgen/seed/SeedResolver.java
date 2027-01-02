@@ -42,4 +42,14 @@ public final class SeedResolver {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
+
+    /**
+     * Per-container loot seed for a building: the resolved building seed and the
+     * final world block position, never the world seed. Command placement and
+     * village generation both call this, so adjacent double-chest halves each
+     * receive their own stable seed at their own coordinate.
+     */
+    public static long lootSeed(long buildingSeed, int x, int y, int z) {
+        return derive(buildingSeed, "loot.container." + x + "," + y + "," + z);
+    }
 }

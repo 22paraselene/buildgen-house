@@ -65,7 +65,8 @@ public record BuildingConfig(
             RoomStructureRef roomStructure,
             RoomDimensionsConfig dimensions,
             Set<Integer> targetFloors,
-            Boolean publicSpace) {
+            Boolean publicSpace,
+            Boolean copyToUpper) {
         public RoomCount {
             requireRoomId(id);
             Objects.requireNonNull(type, "type");
@@ -84,6 +85,10 @@ public record BuildingConfig(
         public boolean appliesTo(int floors) {
             return targetFloors.isEmpty() || targetFloors.contains(floors);
         }
+
+        public boolean shouldCopyToUpper() {
+            return copyToUpper == null ? type.copyToUpper() : copyToUpper;
+        }
     }
 
     /** One optional-room entry; {@code chance} is the percent chance per copy. */
@@ -96,7 +101,8 @@ public record BuildingConfig(
             RoomStructureRef roomStructure,
             RoomDimensionsConfig dimensions,
             Set<Integer> targetFloors,
-            Boolean publicSpace) {
+            Boolean publicSpace,
+            Boolean copyToUpper) {
         public OptionalRoom {
             requireRoomId(id);
             Objects.requireNonNull(type, "type");
@@ -117,6 +123,10 @@ public record BuildingConfig(
 
         public boolean appliesTo(int floors) {
             return targetFloors.isEmpty() || targetFloors.contains(floors);
+        }
+
+        public boolean shouldCopyToUpper() {
+            return copyToUpper == null ? type.copyToUpper() : copyToUpper;
         }
     }
 
@@ -549,6 +559,13 @@ public record BuildingConfig(
 
     public boolean hasExplicitRoomStructure(String configRoomId) {
         return explicitRoomStructure(configRoomId) != null;
+    }
+
+    /** Copy policy resolved by stable config room id; runtime ids are normalized by callers. */
+    public boolean copyToUpper(String configRoomId, RoomType fallbackType) {
+        for (RoomCount room : requiredRooms) if (room.id().equals(configRoomId)) return room.shouldCopyToUpper();
+        for (OptionalRoom room : optionalRooms) if (room.id().equals(configRoomId)) return room.shouldCopyToUpper();
+        return fallbackType.copyToUpper();
     }
 
     private RoomStructureRef explicitRoomStructure(String id) {

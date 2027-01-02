@@ -20,7 +20,7 @@
         "dimensions": [{"width": 9, "depth": 8, "weight": 65}, {"width": 9, "depth": 8, "weight": 35}],
         "components": {
           "seed_counter": {"count": 1},
-          "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
+          "dining_table_set": {"priority": "preferred", "count": 1, "widthPriority": [4, 3, 2, 1]},
           "ceiling_light": {"count": 1}
         },
         "roomStructure": {"kind": "rectangle", "profile": "timber_bay"}
@@ -44,7 +44,7 @@
       "type": "DINING",
       "publicSpace": true,
       "components": {
-        "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
+        "dining_table_set": {"priority": "preferred", "count": 1, "widthPriority": [4, 3, 2, 1]},
         "living_cabinet": {"count": 1},
         "ceiling_light": {"count": 1}
       }

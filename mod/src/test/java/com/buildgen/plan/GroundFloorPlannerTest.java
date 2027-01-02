@@ -13,13 +13,100 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 class GroundFloorPlannerTest {
     private static final Set<RoomType> PUBLIC = EnumSet.of(
             RoomType.LIVING, RoomType.KITCHEN, RoomType.DINING);
+
+    @Test
+    void officialRoomRulesAcceptanceRunsFromPlannerSuite() {
+        RoomRulesTest.assertOfficialBuildingsGenerate();
+    }
+
+    @Test
+    void entryExtensionDoesNotCrossOccupiedCenterOrClosedSides() {
+        var approach=entryCells(0,1,0,1);
+        var foundation=entryCells(4,5,1,2);
+        var projection=entryCells(1,5,1,2);
+        var opening=entryCells(-2,-1,0,1);
+        var landing=entryCells(-1,0,0,1);
+        assertEquals(entryCells(0,6,0,1),BuildingSite.extendApproach(approach,foundation,projection,opening,
+                landing,65,Direction.EAST,Map.of()));
+        var left=new GridPos(0,65,-1);
+        var right=new GridPos(0,65,1);
+        var closed=Map.of(left,entryObstruction(left),right,entryObstruction(right));
+        for (int y=65;y<=66;y++) {
+            var pos=new GridPos(2,y,0);
+            var occupied=new java.util.HashMap<>(closed);
+            occupied.put(pos,entryObstruction(pos));
+            assertEquals(approach,BuildingSite.extendApproach(approach,foundation,projection,opening,
+                    landing,65,Direction.EAST,occupied));
+        }
+        assertEquals(approach,BuildingSite.extendApproach(approach,foundation.union(entryCells(2,3,0,1)),
+                projection,opening,landing,65,Direction.EAST,closed));
+    }
+
+    @Test
+    void entryExtensionCanWalkBesideButNotThroughAColumn() {
+        var approach=entryCells(0,1,0,1);
+        var post=new GridPos(1,65,0);
+        var footings=entryCells(1,2,0,1).union(entryCells(4,5,1,2));
+        var projection=footings.union(entryCells(1,5,-1,2));
+        var route=BuildingSite.extendApproach(approach,footings,projection,entryCells(-2,-1,0,1),
+                entryCells(-1,0,0,1),65,Direction.EAST,Map.of(post,entryObstruction(post)));
+        assertEquals(approach.union(entryCells(0,6,-1,0)),route);
+        assertTrue(route.intersection(footings).isEmpty());
+        assertTrue(route.isConnected());
+    }
+
+    @Test
+    void entryExtensionKeepsAnAlreadyUsableExit() {
+        var approach=entryCells(0,1,0,1);
+        assertEquals(approach,BuildingSite.extendApproach(approach,CellSet.of(),entryCells(-4,-1,-1,2),
+                entryCells(-2,-1,0,1),entryCells(-1,0,0,1),65,Direction.EAST,Map.of()));
+    }
+
+    private static WorldIntent entryObstruction(GridPos p) {
+        return new WorldIntent(p,BlockSpec.of("minecraft:stone"),"test-obstruction",1);
+    }
+
+    private static CellSet entryCells(int x0,int x1,int z0,int z1) {
+        return CellSet.of(new RectInt(x0,x1,z0,z1));
+    }
+
+    @Test
+    void floorGeometryIsIndependentOfAccessOrderAndRoomReplacement() {
+        CellSet empty = CellSet.of();
+        RoomPlan living = new RoomPlan("living", new RoomSpec(RoomType.LIVING, 2, 2), true,
+                CellSet.of(new RectInt(-2, 1, -1, 2)), empty, Set.of());
+        RoomPlan bedroom = new RoomPlan("bedroom", new RoomSpec(RoomType.BEDROOM, 2, 2), true,
+                CellSet.of(new RectInt(2, 5, -1, 2)), empty, Set.of());
+        FloorPlan original = new FloorPlan(0, 64, CellSet.of(new RectInt(-4, 7, -4, 5)),
+                List.of(living, bedroom), empty);
+
+        CellSet originalClear = living.cells().union(bedroom.cells());
+        CellSet originalStructure = living.envelopeCells().union(bedroom.envelopeCells());
+        assertEquals(originalStructure.difference(originalClear), original.wallCells());
+        assertEquals(originalStructure, original.structuralCells());
+        assertEquals(originalClear, original.floorCells());
+
+        RoomPlan grown = living.withCells(living.cells().union(CellSet.of(new RectInt(-2, 0, 2, 3))));
+        FloorPlan replaced = original.replaceRoom(grown);
+        CellSet replacedClear = grown.cells().union(bedroom.cells());
+        CellSet replacedStructure = grown.envelopeCells().union(bedroom.envelopeCells());
+        assertEquals(replacedClear, replaced.floorCells());
+        assertEquals(replacedStructure, replaced.structuralCells());
+        assertEquals(replacedStructure.difference(replacedClear), replaced.wallCells());
+
+        assertEquals(originalClear, original.floorCells());
+        assertEquals(originalStructure, original.structuralCells());
+        assertEquals(originalStructure.difference(originalClear), original.wallCells());
+    }
 
     @Test
     void stairRoomIsSeparateAndOpenToTheLivingRoom() {

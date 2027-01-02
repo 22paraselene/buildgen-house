@@ -6,7 +6,6 @@ import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.seed.SeedResolver;
-import com.buildgen.style.MaterialPalette;
 import com.buildgen.style.StylePack;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,19 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.Direction;
 
-/**
- * Generic pre-pass for annex rooms that are committed to the ground
- * {@link FloorPlan}. The annex is selected on the real committed site using the
- * same shells/stair/upper plan as the final block pass.
- *
- * <p>The dry run keeps only components that precede or write doors in
- * {@link HouseComponent.Phase#AFTER_OPENINGS}; it gives the specialist site
- * survey the same raw core intents and shared world it saw as the old attach
- * pass, without planning any furniture/window/post-door component twice. The
- * final house pass then receives the annotated {@link GroundFloorPlan}; its
- * main {@link RoomStructureRenderer} loop renders annex structure and its
- * registered furniture pass emits the dedicated furniture before windows.</p>
- */
+/** Commit the last ground annex from room geometry, without rendering the host. */
 final class AnnexPlanner {
     private AnnexPlanner() {
     }
@@ -47,18 +34,10 @@ final class AnnexPlanner {
             GroundFloorPlan ground,
             BuildingShell groundShell,
             DoorPlan groundDoors,
-            Optional<UpperFloorPlan> upper,
-            Optional<BuildingShell> upperShell,
-            Optional<StairFlight> flight,
-            MaterialPalette palette,
-            Orientation orientation,
+            List<UpperFloorPlan> upperFloors,
             long seed,
             StylePack style,
-            BuildingConfig config,
-            List<ComponentSetting> components,
-            LightEmissionResolver lightEmission,
-            GenerationRuntime runtime) {
-        ShackComponent.clearRemembered();
+            BuildingConfig config, List<DoorSite> upperDoors) {
         ComponentRuleResolver.ResolvedRule rule = ComponentRuleResolver.resolve(
                 config, ShackComponent.ID, 1);
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
@@ -78,36 +57,11 @@ final class AnnexPlanner {
             }
             return ground;
         }
-        List<ComponentSetting> prePass = new ArrayList<>();
-        for (ComponentSetting setting : components) {
-            if (setting.id().equals(ShackComponent.ID)) {
-                continue;
-            }
-            Optional<HouseComponent> component = HouseComponents.find(setting.id());
-            if (component.isEmpty()) {
-                continue;
-            }
-            if (component.get().phase() == HouseComponent.Phase.BEFORE_OPENINGS
-                    || component.get().id().equals(DoorComponent.ID)) {
-                prePass.add(setting);
-            }
-        }
-        List<BlockIntent> rawOut;
-        if (upper.isPresent() && upperShell.isPresent() && flight.isPresent()) {
-            rawOut = HouseBlockPlanner.twoFloors(
-                    ground, groundShell, groundDoors, upper.get(), upperShell.get(),
-                    flight.get(), palette, orientation, prePass, config, style,
-                    lightEmission, runtime);
-        } else {
-            rawOut = HouseBlockPlanner.singleFloor(
-                    ground, groundShell, groundDoors, palette, orientation, prePass,
-                    config, style, lightEmission, runtime);
-        }
         int floorY = ground.floor().floorY();
-        ComponentWorld existing = ComponentWorld.of(rawOut, floorY);
         ShackFurniturePacker.Site site = new ShackFurniturePacker.Site(
-                ground, groundShell, upper, floorY, config.rules().shackMode() == BuildingRules.ShackMode.CORE);
-        Optional<ShackPlan> selected = ShackFurniturePacker.plan(site, existing, rawOut, pieces,
+                ground, groundShell, upperFloors.stream().findFirst(), floorY, config.rules().shackMode() == BuildingRules.ShackMode.CORE);
+        var chimney=ChimneyComponent.reserve(ground,groundShell,groundDoors,upperFloors,config,style,seed,upperDoors);
+        Optional<ShackPlan> selected = ShackFurniturePacker.plan(site, pieces,chimney,
                 config.rules().shackSize() == BuildingRules.ShackSize.COMPACT
                         ? ShackFurniturePacker.Policy.COMPACT : ShackFurniturePacker.Policy.STANDARD);
         if (selected.isEmpty()) {
@@ -118,13 +72,27 @@ final class AnnexPlanner {
         }
         ShackPlan shack = selected.get();
         RectInt rectangle = shack.rectangle();
+        RoomPlan room=room(config.rules().shackStructure(),shack);
+        CellSet posts=room.cornerPostCells();
+        Optional<DoorSite> door = config.rules().workDoor() && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
+                ? workDoor(site, null, shack, posts.union(chimney), HouseBlockPlanner.doorCatalog(config, style),groundDoors.doorWallCells())
+                : Optional.empty();
+        Optional<DoorSite> exteriorDoor = config.rules().shackExteriorDoor()
+                && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
+                ? exteriorDoor(site, shack, room, posts, door) : Optional.empty();
+        AnnexPlan annex = new AnnexPlan(room, rectangle, shack.roofMain(),
+                shack.eaveLip(), shack, door, exteriorDoor);
+        return ground.withAnnex(annex);
+    }
+
+    private static RoomPlan room(String structure,ShackPlan shack){
+        var rectangle=shack.rectangle();
         CellSet posts = CellSet.of();
         for (CellSet.Cell post : shack.posts()) {
             posts = posts.union(CellSet.of(new RectInt(post.x(), post.x() + 1,
                     post.z(), post.z() + 1)));
         }
-        String structure = config.rules().shackStructure();
-        RoomPlan room = new RoomPlan(
+        return new RoomPlan(
                 structure,
                 new RoomSpec(RoomType.SHACK, rectangle.width(), rectangle.height()),
                 false,
@@ -138,23 +106,67 @@ final class AnnexPlanner {
                 0,
                 new com.buildgen.config.RoomStructureRef("rectangle",
                         structure));
-        Optional<DoorSite> door = config.rules().workDoor() && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
-                ? workDoor(site, existing, shack, posts, HouseBlockPlanner.doorCatalog(config, style))
-                : Optional.empty();
-        Optional<DoorSite> exteriorDoor = config.rules().shackExteriorDoor()
-                && ComponentRuleResolver.resolve(config, DoorComponent.ID, 1).enabled()
-                ? exteriorDoor(site, existing, shack, room, posts, door) : Optional.empty();
-        AnnexPlan annex = new AnnexPlan(room, rectangle, shack.roofMain(),
-                shack.eaveLip(), shack, door, exteriorDoor);
-        ShackComponent.remember(shack, room);
-        return ground.withAnnex(annex);
+    }
+
+    record Finished(AnnexPlan annex,HouseBlockPlanner.PlannedBlocks blocks){}
+    /** Resolve shared columns against the one real host pass. Keep the rectangle, door sites and equipment fixed. */
+    static Finished finish(AnnexPlan annex,HouseBlockPlanner.PlannedBlocks blocks,String profile){
+        var plan=annex.shack();var main=CellSet.builder();var lip=CellSet.builder();var solid=CellSet.builder();
+        var covered=CellSet.builder();var bearing=CellSet.builder();
+        String prefix="component."+profile+".";
+        var bounds=annex.rectangle().expand(1);
+        for(var b:blocks.intents()){
+            String owner=b.owner();int y=b.pos().y();
+            if(y<0 || owner.startsWith(ShackComponent.OWNER+".") || owner.startsWith(prefix)
+                    || owner.equals("door.shack_work") || owner.equals("door."+profile+"_external"))continue;
+            int x=b.pos().right(),z=b.pos().forward()-HouseBlockPlanner.FORWARD_OFFSET;
+            if(!bounds.contains(x,z))continue;
+            boolean pierces=y>=5 && (owner.startsWith("component.chimney") || owner.startsWith("corner.post.upper")
+                    || owner.startsWith("floor.upper") || owner.startsWith("component.stair_rooms") || y>=6 && owner.equals("wall"));
+            var column=new RectInt(x,x+1,z,z+1);
+            if (y >= 5 && !BlockSpec.AIR.equals(b.state())) {
+                if (y == 5 || owner.startsWith("floor.upper") || owner.startsWith("roof.")
+                        || owner.startsWith("ceiling.")) covered.add(column);
+                if (y == 5 && (owner.equals("wall") || owner.startsWith("corner.post")
+                        || owner.startsWith("ceiling.") || owner.startsWith("floor.")
+                        || owner.startsWith("roof.") || owner.startsWith("component.support_posts"))) bearing.add(column);
+            }
+            if(y<5 && !owner.startsWith("roof") && !owner.equals("porch") && !owner.equals("component.exterior_wall_light")
+                    && !(owner.equals("wall") && b.state().id().endsWith("_stairs")))solid.add(column);
+            if(pierces || y==5 && !owner.startsWith("component.support_posts"))main.add(column);
+            if(pierces || y==4 || y>4 && owner.startsWith("door."))lip.add(column);
+        }
+        var floor=plan.floor().difference(solid.build());
+        if(!plan.reserved().difference(floor).isEmpty()){
+            var clash=plan.reserved().difference(floor);
+            throw new PlanValidationException("annex","Equipment blocked: "+blocks.intents().stream().filter(b->b.pos().y()<5 && clash.contains(b.pos().right(),b.pos().forward()-HouseBlockPlanner.FORWARD_OFFSET)).map(BlockIntent::owner).distinct().toList());
+        }
+        var posts=plan.posts().stream().filter(c->floor.contains(c.x(),c.z())).toList();
+        var roof=plan.roofMain().difference(main.build());var edge=plan.eaveLip().difference(lip.build());
+        if (!ShackPlan.supported(roof, annex.room().cornerPostCells().intersection(floor), bearing.build()))
+            throw new PlanValidationException("annex", "Missing or unsupported canopy after host clearance");
+        if (!plan.bodies().difference(roof).difference(covered.build()).isEmpty())
+            throw new PlanValidationException("annex", "Uncovered equipment after host clearance");
+        var trimmed=new ShackPlan(plan.entranceSide(),plan.outward(),plan.along(),plan.floorY(),plan.rectangle(),
+                plan.placements(),floor,plan.bodies(),plan.clearances(),plan.reserved(),posts,roof,edge);
+        var finalRoom=floor.equals(plan.floor())?annex.room():room(annex.room().id(),trimmed);
+        var exterior=annex.exteriorDoor().map(d->new DoorSite(finalRoom,d.wallCell(),d.facing(),d.layout(),d.floorY(),d.owner()));
+        var finished=new AnnexPlan(finalRoom,annex.rectangle(),roof,edge,trimmed,annex.workDoor(),exterior);
+        ShackComponent.remember(trimmed,finalRoom);
+        var result=blocks.intents().stream().filter(b->{
+            int x=b.pos().right(),z=b.pos().forward()-HouseBlockPlanner.FORWARD_OFFSET;
+            if(b.owner().equals(prefix+"structure"))return floor.contains(x,z);
+            if(!b.owner().equals(prefix+"roof"))return true;
+            return (b.pos().y()==5?roof:edge).contains(x,z);
+        }).toList();
+        return new Finished(finished,new HouseBlockPlanner.PlannedBlocks(result,blocks.groundDoors()));
     }
 
     private record ExteriorCandidate(GridPos wall, Direction facing, int score) {
     }
 
     /** A single outward door on the selected annex wall, independent of the host door graph. */
-    static Optional<DoorSite> exteriorDoor(ShackFurniturePacker.Site site, ComponentWorld world,
+    static Optional<DoorSite> exteriorDoor(ShackFurniturePacker.Site site,
             ShackPlan shack, RoomPlan room, CellSet posts, Optional<DoorSite> workDoor) {
         RectInt rectangle = shack.rectangle();
         BoundaryEdge entrance = site.ground().entranceAnchor();
@@ -182,8 +194,7 @@ final class AnnexPlanner {
                         || workDoor.map(DoorSite::wallCell).filter(wall::equals).isPresent()) {
                     continue;
                 }
-                if (site.groundShell().structuralCells().contains(outside.x(), outside.z())
-                        || !clear(world, site, outside) || !clear(world, site, inside)) {
+                if (site.groundShell().structuralCells().contains(outside.x(), outside.z())) {
                     continue;
                 }
                 int score = Math.max(Math.abs(x - entrance.x()), Math.abs(z - entrance.z()));
@@ -203,26 +214,20 @@ final class AnnexPlanner {
                 site.floorY(), "door." + room.configRoomId() + "_external"));
     }
 
-    private static boolean clear(ComponentWorld world, ShackFurniturePacker.Site site, GridPos pos) {
-        for (int dy = 1; dy <= 2; dy++) {
-            BlockIntent intent = world.get(site.toLocal(pos.x(), pos.y() + dy, pos.z()));
-            if (intent != null && !intent.state().equals(BlockSpec.AIR)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /** The annex remains outside the required door graph. Both approaches must already
      * exist, and no committed fixture may be displaced to open this door. */
     static Optional<DoorSite> workDoor(ShackFurniturePacker.Site site, ComponentWorld world,
             ShackPlan shack, CellSet posts, DoorVariantPlanner.Catalog catalog) {
+        return workDoor(site,world,shack,posts,catalog,world.doorColumns(site.floorY(),site.floorY()+site.ground().program().storeyHeight()));
+    }
+
+    private static Optional<DoorSite> workDoor(ShackFurniturePacker.Site site, ComponentWorld world,
+            ShackPlan shack, CellSet posts, DoorVariantPlanner.Catalog catalog,CellSet otherDoors) {
         var ground = site.ground();
         var floor = ground.floor();
         var shell = site.groundShell();
         CellSet outside = shack.floor().difference(shack.reserved()).difference(posts);
         CellSet blocked = floor.protectedCells().union(HouseBlockPlanner.plannedCornerPosts(floor));
-        CellSet otherDoors = world.doorColumns(site.floorY(), site.floorY() + ground.program().storeyHeight());
         long seed = SeedResolver.derive(ground.rootSeed(), "doors.variant.shack");
         for (var host : floor.rooms()) {
             if (!host.spec().publicSpace() || !host.spec().type().isProgramRoom()) continue;
@@ -242,6 +247,7 @@ final class AnnexPlanner {
                         var shoulder = shell.wallAt(pos.offset(side * dz, 0, side * dx)).orElse(null);
                         if (shoulder == null || !shoulder.roomIds().contains(host.id())) return false;
                     }
+                    if(world==null)return true;
                     for (int h = 0; h <= 2; h++) {
                         var center = world.get(site.toLocal(pos.x(), pos.y() + h, pos.z()));
                         if (center == null || !center.owner().equals("wall")) return false;

@@ -287,7 +287,11 @@ public record GroundFloorPlan(
      */
     /** Returns this plan with one annex committed to the same ground FloorPlan. */
     GroundFloorPlan withAnnex(AnnexPlan annex) {
-        return new GroundFloorPlan(floor.addAnnex(annex), program, effectiveFloors, stair,
+        return withAnnexFloor(floor.addAnnex(annex));
+    }
+
+    GroundFloorPlan withAnnexFloor(FloorPlan updated) {
+        return new GroundFloorPlan(updated, program, effectiveFloors, stair,
                 entryLanding, entranceAnchor, rootSeed, skewSide, corridorCells, wallOverrides, bays, compositionHosts, aisles, towers, compositionArcades, additionalStairs, stairProfile);
     }
 

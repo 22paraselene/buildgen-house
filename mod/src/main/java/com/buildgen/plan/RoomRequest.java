@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * One room request. {@code targetWidth}/{@code targetHeight} are the preferred
- * size for this attempt; {@code spec} carries the hard minimum used by A2.
+ * size for this attempt; {@code spec} supplies the initial dimensions.
  * {@code configRoomId} and {@code copyIndex} are the stable identity of the
  * building-config room entry that produced this request, so component rules
  * never have to be merged back by room type.
@@ -25,13 +25,13 @@ public record RoomRequest(
             throw new IllegalArgumentException(
                     "spec type " + spec.type() + " does not match request type " + type);
         }
-        if (targetWidth < spec.minWidth()) {
+        if (targetWidth < 1) {
             throw new IllegalArgumentException(
-                    "targetWidth " + targetWidth + " is below min " + spec.minWidth());
+                    "targetWidth must be positive: " + targetWidth);
         }
-        if (targetHeight < spec.minHeight()) {
+        if (targetHeight < 1) {
             throw new IllegalArgumentException(
-                    "targetHeight " + targetHeight + " is below min " + spec.minHeight());
+                    "targetHeight must be positive: " + targetHeight);
         }
         if (configRoomId == null || configRoomId.isBlank()) {
             throw new IllegalArgumentException("configRoomId must not be blank");

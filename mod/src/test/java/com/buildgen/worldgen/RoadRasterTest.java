@@ -3,6 +3,7 @@ package com.buildgen.worldgen;
 import static org.junit.jupiter.api.Assertions.*;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.plan.BlockSpec;
 import com.buildgen.plan.GridPos;
 import com.buildgen.preview.PreviewPaths;
 import com.buildgen.worldgen.RoadRaster.Coverage;
@@ -90,7 +91,16 @@ class RoadRasterTest {
             assertTrue(c.paving().intersection(buildings).isEmpty());
             assertTrue(c.trimmed().isEmpty(),name+" attempted overlap");
             assertTrue(c.conflicts().isEmpty());
-            for (var n:plan.nodes()) assertTrue(net.contains(n.point().x(),n.point().z()),n::id);
+            for (var n:plan.nodes()) {
+                var roadPoint=plan.roadPoint(n);
+                assertTrue(net.contains(roadPoint.x(),roadPoint.z()),n::id);
+            }
+            for (var plot:plan.plots()) if (RoadRaster.publicPlot(plot.request().role())) {
+                var site=plot.site();
+                var floor=site.blocks().stream().filter(b->b.pos().y()==site.groundY()-1 && !b.state().equals(BlockSpec.AIR)).toList();
+                assertFalse(floor.isEmpty(),plot.request()::id);
+                for (var b:floor) assertFalse(c.paving().union(c.square()).contains(b.pos().x(),b.pos().z()),b::toString);
+            }
             var seen=CellSet.of();
             for (var e:c.entries().entrySet()) {
                 var plot=plan.plots().get(e.getKey()); var path=e.getValue();

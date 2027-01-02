@@ -11,7 +11,7 @@
         "id": "workshop",
         "type": "LIVING",
         "dimensions": [{"width": 8, "depth": 5, "weight": 65}, {"width": 9, "depth": 6, "weight": 35}],
-        "components": {"cutting_bench": {"required": true, "count": 1}, "ceiling_light": {"count": 1}},
+        "components": {"cutting_bench": {"priority": "preferred", "count": 1}, "ceiling_light": {"count": 1}},
         "roomStructure": {"kind": "rectangle", "profile": "stone_hall"}
       },
       {

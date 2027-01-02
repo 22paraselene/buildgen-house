@@ -4,6 +4,7 @@ import com.buildgen.geom.CellSet;
 import com.buildgen.geom.Side;
 import com.buildgen.plan.BuildingSite;
 import com.buildgen.plan.GridPos;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.IdentityHashMap;
 import java.util.HashSet;
@@ -14,18 +15,14 @@ import net.minecraft.world.level.ChunkPos;
 
 /** 以行走首格 Y 约束地形。过渡场只插值非核心列，门槛与路面保留各自的标高。 */
 public final class VillageGradePlan {
+    static final int DEFAULT_RADIUS = 24;
     private final Long2ObjectOpenHashMap<Integer> targets;
     private final it.unimi.dsi.fastutil.longs.LongSet roads;
-    private record Roof(com.buildgen.geom.RectInt bounds,int top) {}
-    private final List<Roof> roofs;
+    private final List<CellSet> foundations;
 
-    private VillageGradePlan(Long2ObjectOpenHashMap<Integer> targets, Set<Long> streets, Set<Long> branches) {
-        this(targets,streets,branches,List.of());
-    }
-
-    private VillageGradePlan(Long2ObjectOpenHashMap<Integer> targets, Set<Long> streets, Set<Long> branches,List<BuildingSite> sites) {
-        roofs=sites.stream().map(s -> new Roof(s.projection().bounds().orElseThrow(),s.blocks().stream()
-                .filter(b -> !b.state().equals(com.buildgen.plan.BlockSpec.AIR)).mapToInt(b -> b.pos().y()).max().orElseThrow())).toList();
+    private VillageGradePlan(Long2ObjectOpenHashMap<Integer> targets, Set<Long> streets, Set<Long> branches,
+                             List<CellSet> foundations) {
+        this.foundations = foundations;
         // X/Z 在相邻格经常有相同的 Long.hashCode，保留独立快照并使用混合全部 64 位的键表。
         this.targets = targets.clone();
         roads = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(streets);
@@ -38,6 +35,11 @@ public final class VillageGradePlan {
     }
 
     static VillageGradePlan works(RoadNetwork.Result network, List<BuildingSite> sites, Map<CellSet.Cell,Integer> surfaces) {
+        return works(network,sites,List.of(),surfaces);
+    }
+
+    static VillageGradePlan works(RoadNetwork.Result network, List<BuildingSite> sites, List<BuildingSite> publicSites,
+                                  Map<CellSet.Cell,Integer> surfaces) {
         requireCompleteRoads(network);
         var targets = new Long2ObjectOpenHashMap<Integer>(network.tiles().size());
         var occupied = new HashSet<Long>();
@@ -57,12 +59,26 @@ public final class VillageGradePlan {
             targets.put(key,Integer.valueOf(y));
             streets.add(key);
         }
+        var publicFoundation=CellSet.builder();
+        for (var site : publicSites) {
+            for (var c : site.projection().union(site.foundation())) {
+                long key = CellSet.columnKey(c.x(),c.z());
+                if (streets.contains(key) || !occupied.add(key))
+                    throw new IllegalArgumentException("Public site overlaps other works: " + c);
+            }
+            for (var c : site.foundation()) targets.put(CellSet.columnKey(c.x(),c.z()),Integer.valueOf(site.groundY()));
+            for (var rect : site.foundation().rectangles()) publicFoundation.add(rect);
+        }
+        var publicGround=publicFoundation.build();
         surfaces.forEach((c,y) -> {
             long key = CellSet.columnKey(c.x(),c.z());
-            if (occupied.contains(key) || targets.putIfAbsent(key,y)!=null)
+            var prior=targets.get(key);
+            if (prior!=null ? !publicGround.contains(c.x(),c.z()) || !prior.equals(y) : occupied.contains(key))
                 throw new IllegalArgumentException("Surface overlaps other works: " + c);
+            targets.put(key,y);
         });
-        return new VillageGradePlan(targets,streets,Set.of(),sites);
+        var foundations = java.util.stream.Stream.concat(sites.stream(),publicSites.stream()).map(BuildingSite::foundation).toList();
+        return new VillageGradePlan(targets,streets,Set.of(),foundations);
     }
 
     static void requireCompleteRoads(RoadNetwork.Result network) {
@@ -187,7 +203,8 @@ public final class VillageGradePlan {
 
         public VillageGradePlan build() {
             if (connected.containsValue(Boolean.FALSE)) throw new IllegalStateException("Unconnected plot");
-            return new VillageGradePlan(targets,streets,privatePaths);
+            var foundations = connected.keySet().stream().map(BuildingSite::foundation).toList();
+            return new VillageGradePlan(targets,streets,privatePaths,foundations);
         }
     }
 
@@ -195,9 +212,14 @@ public final class VillageGradePlan {
     public int size() { return targets.size(); }
 
     public Map<ChunkPos,TerrainGrade> compile() {
-        var field=compile(24,16,false,true);
-        for (var roof:roofs) for (var grade:field.values()) grade.reserveRoof(roof.bounds,roof.top,24);
-        return field;
+        var rings = new Long2IntOpenHashMap();
+        for (var foundation : foundations) {
+            for (var column : FoundationTaper.rings(foundation).long2IntEntrySet()) {
+                long key = column.getLongKey();
+                if (!roads.contains(key)) rings.put(key, column.getIntValue());
+            }
+        }
+        return GradeField.compile(targets, roads, DEFAULT_RADIUS, TerrainGrade.OPEN_SKY, false, true, rings);
     }
 
     Map<ChunkPos,TerrainGrade> compile(int radius, int clearance, boolean merge, boolean narrowFill) {

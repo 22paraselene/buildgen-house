@@ -33,7 +33,11 @@ final class RoomStructureRenderer {
     private record Key(int x, int y, int z) {
     }
 
-    private record Candidate(BlockSpec state, String owner, int priority) {}
+    private record Candidate(BlockSpec state, String owner, int priority, boolean bottomSlab, boolean extendDown) {
+        private Candidate(BlockSpec state, String owner, int priority) {
+            this(state, owner, priority, false, false);
+        }
+    }
 
     private RoomStructureRenderer() {
     }
@@ -51,7 +55,7 @@ final class RoomStructureRenderer {
             BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling) {
         return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
-                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of(), Map.of(), 0L, null, null, Map.of(), HallClearance.NONE, CellSet.of());
+                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling, Map.of(), Map.of(), 0L, null, null, Map.of(), HallClearance.NONE, CellSet.of(), Map.of());
     }
 
     /**
@@ -118,8 +122,8 @@ final class RoomStructureRenderer {
             all.add(annex.room());
         }
         return renderFloorInternal(config, style, palette, orientation, all, storeyNumber,
-                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
-                Map.of(), annexById, seed, roof, bays, joins, clearance, towerReserve);
+                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
+                 Map.of(), annexById, seed, roof, bays, joins, clearance, towerReserve, Map.of());
     }
 
     static List<BlockIntent> renderFloor(
@@ -151,9 +155,18 @@ final class RoomStructureRenderer {
             MaterialPalette palette, Orientation orientation, List<RoomPlan> rooms, int storeyNumber,
             int floorY, int ceilingY, int houseFloorY, BuildingConfig.SlabMode slabMode,
             boolean sharedCeiling, Map<String, RectInt> cubeOverrides, long seed, RoofPlan roof) {
+        return renderFloor(config, style, palette, orientation, rooms, storeyNumber, floorY,
+                ceilingY, houseFloorY, slabMode, sharedCeiling, cubeOverrides, seed, roof, Map.of());
+    }
+
+    static List<BlockIntent> renderFloor(BuildingConfig config, StylePack style,
+            MaterialPalette palette, Orientation orientation, List<RoomPlan> rooms, int storeyNumber,
+            int floorY, int ceilingY, int houseFloorY, BuildingConfig.SlabMode slabMode,
+            boolean sharedCeiling, Map<String, RectInt> cubeOverrides, long seed, RoofPlan roof,
+            Map<Long, BlockSpec> lowerSeamMasonry) {
         return renderFloorInternal(config, style, palette, orientation, rooms, storeyNumber,
-                floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
-                cubeOverrides, Map.of(), seed, roof, null, Map.of(), HallClearance.NONE, CellSet.of());
+                 floorY, ceilingY, houseFloorY, slabMode, sharedCeiling,
+                 cubeOverrides, Map.of(), seed, roof, null, Map.of(), HallClearance.NONE, CellSet.of(), lowerSeamMasonry);
     }
 
     private static List<BlockIntent> renderFloorInternal(
@@ -170,7 +183,7 @@ final class RoomStructureRenderer {
             boolean sharedCeiling,
             Map<String, RectInt> cubeOverrides,
             Map<String, AnnexPlan> annexById, long seed, RoofPlan roof, List<BayPlan> bays, Map<String, String> joins,
-            HallClearance clearance, CellSet towerReserve) {
+            HallClearance clearance, CellSet towerReserve, Map<Long, BlockSpec> lowerSeamMasonry) {
         // Net cells belong to their surviving room. For shared structural cells the
         // later room writes last, regardless of whether its profile was inherited.
         Map<Key, Candidate> winners = new LinkedHashMap<>();
@@ -231,10 +244,20 @@ final class RoomStructureRenderer {
             }
             BayPlan axis = bays == null ? null : bays.stream().filter(plan -> !plan.compositionArcade()
                     && plan.host().equals(room.id())).findFirst().orElse(null);
-            exteriorPatches.put(room.id(), planExterior(profile, palette, orientation,
+            var exterior = planExterior(profile, palette, orientation,
                     room, cubeOverrides.getOrDefault(room.id(), room.projectionCube()),
                     storeyNumber, floorY, effectiveCeiling, slabMode,
-                    new Exposure(otherStructure, covered, axis)));
+                    new Exposure(otherStructure, covered, axis));
+            // The previous wall can hide trim on the shared row, but must not
+            // change the pattern of the remaining exposed run or hide base walls.
+            if (!lowerSeamMasonry.isEmpty()) exterior.entrySet().removeIf(entry -> {
+                Key key = entry.getKey();
+                BlockSpec trim = entry.getValue().state();
+                BlockSpec lower = key.y() == floorY && entry.getValue().bottomSlab()
+                        ? lowerSeamMasonry.get(CellSet.columnKey(key.x(), key.z())) : null;
+                return lower != null && !lower.equals(trim);
+            });
+            exteriorPatches.put(room.id(), exterior);
         }
         for (RoomPlan room : rooms) {
             RoomStructureProfile profile = profile(config, style, room);
@@ -301,7 +324,7 @@ final class RoomStructureRenderer {
             out.add(new BlockIntent(
                     new LocalPos(key.x(), key.y() - houseFloorY,
                             key.z() + HouseBlockPlanner.FORWARD_OFFSET),
-                    candidate.state(), candidate.owner(), candidate.priority()));
+                     candidate.state(), candidate.owner(), candidate.priority(), false, "", candidate.extendDown()));
         }
         return out;
     }
@@ -558,10 +581,15 @@ final class RoomStructureRenderer {
                     ? rectangle.expand(1) : rectangle;
             // The annex mask owns its region. Later slices can replace its floor at post bases.
             List<Key> rowClaimed = new ArrayList<>();
+            for(var cell:mask){
+                var key=new Key(cell.x(),y,cell.z());
+                var prior=winners.get(key);
+                if(prior!=null && !prior.owner().equals(structureOwner))rowClaimed.add(key);
+            }
             renderSlice(profile, palette, orientation, room, cube,
                     cube.width(), cube.height(), y, floorY, ceilingY, 1,
                     BuildingConfig.SlabMode.CEILING, slice,
-                    winners, rowClaimed, Map.of(), room.cells(), CellSet.of(), false, CellSet.of(),
+                    winners, rowClaimed, Map.of(), room.cells(), posts, false, CellSet.of(),
                     false, mask, CellSet.of(),
                     roofLayer ? roofOwner : structureOwner,
                         roofLayer ? roofPriority : structurePriority, 0L, null);
@@ -573,6 +601,61 @@ final class RoomStructureRenderer {
         com.buildgen.config.RoomStructureRef ref = room.roomStructure() != null
                 ? room.roomStructure() : config.roomStructureFor(room.configRoomId());
         return ref.resolve(style);
+    }
+
+    /** Use the room's tile and state rules without the house's default base, wall or roof passes. */
+    static BridgeRoom.Result renderBridge(BridgeRoom bridge, RoomStructureProfile profile, MaterialPalette palette, long seed) {
+        var frame = bridge.frame();
+        var orientation = Orientation.of(bridge.facing());
+        var layers = new LinkedHashMap<LocalPos, BlockIntent>();
+        var postCells = new java.util.HashSet<LocalPos>();
+        for (var slice : profile.slices()) {
+            if (!slice.anchors().contains(ComponentProfile.Anchor.STOREY_1)) continue;
+            boolean post = slice.region() == RoomStructureProfile.Region.POSTS;
+            if (!post && slice.region() != RoomStructureProfile.Region.FLOOR
+                    && slice.region() != RoomStructureProfile.Region.ROOM) continue;
+            int row = structureRow(slice, 1 - bridge.thickness(), 0);
+            if (row > 0 || row < 1 - bridge.thickness()) continue;
+            int cornerW = NineSlice.cornerSpan(slice.corner().width(), frame.width());
+            int cornerH = NineSlice.cornerSpan(slice.corner().height(), frame.height());
+            for (int z = frame.z0(); z < frame.z1(); z++) {
+                for (int x = frame.x0(); x < frame.x1(); x++) {
+                    if (post && !bridge.postColumns().contains(x, z)) continue;
+                    var look = baseLook(profile, slice, frame, x, z,
+                            x - frame.x0(), frame.x1() - 1 - x, z - frame.z0(), frame.z1() - 1 - z,
+                            frame.width() - 2 * cornerW, frame.height() - 2 * cornerH, cornerW, cornerH,
+                            row, 1 - bridge.thickness(), 1);
+                    char token = look.token();
+                    var texture = profile.textures().get(token);
+                    if (texture != null) token = texture.sample(seed, token, x, z);
+                    var state = blockState(profile.actionAt(token), palette, orientation, look.transform());
+                    if (state == null) continue;
+                    var pos = new LocalPos(x, Math.addExact(bridge.deckOffsets().get(z), row), z);
+                    boolean foot = post && !state.equals(BlockSpec.AIR);
+                    if (foot) postCells.add(pos);
+                    else postCells.remove(pos);
+                    layers.put(pos, new BlockIntent(pos, state, foot ? "bridge.post" : "bridge.structure",
+                            HouseBlockPlanner.COMPONENT_PRIORITY));
+                }
+            }
+        }
+        var lowest = new LinkedHashMap<Long, LocalPos>();
+        for (var pos : layers.keySet()) if (postCells.contains(pos)) {
+            lowest.merge(CellSet.columnKey(pos.right(), pos.forward()), pos, (a, b) -> a.y() <= b.y() ? a : b);
+        }
+        var intents = List.copyOf(layers.values());
+        // Positions are already unique after the layer merge. States were oriented by blockState.
+        var world = intents.stream().map(intent -> new WorldIntent(orientation.toWorld(bridge.origin(), intent.pos()),
+                intent.state(), intent.owner(), intent.priority(), intent.onlyIfReplaceable())).toList();
+        int last = bridge.deckOffsets().size() - 1;
+        var start = orientation.toWorld(bridge.origin(), new LocalPos(0, 1, 0));
+        var end = orientation.toWorld(bridge.origin(), new LocalPos(0, Math.addExact(bridge.deckOffsets().get(last), 1), last));
+        var feet = lowest.values().stream().map(pos -> orientation.toWorld(bridge.origin(), pos)).toList();
+        return new BridgeRoom.Result(intents, world, start, end, feet);
+    }
+
+    private static int structureRow(RoomStructureProfile.Slice slice, int floorY, int ceilingY) {
+        return slice.from() == ComponentProfile.OffsetFrom.TOP ? ceilingY - slice.offset() : floorY + slice.offset();
     }
 
     /**
@@ -763,7 +846,7 @@ final class RoomStructureRenderer {
     static CellSet effectiveCornerPosts(List<RoomPlan> rooms, RoomPlan room) {
         CellSet otherEnvelopes = CellSet.of();
         for (RoomPlan other : rooms) {
-            if (other.id().equals(room.id())) continue;
+            if (other.id().equals(room.id()) || other.spec().type().isAnnex()) continue;
             otherEnvelopes = otherEnvelopes.union(other.envelopeCells());
         }
         return room.cornerPostCells().difference(otherEnvelopes);
@@ -950,6 +1033,28 @@ final class RoomStructureRenderer {
                         patch, rowClaimed, "wall", HouseBlockPlanner.WALL_PRIORITY);
             }
         }
+    }
+
+    /** Conservative first-row envelope only. Do not render materials, roof or vertical relief. */
+    static CellSet groundRelief(GroundFloorPlan ground,BuildingConfig config,StylePack style){
+        var result=CellSet.builder();int y=ground.floor().floorY();
+        for(var room:ground.floor().rooms()){
+            var cube=room.projectionCube();var profile=profile(config,style,room);
+            for(var slice:activeRows(profile,1,y,y+ground.program().storeyHeight()).getOrDefault(y,List.of())){
+                slice.outerEdges().forEach((side,tile)->{
+                    int span=side.dx()==0?cube.width():cube.height();
+                    for(int i=0;i<span;i++)for(int d=0;d<tile.height();d++){
+                        var p=outerPoint(cube,side,i,d);result.add(new RectInt(p[0],p[0]+1,p[1],p[1]+1));
+                    }
+                });
+                slice.outerCorners().forEach((corner,tile)->{
+                    for(int i=0;i<tile.height();i++)for(int j=0;j<tile.width();j++){
+                        var p=outerCornerPoint(cube,corner,i,j);result.add(new RectInt(p[0],p[0]+1,p[1],p[1]+1));
+                    }
+                });
+            }
+        }
+        return result.build();
     }
 
     private static int[] outerPoint(RectInt cube, Side side, int along, int depth) {
@@ -1312,7 +1417,10 @@ final class RoomStructureRenderer {
                 : ownerFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
         int priority = forcedPriority != null ? forcedPriority
                 : priorityFor(role, action, y, floorY, ceilingY, storeyNumber, slabMode);
-        winners.put(key, new Candidate(state, owner, priority));
+        boolean extendDown = profile.extendDown() && storeyNumber == 1 && y == floorY
+                 && "corner.post".equals(owner) && !state.equals(BlockSpec.AIR);
+        winners.put(key, new Candidate(state, owner, priority,
+                 action.kind() == ComponentProfile.TokenKind.SLAB && !action.top(), extendDown));
     }
 
     private static BlockSpec blockState(

@@ -62,7 +62,9 @@ final class ComponentProfileRenderer {
                     : storeyRows(variant, span).entrySet()) {
                 for (ComponentProfile.SectionSpec section : row.getValue()) {
                     renderRow(context, profile, placement, owner, world, out, claimed,
-                            resolver, section, row.getKey(), false, gate);
+                            resolver, section, row.getKey(), false, gate,
+                            profile.extendDown() && span.anchor() == ComponentProfile.Anchor.STOREY_1
+                                    && row.getKey() == span.floorY());
                 }
             }
         }
@@ -196,7 +198,7 @@ final class ComponentProfileRenderer {
             }
             for (ComponentProfile.SectionSpec section : at) {
                 renderRow(context, profile, placement, owner, world, out, claimed,
-                        resolver, section, context.roofY() + offset, true, gate);
+                         resolver, section, context.roofY() + offset, true, gate, false);
             }
         }
     }
@@ -234,7 +236,7 @@ final class ComponentProfileRenderer {
                             ? OptionalInt.of(shared) : localSurface;
                     int y = surface.getAsInt() + section.offset();
                     renderCell(context, profile, placement, owner, world, out, claimed,
-                            resolver, row.charAt(column), cell, y, true, gate);
+                             resolver, row.charAt(column), cell, y, true, gate, false);
                 }
             }
         }
@@ -252,7 +254,8 @@ final class ComponentProfileRenderer {
             ComponentProfile.SectionSpec section,
             int y,
             boolean roof,
-            Gate gate) {
+            Gate gate,
+            boolean baseRow) {
         Integer shared = roof && section.roofHeight() == ComponentProfile.RoofHeightMode.FOOTPRINT_MAX
                 ? footprintMax(profile, section, placement, context) : null;
         List<String> grid = section.grid();
@@ -313,7 +316,7 @@ final class ComponentProfileRenderer {
                     }
                 }
                 renderCell(context, profile, placement, owner, world, out, claimed,
-                        resolver, token, cell, y, roof, gate);
+                        resolver, token, cell, y, roof, gate, baseRow);
                 column++;
             }
         }
@@ -388,7 +391,8 @@ final class ComponentProfileRenderer {
             int[] cell,
             int y,
             boolean roof,
-            Gate gate) {
+            Gate gate,
+            boolean baseRow) {
         if (gate != null && !gate.allow(cell, y, token)) {
             return;
         }
@@ -423,7 +427,10 @@ final class ComponentProfileRenderer {
         int priority = current == null ? HouseBlockPlanner.COMPONENT_PRIORITY
                 : Math.max(HouseBlockPlanner.COMPONENT_PRIORITY, current.priority() + 1);
         boolean onlyIfReplaceable = replaceMode == 2;
-        BlockIntent intent = new BlockIntent(pos, state, owner, priority, onlyIfReplaceable);
+        boolean extendDown = baseRow && !onlyIfReplaceable && action.kind() == ComponentProfile.TokenKind.MATERIAL
+                && (profile.extendDownTokens().isEmpty() ? MaterialSlot.FOUNDATION.equals(action.slot())
+                        : profile.extendDownTokens().contains(token)) && !state.equals(BlockSpec.AIR);
+        BlockIntent intent = new BlockIntent(pos, state, owner, priority, onlyIfReplaceable, "", extendDown);
         out.add(intent);
         world.put(intent);
         if (action.kind() == ComponentProfile.TokenKind.MATERIAL

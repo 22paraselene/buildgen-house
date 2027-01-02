@@ -633,7 +633,7 @@ class HouseBlockPlannerTest {
         RoomPlan candidate = new RoomPlan("living", new RoomSpec(RoomType.LIVING, 1, 1), true,
                 CellSet.of(new RectInt(0, 5, 0, 5)), CellSet.of(), Set.of());
         CommitResult first = RoomCommitter.tryCommit(empty, candidate,
-                new BoundaryEdge(2, 0, Side.NORTH), RoomCommitter.Limits.of(candidate.spec()));
+                new BoundaryEdge(2, 0, Side.NORTH), RoomCommitter.Limits.of());
         assertTrue(first.accepted(), "the first room must commit: " + first.detail());
         RoomPlan living = first.plan().roomById("living").orElseThrow();
         Set<Long> corners = Set.of(key(-1, -1), key(5, -1), key(-1, 5), key(5, 5));
@@ -643,7 +643,7 @@ class HouseBlockPlannerTest {
         RoomPlan bedroom = new RoomPlan("bedroom", new RoomSpec(RoomType.BEDROOM, 1, 1), false,
                 CellSet.of(new RectInt(3, 8, 0, 2)), CellSet.of(), Set.of());
         CommitResult second = RoomCommitter.tryCommit(first.plan(), bedroom, null,
-                new RoomCommitter.Limits(1, 1000, 1, 100, 0));
+                new RoomCommitter.Limits(100, 0));
         assertTrue(second.accepted(), "the overlapping room must commit: " + second.detail());
         RoomPlan carved = second.plan().roomById("living").orElseThrow();
         assertEquals(planCells(RoomPlan.cornerCellsOf(carved.cells())), planCells(carved.cornerPostCells()),

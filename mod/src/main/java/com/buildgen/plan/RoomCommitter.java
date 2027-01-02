@@ -2,7 +2,6 @@ package com.buildgen.plan;
 
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
-import com.buildgen.geom.OutlineExtractor;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.ArrayList;
@@ -53,24 +52,9 @@ public final class RoomCommitter {
      * minSharedWalls} is the number of door-capable wall cells the candidate
      * must share with the remaining rooms.
      */
-    public record Limits(
-            int minArea,
-            int maxArea,
-            int minSide,
-            int maxVictimLossPercent,
-            int minSharedWalls) {
+    public record Limits(int maxVictimLossPercent, int minSharedWalls) {
 
         public Limits {
-            if (minArea < 1) {
-                throw new IllegalArgumentException("minArea must be >= 1: " + minArea);
-            }
-            if (maxArea < minArea) {
-                throw new IllegalArgumentException(
-                        "maxArea must be >= minArea: " + maxArea + " < " + minArea);
-            }
-            if (minSide < 1) {
-                throw new IllegalArgumentException("minSide must be >= 1: " + minSide);
-            }
             if (maxVictimLossPercent < 0 || maxVictimLossPercent > 100) {
                 throw new IllegalArgumentException(
                         "maxVictimLossPercent must be 0..100: " + maxVictimLossPercent);
@@ -81,15 +65,9 @@ public final class RoomCommitter {
             }
         }
 
-        /** Default bounds for a room that only has to satisfy its own spec. */
-        public static Limits of(RoomSpec spec) {
-            Objects.requireNonNull(spec, "spec");
-            return new Limits(
-                    spec.minWidth() * spec.minHeight(),
-                    Integer.MAX_VALUE,
-                    Math.min(spec.minWidth(), spec.minHeight()),
-                    100,
-                    1);
+        /** Default bite policy for a room that only has to satisfy its own spec. */
+        public static Limits of() {
+            return new Limits(25, 1);
         }
     }
 
@@ -98,7 +76,7 @@ public final class RoomCommitter {
             RoomPlan candidate,
             BoundaryEdge entranceAnchorOrNull) {
         Objects.requireNonNull(candidate, "candidate");
-        return tryCommit(floor, candidate, entranceAnchorOrNull, Limits.of(candidate.spec()));
+        return tryCommit(floor, candidate, entranceAnchorOrNull, Limits.of());
     }
 
     public static CommitResult tryCommit(
@@ -106,11 +84,12 @@ public final class RoomCommitter {
             RoomPlan candidate,
             BoundaryEdge entranceAnchorOrNull,
             Limits limits) {
-        return tryCommit(floor, candidate, entranceAnchorOrNull, limits, CellSet.of());
+        return tryCommit(floor, candidate, entranceAnchorOrNull, limits, Set.of());
     }
 
-    static CommitResult tryCommit(FloorPlan floor, RoomPlan candidate,
-            BoundaryEdge entranceAnchorOrNull, Limits limits, CellSet fixedStructure) {
+    static CommitResult tryCommit(FloorPlan floor, RoomPlan candidate, BoundaryEdge entranceAnchorOrNull,
+            Limits limits, Set<String> fixedRoomIds) {
+        RoomPlanningMetrics.commit();
         Objects.requireNonNull(floor, "floor");
         Objects.requireNonNull(limits, "limits");
         if (candidate == null || candidate.cells().isEmpty()) {
@@ -135,7 +114,7 @@ public final class RoomCommitter {
 
         CellSet envelope = candidate.envelopeCells();
         if (!floor.rooms().isEmpty()
-                && envelope.intersection(unionEnvelopes(floor.rooms())).isEmpty()) {
+                && envelope.intersection(floor.structuralCells()).isEmpty()) {
             return reject(floor, CommitFailure.NO_ENVELOPE_ADJACENCY,
                     "candidate wall envelope does not touch any other room's envelope", empty());
         }
@@ -143,28 +122,6 @@ public final class RoomCommitter {
         if (!protectedHit.isEmpty()) {
             return reject(floor, CommitFailure.PROTECTED_OVERLAP,
                     "candidate clear cells hit protected cells", protectedHit);
-        }
-
-        RectInt candidateBounds = candidate.cells().bounds().orElseThrow();
-        if (candidate.cells().size() < limits.minArea()
-                || candidateBounds.width() < limits.minSide()
-                || candidateBounds.height() < limits.minSide()) {
-            return reject(floor, CommitFailure.TOO_SMALL,
-                    "candidate is below min area " + limits.minArea()
-                            + " or min side " + limits.minSide(),
-                    candidate.cells());
-        }
-        if (candidate.cells().size() > limits.maxArea()) {
-            return reject(floor, CommitFailure.CANDIDATE_AREA_OUT_OF_RANGE,
-                    "candidate area " + candidate.cells().size()
-                            + " exceeds max " + limits.maxArea(),
-                    candidate.cells());
-        }
-
-        CellSet thin = thinCells(candidate.cells());
-        if (!thin.isEmpty()) {
-            return reject(floor, CommitFailure.THIN_APPENDAGE,
-                    "candidate has cells with fewer than two room neighbours", thin);
         }
 
         if (floor.rooms().isEmpty()) {
@@ -178,6 +135,7 @@ public final class RoomCommitter {
         }
 
         CellSet proposed = candidate.cells();
+        CellSet originalProposed = proposed;
         Set<String> openIds = new java.util.LinkedHashSet<>(candidate.openRoomIds());
         if (candidate.spec().publicSpace()) {
             for (RoomPlan existing : floor.rooms()) {
@@ -203,8 +161,11 @@ public final class RoomCommitter {
                     ? room.cells().difference(room.reservedCells()) : room.cells();
             CellSet roomBand = biterCells.ring4();
             CellSet roomCornerBand = cornerRing(biterCells, roomBand);
-            candidateLoss = candidateLoss.union(
-                    biteLoss(biterCells, roomBand, roomCornerBand, proposed));
+            CellSet loss = biteLoss(biterCells, roomBand, roomCornerBand, proposed);
+            if (loss.isEmpty()) {
+                continue;
+            }
+            candidateLoss = candidateLoss.union(loss);
         }
         if (!candidateLoss.isEmpty()) {
             if ((long) candidateLoss.size() * 100L
@@ -214,33 +175,17 @@ public final class RoomCommitter {
                                 + " of " + proposed.size() + " cells to smaller rooms",
                         candidateLoss);
             }
-            CellSet remainingCandidate = proposed.difference(candidateLoss);
-            if (remainingCandidate.isEmpty()) {
+            proposed = proposed.difference(candidateLoss);
+            if (proposed.isEmpty()) {
                 return reject(floor, CommitFailure.CANDIDATE_EMPTY,
                         "candidate is removed by smaller-room bites", candidateLoss);
             }
-            RectInt remainingBounds = remainingCandidate.bounds().orElseThrow();
-            if (remainingCandidate.size() < limits.minArea()
-                    || remainingBounds.width() < limits.minSide()
-                    || remainingBounds.height() < limits.minSide()) {
-                return reject(floor, CommitFailure.TOO_SMALL,
-                        "candidate falls below min area " + limits.minArea()
-                                + " or min side " + limits.minSide()
-                                + " after smaller-room bites",
-                        candidateLoss);
-            }
-            if (!remainingCandidate.isConnected()) {
+            if (!proposed.isConnected()) {
                 return reject(floor, CommitFailure.CANDIDATE_DISCONNECTED,
                         "candidate becomes disconnected after smaller-room bites",
                         candidateLoss);
             }
-            CellSet thinCandidate = thinCells(remainingCandidate);
-            if (!thinCandidate.isEmpty()) {
-                return reject(floor, CommitFailure.THIN_APPENDAGE,
-                        "candidate keeps a one-cell appendage after smaller-room bites",
-                        thinCandidate);
-            }
-            candidate = candidate.withCells(remainingCandidate);
+            candidate = candidate.withCells(proposed);
         }
         CellSet band = candidate.cells().ring4();
         CellSet cornerBand = cornerRing(candidate.cells(), band);
@@ -279,12 +224,16 @@ public final class RoomCommitter {
             if (!roomParticipates) {
                 continue;
             }
-            if (proposed.size() > room.cells().size()) {
+            if (originalProposed.size() > room.cells().size()) {
                 continue;
             }
             CellSet lost = biteLoss(candidate.cells(), band, cornerBand, room.cells());
             if (lost.isEmpty()) {
                 continue;
+            }
+            if (fixedRoomIds.contains(room.id())) {
+                return reject(floor, CommitFailure.VICTIM_RESERVED_LOST,
+                        "fixed room " + room.id() + " loses copied or declared cells", lost);
             }
             CellSet reservedLost = lost.intersection(room.reservedCells());
             if (!reservedLost.isEmpty()) {
@@ -303,24 +252,9 @@ public final class RoomCommitter {
                 return reject(floor, CommitFailure.VICTIM_BELOW_MIN,
                         "room " + room.id() + " is removed by the candidate envelope", lost);
             }
-            RoomSpec roomSpec = room.spec();
-            RectInt remainingBounds = remaining.bounds().orElseThrow();
-            if (remaining.size() < (long) roomSpec.minWidth() * roomSpec.minHeight()
-                    || remainingBounds.width() < roomSpec.minWidth()
-                    || remainingBounds.height() < roomSpec.minHeight()) {
-                return reject(floor, CommitFailure.VICTIM_BELOW_MIN,
-                        "room " + room.id() + " falls below min "
-                                + roomSpec.minWidth() + 'x' + roomSpec.minHeight(),
-                        lost);
-            }
             if (!remaining.isConnected()) {
                 return reject(floor, CommitFailure.VICTIM_DISCONNECTED,
                         "room " + room.id() + " becomes disconnected", lost);
-            }
-            CellSet victimThin = thinCells(remaining);
-            if (!victimThin.isEmpty()) {
-                return reject(floor, CommitFailure.VICTIM_THIN,
-                        "room " + room.id() + " keeps a one-cell appendage", victimThin);
             }
             trimmed.put(room.id(), room.withCells(remaining));
         }
@@ -371,18 +305,6 @@ public final class RoomCommitter {
                     empty());
         }
 
-        // Shaft walls are part of the final shell, but not of any private room.
-        CellSet postStructural = unionEnvelopes(nextRooms);
-        if (!fixedStructure.isEmpty()) postStructural = postStructural.union(fixedStructure);
-        // Wall bands may extend one cell outside the site, so the void scan must
-        // use the actual structural extent with a strict one-cell margin.
-        RectInt searchBounds = postStructural.bounds().orElseThrow().expand(1);
-        CellSet voids = OutlineExtractor.enclosedVoids(postStructural, searchBounds);
-        if (!voids.isEmpty()) {
-            return reject(floor, CommitFailure.ENCLOSED_VOID,
-                    "candidate closes an unreachable void", voids);
-        }
-
         FloorPlan next = new FloorPlan(
                 floor.level(), floor.floorY(), floor.allowedFootprint(),
                 nextRooms, floor.protectedCells());
@@ -394,6 +316,53 @@ public final class RoomCommitter {
         return CommitResult.accepted(next,
                 "accepted room " + candidate.id() + " (floor " + totalFloorBefore + " -> "
                         + next.floorCells().size() + " cells)");
+    }
+
+    /** Apply only the added strip. The original transaction already settled bite direction and loss. */
+    static FloorPlan expandIncoming(FloorPlan floor, RoomPlan proposed, RectInt snapped, CellSet guard) {
+        CellSet added = CellSet.of(snapped).difference(proposed.cells());
+        if (added.isEmpty()) return floor;
+
+        RoomPlan incoming = floor.roomById(proposed.id()).orElseThrow();
+        CellSet grown = incoming.cells().union(added);
+        CellSet halo = added.dilate4();
+        if (!grown.isConnected() || !halo.difference(incoming.envelopeCells())
+                .difference(floor.allowedFootprint()).isEmpty()
+                || !halo.intersection(guard).isEmpty() || !halo.intersection(floor.protectedCells()).isEmpty()) {
+            return floor;
+        }
+        CellSet near = added.dilate8();
+        for (RoomPlan other : floor.rooms()) {
+            if (other.id().equals(incoming.id())) continue;
+            if (!added.intersection(other.cells()).isEmpty()) return floor;
+            if (incoming.openRoomIds().contains(other.id())) {
+                // An existing wall can become a partition if the strip now reaches opposite it.
+                for (CellSet.Cell wall : halo) {
+                    if (grown.contains(wall.x(), wall.z())) continue;
+                    for (Side side : Side.values()) {
+                        if (added.contains(wall.x() + side.dx(), wall.z() + side.dz())
+                                && other.cells().contains(wall.x() - side.dx(), wall.z() - side.dz())) {
+                            return floor;
+                        }
+                    }
+                }
+                continue;
+            }
+            if (near.intersection(other.cells()).isEmpty()) continue;
+            // Preserve the original wall-band and corner-band relationship in both directions.
+            // The added strip may not force any fresh bite, even into a room already bitten.
+            if (!biteLoss(grown, other.cells()).difference(biteLoss(incoming.cells(), other.cells())).isEmpty()
+                    || !biteLoss(other.cells(), grown).intersection(added).isEmpty()) {
+                return floor;
+            }
+        }
+        if (!RoomAlignment.preservesDoorWalls(floor, incoming, added)) return floor;
+        return floor.replaceRoom(incoming.withCells(grown));
+    }
+
+    static CellSet biteLoss(CellSet biterCells, CellSet victimCells) {
+        CellSet band = biterCells.ring4();
+        return biteLoss(biterCells, band, cornerRing(biterCells, band), victimCells);
     }
 
     /** Cells a larger victim gives up around a smaller biter's clear outline. */
@@ -412,10 +381,7 @@ public final class RoomCommitter {
 
     /** A declared open pair may touch along clear edges, but no wall cell may sit between them. */
     private static CellSet openPairWalls(FloorPlan floor) {
-        CellSet walls = floor.wallCells();
-        if (walls.isEmpty()) {
-            return walls;
-        }
+        CellSet walls = null;
         CellSet offending = empty();
         for (int i = 0; i < floor.rooms().size(); i++) {
             RoomPlan a = floor.rooms().get(i);
@@ -423,6 +389,12 @@ public final class RoomCommitter {
                 RoomPlan b = floor.rooms().get(j);
                 if (!a.openRoomIds().contains(b.id()) || !b.openRoomIds().contains(a.id())) {
                     continue;
+                }
+                if (walls == null) {
+                    walls = floor.wallCells();
+                    if (walls.isEmpty()) {
+                        return walls;
+                    }
                 }
                 for (CellSet.Cell wall : walls) {
                     for (Side side : Side.values()) {
@@ -504,14 +476,6 @@ public final class RoomCommitter {
         return null;
     }
 
-    private static CellSet unionEnvelopes(List<RoomPlan> rooms) {
-        CellSet result = CellSet.builder().build();
-        for (RoomPlan room : rooms) {
-            result = result.union(room.envelopeCells());
-        }
-        return result;
-    }
-
     /**
      * Diagonal wall corner cells. A rectangular room's wall band must own the
      * corner where both side bands meet; without it the two wall runs touch only
@@ -549,24 +513,6 @@ public final class RoomCommitter {
         int outsideZ = anchor.z() + anchor.side().dz();
         return !cells.contains(outsideX, outsideZ)
                 && allowedFootprint.contains(outsideX, outsideZ);
-    }
-
-    private static CellSet thinCells(CellSet cells) {
-        CellSet.Builder thin = CellSet.builder();
-        boolean any = false;
-        for (CellSet.Cell cell : cells) {
-            int neighbours = 0;
-            for (Side side : Side.values()) {
-                if (cells.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
-                    neighbours++;
-                }
-            }
-            if (neighbours < 2) {
-                thin.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-                any = true;
-            }
-        }
-        return any ? thin.build() : empty();
     }
 
     private static CommitResult reject(

@@ -15,6 +15,9 @@ public final class TrialStructure extends Structure {
 
     @Override
     protected Optional<GenerationStub> findGenerationPoint(GenerationContext context) {
+        if (PlainsVillages.enabled(context.randomState())) {
+            return PlainsVillages.independent(context,this).map(p->independentStub(p,TrialRegistry.PIECE.get()));
+        }
         var plan = VillageTrial.active(context.randomState());
         if (plan == null || !context.chunkPos().equals(plan.centerChunk())) return Optional.empty();
 
@@ -24,6 +27,21 @@ public final class TrialStructure extends Structure {
 
     static GenerationStub stub(VillageTrial.Published plan,StructurePieceType type) {
         return new GenerationStub(plan.centerPos(), builder -> TrialPiece.pieces(plan,type).forEach(builder::addPiece));
+    }
+
+    static GenerationStub independentStub(VillageTrial.Published plan,StructurePieceType type) {
+        return new GenerationStub(plan.centerPos(),builder->{
+            var pieces=independentPieces(plan,type);
+            if (pieces.isEmpty()) return;
+            pieces.getFirst().bind(PlainsVillages.revision());
+            pieces.forEach(builder::addPiece);
+            org.slf4j.LoggerFactory.getLogger(TrialStructure.class).info("BuildGen independent plains start={} center={} pieces={}",
+                    plan.centerChunk(),plan.centerPos(),pieces.size());
+        });
+    }
+
+    static java.util.List<TrialPiece> independentPieces(VillageTrial.Published plan,StructurePieceType type) {
+        return TrialPiece.pieces(plan,type,PlainsPlanner.REFERENCE_RADIUS);
     }
 
     @Override

@@ -48,4 +48,14 @@ public interface BlockCatalog extends MaterialTags {
     default List<BlockSpec> blockCandidates(String blockId) {
         return available(blockId) ? List.of(BlockSpec.of(blockId)) : List.of();
     }
+
+    /**
+     * True when this catalog's live block for {@code state} is a
+     * {@code RandomizableContainerBlockEntity} such as a chest, barrel or mod
+     * container. Offline catalogs without a block registry must not guess from
+     * ids and keep the default false.
+     */
+    default boolean randomizableContainer(BlockSpec state) {
+        return false;
+    }
 }

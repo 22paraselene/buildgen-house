@@ -52,11 +52,11 @@ class RoomProgramPolicyTest {
             for (RoomType type : List.of(
                     RoomType.LIVING,
                     RoomType.KITCHEN,
-                    RoomType.BATHROOM,
                     RoomType.BEDROOM)) {
                 assertEquals(1, required.getOrDefault(type, 0), "required " + type);
             }
-            assertEquals(4, program.required().size(),
+            assertFalse(required.containsKey(RoomType.BATHROOM));
+            assertEquals(3, program.required().size(),
                     "the stair is never a program room");
             assertEquals(RoomProgram.DEFAULT_STOREY_HEIGHT, program.storeyHeight(),
                     "seed " + seed + " keeps the fixed five-row storey");

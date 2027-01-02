@@ -80,6 +80,22 @@ class VillageConnectionsTest {
         }
     }
 
+    @Test void villageRoofAndWaterUseVanillaPostprocessing(){
+        var terrain=new CarvedTerrainFixture(3);
+        var chunk=terrain.generate(0,0);
+        var marks=postprocessing(chunk);
+        var roof=new BlockPos(5,200,5);var water=roof.east();var slab=roof.west();
+        var plan=VillageBlocks.furniture(List.of(intent(roof,"oak_stairs"),intent(water,"water"),
+                new WorldIntent(new GridPos(slab.getX(),slab.getY(),slab.getZ()),BlockSpec.with("minecraft:oak_slab",Map.of("waterlogged","true")),"roof",1)));
+        assertEquals(3,plan.afterCarvers(chunk));
+        for(var p:List.of(roof,water,slab))marks.merge(p,1,Integer::sum);
+        assertEquals(marks,postprocessing(chunk));
+        assertEquals(0,plan.afterCarvers(chunk));assertEquals(marks,postprocessing(chunk));
+        for(var path:List.of("dark_oak_top_roof","dark_oak_roof","dark_oak_steep_roof"))
+            assertTrue(VillageBlocks.roofConnection(ResourceLocation.parse("mcwroofs:"+path)));
+        assertFalse(VillageBlocks.roofConnection(ResourceLocation.parse("other:dark_oak_roof")));
+    }
+
     @Test
     void matchesKnownConnectedFurnitureWithoutClaimingUnrelatedTables() {
         for (var id : List.of("another_furniture:oak_bench", "another_furniture:oak_table", "mcwfurnitures:oak_glass_table")) {

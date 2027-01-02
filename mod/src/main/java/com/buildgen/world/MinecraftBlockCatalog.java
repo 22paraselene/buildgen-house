@@ -49,6 +49,11 @@ public final class MinecraftBlockCatalog implements BlockCatalog {
     }
 
     @Override
+    public boolean randomizableContainer(com.buildgen.plan.BlockSpec state) {
+        return ContainerLoot.isRandomizableContainer(HousePlacer.toBlockState(state));
+    }
+
+    @Override
     public List<String> tagIds(String tag) {
         ResourceLocation id = ResourceLocation.tryParse(tag);
         if (id == null) {

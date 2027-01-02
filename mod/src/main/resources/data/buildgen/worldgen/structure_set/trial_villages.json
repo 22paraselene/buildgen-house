@@ -1,4 +1,10 @@
 {
   "structures": [{"structure": "buildgen:village_plains", "weight": 1}],
-  "placement": {"type": "buildgen:trial_center"}
+  "placement": {
+    "type": "buildgen:trial_center",
+    "spacing": 31,
+    "separation": 8,
+    "salt": 17483691,
+    "locate_offset": [8, 0, 8]
+  }
 }

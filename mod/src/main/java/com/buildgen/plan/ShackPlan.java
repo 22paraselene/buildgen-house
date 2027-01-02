@@ -45,6 +45,14 @@ record ShackPlan(
         posts = List.copyOf(posts);
     }
 
+    static boolean supported(CellSet roof, CellSet posts, CellSet host) {
+        if (roof.isEmpty()) return false;
+        for (var panel : roof.components4()) {
+            if (panel.intersection(posts).isEmpty() && panel.dilate4().intersection(host).isEmpty()) return false;
+        }
+        return true;
+    }
+
     java.util.Optional<ShackFurniturePacker.Placement> placement(String id) {
         return placements.stream().filter(p -> p.piece().id().equals(id)).findFirst();
     }

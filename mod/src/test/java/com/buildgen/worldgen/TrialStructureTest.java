@@ -16,7 +16,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
 import org.junit.jupiter.api.Test;
 
 class TrialStructureTest {
-    private static JsonObject resource(String name) throws Exception {
+    private static JsonObject resource(String name) throws java.io.IOException {
         try (var in=TrialStructureTest.class.getResourceAsStream("/data/"+name+".json")) {
             assertNotNull(in,name);
             return JsonParser.parseReader(new InputStreamReader(in,StandardCharsets.UTF_8)).getAsJsonObject();
@@ -31,6 +31,10 @@ class TrialStructureTest {
         assertFalse(tag.get("replace").getAsBoolean());
         var key=TrialRegistry.KEY.location().toString();
         assertTrue(tag.getAsJsonArray("values").asList().stream().anyMatch(v->v.getAsString().equals(key)));
+        var maps=resource("minecraft/tags/worldgen/structure/on_plains_village_maps");
+        assertFalse(maps.get("replace").getAsBoolean());
+        assertTrue(maps.getAsJsonArray("values").asList().stream().anyMatch(v->v.getAsString().equals(key)));
+        assertEquals("#minecraft:has_structure/village_plains",structure.get("biomes").getAsString());
         assertEquals(key,set.getAsJsonArray("structures").get(0).getAsJsonObject().get("structure").getAsString());
         assertEquals("buildgen:village",structure.get("type").getAsString());
         assertEquals("none",structure.get("terrain_adaptation").getAsString());
@@ -39,8 +43,12 @@ class TrialStructureTest {
         assertNull(placement.candidate(world.state(),0,0,0));
     }
 
-    static void verifyPublished(OverworldFixture world,VillageTrial.Published plan) {
-        var placement=new TrialPlacement();
+    static TrialPlacement placement() throws java.io.IOException {
+        return TrialPlacement.CODEC.codec().parse(JsonOps.INSTANCE,resource("buildgen/worldgen/structure_set/trial_villages").get("placement")).getOrThrow();
+    }
+
+    static void verifyPublished(OverworldFixture world,VillageTrial.Published plan) throws java.io.IOException {
+        var placement=placement();
         var other=OverworldFixture.create(3);
         var center=plan.centerChunk();
         var structure=new TrialStructure(new Structure.StructureSettings(HolderSet.direct(List.copyOf(world.generator().getBiomeSource().possibleBiomes()))));

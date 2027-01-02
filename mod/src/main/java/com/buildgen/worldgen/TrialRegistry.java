@@ -20,7 +20,11 @@ public final class TrialRegistry {
     static final Supplier<StructureType<TrialStructure>> STRUCTURE=TYPES.register("village",()->()->TrialStructure.CODEC);
     static final Supplier<StructurePieceType> PIECE=PIECES.register("village_piece",()->TrialPiece::new);
     static final Supplier<StructurePlacementType<TrialPlacement>> PLACEMENT=PLACEMENTS.register("trial_center",()->()->TrialPlacement.CODEC);
-    static final ResourceKey<Structure> KEY=ResourceKey.create(Registries.STRUCTURE,ResourceLocation.fromNamespaceAndPath(BuildGen.MODID,"village_plains"));
+    static final class Keys {
+        static final ResourceKey<Structure> PLAINS=ResourceKey.create(Registries.STRUCTURE,ResourceLocation.fromNamespaceAndPath(BuildGen.MODID,"village_plains"));
+    }
+    static final ResourceKey<Structure> KEY=Keys.PLAINS;
+    static final ResourceKey<net.minecraft.world.level.levelgen.structure.StructureSet> SET=ResourceKey.create(Registries.STRUCTURE_SET,ResourceLocation.fromNamespaceAndPath(BuildGen.MODID,"trial_villages"));
 
     private TrialRegistry() {}
     public static void register(IEventBus bus) {

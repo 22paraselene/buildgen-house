@@ -64,6 +64,7 @@
         "attic_workshop",
         "attic_storage",
         "attic_crates",
+        "storage_chest",
         "bed_set",
         "desk_set",
         "dining_table_set",
@@ -119,6 +120,24 @@
         "dye_rack",
         "metal_rack"
     ],
+    "loot": {
+        "living_cabinet": "minecraft:chests/village/village_plains_house",
+        "wardrobe": "minecraft:chests/village/village_plains_house",
+        "dye_rack": "minecraft:chests/village/village_plains_house",
+        "produce_rack": "minecraft:chests/village/village_plains_house",
+        "metal_rack": "minecraft:chests/village/village_plains_house",
+        "seed_counter": "minecraft:chests/village/village_plains_house",
+        "partition_shelf": "minecraft:chests/village/village_plains_house",
+        "attic_storage": "minecraft:chests/village/village_plains_house",
+        "attic_crates": "minecraft:chests/village/village_plains_house",
+        "attic_bedroom": "minecraft:chests/village/village_plains_house",
+        "attic_workshop": "minecraft:chests/village/village_plains_house",
+        "storage_chest": "minecraft:chests/village/village_plains_house",
+        "kitchen_cabinet": "minecraft:chests/village/village_butcher",
+        "bookcase": "minecraft:chests/village/village_cartographer",
+        "storage_cabinet": "minecraft:chests/village/village_toolsmith",
+        "fish_counter": "minecraft:chests/village/village_fisher"
+    },
     "decorations": [
         "roof_foliage"
     ],

@@ -13,7 +13,7 @@
         "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
         "components": {
           "chimney": {"count": 1},
-          "sofa_set": {"required": true, "count": 1},
+          "sofa_set": {"priority": "preferred", "count": 1},
           "living_cabinet": {"count": 1},
           "ceiling_light": {"count": 1}
         }

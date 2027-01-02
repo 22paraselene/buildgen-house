@@ -44,7 +44,17 @@ public record ComponentProfile(
         Character cornerPlaceholder,
         boolean cornerFill,
         LightingSpec lighting,
-        WindowPolicy windowPolicy) implements TokenTable {
+        WindowPolicy windowPolicy, boolean extendDown, java.util.Set<Character> extendDownTokens) implements TokenTable {
+
+    public ComponentProfile(String id, TemplateKind kind, String placement, WallSpec wall,
+            Map<Character, TokenAction> tokens, Map<GlyphFamily, MaterialSlot> glyphSlots,
+            List<WidthProfile> widths, Map<Character, Integer> replaceModes,
+            Integer originRow, Integer originColumn, int cabinetClearance, LengthRange length,
+            boolean cornerTurn, Character cornerPlaceholder, boolean cornerFill, LightingSpec lighting,
+            WindowPolicy windowPolicy) {
+        this(id, kind, placement, wall, tokens, glyphSlots, widths, replaceModes, originRow, originColumn,
+                 cabinetClearance, length, cornerTurn, cornerPlaceholder, cornerFill, lighting, windowPolicy, false, java.util.Set.of());
+    }
 
     /**
      * How a wall-anchored room furniture/cabinet template treats windows that
@@ -536,6 +546,7 @@ public enum GlyphFamily {
     }
 
     public ComponentProfile {
+        extendDownTokens = java.util.Set.copyOf(extendDownTokens);
         if (id == null || id.isBlank()) {
             throw new ConfigException("component profile id must not be blank");
         }
@@ -561,6 +572,9 @@ public enum GlyphFamily {
         if (kind == null) {
             kind = TemplateKind.COMPONENT;
         }
+        if((extendDown || !extendDownTokens.isEmpty()) && kind!=TemplateKind.COMPONENT)
+            throw new ConfigException("extendDown is only valid for structural components: "+id);
+        if(!extendDown && !extendDownTokens.isEmpty())throw new ConfigException("extendDownTokens requires extendDown: "+id);
         if (lighting != null) {
             if (kind != TemplateKind.COMPONENT) {
                 throw new ConfigException("template " + id

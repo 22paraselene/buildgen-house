@@ -3,7 +3,6 @@ package com.buildgen.plan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.buildgen.csg.CsgShellPlan;
@@ -114,7 +113,7 @@ class ShellBuilderTest {
     }
 
     @Test
-    void enclosedOutdoorVoidIsRejected() {
+    void enclosedOutdoorVoidDoesNotRejectShellBuild() {
         CellSet site = CellSet.of(new RectInt(-1, 11, -1, 11));
         List<RoomPlan> rooms = List.of(
                 shellRoom("north", new RectInt(0, 10, 1, 2)),
@@ -125,10 +124,8 @@ class ShellBuilderTest {
         CellSet landing = CellSet.of(new RectInt(3, 6, -1, 0));
         BoundaryEdge anchor = new BoundaryEdge(4, 1, Side.NORTH);
 
-        PlanValidationException failure = assertThrows(PlanValidationException.class,
-                () -> ShellBuilder.build(floor, landing, anchor));
-        assertTrue(failure.getMessage().contains("ENCLOSED_OUTDOOR_VOID"),
-                "unexpected failure: " + failure.getMessage());
+        BuildingShell shell = ShellBuilder.build(floor, landing, anchor);
+        assertTrue(shell.structuralCells().isConnected());
     }
 
     private static RoomPlan shellRoom(String id, RectInt rect) {

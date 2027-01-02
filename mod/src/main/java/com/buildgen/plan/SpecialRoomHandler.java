@@ -387,7 +387,7 @@ public final class SpecialRoomHandler {
                 plan.roomId(), 0, plan.roomStructure());
         CommitResult result = RoomCommitter.tryCommit(
                 floor, stairRoom, null,
-                new RoomCommitter.Limits(1, Integer.MAX_VALUE, 1, 100, 0));
+                new RoomCommitter.Limits(0, 0));
         if (!result.accepted()) {
             return null;
         }

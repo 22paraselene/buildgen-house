@@ -41,7 +41,6 @@ final class ShackFurniturePacker {
     private static final int ADJACENT_FACE_CONTACT_SCORE = 20;
     private static final int MAX_CANDIDATES_PER_PIECE = 120;
     private static final int MAX_SEARCH_NODES = 30_000;
-    private static final int VOLUME_TOP = 5;
     private static final Direction[] HORIZONTAL = {
             Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
     };
@@ -104,7 +103,7 @@ final class ShackFurniturePacker {
 
     private record Prepared(RectInt rect, CellSet usable, CellSet roofMain, CellSet eaveLip,
             List<CellSet.Cell> posts, CellSet postSet, CellSet upperProjection,
-            CellSet bigAvail, CellSet smallAvail) {
+            CellSet bigAvail, CellSet smallAvail, CellSet remote, CellSet chimney) {
     }
 
     private record Candidate(Placement placement, CellSet body,
@@ -114,13 +113,7 @@ final class ShackFurniturePacker {
     private ShackFurniturePacker() {
     }
 
-    static Optional<ShackPlan> plan(Site site, ComponentWorld existing,
-            List<BlockIntent> rawOut, List<FurniturePiece> pieces) {
-        return plan(site, existing, rawOut, pieces, Policy.STANDARD);
-    }
-
-    static Optional<ShackPlan> plan(Site site, ComponentWorld existing,
-            List<BlockIntent> rawOut, List<FurniturePiece> pieces, Policy policy) {
+    static Optional<ShackPlan> plan(Site site,List<FurniturePiece> pieces,CellSet chimney, Policy policy) {
         if (pieces.size() < 3) {
             return Optional.empty();
         }
@@ -144,98 +137,21 @@ final class ShackFurniturePacker {
         Direction outward = Orientation.directionOf(entrance.side());
         Direction along = outward.getClockWise();
         int floorY = site.floorY();
-        int ex = entrance.x();
-        int ez = entrance.z();
-
-        // Roof/furniture 2F bite uses the exact upper-room projection union
-        // (same source as HouseBlockPlanner.twoFloors), never every host block
-        // above the canopy: 1F roof eaves outside the 2F rooms are not 2F footprint.
-        CellSet roomProjection = site.upper()
+        CellSet upperProjection = site.upper()
                 .map(HouseBlockPlanner::upperFloorColumns).orElse(CellSet.of());
-        // The roof bite is the exact upper-room projection. Outside it only
-        // genuine 2F structural columns / roof-piercing chimneys stay open:
-        //   * upper walls / upper slab / upper corner posts,
-        //   * chimneys (they physically pass through any roof),
-        //   * NOT ground-floor gable corner posts ("corner.post" at y+5) and
-        //     NOT overhang support_posts braces: those are later covered by the
-        //     shack canopy; their y+6 tokens above the roof still pierce it.
-        //     Ground-floor roof eaves / lights are never footprint either.
-        CellSet.Builder upperColumns = CellSet.builder();
-        for (CellSet.Cell cell : roomProjection) {
-            add(upperColumns, cell.x(), cell.z());
-        }
-        for (BlockIntent intent : rawOut) {
-            int planY = intent.pos().y() + floorY;
-            String owner = intent.owner();
-            boolean pierces = owner.startsWith("component.chimney")
-                    || owner.startsWith("corner.post.upper")
-                    || owner.startsWith("floor.upper")
-                    || (owner.equals("wall") && planY >= floorY + 6)
-                    || (owner.startsWith("component.stair_rooms") && planY >= floorY + 5);
-            if (planY >= floorY + 5 && pierces) {
-                add(upperColumns, intent.pos().right(),
-                        intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET);
-            }
-        }
-        CellSet upperProjection = upperColumns.build();
-        // Host roof/ceiling/corner columns outside the allowed 2F bite or true
-        // penetrations must never be overwritten by the shack canopy. Candidate
-        // rectangles overlapping them are rejected (fall through to another
-        // rectangle/size or skip) instead of cutting holes into the main house.
-        // support_posts main canopy is allowed to cover the y+5 support column
-        // (upper y+6 tokens pierce); the eave lip at y+4 still keeps clear of
-        // support tokens, so no structural post/brace is overwritten there.
-        CellSet.Builder protectedRoofBuilder = CellSet.builder();
-        CellSet.Builder protectedEaveBuilder = CellSet.builder();
-        for (BlockIntent intent : rawOut) {
-            if (intent.owner().startsWith("component.shack")) {
-                continue;
-            }
-            int planY = intent.pos().y() + floorY;
-            if (planY < floorY + 4 || planY > floorY + 5) {
-                continue;
-            }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            long k = CellSet.columnKey(x, z);
-            if (upperProjection.contains(x, z)) {
-                continue;
-            }
-            if (intent.owner().startsWith("component.support_posts")) {
-                if (planY == floorY + 4) {
-                    add(protectedEaveBuilder, x, z);
-                }
-                continue;
-            }
-            // Only the exact rows the shack writes can collide: main slabs at
-            // floorY+5 and the eave lip at floorY+4. Upper-storey structure
-            // above those rows (e.g. a 2F roof at y+10) is not overwritten.
-            if (planY == floorY + 5) {
-                add(protectedRoofBuilder, x, z);
-            }
-            if (planY == floorY + 4) {
-                add(protectedEaveBuilder, x, z);
-            }
-        }
-        CellSet protectedRoof = protectedRoofBuilder.build();
-        CellSet protectedEave = protectedEaveBuilder.build();
-        Set<Long> doorAbove4 = new HashSet<>();
-        for (BlockIntent intent : existing.values()) {
-            int y = intent.pos().y() + floorY;
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            if (y >= floorY + 4 && intent.owner().startsWith("door.")) {
-                doorAbove4.add(CellSet.columnKey(x, z));
-            }
-        }
+        CellSet existing=HouseBlockPlanner.plannedCornerPosts(site.ground().floor()).difference(structural);
+        // A remote overhang may need a full support frame. Keep equipment off the exposed edge.
+        var supported=structural;
+        for(int i=0;i<OverhangSupport.SUPPORT_REACH;i++)supported=supported.dilate8();
+        var remote=upperProjection.difference(supported);
+        CellSet seam=HouseBlockPlanner.projectionColumns(site.ground().floor());
 
         List<RawRect> rawRects = collectRectangles(site, existing, siteRect, structural, landing,
                 entrance, upperProjection, policy);
         rawRects.sort(ORDER);
         for (RawRect raw : rawRects) {
             Optional<Prepared> prepared = prepare(raw.rect(), site, existing, siteRect, structural,
-                    landing, wallCells, entrance, floorY, upperProjection,
-                    doorAbove4, protectedRoof, protectedEave, policy);
+                    landing, upperProjection, seam, remote, chimney, policy);
             if (prepared.isEmpty()) {
                 continue;
             }
@@ -298,7 +214,7 @@ final class ShackFurniturePacker {
     }
 
     private static List<RawRect> collectRectangles(Site site,
-            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
+            CellSet existing, RectInt siteRect, CellSet structural, CellSet landing,
             BoundaryEdge entrance, CellSet upperProjection, Policy policy) {
         List<RawRect> out = new ArrayList<>();
         var boundary = structural.boundaryEdges();
@@ -311,7 +227,7 @@ final class ShackFurniturePacker {
             for (int x = siteRect.x0(); x < siteRect.x1(); x++) {
                 boolean host = structural.contains(x, z);
                 boolean free = !host && !landing.contains(x, z)
-                        && (existing == null || groundClear(site, existing, x, z, site.floorY()));
+                        && (existing == null || !existing.contains(x,z));
                 int k = x - siteRect.x0();
                 row.host[k + 1] = row.host[k] + (host ? 1 : 0);
                 row.forbidden[k + 1] = row.forbidden[k] + (!host && landing.contains(x, z) ? 1 : 0);
@@ -430,10 +346,8 @@ final class ShackFurniturePacker {
     }
 
     private static Optional<Prepared> prepare(RectInt rect, Site site,
-            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
-            CellSet wallCells, BoundaryEdge entrance,
-            int floorY, CellSet upperProjection, Set<Long> doorAbove4, CellSet protectedRoof,
-            CellSet protectedEave, Policy policy) {
+            CellSet existing, RectInt siteRect, CellSet structural, CellSet landing,
+            CellSet upperProjection, CellSet seam, CellSet remote, CellSet chimney, Policy policy) {
         CellSet.Builder usableBuilder = CellSet.builder();
         CellSet.Builder roofBuilder = CellSet.builder();
         for (int x = rect.x0(); x < rect.x1(); x++) {
@@ -441,10 +355,10 @@ final class ShackFurniturePacker {
                 if (structural.contains(x, z) || landing.contains(x, z)) {
                     continue;
                 }
-                if (groundClear(site, existing, x, z, floorY)) {
+                if (!existing.contains(x,z)) {
                     add(usableBuilder, x, z);
                 }
-                if (!upperProjection.contains(x, z) && !protectedRoof.contains(x, z)) {
+                if (!upperProjection.contains(x, z)) {
                     add(roofBuilder, x, z);
                 }
             }
@@ -452,7 +366,7 @@ final class ShackFurniturePacker {
         CellSet usable = usableBuilder.build();
         CellSet roofMain = roofBuilder.build();
         if (usable.size() < policy.minUsable() || !usable.isConnected()
-                || roofMain.size() < policy.minRoofMain() || !roofMain.isConnected()) {
+                || roofMain.isEmpty() || roofMain.size() < policy.minRoofMain()) {
             return Optional.empty();
         }
         // Four-corner posts follow the full shed rectangle; a corner bitten by
@@ -463,11 +377,11 @@ final class ShackFurniturePacker {
             add(postBuilder, post.x(), post.z());
         }
         CellSet postSet = postBuilder.build();
+        if (!ShackPlan.supported(roofMain, postSet, structural.union(upperProjection))) return Optional.empty();
         // Large wall fixtures also keep off host main-roof/ceiling columns so
         // tall tokens such as the smelting flue can never replace the main roof.
-        CellSet bigAvail = usable.difference(postSet).difference(upperProjection)
-                .difference(protectedRoof);
-        CellSet smallAvail = usable.difference(postSet);
+        CellSet smallAvail = usable.difference(postSet).difference(remote.dilate4()).difference(chimney);
+        CellSet bigAvail = smallAvail.difference(upperProjection).difference(seam);
         if (bigAvail.size() < policy.minBigAvail()) {
             return Optional.empty();
         }
@@ -477,9 +391,7 @@ final class ShackFurniturePacker {
                 boolean ring = x == rect.x0() - 1 || x == rect.x1()
                         || z == rect.z0() - 1 || z == rect.z1();
                 if (!ring || !siteRect.contains(x, z) || structural.contains(x, z)
-                        || landing.contains(x, z) || upperProjection.contains(x, z)
-                        || doorAbove4.contains(CellSet.columnKey(x, z))
-                        || protectedEave.contains(x, z)) {
+                        || landing.contains(x, z) || upperProjection.contains(x, z)) {
                     continue;
                 }
                 add(lip, x, z);
@@ -487,7 +399,7 @@ final class ShackFurniturePacker {
         }
         CellSet lipSet = lip.build();
         return Optional.of(new Prepared(rect, usable, roofMain, lipSet, posts, postSet,
-                upperProjection, bigAvail, smallAvail));
+                upperProjection, bigAvail, smallAvail, remote, chimney));
     }
 
     private static List<CellSet.Cell> cornerPosts(RectInt rect, CellSet usable) {
@@ -509,7 +421,7 @@ final class ShackFurniturePacker {
 
     private static Optional<List<Placement>> pack(Prepared prep,
             List<FurniturePiece> pieces, int wallCount, Site site,
-            ComponentWorld existing, RectInt siteRect, CellSet structural, CellSet landing,
+            CellSet existing, RectInt siteRect, CellSet structural, CellSet landing,
             CellSet wallCells, BoundaryEdge entrance, int floorY) {
         List<List<Candidate>> lists = new ArrayList<>();
         for (int i = 0; i < pieces.size(); i++) {
@@ -610,7 +522,7 @@ final class ShackFurniturePacker {
         boolean prefersFar = piece.height() <= 1;
         int upperPenalty = 0;
         for (CellSet.Cell cell : reserved) {
-            if (prep.upperProjection().contains(cell.x(), cell.z())) {
+            if (requireBacked && prep.upperProjection().contains(cell.x(), cell.z())) {
                 upperPenalty += 40;
             }
         }
@@ -627,7 +539,7 @@ final class ShackFurniturePacker {
     }
 
     private static boolean dfs(int index, List<List<Candidate>> lists, List<Candidate> chosen,
-            Set<Long> occupied, Prepared prep, Site site, ComponentWorld existing,
+            Set<Long> occupied, Prepared prep, Site site, CellSet existing,
             RectInt siteRect, CellSet structural, CellSet landing, int floorY, SearchBudget budget) {
         if (budget.remaining-- <= 0) {
             return false;
@@ -685,15 +597,27 @@ final class ShackFurniturePacker {
             }
         }
         CellSet walkable = walkableBuilder.build();
-        if (walkable.isEmpty()) {
+        if (walkable.isEmpty() || !walkable.difference(prep.chimney()).isConnected()) {
             return false;
+        }
+        // Keep the floor connected even if a protruding corner occupies only part of the reserved strip.
+        for(var c:prep.remote()){
+            if(!prep.rect().expand(1).contains(c.x(),c.z()))continue;
+            var turn=CellSet.of(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+            var blocked=turn.dilate4().union(prep.chimney());
+            var free=walkable.difference(blocked);
+            if(!free.isConnected() || !openSides(prep.rect(),prep.usable().difference(blocked),free))return false;
         }
         Set<Long> interior = RoomInteriorSupport.flood4(walkable,
                 List.of(walkable.iterator().next()));
         if (interior.size() != walkable.size()) {
             return false;
         }
-        RectInt rect = prep.rect();
+        return openSides(prep.rect(),prep.usable(),walkable) && openSides(prep.rect(),
+                prep.usable().difference(prep.chimney()),walkable.difference(prep.chimney()));
+    }
+
+    private static boolean openSides(RectInt rect,CellSet usable,CellSet walkable){
         for (int side = 0; side < 4; side++) {
             int usableOnSide = 0;
             int walkableOnSide = 0;
@@ -705,7 +629,7 @@ final class ShackFurniturePacker {
                         case 2 -> x == rect.x0();
                         default -> x == rect.x1() - 1;
                     };
-                    if (!onSide || !prep.usable().contains(x, z)) {
+                    if (!onSide || !usable.contains(x, z)) {
                         continue;
                     }
                     usableOnSide++;
@@ -722,7 +646,7 @@ final class ShackFurniturePacker {
     }
 
     private static boolean reachable(List<Candidate> chosen, Prepared prep,
-            Site site, ComponentWorld existing, RectInt siteRect, CellSet structural,
+            Site site, CellSet existing, RectInt siteRect, CellSet structural,
             CellSet landing, int floorY) {
         Set<Long> bodies = new HashSet<>();
         Set<Long> clearances = new HashSet<>();
@@ -764,7 +688,7 @@ final class ShackFurniturePacker {
                         && !bodies.contains(nk) && !postKeys.contains(nk)) {
                     // Walk along the gap/outdoor ground and the shed floor; a ground-level
                     // solid intent (e.g. door frame) blocks the walking layer.
-                    passable = !hardExisting(existing.get(site.toLocal(nx, floorY + 1, nz)));
+                    passable = !existing.contains(nx,nz);
                 } else {
                     passable = false;
                 }
@@ -785,38 +709,6 @@ final class ShackFurniturePacker {
             if (!bodies.contains(k) && !postKeys.contains(k) && !seen.contains(k)) return false;
         }
         return true;
-    }
-
-    private static boolean groundClear(Site site, ComponentWorld existing,
-            int x, int z, int floorY) {
-        for (int dy = 0; dy < VOLUME_TOP; dy++) {
-            BlockIntent intent = existing.get(site.toLocal(x, floorY + dy, z));
-            if (intent != null && hardGround(intent)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean hardGround(BlockIntent intent) {
-        if (intent == null) {
-            return false;
-        }
-        String owner = intent.owner();
-        return !(owner.startsWith("roof") || owner.equals("porch")
-                || owner.equals("component.exterior_wall_light")
-                || owner.startsWith("component.shack")
-                || (owner.equals("wall") && intent.state().id().endsWith("_stairs")));
-    }
-
-    private static boolean hardExisting(BlockIntent intent) {
-        if (intent == null) {
-            return false;
-        }
-        String owner = intent.owner();
-        return !(owner.startsWith("roof") || owner.equals("porch")
-                || owner.equals("component.exterior_wall_light")
-                || owner.startsWith("component.shack"));
     }
 
     private static void add(CellSet.Builder builder, int x, int z) {

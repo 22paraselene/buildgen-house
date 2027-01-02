@@ -3,6 +3,8 @@ package com.buildgen.worldgen;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.buildgen.config.ConfigLoader;
+import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
 import com.buildgen.plan.*;
 import com.buildgen.style.PlainsStyleProfile;
 import java.util.HashSet;
@@ -17,9 +19,13 @@ class BuildingSiteTest {
     }
 
     static BuildingSite generate(GenerationContext context) {
+        return BuildingSite.generate(context,LightEmissionResolver.NONE,runtime());
+    }
+
+    private static GenerationRuntime runtime() {
         var runtime = new GenerationRuntime(GenerationRuntime.defaults().blocks(),
                 ConfigLoader.loadBundledStateMappings(),ConfigLoader.loadBundledColors());
-        return BuildingSite.generate(context,LightEmissionResolver.NONE,runtime);
+        return runtime;
     }
 
     @Test
@@ -57,6 +63,56 @@ class BuildingSiteTest {
             }
         }
         assertTrue(widths.stream().anyMatch(w -> w > 1),"Exercise a multi-leaf door");
+    }
+
+    @Test
+    void preparedSitesMatchLegacyProjectionAndDirectAssemblyAcrossDirections() {
+        var runtime=runtime();
+        var lights=LightEmissionResolver.NONE;
+        var origin=new GridPos(-24,75,31);
+        for (var id : List.of("small_house","church","meeting_point")) {
+            var source=context(id,3,Direction.NORTH,origin);
+            var prepared=BuildingSite.prepare(source,lights,runtime);
+            var legacy=BuildingSite.projections(source,lights,runtime);
+            for (var direction : List.of(Direction.WEST,Direction.NORTH,Direction.SOUTH,Direction.EAST,Direction.WEST)) {
+                var target=context(id,3,direction,origin);
+                var actual=prepared.actual(direction);
+                var direct=BuildingSite.generate(target,lights,runtime);
+                assertEquals(direct,actual,id+" "+direction+" actual");
+                assertEquals(direct.plan().notes(),actual.plan().notes());
+                assertEquals(HouseGenerator.GENERATOR_VERSION,actual.plan().generatorVersion());
+                var expected=legacy.apply(direction);
+                var projected=prepared.projection(direction);
+                assertEquals(expected.translate(-5,3,12),projected.translate(-2,2,7).translate(-3,1,5));
+                assertEquals(expected,projected,id+" "+direction+" projection");
+                assertEquals(BlockIntentCompiler.compile(prepared.north().site().plan(),target),projected.blocks());
+            }
+            var warmed=BuildingSite.prepare(source,lights,runtime,prepared.north());
+            assertSame(prepared.north().site(),warmed.actual(Direction.NORTH));
+            assertEquals(legacy.apply(Direction.SOUTH),warmed.projection(Direction.SOUTH));
+            assertEquals(prepared.actual(Direction.SOUTH),warmed.actual(Direction.SOUTH));
+        }
+    }
+
+    @Test
+    void projectedHallConflictsFollowTargetWorldExitOrderAndStandingHeight() {
+        var source=context("meeting_point",3,Direction.NORTH,new GridPos(0,64,0));
+        var plan=generate(source).plan();
+        var opening=CellSet.of(new RectInt(-1,2,0,1));
+        var approach=CellSet.of(new RectInt(-1,2,1,2));
+        var conflicts=List.of(conflict(-1,65,0),conflict(-1,66,0),conflict(-1,66,1),conflict(1,65,0),conflict(1,66,1));
+        var north=new BuildingSite(plan,conflicts,opening,opening.union(approach),65,Direction.SOUTH,
+                opening,CellSet.of(),approach,conflicts);
+        var prepared=BuildingSite.prepare(source,LightEmissionResolver.NONE,runtime(),new BuildingSite.North(north,true));
+        var south=prepared.projection(Direction.SOUTH);
+        assertEquals(Direction.NORTH,south.outward());
+        assertEquals(List.of(conflict(-1,65,0),conflict(-1,66,-1),conflict(1,65,0),conflict(1,66,0),conflict(1,66,-1)),
+                south.obstructions());
+        assertEquals(CellSet.of(new RectInt(-1,2,-1,0)),south.approach());
+    }
+
+    private static WorldIntent conflict(int x,int y,int z) {
+        return new WorldIntent(new GridPos(x,y,z),BlockSpec.of("minecraft:stone"),"obstruction",1);
     }
 
     @Test

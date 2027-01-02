@@ -3,7 +3,6 @@ package com.buildgen.plan;
 import com.buildgen.csg.CsgShellPlan;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
-import com.buildgen.geom.OutlineExtractor;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import java.util.HashMap;
@@ -129,16 +128,6 @@ public final class ShellBuilder {
             }
         }
 
-        for (CellSet component : openOutdoor.components4()) {
-            if (!touchesSiteBoundary(component, site)) {
-                throw fail("ENCLOSED_OUTDOOR_VOID at " + describe(component));
-            }
-        }
-        CellSet enclosedVoids = OutlineExtractor.enclosedVoids(
-                structural, site.bounds().orElseThrow().expand(1));
-        if (!enclosedVoids.isEmpty()) {
-            throw fail("structural cells enclose an outdoor void at " + describe(enclosedVoids));
-        }
 
         int wallY = floor.floorY();
         int dx = entranceAnchor.side().dx();
@@ -308,16 +297,6 @@ public final class ShellBuilder {
                 }
             }
         }
-        for (CellSet component : openOutdoor.components4()) {
-            if (!touchesSiteBoundary(component, site)) {
-                throw fail("ENCLOSED_OUTDOOR_VOID at " + describe(component));
-            }
-        }
-        CellSet enclosedVoids = OutlineExtractor.enclosedVoids(
-                structural, site.bounds().orElseThrow().expand(1));
-        if (!enclosedVoids.isEmpty()) {
-            throw fail("upper structural cells enclose an outdoor void at " + describe(enclosedVoids));
-        }
 
         int wallY = upper.floorY();
         Map<CellSet.Cell, String> floorOwners = new HashMap<>();
@@ -390,17 +369,6 @@ public final class ShellBuilder {
             }
         }
         throw fail("stair reservation host room '" + roomId + "' does not exist");
-    }
-
-    private static boolean touchesSiteBoundary(CellSet component, CellSet site) {
-        for (CellSet.Cell cell : component) {
-            for (Side side : Side.values()) {
-                if (!site.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static void requireInside(CellSet cells, CellSet site, String what) {

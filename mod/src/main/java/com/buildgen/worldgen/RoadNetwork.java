@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 在原有骨架与覆盖内编译路面；广场格只表示标高交接，不是模板的施工格。 */
+/** 在骨架与实际路幅内编译路面，广场的道路端点是定位锚点之外的服务格。 */
 public final class RoadNetwork {
     private RoadNetwork() {}
 
@@ -20,8 +20,8 @@ public final class RoadNetwork {
 
     public static Result compile(VillageSkeleton.Plan plan,RoadRaster.Widths widths,RoadProfile.Grade grade) {
         var raster=RoadRaster.compile(plan,widths);
-        var streets=raster.publicSurface().union(raster.square());
-        var target=raster.paving().union(raster.square());
+        var streets=raster.publicSurface();
+        var target=raster.paving();
         var issues=new ArrayList<String>();
         if (!raster.trimmed().isEmpty() || !raster.conflicts().isEmpty())
             issues.add("Road footprint conflict: clipped="+raster.trimmed().size()+", shared entries="+raster.conflicts().size());
@@ -40,7 +40,7 @@ public final class RoadNetwork {
                 anchor(anchors,issues,target,b,piece.label);
             }
         }
-        for (var node:plan.nodes()) anchor(anchors,issues,target,node.point(),node.id());
+        for (var node:plan.nodes()) anchor(anchors,issues,target,plan.roadPoint(node),node.id());
         // 同一节点的搭接格与独占区之间的贴边均留平，不能依赖哪条街先写。
         for (var cell:owners.entrySet()) {
             var c=cell.getKey(); var here=cell.getValue();
@@ -201,7 +201,7 @@ public final class RoadNetwork {
         if (!target.isConnected()) issues.add("Road coverage disconnected after raster clipping");
     }
 
-    private static int half(Tile tile,int x,int z) {
+    static int half(Tile tile,int x,int z) {
         return tile.blockY()*2+switch (tile.surface()) {
             case FULL -> 2;
             case SLAB -> 1;

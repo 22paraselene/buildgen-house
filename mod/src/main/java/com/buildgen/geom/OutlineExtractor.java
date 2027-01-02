@@ -16,6 +16,9 @@ import java.util.TreeSet;
 public final class OutlineExtractor {
     private static final Comparator<CellSet.Cell> CELL_ORDER =
             Comparator.comparingInt(CellSet.Cell::z).thenComparingInt(CellSet.Cell::x);
+    private static final int MAX_DENSE_AREA = 1 << 18;
+    private static final byte OCCUPIED = 1;
+    private static final byte EXTERIOR = 2;
 
     private OutlineExtractor() {
     }
@@ -45,9 +48,54 @@ public final class OutlineExtractor {
                 || searchBounds.z1() <= shapeBounds.z1()) {
             throw new IllegalArgumentException(
                     "searchBounds must strictly contain the shape bounds with at least one cell of margin: shape="
-                            + shapeBounds + ", searchBounds=" + searchBounds);
+                             + shapeBounds + ", searchBounds=" + searchBounds);
         }
 
+        // The one-cell border is empty and connected, regardless of how far the caller's bounds extend.
+        RectInt local = shapeBounds.expand(1);
+        long width = (long) local.x1() - local.x0();
+        long height = (long) local.z1() - local.z0();
+        if (width <= MAX_DENSE_AREA && height <= MAX_DENSE_AREA && width * height <= MAX_DENSE_AREA) {
+            return denseVoids(shape, local, (int) width, (int) (width * height));
+        }
+        return sparseVoids(shape, local);
+    }
+
+    private static CellSet denseVoids(CellSet shape, RectInt bounds, int width, int area) {
+        byte[] state = new byte[area];
+        for (CellSet.Cell cell : shape) {
+            state[(cell.z() - bounds.z0()) * width + (cell.x() - bounds.x0())] = OCCUPIED;
+        }
+
+        int[] queue = new int[area];
+        state[0] = EXTERIOR;
+        int tail = 1;
+        for (int head = 0; head < tail; head++) {
+            int i = queue[head];
+            int x = i % width;
+            if (x > 0) tail = visit(i - 1, state, queue, tail);
+            if (x < width - 1) tail = visit(i + 1, state, queue, tail);
+            if (i >= width) tail = visit(i - width, state, queue, tail);
+            if (i < area - width) tail = visit(i + width, state, queue, tail);
+        }
+
+        CellSet.Builder voids = CellSet.builder();
+        for (int i = 0; i < area; i++) {
+            if (state[i] == 0) {
+                voids.addCell(bounds.x0() + i % width, bounds.z0() + i / width);
+            }
+        }
+        return voids.build();
+    }
+
+    private static int visit(int cell, byte[] state, int[] queue, int tail) {
+        if (state[cell] != 0) return tail;
+        state[cell] = EXTERIOR;
+        queue[tail] = cell;
+        return tail + 1;
+    }
+
+    private static CellSet sparseVoids(CellSet shape, RectInt searchBounds) {
         Set<CellSet.Cell> outside = new TreeSet<>(CELL_ORDER);
         Deque<CellSet.Cell> queue = new ArrayDeque<>();
         for (int x = searchBounds.x0(); x < searchBounds.x1(); x++) {

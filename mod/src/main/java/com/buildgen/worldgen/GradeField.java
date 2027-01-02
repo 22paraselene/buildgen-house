@@ -1,6 +1,7 @@
 package com.buildgen.worldgen;
 
 import com.buildgen.geom.CellSet;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -15,8 +16,9 @@ final class GradeField {
     private final double[] distance, height, scratch, roadWeight;
     private final int[] centers;
     private final double[] starts, costs, levels;
+    private final boolean[] foundation, sources;
 
-    private GradeField(int radius, boolean merge) {
+    private GradeField(int radius, boolean merge, boolean taper) {
         this.radius = radius;
         halo = radius + SMOOTH;
         width = TILE + 2 * halo;
@@ -28,11 +30,23 @@ final class GradeField {
         starts = new double[width];
         costs = new double[width];
         levels = new double[width];
+        foundation = taper ? new boolean[distance.length] : null;
+        sources = taper ? new boolean[width] : null;
     }
 
     static Map<ChunkPos,TerrainGrade> compile(Long2ObjectOpenHashMap<Integer> pins, LongSet roads,
                                              int radius, int clearance, boolean merge, boolean narrowFill) {
+        return compile(pins, roads, radius, clearance, merge, narrowFill, null);
+    }
+
+    static Map<ChunkPos,TerrainGrade> compile(Long2ObjectOpenHashMap<Integer> pins, LongSet roads,
+                                             int radius, int clearance, boolean merge, boolean narrowFill,
+                                             Long2IntMap rings) {
         if (radius < 0 || radius > TILE || clearance < 1) throw new IllegalArgumentException("Invalid grade range");
+        boolean roadField=!merge && narrowFill && !roads.isEmpty();
+        int roadRadius=roadField?Math.min(16,radius):radius;
+        boolean split=roadField && roads.size()!=pins.size();
+        if(roadField && !split)radius=roadRadius;
         var tiles = new HashSet<ChunkPos>();
         for (long k : pins.keySet()) {
             int x = (int)(k >> 32), z = (int)k;
@@ -40,32 +54,40 @@ final class GradeField {
                 for (int i = Math.floorDiv(x-radius,TILE); i <= Math.floorDiv(x+radius,TILE); i++)
                     tiles.add(new ChunkPos(i,j));
         }
-        var field = new GradeField(radius,merge);
+        var field = new GradeField(radius,merge || split,rings != null && !rings.isEmpty());
         var result = new HashMap<ChunkPos,TerrainGrade>();
         for (var tile : tiles) {
             int x0 = tile.x*TILE, z0 = tile.z*TILE;
-            if (merge) {
-                field.transform(pins,roads,x0,z0,true);
+            if (merge || split) {
+                field.transform(pins,roads,x0,z0,true,rings);
                 for (int z=0; z<TILE; z++) for (int x=0; x<TILE; x++)
-                    field.roadWeight[z*TILE+x] = field.weight(field.index(x,z));
+                    field.roadWeight[z*TILE+x] = field.weight(field.index(x,z),roadRadius);
             }
-            field.transform(pins,merge ? roads : null,x0,z0,false);
-            if (merge) {
+            field.transform(pins,merge || split ? roads : null,x0,z0,false,rings);
+            if (merge || split) {
                 // 合并只改变强度，标高始终从所有约束中选最近源，再在分界处平滑。
                 for (int z=0; z<TILE; z++) for (int x=0; x<TILE; x++) {
                     int i = z*TILE+x;
-                    field.roadWeight[i] += (1-field.roadWeight[i])*field.weight(field.index(x,z));
+                    double building=field.weight(field.index(x,z),radius);
+                    field.roadWeight[i]=split?Math.max(field.roadWeight[i],building):field.roadWeight[i]+(1-field.roadWeight[i])*building;
                 }
-                field.transform(pins,null,x0,z0,false);
+                field.transform(pins,null,x0,z0,false,rings);
             }
             field.smooth();
             for (int z=0; z<TILE; z++) for (int x=0; x<TILE; x++) {
                 int i = field.index(x,z);
-                double w = merge ? field.roadWeight[z*TILE+x] : field.weight(i);
+                double w = merge || split ? field.roadWeight[z*TILE+x] : field.weight(i,radius);
                 if (w == 0) continue;
                 int bx = x0+x, bz = z0+z;
                 var pos = new ChunkPos(bx>>4,bz>>4);
-                result.computeIfAbsent(pos,p -> new TerrainGrade(p,12,clearance,.2,narrowFill)).set(bx,bz,field.height[i],w);
+                var grade = result.computeIfAbsent(pos,p -> new TerrainGrade(p,12,clearance,.2,narrowFill));
+                grade.set(bx,bz,field.height[i],w);
+                if (field.foundation != null && field.foundation[i]) {
+                    int ring = rings.get(CellSet.columnKey(bx,bz));
+                    // 格心为采样位置，边界在边缘格心与外侧格心的中间。
+                    double inset = ring > 0 ? ring - .5 : .5 - Math.sqrt(field.distance[i]);
+                    grade.support(bx,bz,FoundationTaper.depthLimit(ring),inset);
+                }
             }
         }
         return Map.copyOf(result);
@@ -73,17 +95,19 @@ final class GradeField {
 
     private int index(int x,int z) { return (z+halo)*width + x+halo; }
 
-    private double weight(int i) {
-        return distance[i] > radius*radius ? 0 : TerrainGrade.fade(Math.sqrt(distance[i])/(radius+1.0));
+    private double weight(int i,int reach) {
+        return distance[i] > reach*reach ? 0 : TerrainGrade.fade(Math.sqrt(distance[i])/(reach+1.0));
     }
 
-    private void transform(Long2ObjectOpenHashMap<Integer> pins, LongSet roads, int x0,int z0,boolean road) {
+    private void transform(Long2ObjectOpenHashMap<Integer> pins, LongSet roads, int x0,int z0,boolean road,
+                           Long2IntMap rings) {
         for (int z=0,i=0; z<width; z++) for (int x=0; x<width; x++,i++) {
             long k = CellSet.columnKey(x0+x-halo,z0+z-halo);
             Integer y = pins.get(k);
             boolean source = y != null && (roads == null || roads.contains(k) == road);
             distance[i] = source ? 0 : Double.POSITIVE_INFINITY;
             height[i] = source ? y : 0;
+            if (foundation != null) foundation[i] = source && rings.containsKey(k);
         }
         for (int i=0; i<width; i++) line(i*width,1);
         for (int i=0; i<width; i++) line(i,width);
@@ -106,6 +130,7 @@ final class GradeField {
             starts[last] = start;
             costs[last] = distance[i];
             levels[last] = height[i];
+            if (foundation != null) sources[last] = foundation[i];
         }
         if (last < 0) return;
         for (int q=0,k=0; q<width; q++) {
@@ -113,6 +138,7 @@ final class GradeField {
             int d = q-centers[k], i = base+q*stride;
             distance[i] = costs[k]+d*d;
             height[i] = levels[k];
+            if (foundation != null) foundation[i] = sources[k];
         }
     }
 

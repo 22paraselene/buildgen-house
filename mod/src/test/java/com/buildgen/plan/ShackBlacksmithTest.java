@@ -540,7 +540,12 @@ class ShackBlacksmithTest {
                     "seed " + seed + " eave is the full rectangular ring minus bites");
             assertFalse(plan.roofMain().isEmpty());
             assertFalse(plan.eaveLip().isEmpty());
-            assertTrue(plan.roofMain().isConnected(), "seed " + seed + " roof main stays connected");
+            for (var panel : plan.roofMain().components4()) {
+                assertTrue(plan.posts().stream().anyMatch(p -> panel.contains(p.x(), p.z()))
+                        || !panel.dilate4().intersection(structural).isEmpty()
+                        || keys(panel.dilate4()).stream().anyMatch(open::contains), "unsupported panel seed " + seed);
+            }
+            assertTrue(keys(plan.bodies().difference(plan.roofMain())).stream().allMatch(open::contains));
             for (CellSet.Cell lipCell : plan.eaveLip()) {
                 long lip = key(lipCell.x(), lipCell.z());
                 assertFalse(plan.roofMain().contains(lipCell.x(), lipCell.z()));

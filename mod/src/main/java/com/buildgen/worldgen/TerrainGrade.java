@@ -1,17 +1,22 @@
 package com.buildgen.worldgen;
 
 import com.buildgen.geom.RectInt;
+import java.util.Arrays;
 import java.util.function.IntBinaryOperator;
 import net.minecraft.world.level.ChunkPos;
 
 /** 只保存当前区块 16×16 列的地坪首空格和过渡权重。输入标高须由跨区块共享的规划给出。 */
 public final class TerrainGrade {
+    // The noise sampler already bounds Y to the dimension. Never fade back into rock above a cut.
+    static final int OPEN_SKY=Integer.MAX_VALUE;
     private final double[] target = new double[256];
     private final double[] weights = new double[256];
     private final int x0, z0, depth, clearance;
     private final double gradient;
     private final boolean narrowFill;
-    private double[] upper;
+    private int[] supportDepth;
+    private double[] supportInset;
+    private int[] bridgeY;
 
     TerrainGrade(ChunkPos pos, int depth, int clearance, double gradient) {
         this(pos,depth,clearance,gradient,false);
@@ -47,23 +52,51 @@ public final class TerrainGrade {
         weights[i] = weight;
     }
 
+    void bridge(int x,int z,int deckY) {
+        if(bridgeY==null){bridgeY=new int[256];Arrays.fill(bridgeY,Integer.MIN_VALUE);}
+        bridgeY[(z-z0)*16+x-x0]=deckY;
+    }
+
+    /** Copy the strongest field per column. Village pins win ties, except protected open bridge columns. */
+    static TerrainGrade join(ChunkPos pos,TerrainGrade village,TerrainGrade road,java.util.Set<com.buildgen.geom.CellSet.Cell> open) {
+        if(village==null && open.isEmpty())return road;
+        if(road==null && open.isEmpty())return village;
+        var base=village==null?road:village;
+        var out=new TerrainGrade(pos,base.depth,base.clearance,base.gradient,base.narrowFill);
+        for(int i=0;i<256;i++){
+            int x=out.x0+(i&15),z=out.z0+(i>>4);
+            if(open.contains(new com.buildgen.geom.CellSet.Cell(x,z))){
+                for(var source:new TerrainGrade[]{road,village})if(source!=null && source.bridgeY!=null && source.bridgeY[i]!=Integer.MIN_VALUE){
+                    out.bridge(x,z,source.bridgeY[i]);break;
+                }
+                continue;
+            }
+            var src=road!=null && (village==null || road.weights[i]>village.weights[i])?road:village;
+            if(src==null)continue;
+            if(src.x0!=out.x0 || src.z0!=out.z0 || src.depth!=base.depth || src.clearance!=base.clearance
+                    || src.gradient!=base.gradient || src.narrowFill!=base.narrowFill)throw new IllegalArgumentException("Incompatible terrain slices");
+            out.set(x,z,src.target[i],src.weights[i]);
+            if(src.supportInset!=null && !Double.isNaN(src.supportInset[i]))
+                out.support(x,z,src.supportDepth[i],src.supportInset[i]);
+        }
+        return out;
+    }
+
     static double fade(double t) {
         return 1.0 - t * t * (3.0 - 2.0 * t);
     }
 
-    // 地坪上半段才开始衰减：建筑顶端仍须在满权段内，外缘平滑退回常规道路净高。
-    void reserveRoof(RectInt bounds,int roof,int radius) {
-        if (x0>=bounds.x1()+radius || x0+16<=bounds.x0()-radius || z0>=bounds.z1()+radius || z0+16<=bounds.z0()-radius) return;
-        for (int z=z0;z<z0+16;z++) for (int x=x0;x<x0+16;x++) {
-            int i=(z-z0)*16+x-x0;
-            if (weights[i]==0) continue;
-            double d=Math.hypot(x-Math.clamp(x,bounds.x0(),bounds.x1()-1),z-Math.clamp(z,bounds.z0(),bounds.z1()-1));
-            if (d>=radius) continue;
-            double extra=2*(roof+1-target[i])-clearance;
-            if (extra<=0) continue;
-            if (upper==null) upper=new double[256];
-            upper[i]=Math.max(upper[i],extra*fade(d/radius));
+    void support(int x,int z,int limit,double inset) {
+        if (x<x0 || x>=x0+16 || z<z0 || z>=z0+16 || (limit!=0 && limit<depth) || !Double.isFinite(inset))
+            throw new IllegalArgumentException("Invalid support column");
+        if (supportDepth==null) {
+            supportDepth=new int[256];
+            supportInset=new double[256];
+            Arrays.fill(supportInset,Double.NaN);
         }
+        int i=(z-z0)*16+x-x0;
+        supportDepth[i]=limit;
+        supportInset[i]=inset;
     }
 
     /** 只用于布置附属的近似标高；沿用同一填方衰减，不重新采噪声。 */
@@ -77,11 +110,15 @@ public final class TerrainGrade {
     public double blend(int x, int y, int z, double natural) {
         if (x < x0 || x >= x0+16 || z < z0 || z >= z0+16) return natural;
         int i = (z-z0)*16 + x-x0;
+        // Open-air deck: never fill or carve below the walking surface, even on overlapping grades.
+        if(bridgeY!=null && bridgeY[i]!=Integer.MIN_VALUE)
+            return y<=bridgeY[i]?natural:Math.min(natural,-gradient);
         double weight = weights[i];
         if (weight == 0) return natural;
         // T-1 为实心，T 为空；外半段平滑还原原密度，避免深层洞穴被整列填实。
         double delta = target[i] - 0.5 - y;
-        double t = Math.abs(delta) / (delta > 0 ? depth : clearance+(upper==null ? 0 : upper[i]));
+        int below = supportDepth==null ? depth : Math.max(depth,supportDepth[i]);
+        double t = delta<=0 && clearance==OPEN_SKY ? 0 : Math.abs(delta) / (delta > 0 ? below : clearance);
         if (t >= 1) return natural;
         // 填方比削坡更快退回原密度，避免宽过渡带把低地一起抬到路面。核心权重 1 不变。
         if (narrowFill && delta > 0) {
@@ -89,7 +126,19 @@ public final class TerrainGrade {
             weight *= weight;
             weight *= weight;
         }
-        if (t > 0.5) weight *= fade(t * 2 - 1);
+        double fadeStart = .5;
+        if (delta > 0 && supportInset != null && !Double.isNaN(supportInset[i])) {
+            // 地基轮廓只限制新增填方，不改正密度的天然岩体。
+            if (natural > 0) return natural;
+            weight *= FoundationTaper.fillWeight(supportInset[i],delta);
+            fadeStart = FoundationTaper.fadeStart(supportDepth[i]);
+        }
+        if (delta<0 && narrowFill && clearance>=128) {
+            // 高处逐步加强过渡带削坡，不能在地面先切穿、屋顶附近又恢复整片山体。
+            double rise=Math.min(1,-delta/16);
+            weight+=weight*(1-weight)*(2-weight)*(1-fade(rise));
+            if (t>.75) weight*=fade(t*4-3);
+        } else if (t > fadeStart) weight *= fade((t - fadeStart) / (1 - fadeStart));
         double desired = Math.clamp(delta * gradient, -1.0, 1.0);
         return natural + weight * (desired - natural);
     }

@@ -27,7 +27,7 @@
         "dimensions": [{"width": 11, "depth": 9, "weight": 65}, {"width": 11, "depth": 9, "weight": 35}],
         "components": {
           "chimney": {"count": 1},
-          "sofa_set": {"required": true, "count": 1},
+          "sofa_set": {"priority": "preferred", "count": 1},
           "living_cabinet": {"count": 1},
           "ceiling_light": {"count": 1}
         }
@@ -43,7 +43,7 @@
         "type": "DINING",
         "dimensions": [{"width": 6, "depth": 6, "weight": 65}, {"width": 7, "depth": 6, "weight": 35}],
         "components": {
-          "dining_table_set": {"required": true, "count": 1, "widthPriority": [4, 3, 2, 1]},
+          "dining_table_set": {"priority": "preferred", "count": 1, "widthPriority": [4, 3, 2, 1]},
           "living_cabinet": {"count": 1},
           "ceiling_light": {"count": 1}
         }
@@ -59,7 +59,7 @@
         "id": "guest_room",
         "type": "BEDROOM",
         "dimensions": [{"width": 5, "depth": 6, "weight": 65}, {"width": 6, "depth": 6, "weight": 35}],
-        "components": {"bed_set": {"count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}},
+        "components": {"bed_set": {"priority": "preferred", "count": 1}, "desk_set": {"count": 1}, "ceiling_light": {"count": 1}},
         "targetFloors": [1]
       }
     ],
@@ -69,7 +69,7 @@
       "publicSpace": true,
       "components": {
         "bookcase": {"count": 1},
-        "sofa_set": {"required": true, "count": 1},
+        "sofa_set": {"priority": "preferred", "count": 1},
         "desk_set": {"count": 1},
         "ceiling_light": {"count": 1}
       }

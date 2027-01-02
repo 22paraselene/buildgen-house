@@ -1,5 +1,7 @@
 {
   "id": "chimney",
+  "extendDown": true,
+  "extendDownTokens": "#",
   "wall": {
     "line": 2
   },

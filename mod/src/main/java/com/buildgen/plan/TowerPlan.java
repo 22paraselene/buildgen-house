@@ -13,6 +13,8 @@ import java.util.List;
 record TowerPlan(VerticalLayout config, List<Site> sites, CellSet reserve) {
     enum Kind { WALL, ROOF, FLANK }
     record Site(Kind kind, String host, Side outside, RectInt frame) {
+        RectInt crownBounds() { return frame.expand(1); }
+
         RectInt entranceCell(int towardHost) {
             int x = frame.x0() + 1 - outside.dx() * towardHost;
             int z = frame.z0() + 1 - outside.dz() * towardHost;

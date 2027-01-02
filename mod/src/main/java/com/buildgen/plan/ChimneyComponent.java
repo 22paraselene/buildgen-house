@@ -30,11 +30,43 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     @Override
     protected List<ComponentPlacement> planPlacements(
             ComponentContext context, ComponentSetting setting, ComponentWorld world) {
+        return placements(new Geometry(context.ground(),context.groundShell(),context.doors(),context.upperFloors(),
+                context.config(),context.style(),context.seed(),context.doorSites()),world);
+    }
+
+    private record Geometry(GroundFloorPlan ground,BuildingShell groundShell,DoorPlan doors,
+            List<UpperFloorPlan> upperFloors,com.buildgen.config.BuildingConfig config,
+            com.buildgen.style.StylePack style,long seed,List<DoorSite> sites){
+        int floorY(){return ground.floor().floorY();}
+        int roofY(){return (upperFloors.isEmpty()?floorY():upperFloors.getLast().floorY())+ground.program().storeyHeight();}
+        boolean twoStorey(){return !upperFloors.isEmpty();}
+    }
+
+    static CellSet reserve(GroundFloorPlan ground,BuildingShell shell,DoorPlan doors,List<UpperFloorPlan> upper,
+            com.buildgen.config.BuildingConfig config,com.buildgen.style.StylePack style,long seed,List<DoorSite> sites){
+        var columns=CellSet.builder();
+        var geometry=new Geometry(ground,shell,doors,upper,config,style,seed,sites);
+        for(var placement:placements(geometry,null)){
+            var profile=style.component(ID);
+            for(var section:profile.widthVariant(placement.width()).sections()){
+                for(int d=0;d<profile.requireWallLine()-1 && d<section.grid().size();d++){
+                    int n=section.grid().get(d).length();
+                    for(int k=0;k<n;k++){
+                        int[] c=placement.cell(d,k-(n-1)/2);
+                        columns.add(new com.buildgen.geom.RectInt(c[0],c[0]+1,c[1],c[1]+1));
+                    }
+                }
+            }
+        }
+        return columns.build();
+    }
+
+    private static List<ComponentPlacement> placements(Geometry context,ComponentWorld world){
         List<RoomPlan> rooms = new ArrayList<>(context.ground().floor().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
         List<ComponentPlacement> placements = new ArrayList<>();
         for (RoomPlan room : rooms) {
-            ComponentRuleResolver.ResolvedRule rule = context.rule(room, ID, 1);
+            ComponentRuleResolver.ResolvedRule rule = ComponentRuleResolver.resolve(context.config(),ID,room.configRoomId(),room.copyIndex(),1);
             if (!rule.enabled() || rule.chance() <= 0) {
                 continue;
             }
@@ -54,7 +86,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 usedWalls.add(CellSet.columnKey(placement.x(), placement.z()));
                 placements.add(placement);
             }
-            if (rule.required() && placements.size() != before + count) {
+            if (world!=null && rule.required() && placements.size() != before + count) {
                 GenerationReport.add("房间 " + room.configRoomId()
                         + " 的烟囱无可用外墙，已跳过生成");
             }
@@ -63,7 +95,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     private static ComponentPlacement findPlacement(
-            ComponentContext context, RoomPlan room, ComponentWorld world, Set<Long> usedWalls) {
+            Geometry context, RoomPlan room, ComponentWorld world, Set<Long> usedWalls) {
         BuildingShell shell = context.groundShell();
         ComponentProfile profile = context.style().component(ID);
         int wallRow = profile.requireWallLine() - 1;
@@ -97,7 +129,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     private static ComponentPlacement placement(
-            ComponentContext context, ComponentProfile profile, RoomPlan room,
+            Geometry context, ComponentProfile profile, RoomPlan room,
             GridPos wall, Side outside, int width) {
         List<StoreySpan> storeys = new ArrayList<>();
         storeys.add(new StoreySpan(ComponentProfile.Anchor.STOREY_1,
@@ -122,7 +154,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
 
     /** A candidate is accepted only when its actual expanded storey rows fit. */
     private static boolean fits(
-            ComponentContext context,
+            Geometry context,
             ComponentPlacement placement,
             ComponentProfile.WidthProfile variant,
             ComponentWorld world,
@@ -155,9 +187,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
      * must not occupy a clear cell of an upper room. Walls whose upward column
      * is blocked by indoor clear space are tried only after unobstructed ones.
      */
-    private static boolean outerToUpperRooms(ComponentContext context,
+    private static boolean outerToUpperRooms(Geometry context,
             ComponentPlacement placement, ComponentProfile.WidthProfile variant) {
-        if (context.upper().isEmpty()) {
+        if (context.upperFloors().isEmpty()) {
             return true;
         }
         List<RoomPlan> upperRooms = context.upperFloors().stream()
@@ -179,7 +211,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
     }
 
     private static boolean cellAllowed(
-            ComponentContext context, ComponentPlacement placement, int depth, int[] cell,
+            Geometry context, ComponentPlacement placement, int depth, int[] cell,
             int wallRow) {
         BuildingShell shell = context.groundShell();
         if (depth == wallRow) {
@@ -197,6 +229,9 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                     == Orientation.sideOf(placement.inward().getOpposite());
         }
         if (depth < wallRow) {
+            for(var annex:context.ground().floor().annexPlans()){
+                if(annex.shack().reserved().contains(cell[0],cell[1]) || annex.room().cornerPostCells().contains(cell[0],cell[1]))return false;
+            }
             return !shell.structuralCells().contains(cell[0], cell[1]);
         }
         return placement.room().cells().contains(cell[0], cell[1]);
@@ -204,7 +239,7 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
 
     /** The chimney avoids the entry facade and a one-cell Chebyshev opening ring. */
     private static boolean keepsClearOfOpenings(
-            ComponentContext context,
+            Geometry context,
             ComponentPlacement placement,
             ComponentProfile.WidthProfile variant,
             ComponentWorld world) {
@@ -235,13 +270,17 @@ public final class ChimneyComponent extends ProfiledHouseComponent {
                 return false;
             }
         }
+        for (var site : context.sites()) for (var leaf : site.layout().leaves()) {
+            if (tooClose(footprint, leaf.cell().x(), leaf.cell().z())) return false;
+        }
+        if(world==null)return true;
         for (BlockIntent intent : world.values()) {
             if (!intent.owner().startsWith("door.")
                     && !intent.owner().equals("component.windows")) {
                 continue;
             }
-            int x = context.planX(intent.pos());
-            int z = context.planZ(intent.pos());
+            int x = intent.pos().right();
+            int z = intent.pos().forward()-HouseBlockPlanner.FORWARD_OFFSET;
             if (tooClose(footprint, x, z)) {
                 return false;
             }

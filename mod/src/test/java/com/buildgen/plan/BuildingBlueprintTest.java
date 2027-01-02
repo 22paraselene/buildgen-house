@@ -18,6 +18,18 @@ class BuildingBlueprintTest {
     private static final BuildingBlueprint HOUSE = BuildingBlueprintRegistry.defaultBlueprint();
 
     @Test
+    void plainsVillageBlueprintsHaveNoBathroomOnEitherFloor() {
+        for (var entry : com.buildgen.config.ConfigLoader.loadBundledVillageRecipe("plains").entries()) {
+            var config = BuildingBlueprintRegistry.configFor(entry.id());
+            assertFalse(config.requiredRooms().stream().anyMatch(r -> r.type() == RoomType.BATHROOM), entry.id());
+            assertFalse(config.optionalRooms().stream().anyMatch(r -> r.type() == RoomType.BATHROOM), entry.id());
+            assertFalse(config.upperRequiredRooms().stream().anyMatch(r -> r.type() == RoomType.BATHROOM), entry.id());
+            assertFalse(config.upperOptionalRooms().stream().anyMatch(r -> r.type() == RoomType.BATHROOM), entry.id());
+            assertFalse(config.upperLiving() != null && config.upperLiving().type() == RoomType.BATHROOM, entry.id());
+        }
+    }
+
+    @Test
     void houseRollsFloorsAtTheShippedWeights() {
         int one = 0;
         int two = 0;
@@ -36,9 +48,9 @@ class BuildingBlueprintTest {
     }
 
     @Test
-    void houseRequiresFourRoomsAndGatesTheSecondBedroom() {
+    void houseRequiresLivingKitchenBedroomAndGatesTheSecondBedroom() {
         assertEquals(
-                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM),
+                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BEDROOM),
                 HOUSE.requiredRooms().stream()
                         .map(BuildingBlueprint.RequiredRoomRule::type).toList());
 

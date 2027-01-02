@@ -1,0 +1,12 @@
+{
+  "id": "storage_chest",
+  "kind": "furniture",
+  "placement": {"type": "room"},
+  "wall": {"distance": [0]},
+  "tokens": {
+    "C": "CHEST"
+  },
+  "widths": [
+    {"width": 1, "sections": [{"offset": 1, "grid": ["C", "@"]}]}
+  ]
+}

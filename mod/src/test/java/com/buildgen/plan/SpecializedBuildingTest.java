@@ -95,7 +95,7 @@ class SpecializedBuildingTest {
     void specializedBuildingsKeepTheReferenceHouseAndUseSmallerRooms() {
         assertEquals("house", BuildingBlueprintRegistry.defaultBlueprint().id());
         BuildingConfig reference = BuildingBlueprintRegistry.configFor("house");
-        assertEquals(List.of("living", "kitchen", "bathroom", "bedroom"),
+        assertEquals(List.of("living", "kitchen", "bedroom"),
                 reference.requiredRooms().stream().map(BuildingConfig.RoomCount::id).toList());
 
         for (String id : List.of("residence", "blacksmith")) {

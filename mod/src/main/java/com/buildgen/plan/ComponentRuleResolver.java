@@ -19,7 +19,7 @@ public final class ComponentRuleResolver {
     private ComponentRuleResolver() {
     }
 
-    /** Fully defaulted rule; no nulls remain. */
+    /** Fully defaulted rule; {@code priorityExplicit} records only the new priority field. */
     public record ResolvedRule(
             boolean enabled,
             int chance,
@@ -29,7 +29,9 @@ public final class ComponentRuleResolver {
             boolean fallbackOne,
             int secondChance,
             boolean allowOutsideProjection,
-            boolean required) {
+            boolean required,
+            boolean preferred,
+            boolean priorityExplicit) {
     }
 
     public static ResolvedRule resolve(
@@ -88,19 +90,21 @@ public final class ComponentRuleResolver {
         int limit = top.storeyLimit() != null ? top.storeyLimit() : 0;
         boolean fallback = top.fallbackOne() != null && top.fallbackOne();
         int second = top.secondChance() != null ? top.secondChance() : 0;
+        boolean preferred = top.priority() == ComponentRule.Priority.PREFERRED;
+        boolean priorityExplicit = top.priority() != null;
         if (!enabled) {
             return new ResolvedRule(false, 0, CountSpec.of(0), widths, limit, false, 0,
-                    false, false);
+                    false, false, preferred, priorityExplicit);
         }
         boolean outside = top.allowOutsideProjection() != null
                 && top.allowOutsideProjection();
         return new ResolvedRule(true, chance, count, widths, limit, fallback, second,
-                outside, top.required() != null && top.required());
+                outside, top.requiresPlacement(), preferred, priorityExplicit);
     }
 
     private static ResolvedRule disabled(String componentId) {
         return new ResolvedRule(false, 0, CountSpec.of(0), defaultWidths(componentId),
-                0, false, 0, false, false);
+                0, false, 0, false, false, false, false);
     }
 
     private static List<Integer> defaultWidths(String componentId) {

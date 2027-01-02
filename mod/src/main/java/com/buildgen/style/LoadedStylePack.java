@@ -27,7 +27,29 @@ public record LoadedStylePack(
         List<String> colors,
         int maxColors,
         List<String> woods,
-        Map<String, RoofFoliageProfile> decorations) implements StylePack {
+        Map<String, RoofFoliageProfile> decorations,
+        Set<String> structureTags,
+        Map<String, String> lootTables) implements StylePack {
+
+    public LoadedStylePack(String id,boolean prototype,Set<String> biomes,MaterialConfig material,
+            Map<String,ComponentProfile> components,Map<String,RoomStructureProfile> roomStructures,
+            Map<String,SpecialRoomTemplate> specialRooms,Map<String,ComponentProfile> furnitureTemplates,
+            Map<String,ComponentProfile> cabinetTemplates,Map<String,ComponentProfile> shackFurnitureTemplates,
+            List<String> colors,int maxColors,List<String> woods,Map<String,RoofFoliageProfile> decorations) {
+        this(id,prototype,biomes,material,components,roomStructures,specialRooms,furnitureTemplates,
+                cabinetTemplates,shackFurnitureTemplates,colors,maxColors,woods,decorations,Set.of(),Map.of());
+    }
+
+    /** Compatibility constructor for packs without a loot mapping. */
+    public LoadedStylePack(String id,boolean prototype,Set<String> biomes,MaterialConfig material,
+            Map<String,ComponentProfile> components,Map<String,RoomStructureProfile> roomStructures,
+            Map<String,SpecialRoomTemplate> specialRooms,Map<String,ComponentProfile> furnitureTemplates,
+            Map<String,ComponentProfile> cabinetTemplates,Map<String,ComponentProfile> shackFurnitureTemplates,
+            List<String> colors,int maxColors,List<String> woods,Map<String,RoofFoliageProfile> decorations,
+            Set<String> structureTags) {
+        this(id,prototype,biomes,material,components,roomStructures,specialRooms,furnitureTemplates,
+                cabinetTemplates,shackFurnitureTemplates,colors,maxColors,woods,decorations,structureTags,Map.of());
+    }
 
     /** Compatibility constructor for packs without furniture templates. */
     public LoadedStylePack(
@@ -40,7 +62,7 @@ public record LoadedStylePack(
             Map<String, SpecialRoomTemplate> specialRooms) {
         this(id, prototype, biomes, material, components, roomStructures,
                 specialRooms, Map.of(), Map.of(), Map.of(), List.of(), DEFAULT_MAX_COLORS,
-                com.buildgen.config.WoodTypes.DEFAULT_WOODS);
+                com.buildgen.config.WoodTypes.DEFAULT_WOODS, Map.of(), Set.of(), Map.of());
     }
 
     /** Compatibility constructor for packs with room templates and default colors. */
@@ -55,7 +77,7 @@ public record LoadedStylePack(
             Map<String, ComponentProfile> furnitureTemplates) {
         this(id, prototype, biomes, material, components, roomStructures,
                 specialRooms, furnitureTemplates, Map.of(), Map.of(), List.of(), DEFAULT_MAX_COLORS,
-                com.buildgen.config.WoodTypes.DEFAULT_WOODS);
+                com.buildgen.config.WoodTypes.DEFAULT_WOODS, Map.of(), Set.of(), Map.of());
     }
 
     /** Compatibility constructor for packs without cabinet templates or wood list. */
@@ -72,7 +94,7 @@ public record LoadedStylePack(
             int maxColors) {
         this(id, prototype, biomes, material, components, roomStructures,
                 specialRooms, furnitureTemplates, Map.of(), Map.of(), colors, maxColors,
-                com.buildgen.config.WoodTypes.DEFAULT_WOODS);
+                com.buildgen.config.WoodTypes.DEFAULT_WOODS, Map.of(), Set.of(), Map.of());
     }
 
     public LoadedStylePack {
@@ -86,6 +108,7 @@ public record LoadedStylePack(
         Objects.requireNonNull(cabinetTemplates, "cabinetTemplates");
         Objects.requireNonNull(shackFurnitureTemplates, "shackFurnitureTemplates");
         Objects.requireNonNull(decorations, "decorations");
+        Objects.requireNonNull(lootTables, "lootTables");
         Objects.requireNonNull(colors, "colors");
         if (maxColors < 1) {
             throw new IllegalArgumentException("maxColors must be >= 1: " + maxColors);
@@ -101,6 +124,7 @@ public record LoadedStylePack(
             }
         }
         biomes = Set.copyOf(biomes);
+        structureTags = Set.copyOf(structureTags);
         components = Map.copyOf(components);
         roomStructures = Map.copyOf(roomStructures);
         // Special-room fallback order follows pack.json; Map.copyOf does not
@@ -110,6 +134,7 @@ public record LoadedStylePack(
         cabinetTemplates = Map.copyOf(cabinetTemplates);
         shackFurnitureTemplates = Map.copyOf(shackFurnitureTemplates);
         decorations = Map.copyOf(decorations);
+        lootTables = Map.copyOf(lootTables);
         colors = List.copyOf(colors);
         woods = List.copyOf(woods);
     }
@@ -131,7 +156,7 @@ public record LoadedStylePack(
             List<String> woods) {
         this(id, prototype, biomes, material, components, roomStructures, specialRooms,
                 furnitureTemplates, cabinetTemplates, shackFurnitureTemplates,
-                colors, maxColors, woods, Map.of());
+                colors, maxColors, woods, Map.of(), Set.of(), Map.of());
     }
 
     @Override

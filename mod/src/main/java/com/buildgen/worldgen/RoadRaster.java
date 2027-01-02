@@ -2,16 +2,17 @@ package com.buildgen.worldgen;
 
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
+import com.buildgen.plan.BuildingSite;
 import com.buildgen.plan.GridPos;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.world.level.ChunkPos;
 
-/** 水平覆盖；整数 X/Z 表示方块中心。广场接续区只表达拓扑，不能当作待写路面。 */
+/** 水平覆盖；整数 X/Z 表示方块中心。广场原方块不属于道路覆盖。 */
 public final class RoadRaster {
     private RoadRaster() {}
 
-    public static final Widths STANDARD = new Widths(3,3,3);
+    public static final Widths STANDARD = new Widths(3,3,BuildingSite.ROAD_ENTRY_WIDTH);
 
     public record Widths(int main,int street,int entry) {
         public Widths {
@@ -38,6 +39,19 @@ public final class RoadRaster {
         return raster(plan,widths);
     }
 
+    /** 路面裁切前的覆盖上界；增设入户段可能恢复曾被裁掉的旧路格。 */
+    static CellSet uncutRoads(VillageSkeleton.Plan plan,Widths widths) {
+        var out=CellSet.builder();
+        for (var edge:plan.streets()) {
+            int width=widths.trunk(plan,edge)?widths.main:widths.street;
+            var path=edge.path();
+            for (int i=1;i<path.size();i++) stroke(out,path.get(i-1),path.get(i),width,null);
+        }
+        for (var plot:plan.plots()) if (plot.request().role()!=VillageSkeleton.Role.CENTER)
+            stroke(out,plot.exit(),plot.access(),widths.entry,null);
+        return out.build();
+    }
+
     public static Coverage slice(VillageSkeleton.Plan plan,Widths widths,ChunkPos chunk) {
         int x=chunk.getMinBlockX(),z=chunk.getMinBlockZ();
         var clip=CellSet.of(new RectInt(x,x+16,z,z+16));
@@ -50,25 +64,35 @@ public final class RoadRaster {
 
     private static Coverage raster(VillageSkeleton.Plan plan,Widths widths) {
         var main=CellSet.builder(); var street=CellSet.builder();
-        var centerSurface=CellSet.builder();
-        var plaza=plan.plots().stream().filter(p -> p.request().role()==VillageSkeleton.Role.CENTER).findFirst();
+        var authored=CellSet.builder();
+        for (var plot:plan.plots()) if (publicPlot(plot.request().role()))
+            addAuthored(authored,plot.site());
+        var publicGround=authored.build();
+        var publicBounds=publicGround.bounds().orElse(null);
+        var publicConflict=CellSet.builder();
+        var service=plan.centerPlot().map(VillageSkeleton.Plot::access).orElse(null);
         for (var edge:plan.streets()) {
             boolean trunk=widths.trunk(plan,edge);
+            int width=trunk?widths.main:widths.street;
             var path=edge.path();
-            for (int i=1;i<path.size();i++) stroke(trunk?main:street,path.get(i-1),path.get(i),trunk?widths.main:widths.street,null);
-            if (trunk && plaza.isPresent()) {
-                var box=plaza.get().bounds();
-                for (int i=1;i<path.size();i++) stroke(centerSurface,path.get(i-1),path.get(i),widths.main,box);
+            for (int i=1;i<path.size();i++) {
+                var a=path.get(i-1); var b=path.get(i);
+                stroke(trunk?main:street,a,b,width,null);
+                add(publicConflict,publicCrossing(publicGround,publicBounds,a,b,width,trunk?service:null));
             }
         }
         var a=main.build(); var b=street.build().difference(a);
         var all=a.union(b);
-        var square=centerSurface.build(); var buildings=CellSet.of();
+        var protectedColumns=CellSet.builder();
         var entries=new LinkedHashMap<Integer,CellSet>();
         for (int i=0;i<plan.plots().size();i++) {
             var plot=plan.plots().get(i);
             var site=plot.site();
-            buildings=buildings.union(site.projection()).union(site.opening()).union(site.landing());
+            if (!publicPlot(plot.request().role())) {
+                add(protectedColumns,site.projection());
+                add(protectedColumns,site.opening());
+                add(protectedColumns,site.landing());
+            }
             if (plot.request().role()!=VillageSkeleton.Role.CENTER) {
                 var line=CellSet.builder();
                 stroke(line,plot.exit(),plot.access(),widths.entry,null);
@@ -78,10 +102,12 @@ public final class RoadRaster {
                 entries.put(i,front.build());
             }
         }
-        var trimmed=all.difference(square).intersection(buildings);
-        var excluded=buildings.union(square);
+        var buildings=protectedColumns.build();
+        add(publicConflict,all.intersection(buildings));
+        var excluded=buildings.union(publicGround);
+        var privateBuildingColumns=buildings.difference(publicGround);
         a=a.difference(excluded); b=b.difference(excluded);
-        var publicRoad=a.union(b).union(square);
+        var publicRoad=a.union(b);
         var seen=CellSet.of(); var conflicts=CellSet.of();
         for (var entry:entries.entrySet()) {
             var cells=entry.getValue().difference(publicRoad);
@@ -95,15 +121,50 @@ public final class RoadRaster {
                 if (fromStreet<fromDoor && !part.ring4().intersection(publicRoad).isEmpty()) add(tails,c.x(),c.z());
             }
             cells=cells.difference(tails.build());
-            trimmed=trimmed.union(cells.intersection(buildings));
-            cells=cells.difference(buildings);
+            add(publicConflict,cells.intersection(privateBuildingColumns));
+            if (publicPlot(plot.request().role()))
+                add(publicConflict,publicCrossing(publicGround,publicBounds,plot.exit(),plot.access(),widths.entry,plot.exit()));
+            else add(publicConflict,cells.intersection(publicGround));
+            cells=cells.difference(excluded);
             conflicts=conflicts.union(cells.intersection(seen));
             seen=seen.union(cells);
             entry.setValue(cells);
         }
         var shared=conflicts;
         if (!shared.isEmpty()) entries.replaceAll((i,cells)->cells.difference(shared));
-        return new Coverage(a,b,square,entries,trimmed,conflicts);
+        return new Coverage(a,b,CellSet.of(),entries,publicConflict.build(),conflicts);
+    }
+
+    static boolean publicPlot(VillageSkeleton.Role role) {
+        return role==VillageSkeleton.Role.CENTER || role==VillageSkeleton.Role.PUBLIC;
+    }
+
+    static CellSet authoredColumns(BuildingSite site) {
+        var columns=CellSet.builder();
+        addAuthored(columns,site);
+        return columns.build();
+    }
+
+    private static void addAuthored(CellSet.Builder columns,BuildingSite site) {
+        for (var block:site.blocks()) add(columns,block.pos().x(),block.pos().z());
+        add(columns,site.projection());
+    }
+
+    static CellSet publicCrossing(CellSet authored,GridPos a,GridPos b,int width,GridPos service) {
+        return publicCrossing(authored,authored.bounds().orElse(null),a,b,width,service);
+    }
+
+    private static CellSet publicCrossing(CellSet authored,RectInt clip,GridPos a,GridPos b,int width,GridPos service) {
+        if (clip==null) return CellSet.of();
+        var cells=CellSet.builder();
+        stroke(cells,a,b,width,clip);
+        var overlap=cells.build().intersection(authored);
+        if (overlap.isEmpty() || service==null || !service.equals(a) && !service.equals(b)) return overlap;
+        // 入口侧圆端帽贴靠原地坪，但中心线和端帽以外的路幅不得深入模板。
+        var cap=CellSet.builder(); var line=CellSet.builder();
+        stroke(cap,service,service,width,clip);
+        stroke(line,a,b,1,clip);
+        return overlap.difference(cap.build()).union(line.build().intersection(overlap));
     }
 
     static int entryDepth(VillageSkeleton.Plot plot,CellSet.Cell cell) {
@@ -112,6 +173,10 @@ public final class RoadRaster {
     }
 
     private static void add(CellSet.Builder out,int x,int z) { out.add(new RectInt(x,x+1,z,z+1)); }
+
+    private static void add(CellSet.Builder out,CellSet cells) {
+        for (var c:cells) add(out,c.x(),c.z());
+    }
 
     static void stroke(CellSet.Builder out,GridPos a,GridPos b,int width,RectInt clip) {
         if (width<1) throw new IllegalArgumentException("Non-positive road width");

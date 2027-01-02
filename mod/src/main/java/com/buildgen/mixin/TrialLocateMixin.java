@@ -1,6 +1,7 @@
 package com.buildgen.mixin;
 
 import com.buildgen.worldgen.TrialPlacement;
+import com.buildgen.worldgen.PlainsVillages;
 import com.mojang.datafixers.util.Pair;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkGenerator.class)
 abstract class TrialLocateMixin {
+    @Inject(method="getStructureGeneratingAt",at=@At("HEAD"),cancellable=true)
+    private static void buildgen$limitPlans(Set<Holder<Structure>> structures,LevelReader level,StructureManager manager,
+            boolean skipKnown,StructurePlacement placement,ChunkPos pos,CallbackInfoReturnable<Pair<BlockPos,Holder<Structure>>> callback) {
+        if (placement instanceof TrialPlacement && !skipKnown && com.buildgen.worldgen.LocateMetrics.exhausted())
+            callback.setReturnValue(null);
+    }
     @Shadow private static Pair<BlockPos,Holder<Structure>> getStructureGeneratingAt(Set<Holder<Structure>> structures,
             LevelReader level,StructureManager manager,boolean skipKnown,StructurePlacement placement,ChunkPos pos) {
         throw new AssertionError();
@@ -33,6 +40,11 @@ abstract class TrialLocateMixin {
             int x,int z,int ring,boolean skipKnown,long seed,RandomSpreadStructurePlacement placement,
             CallbackInfoReturnable<Pair<BlockPos,Holder<Structure>>> callback) {
         if (!(placement instanceof TrialPlacement trial)) return;
+        if (reader instanceof ServerLevel server && PlainsVillages.enabled(server.getChunkSource().randomState())) {
+            if (!skipKnown && com.buildgen.worldgen.LocateMetrics.exhausted()) { callback.setReturnValue(null); return; }
+            com.buildgen.worldgen.LocateMetrics.ring(ring);
+            return;
+        }
         var pos=reader instanceof ServerLevel level ? trial.candidate(level.getChunkSource().randomState(),x,z,ring) : null;
         callback.setReturnValue(pos==null ? null : getStructureGeneratingAt(structures,reader,manager,skipKnown,placement,pos));
     }

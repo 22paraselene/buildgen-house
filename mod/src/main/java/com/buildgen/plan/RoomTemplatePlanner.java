@@ -9,8 +9,10 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.style.MaterialSlot;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +27,9 @@ import net.minecraft.core.Direction;
  * decides free versus wall-anchored placement (and optional corner contact),
  * its sections anchor the grid layers at storey rows (standing layer or above),
  * and standing blocks and private clearance exclude public paths. Rooms are processed
- * smallest first; templates follow the room {@code components} order; every
- * placement keeps the room's doors, stair landings, attic ladder and open
+ * smallest first within each placement type and priority; templates in the same
+ * tier follow the room {@code components} order. Every placement keeps the
+ * room's doors, stair landings, attic ladder and open
  * public edges mutually reachable.</p>
  */
 final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
@@ -36,6 +39,50 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     };
     /** Standing row offset above a storey floor: only these cells block walking. */
     private static final int STANDING_OFFSET = RoomInteriorSupport.STANDING_OFFSET;
+
+    enum Pass { REQUIRED, PREFERRED, NORMAL }
+
+    private static final ThreadLocal<FurnitureMetrics> FURNITURE_METRICS = new ThreadLocal<>();
+
+    record FurnitureCounts(long attempts, long placed, long noFit, long narrowed) {
+    }
+
+    /** Counts one triggered rule per room/storey; a narrower candidate counts only after commit. */
+    static final class FurnitureMetrics implements AutoCloseable {
+        private final FurnitureMetrics previous = FURNITURE_METRICS.get();
+        private final Map<Pass, FurnitureCounts> counts = new EnumMap<>(Pass.class);
+
+        FurnitureCounts snapshot(Pass pass) {
+            return counts.getOrDefault(pass, new FurnitureCounts(0, 0, 0, 0));
+        }
+
+        private void record(Pass pass, int copies, boolean narrowed) {
+            var current = snapshot(pass);
+            counts.put(pass, new FurnitureCounts(current.attempts() + 1,
+                    current.placed() + (copies > 0 ? 1 : 0), current.noFit() + (copies == 0 ? 1 : 0),
+                    current.narrowed() + (narrowed ? 1 : 0)));
+        }
+
+        @Override
+        public void close() {
+            if (previous == null) FURNITURE_METRICS.remove();
+            else FURNITURE_METRICS.set(previous);
+        }
+    }
+
+    static FurnitureMetrics measureFurniture() {
+        var metrics = new FurnitureMetrics();
+        FURNITURE_METRICS.set(metrics);
+        return metrics;
+    }
+
+    private record FurnitureTask(RoomInteriorSupport.StoreyView view, RoomPlan room,
+            ComponentProfile template, ComponentRuleResolver.ResolvedRule rule) {
+    }
+
+    private record FurnitureGroup(TemplatePlacements.Strategy strategy, List<ComponentSetting> settings,
+            Map<Pass, List<FurnitureTask>> tasks) {
+    }
 
     private record Orientation(int x, int z, Direction wallDir, Direction tangent, int score) {
     }
@@ -55,6 +102,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         AtticSpace attic;
         CellSet low = CellSet.of();
         int usableArea;
+        boolean narrowed;
 
         void include(Reservations part) {
             solid.addAll(part.solid);
@@ -88,6 +136,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     private record LayoutResult(
             List<BlockIntent> intents, Reservations claims,
             int startX, int startZ, int width, Direction inward, Direction tangent) {
+        LayoutResult narrowedFrom(int earlierWidth) {
+            claims.narrowed |= width < earlierWidth;
+            return this;
+        }
     }
 
     /** One committed cabinet run: module tiles plus an optional corner placeholder. */
@@ -117,20 +169,23 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     static ComponentWorld planInterior(ComponentContext context, Map<String, List<ComponentSetting>> groups,
             List<BlockIntent> out) {
         ComponentWorld world = ComponentWorld.of(out, context.floorY());
-        Map<RoomPlan, Reservations> rooms = new java.util.IdentityHashMap<>();
-        // A work position must get a chance before even a long optional cabinet run.
+        Map<RoomPlan, Reservations> rooms = new IdentityHashMap<>();
+        var ordered = new LinkedHashMap<String, FurnitureGroup>();
         for (var group : groups.entrySet()) {
-            if (!"cabinet".equals(group.getKey()) && TemplatePlacements.require(group.getKey()) instanceof RoomTemplatePlanner planner
-                    && group.getValue().stream().anyMatch(setting -> requiresFurniture(context, setting.id()))) {
-                planner.place(context, world, rooms, out, true);
-            }
+            String type = group.getKey();
+            ordered.put(type, new FurnitureGroup(TemplatePlacements.require(type), group.getValue(),
+                    new EnumMap<>(Pass.class)));
         }
-        for (var group : groups.entrySet()) {
-            var strategy = TemplatePlacements.require(group.getKey());
-            if (strategy instanceof RoomTemplatePlanner planner) {
-                planner.place(context, world, rooms, out, false);
-            } else {
-                strategy.plan(context, group.getValue(), out);
+        collect(context, world, ordered);
+        var metrics = FURNITURE_METRICS.get();
+        for (Pass pass : Pass.values()) {
+            for (var group : ordered.values()) {
+                if (group.strategy() instanceof RoomTemplatePlanner planner) {
+                    var tasks = group.tasks().get(pass);
+                    if (tasks != null) planner.place(context, world, rooms, out, pass, tasks, metrics);
+                } else if (pass == Pass.NORMAL) {
+                    group.strategy().plan(context, group.settings(), out);
+                }
             }
         }
         for (Reservations state : rooms.values()) world.reserveInterior(state.clear);
@@ -138,62 +193,99 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
     }
 
     static boolean requiresFurniture(ComponentContext context, String id) {
-        return context.ground().floor().rooms().stream().anyMatch(r -> context.rule(r, id, 1).required())
-                || context.upperFloors().stream().flatMap(u -> u.rooms().rooms().stream())
-                        .anyMatch(r -> context.rule(r, id, 2).required());
+        for (int storey = 1; storey <= context.storeyCount(); storey++) {
+            var rooms = storey == 1 ? context.ground().floor() : context.upperForLevel(storey).rooms();
+            for (RoomPlan room : rooms.rooms()) if (context.rule(room, id, storey).required()) return true;
+        }
+        return false;
     }
 
-    private void place(ComponentContext context, ComponentWorld world,
-            Map<RoomPlan, Reservations> rooms, List<BlockIntent> out, boolean requiredPass) {
-        String placementType = type;
-        boolean cabinet = "cabinet".equals(placementType);
-        Map<String, ComponentProfile> catalog = cabinet
-                ? context.style().cabinetTemplates() : context.style().furnitureTemplates();
+    private static void collect(ComponentContext context, ComponentWorld world, Map<String, FurnitureGroup> groups) {
+        Map<String, ComponentProfile> templates = new HashMap<>();
+        for (var entry : groups.entrySet()) {
+            if (!(entry.getValue().strategy() instanceof RoomTemplatePlanner)) continue;
+            String type = entry.getKey();
+            var catalog = "cabinet".equals(type)
+                    ? context.style().cabinetTemplates() : context.style().furnitureTemplates();
+            for (var setting : entry.getValue().settings()) {
+                var template = catalog.get(setting.id());
+                if (template != null && type.equals(template.placement())) templates.put(setting.id(), template);
+            }
+        }
+        if (templates.isEmpty()) return;
+        Map<ComponentProfile, Boolean> legacyBed = new IdentityHashMap<>();
         for (int storey = 1; storey <= context.storeyCount(); storey++) {
-            RoomInteriorSupport.StoreyView view =
-                    RoomInteriorSupport.storeyView(context, world, storey);
-            Set<Long> standingOccupied = standingOccupied(world, context,
-                    view.storeyFloor() + STANDING_OFFSET);
+            var view = RoomInteriorSupport.storeyView(context, world, storey);
             for (RoomPlan room : view.rooms()) {
-                Reservations state = rooms.computeIfAbsent(room, ignored -> new Reservations());
-                state.blocked.addAll(RoomInteriorSupport.blockedForRoom(
-                        standingOccupied, room, view.terminals().get(room)));
-                List<String> templates = RoomInteriorSupport.orderedTemplates(
-                        context, room, id -> {
-                            ComponentProfile candidate =
-                                    catalog.get(id);
-                            return candidate != null && placementType.equals(candidate.placement());
-                        });
-                for (String templateId : templates) {
+                for (String templateId : RoomInteriorSupport.orderedTemplates(context, room, templates::containsKey)) {
                     var rule = context.rule(room, templateId, storey);
-                    if (rule.required() != requiredPass) continue;
-                    ComponentProfile template = catalog.get(templateId);
-                    int maxCopies = RoomInteriorSupport.maxCopiesIfTriggered(
-                            context, room, templateId, storey);
-                    int copy = 0;
-                    for (; copy < maxCopies; copy++) {
-                        if ("axial_rows".equals(type)) {
-                            copy = placeAxialRows(context, world, out, room, template, view, state, maxCopies);
-                            break;
-                        }
-                        if ("axial_front".equals(type)) {
-                            if (!placeAxialFront(context, world, out, room, template, view, state)) break;
-                        } else if ("side_bookwall".equals(type) || "axial_stacks".equals(type)) {
-                            copy = placeShelfBands(context, world, out, room, template, view, state, maxCopies,
-                                    "side_bookwall".equals(type));
-                            break;
-                        } else if (!placeLayout(context, world, out, room, template, view.storeyAnchor(),
-                                view.storeyFloor(), view.ceiling(), view.wallCells(),
-                                view.terminals().get(room), state)) break;
-                    }
-                    if (requiredPass && copy < rule.count().min()) {
-                        throw new PlanValidationException("required_furniture", "room " + room.configRoomId()
-                                + " on storey " + storey + " placed " + copy + "/" + rule.count().min()
-                                + " required '" + templateId + "'");
-                    }
+                    if (!rule.required() && (!rule.enabled() || rule.chance() == 0 || rule.count().max() == 0)) continue;
+                    ComponentProfile template = templates.get(templateId);
+                    Pass pass = passFor(template, rule, legacyBed);
+                    groups.get(template.placement()).tasks().computeIfAbsent(pass, ignored -> new ArrayList<>())
+                            .add(new FurnitureTask(view, room, template, rule));
                 }
             }
         }
+    }
+
+    private static Pass passFor(ComponentProfile template, ComponentRuleResolver.ResolvedRule rule,
+            Map<ComponentProfile, Boolean> legacyBed) {
+        if (rule.required()) return Pass.REQUIRED;
+        if (rule.preferred()) return Pass.PREFERRED;
+        // Only a rule with no declared priority can inherit the bed-pair default.
+        if (!rule.priorityExplicit() && "room".equals(template.placement())
+                && legacyBed.computeIfAbsent(template, RoomInteriorSupport::hasStandingBedPair)) return Pass.PREFERRED;
+        return Pass.NORMAL;
+    }
+
+    private void place(ComponentContext context, ComponentWorld world,
+            Map<RoomPlan, Reservations> rooms, List<BlockIntent> out, Pass pass,
+            List<FurnitureTask> tasks, FurnitureMetrics metrics) {
+        RoomPlan previousRoom = null;
+        RoomInteriorSupport.StoreyView previousView = null;
+        Reservations state = null;
+        for (var task : tasks) {
+            var view = task.view();
+            var room = task.room();
+            var template = task.template();
+            var rule = task.rule();
+            int maxCopies = RoomInteriorSupport.maxCopiesIfTriggered(context, room, template.id(), view.storey(), rule);
+            if (maxCopies == 0 && !rule.required()) continue;
+            if (room != previousRoom || view != previousView) {
+                state = rooms.computeIfAbsent(room, ignored -> new Reservations());
+                RoomInteriorSupport.addStandingBlockers(context, world, room, view, state.blocked);
+                previousRoom = room;
+                previousView = view;
+            }
+            state.narrowed = false;
+            int copies = placeCopies(context, world, out, room, template, view, state, maxCopies);
+            if (metrics != null && maxCopies > 0) metrics.record(pass, copies, state.narrowed);
+            if (rule.required() && copies < rule.count().min()) {
+                throw new PlanValidationException("required_furniture", "room " + room.configRoomId()
+                        + " on storey " + view.storey() + " placed " + copies + "/" + rule.count().min()
+                        + " required '" + template.id() + "'");
+            }
+        }
+    }
+
+    private int placeCopies(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
+            RoomPlan room, ComponentProfile template, RoomInteriorSupport.StoreyView view,
+            Reservations state, int limit) {
+        if (limit == 0) return 0;
+        return switch (type) {
+            case "axial_rows" -> placeAxialRows(context, world, out, room, template, view, state, limit);
+            case "side_bookwall", "axial_stacks" -> placeShelfBands(context, world, out, room, template,
+                    view, state, limit, "side_bookwall".equals(type));
+            default -> {
+                int copies = 0;
+                while (copies < limit && ("axial_front".equals(type)
+                        ? placeAxialFront(context, world, out, room, template, view, state)
+                        : placeLayout(context, world, out, room, template, view.storeyAnchor(), view.storeyFloor(),
+                                view.ceiling(), view.wallCells(), view.terminals().get(room), state))) copies++;
+                yield copies;
+            }
+        };
     }
 
     private static int placeShelfBands(ComponentContext context, ComponentWorld world, List<BlockIntent> out,
@@ -259,26 +351,35 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             RoomPlan room, ComponentProfile template, RoomInteriorSupport.StoreyView view, Reservations state) {
         var r = room.bounds().orElseThrow();
         int mid = r.x0() + r.width() / 2;
+        List<Orientation> positions = new ArrayList<>();
         if (template.wall() != null && template.wall().anchored()) {
             for (int z = r.z1() - 4; z >= Math.max(r.z0(), r.z1() - 7); z--) {
                 for (Direction facing : List.of(Direction.WEST, Direction.EAST)) {
                     int x = facing == Direction.WEST ? r.x1() - 1 : r.x0();
-                    var result = axialCandidate(context, world, room, template, view, state, x, z,
-                            facing, Direction.SOUTH, 2);
-                    if (result == null) continue;
-                    commitResult(result, out, world, state);
-                    return true;
+                    positions.add(new Orientation(x, z, facing, Direction.SOUTH, 0));
                 }
             }
-            return false;
+        } else {
+            for (int z = r.z1() - 2; z >= Math.max(r.z0(), r.z1() - 5); z--) {
+                for (int x : new int[]{mid + 2, mid - 3}) {
+                    positions.add(new Orientation(x, z, Direction.SOUTH, Direction.EAST, 0));
+                }
+            }
         }
-        for (int z = r.z1() - 2; z >= Math.max(r.z0(), r.z1() - 5); z--) {
-            for (int x : new int[]{mid + 2, mid - 3}) {
-                var result = axialCandidate(context, world, room, template, view, state, x, z, Direction.SOUTH, 2);
+        // Exhaust the normal positions for a complete layout before trying a smaller one.
+        int earlierWidth = 0;
+        for (var width : orderedVariants(context, room, template, view.storeyAnchor(),
+                view.storeyFloor(), room.cells().size(), false, 0)) {
+            if (width.width() > 2) continue;
+            for (var position : positions) {
+                var result = placeTemplate(context, world, room, template, view.storeyAnchor(), view.storeyFloor(),
+                        view.ceiling(), view.wallCells(), view.terminals().get(room), state, position, true,
+                        List.of(width));
                 if (result == null) continue;
-                commitResult(result, out, world, state);
+                commitResult(result.narrowedFrom(earlierWidth), out, world, state);
                 return true;
             }
+            earlierWidth = Math.max(earlierWidth, width.width());
         }
         return false;
     }
@@ -305,6 +406,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             world.put(intent);
         }
         state.include(result.claims());
+        state.narrowed |= result.claims().narrowed;
     }
 
     /**
@@ -722,8 +824,9 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             if (state == null || "minecraft:air".equals(state.id())) {
                 return null;
             }
+            String lootTable = containerLoot(context, template, state);
             intents.add(new BlockIntent(local(context, corner[0], y, corner[1]),
-                    state, owner, HouseBlockPlanner.COMPONENT_PRIORITY));
+                    state, owner, HouseBlockPlanner.COMPONENT_PRIORITY, false, lootTable));
             claims.solid.add(key3(corner[0], y, corner[1]));
             if (y == storeyFloor + STANDING_OFFSET) {
                 claims.blocked.add(key(corner[0], corner[1]));
@@ -850,6 +953,21 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             int storeyFloor, int ceilingLimit, CellSet wallCells, CellSet terminals,
             Reservations state, Orientation forcedOrientation,
             boolean alignToCursor, int variantRoundOffset, int maxWidth) {
+        boolean cabinet = "cabinet".equals(template.placement());
+        int roomArea = state.attic == null ? room.cells().size() : state.usableArea;
+        var variants = orderedVariants(context, room, template, storeyAnchor, storeyFloor, roomArea,
+                cabinet, variantRoundOffset);
+        if (maxWidth < Integer.MAX_VALUE) variants = variants.stream().filter(v -> v.width() <= maxWidth).toList();
+        return placeTemplate(context, world, room, template, storeyAnchor, storeyFloor, ceilingLimit, wallCells,
+                terminals, state, forcedOrientation, alignToCursor, variants);
+    }
+
+    private static LayoutResult placeTemplate(
+            ComponentContext context, ComponentWorld world, RoomPlan room,
+            ComponentProfile template, ComponentProfile.Anchor storeyAnchor,
+            int storeyFloor, int ceilingLimit, CellSet wallCells, CellSet terminals,
+            Reservations state, Orientation forcedOrientation,
+            boolean alignToCursor, List<ComponentProfile.WidthProfile> variants) {
         int standingY = storeyFloor + STANDING_OFFSET;
         CellSet doorColumns = world.doorColumns(storeyFloor, ceilingLimit);
         String owner = "component." + template.id();
@@ -870,12 +988,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
         ColorPlan.Snapshot colorStart = colorPlan.snapshot();
         colorPlan.beginGroup();
         boolean cabinet = "cabinet".equals(template.placement());
-        for (ComponentProfile.WidthProfile width : orderedVariants(
-                context, room, template, storeyAnchor, storeyFloor, roomArea, cabinet,
-                variantRoundOffset)) {
-            if (width.width() > maxWidth) {
-                continue;
-            }
+        int earlierWidth = 0;
+        for (ComponentProfile.WidthProfile width : variants) {
+            int precedingWidth = earlierWidth;
+            earlierWidth = Math.max(earlierWidth, width.width());
             // Area gating turns the ordered width fallback into a size tier:
             // a large layout can be limited to large rooms while a smaller
             // layout stays available as the fallback for the rest.
@@ -986,7 +1102,7 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                                 doorColumns, resolver, boxShapes, autoProps,
                                 stateSpans, owner);
                         if (result != null) {
-                            return result;
+                            return result.narrowedFrom(precedingWidth);
                         }
                     }
                 }
@@ -1248,9 +1364,10 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 if (template.actionAt(cell.glyph()).required()) return null;
                 continue;
             }
+            String lootTable = containerLoot(context, template, state);
             intents.add(new BlockIntent(
                     local(context, xyz[0], xyz[1], xyz[2]), state, owner,
-                    HouseBlockPlanner.COMPONENT_PRIORITY));
+                    HouseBlockPlanner.COMPONENT_PRIORITY, false, lootTable));
             if (stack != null && cell.glyph() == stack.token()
                     && placedCells.stream().noneMatch(other -> other.column() == cell.column()
                             && other.row() == cell.row() && other.offset() > cell.offset())) {
@@ -1262,11 +1379,14 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                             || world.get(local(context, x, y, z)) != null) break;
                     claims.solid.add(pos);
                     intents.add(new BlockIntent(local(context, x, y, z), state, owner,
-                            HouseBlockPlanner.COMPONENT_PRIORITY));
+                            HouseBlockPlanner.COMPONENT_PRIORITY, false, lootTable));
                 }
             }
         }
         if (intents.isEmpty()) return null;
+        if (previous.attic == null && "room".equals(template.placement())
+                && !reserveBedApproaches(context, world, room, standingY, ceilingLimit,
+                        terminals, previous, claims, intents)) return null;
         if ("cabinet".equals(template.placement())) {
             connectShelves(context, intents, owner);
         }
@@ -1275,6 +1395,51 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
                 anchorX + tangent.getStepX() * tangentRange[0],
                 anchorZ + tangent.getStepZ() * tangentRange[0],
                 width.width(), inward, tangent);
+    }
+
+    private static boolean reserveBedApproaches(ComponentContext context, ComponentWorld world,
+            RoomPlan room, int standingY, int ceiling, CellSet terminals, Reservations previous,
+            Reservations claims, List<BlockIntent> intents) {
+        for (var foot : intents) {
+            var block = foot.state();
+            if (context.planY(foot.pos()) != standingY || !block.id().endsWith("_bed")
+                    || !"foot".equals(block.properties().get("part"))) continue;
+            var worldFacing = Direction.byName(block.properties().getOrDefault("facing", ""));
+            var facing = java.util.Arrays.stream(HORIZONTAL)
+                    .filter(d -> context.orientation().toWorldDirection(d) == worldFacing).findFirst().orElse(null);
+            if (facing == null || standingY + 1 >= ceiling) return false;
+            int fx = context.planX(foot.pos()), fz = context.planZ(foot.pos());
+            int hx = fx + facing.getStepX(), hz = fz + facing.getStepZ();
+            var head = context.toLocal(hx, standingY, hz);
+            if (intents.stream().noneMatch(b -> b.pos().equals(head) && b.state().id().equals(block.id())
+                    && "head".equals(b.state().properties().get("part"))
+                    && worldFacing.getSerializedName().equals(b.state().properties().get("facing")))) return false;
+            var side = facing.getClockWise();
+            int dx = side.getStepX(), dz = side.getStepZ();
+            var approaches = List.of(new CellSet.Cell(fx - facing.getStepX(), fz - facing.getStepZ()),
+                    new CellSet.Cell(fx + dx, fz + dz), new CellSet.Cell(fx - dx, fz - dz),
+                    new CellSet.Cell(hx + dx, hz + dz), new CellSet.Cell(hx - dx, hz - dz));
+            // A route already reserved for a door or another operation needs no extra floor space.
+            var preferred = terminals.union(previous.access).union(claims.access);
+            var approach = approaches.stream().sorted(Comparator.comparing(
+                    c -> !preferred.contains(c.x(), c.z()))).filter(c -> {
+                        int x = c.x(), z = c.z();
+                        if (!room.cells().contains(x, z) || previous.blocked.contains(key(x, z))
+                                || claims.blocked.contains(key(x, z))) return false;
+                        for (int y = standingY; y <= standingY + 1; y++) {
+                            if (previous.solid.contains(key3(x, y, z)) || claims.solid.contains(key3(x, y, z))) return false;
+                            var occupied = world.get(context.toLocal(x, y, z));
+                            if (occupied != null && !BlockSpec.AIR.equals(occupied.state())) return false;
+                        }
+                        return previous.reachable(room, terminals.union(unit(x, z)), claims);
+                    }).findFirst().orElse(null);
+            if (approach == null) return false;
+            int x = approach.x(), z = approach.z();
+            claims.access = claims.access.union(unit(x, z));
+            claims.clear.add(key3(x, standingY, z));
+            claims.clear.add(key3(x, standingY + 1, z));
+        }
+        return true;
     }
 
     /**
@@ -1308,9 +1473,25 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             if ("auto".equals(intents.get(i).state().property("horizontal").orElse(null))) {
                 BlockIntent old = intents.get(i);
                 intents.set(i, new BlockIntent(old.pos(), replacements.get(next++),
-                        old.owner(), old.priority()));
+                        old.owner(), old.priority(), old.onlyIfReplaceable(), old.lootTable()));
             }
         }
+    }
+
+    /**
+     * Loot comes only from the style's template-id mapping and only for cells
+     * whose resolved block is a randomizable container in the live catalog.
+     * Non-container blocks of a mapped template and all cells of unmapped
+     * templates keep an empty table.
+     */
+    private static String containerLoot(ComponentContext context, ComponentProfile template,
+            BlockSpec state) {
+        String table = context.style().lootTables().get(template.id());
+        if (table == null || table.isEmpty()
+                || !context.runtime().blocks().randomizableContainer(state)) {
+            return "";
+        }
+        return table;
     }
 
     private static boolean hasShelfNeighbour(ComponentContext context,
@@ -1471,31 +1652,6 @@ final class RoomTemplatePlanner implements TemplatePlacements.Strategy {
             }
         }
         return false;
-    }
-
-    /**
-     * XZ cells that already hold a block on the standing row (cabinets and
-     * other components placed before furniture). Room furniture must both avoid
-     * these cells and keep its terminal walk-reachability around them.
-     */
-    static Set<Long> standingOccupied(
-            ComponentWorld world, ComponentContext context, int standingY) {
-        Set<Long> out = new HashSet<>();
-        for (BlockIntent intent : world.values()) {
-            if (intent.pos().y() + context.floorY() != standingY) {
-                continue;
-            }
-            // Clearance AIR markers (door approaches, window air rows) are not
-            // blocks; walking through them is allowed and cabinets may not treat
-            // them as occupied structure.
-            if ("minecraft:air".equals(intent.state().id())) {
-                continue;
-            }
-            int x = intent.pos().right();
-            int z = intent.pos().forward() - HouseBlockPlanner.FORWARD_OFFSET;
-            out.add(key(x, z));
-        }
-        return out;
     }
 
     static CellSet terminals(

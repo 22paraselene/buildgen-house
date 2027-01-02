@@ -1,0 +1,22 @@
+{
+    "singleRoomPublic": {"meeting_point": "bell_court", "garden": "garden_court"},
+    "buildings": [
+        {"id": "church", "role": "LANDMARK", "min": 0, "target": 1, "site": "highland", "flatFallbackAfter": 20},
+        {"id": "garden", "role": "PUBLIC", "min": 0, "target": 1},
+        {"id": "meeting_point", "role": "CENTER", "count": 1},
+        {"id": "fountain", "role": "PUBLIC", "min": 0, "target": 1},
+        {"id": "armorer", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "large_farm", "role": "HOUSE", "count": 1},
+        {"id": "mason", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "small_house", "role": "HOUSE", "min": 3, "target": 12},
+        {"id": "house", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "residence", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "library", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "small_farm", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "cartographer", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "fletcher", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "shepherd", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "butcher", "role": "HOUSE", "min": 0, "target": 1},
+        {"id": "toolsmith", "role": "HOUSE", "min": 0, "target": 1}
+    ]
+}

@@ -88,9 +88,13 @@ class VillagePackIntegrationTest {
 
         ContentConfig content = ConfigLoader.loadBundledContent("village_content");
         assertEquals("village_content", content.id());
-        assertTrue(content.lootTables().isEmpty());
+        // Content declares no loot tables of its own; container loot tables come from the plains style's `loot` mapping.
+        assertTrue(content.lootTables().isEmpty(),
+                "village_content declares no content-level loot tables; loot comes from the plains style `loot` mapping");
         assertTrue(content.entityTags().isEmpty());
         assertTrue(content.furnitureTags().isEmpty());
+        assertFalse(style.lootTables().isEmpty(),
+                "the plains style `loot` mapping supplies the container loot tables");
 
         for (String id : VILLAGE_IDS) {
             BuildingConfig config = BuildingBlueprintRegistry.configFor(id);
@@ -127,7 +131,11 @@ class VillagePackIntegrationTest {
             for (var entry : room.components().entrySet()) {
                 String id = entry.getKey();
                 var template = style.furnitureTemplates().get(id);
-                if (!Boolean.TRUE.equals(entry.getValue().required()) || HouseComponents.find(id).isPresent()) continue;
+                if (HouseComponents.find(id).isPresent()) continue;
+                var rule = ComponentRuleResolver.resolve(config, id, room.id(), 0, 1);
+                boolean tradeStation = config.category().equals("trade") && rule.preferred()
+                        && template != null && template.tokens().values().stream().anyMatch(token -> token.required());
+                if (!rule.required() && !tradeStation) continue;
                 assertNotNull(template, label + " missing required template " + id);
                 assertEquals(ComponentProfile.TemplateKind.FURNITURE, template.kind());
                 assertTrue(TemplatePlacements.supports(template.placement()),
@@ -136,8 +144,9 @@ class VillagePackIntegrationTest {
                         .findFirst().orElse(null);
                 if (work == null) continue;
                 var ids = work.getValue().block().candidates().stream().flatMap(c -> c.ids().stream()).toList();
-                assertTrue(compiled.stream().anyMatch(block -> block.owner().equals("component." + id)
-                                && ids.contains(block.state().id()) && !block.state().id().equals("minecraft:air")),
+                var placed = compiled.stream().filter(block -> block.owner().equals("component." + id)).toList();
+                if (rule.required() || !placed.isEmpty()) assertTrue(placed.stream().anyMatch(block ->
+                                ids.contains(block.state().id()) && !block.state().id().equals("minecraft:air")),
                         label + " missing functional block for " + id + ": " + ids);
                 for (var width : template.widths()) {
                     var rows = width.sections().stream().filter(s -> s.offset() == 1).findFirst().orElseThrow().grid();
@@ -146,6 +155,28 @@ class VillagePackIntegrationTest {
                 }
             }
         }
+    }
+
+    @Test
+    void tradeWorkstationsStillPlaceInOrdinaryRooms() {
+        BedOrderTest.bootstrap();
+        var style = ConfigLoader.loadBundledStylePack("plains");
+        int checked = 0, present = 0;
+        for (var id : new TreeSet<>(VILLAGE_IDS)) {
+            var config = BuildingBlueprintRegistry.configFor(id);
+            if (!config.category().equals("trade")) continue;
+            for (long seed = 0; seed < 16; seed++) {
+                var context = context(id, seed);
+                var plan = HouseGenerator.assemble(context).plan();
+                var blocks = BlockIntentCompiler.compile(plan, context);
+                assertWorkstations(config, style, blocks, plan.floors(), id + " seed=" + seed);
+                checked++;
+                if (WorkFallbackChecks.hasStation(id, blocks)) present++;
+            }
+        }
+        System.out.println("TRADE_STATIONS present=" + present + " checked=" + checked);
+        assertTrue(checked > 0);
+        assertEquals(checked, present, "ordinary samples should retain their workstations");
     }
 
     @Test

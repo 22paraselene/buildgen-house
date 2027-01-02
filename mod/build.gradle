@@ -46,6 +46,9 @@ dependencies {
 
 tasks.named('test', Test).configure {
     useJUnitPlatform()
+    // Bundled style discovery reads the first buildgen/configs/styles entry on
+    // the classpath; test fixtures must not shadow the main resources.
+    classpath = files(sourceSets.main.output.resourcesDir) + sourceSets.test.runtimeClasspath
 }
 
 tasks.register('terrainBenchmark', JavaExec) {

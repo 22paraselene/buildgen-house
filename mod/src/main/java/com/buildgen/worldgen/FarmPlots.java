@@ -22,6 +22,7 @@ import java.util.function.ToIntFunction;
 public final class FarmPlots {
     private static final Side[] SIDES = Side.values();
     private static final int MIN_CROPS = 36, WATER_REACH = 4, WATER_STEP = 8, MAX_BINS = 2, MAX_MOUTH = 4;
+    private static final int SLOPE_RUN = 4, MAX_LOCAL_RISE = 3;
     private static final Comparator<Cell> POSITION = Comparator.comparingInt(Cell::z).thenComparingInt(Cell::x);
     private static final CellSet ENCLOSURE = CellSet.of(new RectInt(0, 1, 0, 1)).dilate8();
     private static final CellSet BROAD_CORE = ENCLOSURE.dilate8();
@@ -36,6 +37,18 @@ public final class FarmPlots {
 
     /** 在地形生成前锁定可耕边界。只查询已有粗筛网格，不加载区块。 */
     public static List<Parcel> parcels(VillageSkeleton.Plan village, RoadNetwork.Result roads, PredictionGrid grid) {
+        if (roads.tiles().isEmpty() || !roads.issues().isEmpty()) return List.of();
+        var bounds = support(grid);
+        var slope = new Slope(c -> contains(bounds,c) ? forecast(grid,c) : Land.UNUSABLE);
+        return parcels(village,roads,grid,slope);
+    }
+
+    /** 修坡场编译前只锁定候选窗口，不能用天然坡度抢先排除施工后变缓的列。 */
+    static List<Parcel> candidates(VillageSkeleton.Plan village, RoadNetwork.Result roads, PredictionGrid grid) {
+        return parcels(village,roads,grid,null);
+    }
+
+    private static List<Parcel> parcels(VillageSkeleton.Plan village, RoadNetwork.Result roads, PredictionGrid grid, Slope slope) {
         if (roads.tiles().isEmpty() || !roads.issues().isEmpty()) return List.of();
         var farms = village.plots().stream().filter(p -> p.site() != null
                 && (p.request().id().equals("small_farm") || p.request().id().equals("large_farm"))).toList();
@@ -63,7 +76,7 @@ public final class FarmPlots {
                     new Zone(across, frontage + run / 2, wing + 1, run));
             var district = new District(center, dx, dz, zones);
             for (var zone : zones) {
-                var parcel=parcel(land,district,zone,grid);
+                var parcel=parcel(land,district,zone,slope);
                 if (!parcel.interior().isEmpty()) parcels.add(parcel);
             }
         }
@@ -89,16 +102,24 @@ public final class FarmPlots {
     public static List<Field> plant(List<Parcel> parcels,RoadNetwork.Result roads,PredictionGrid grid,long seed,
                                     ToIntFunction<Cell> surface) {
         if (parcels.isEmpty()) return List.of();
+        var bounds = support(grid);
+        return plant(parcels,roads,grid,seed,surface,c -> contains(bounds,c) ? forecast(grid,c) : Land.UNUSABLE);
+    }
+
+    static List<Field> plant(List<Parcel> parcels,RoadNetwork.Result roads,PredictionGrid grid,long seed,
+                             ToIntFunction<Cell> surface,ToIntFunction<Cell> grade) {
+        if (parcels.isEmpty()) return List.of();
         var allowed=CellSet.builder();
         for (var p:parcels) for (var rect:p.boundary().rectangles()) allowed.add(rect);
         var permitted=allowed.build();
         var land=new Land(grid,roads.tiles(),List.of(),c->contains(permitted,c)?surface.applyAsInt(c):Land.UNUSABLE);
+        var slope=new Slope(grade);
         var approaches=approaches(land);
         long pattern=SeedResolver.derive(seed,"village.farm_plots");
         var fields=new ArrayList<Field>();
         int bins=MAX_BINS;
         for (var parcel:parcels) {
-            var field=field(land,parcel,approaches,pattern,bins>0);
+            var field=field(land,slope,parcel,approaches,pattern,bins>0);
             if (field==null) continue;
             fields.add(field);
             bins-=field.composters().size();
@@ -149,7 +170,7 @@ public final class FarmPlots {
         return result;
     }
 
-    private static Parcel parcel(Land land, District district, Zone zone,PredictionGrid grid) {
+    private static Parcel parcel(Land land, District district, Zone zone, Slope slope) {
         var raw = CellSet.builder();
         for (int v = zone.v() - zone.run(); v <= zone.v() + zone.run(); v++) {
             for (int u = zone.u() - zone.span(); u <= zone.u() + zone.span(); u++) {
@@ -157,33 +178,30 @@ public final class FarmPlots {
                 var cell = district.at(u, v);
                 boolean enclosed = true;
                 for (var offset : ENCLOSURE) {
-                    if (land.height(new Cell(cell.x() + offset.x(), cell.z() + offset.z())) == Land.UNUSABLE) {
+                    var column = new Cell(cell.x() + offset.x(), cell.z() + offset.z());
+                    if (land.height(column) == Land.UNUSABLE || (slope != null && !slope.stable(column))) {
                         enclosed = false;
                         break;
                     }
                 }
-                if (!enclosed) continue;
-                int lo=land.height(cell),hi=lo;
-                for (var side:SIDES) {
-                    var sample=new Cell(cell.x()+side.dx()*4,cell.z()+side.dz()*4);
-                    if (!land.support.contains(sample.x(),sample.z())) continue;
-                    int y=forecast(grid,sample);
-                    if (y==Land.UNUSABLE) continue;
-                    lo=Math.min(lo,y); hi=Math.max(hi,y);
-                }
-                if (hi-lo<=3) raw.add(column(cell));
+                if (enclosed) raw.add(column(cell));
             }
         }
         var area=raw.build();
         return new Parcel(district.at(zone.u(),zone.v()),area,area.dilate8());
     }
 
-    private static Field field(Land land, Parcel parcel,List<Approach> approaches,long pattern,boolean placeBin) {
+    private static Field field(Land land, Slope slope, Parcel parcel,List<Approach> approaches,long pattern,boolean placeBin) {
+        // 先留出急坎带及围栏所需的外圈，后续形态扩张不能把围栏放回坎上。
         var raw=CellSet.builder();
         for (var cell:parcel.interior()) {
             boolean usable=true;
-            for (var offset:ENCLOSURE) if (land.height(new Cell(cell.x()+offset.x(),cell.z()+offset.z()))==Land.UNUSABLE) {
-                usable=false; break;
+            for (var offset:ENCLOSURE) {
+                var column = new Cell(cell.x() + offset.x(), cell.z() + offset.z());
+                if (!slope.stable(column) || land.height(column) == Land.UNUSABLE) {
+                    usable=false;
+                    break;
+                }
             }
             if (usable) raw.add(column(cell));
         }
@@ -215,7 +233,6 @@ public final class FarmPlots {
                 int openings = 0;
                 for (var side : SIDES) if (contains(interior, step(entry.entrance(), side))) openings++;
                 if (openings != 1) continue;
-                // 陡坡孤岛不是外缘，原样保留，不在田心立孤桩。
                 var rim=interior.dilate8().difference(interior);
                 var outer=rim.floodFill4(entry.entrance().x(),entry.entrance().z());
                 var footprint=interior.union(outer);
@@ -434,6 +451,7 @@ public final class FarmPlots {
 
     private static int distance(Cell a, Cell b) { return Math.max(Math.abs(a.x() - b.x()), Math.abs(a.z() - b.z())); }
     private static boolean contains(CellSet cells, Cell cell) { return cells.contains(cell.x(), cell.z()); }
+    private static boolean contains(RectInt bounds, Cell cell) { return bounds.contains(cell.x(), cell.z()); }
     private static Cell step(Cell cell, Side side) { return new Cell(cell.x() + side.dx(), cell.z() + side.dz()); }
     static RectInt column(Cell c) { return new RectInt(c.x(), c.x() + 1, c.z(), c.z() + 1); }
 
@@ -441,6 +459,37 @@ public final class FarmPlots {
         var result = new LinkedHashSet<Cell>();
         cells.forEach(result::add);
         return Collections.unmodifiableSet(result);
+    }
+
+    static RectInt support(PredictionGrid grid) {
+        var xs = grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::x).summaryStatistics();
+        var zs = grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::z).summaryStatistics();
+        return new RectInt(xs.getMin(), xs.getMax() + 1, zs.getMin(), zs.getMax() + 1);
+    }
+
+    private static final class Slope {
+        private final ToIntFunction<Cell> grade;
+        private final Map<Cell, Integer> heights = new HashMap<>();
+        private final Map<Cell, Boolean> stable = new HashMap<>();
+
+        Slope(ToIntFunction<Cell> grade) { this.grade = grade; }
+
+        private int height(Cell c) { return heights.computeIfAbsent(c, grade::applyAsInt); }
+
+        boolean stable(Cell cell) { return stable.computeIfAbsent(cell, this::inspect); }
+
+        private boolean inspect(Cell cell) {
+            int y = height(cell);
+            if (y == Land.UNUSABLE) return false;
+            for (var side : SIDES) {
+                int adjacent = height(step(cell,side));
+                if (adjacent == Land.UNUSABLE) continue;
+                if (Math.abs((long) adjacent - y) > 1) return false;
+                int near = height(new Cell(cell.x() + side.dx()*SLOPE_RUN, cell.z() + side.dz()*SLOPE_RUN));
+                if (near != Land.UNUSABLE && Math.abs((long) near - y) > MAX_LOCAL_RISE) return false;
+            }
+            return true;
+        }
     }
 
     private static final class Land {
@@ -456,9 +505,7 @@ public final class FarmPlots {
             this.roads = roads;
             this.plots = plots;
             this.surface = surface;
-            var xs = grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::x).summaryStatistics();
-            var zs = grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::z).summaryStatistics();
-            support = new RectInt(xs.getMin(), xs.getMax() + 1, zs.getMin(), zs.getMax() + 1);
+            support = support(grid);
         }
 
         void reserve(CellSet footprint) { footprint.dilate8().forEach(reserved::add); }

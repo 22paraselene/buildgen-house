@@ -29,7 +29,7 @@ class RoomCommitterTest {
 
         CommitResult result = RoomCommitter.tryCommit(
                 base, living, new BoundaryEdge(2, 0, Side.NORTH),
-                new RoomCommitter.Limits(1, 1000, 1, 100, 0));
+                new RoomCommitter.Limits(100, 0));
 
         assertTrue(result.accepted(), result.detail());
         RoomPlan committed = result.plan().roomById("living").orElseThrow();
@@ -89,7 +89,7 @@ class RoomCommitterTest {
         RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(5, 8, 5, 8));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, storage, null, new RoomCommitter.Limits(9, 24, 3, 100, 1));
+                base, storage, null, new RoomCommitter.Limits(100, 1));
 
         assertTrue(result.accepted());
         RoomPlan livingAfter = result.plan().roomById("living").orElseThrow();
@@ -121,7 +121,7 @@ class RoomCommitterTest {
         assertEquals(49, incoming.area());
 
         CommitResult accepted = RoomCommitter.tryCommit(base, incoming, null,
-                new RoomCommitter.Limits(16, 64, 4, 25, 1));
+                new RoomCommitter.Limits(25, 1));
         assertTrue(accepted.accepted(), () -> accepted.failure() + ": " + accepted.detail());
         RoomPlan livingAfter = accepted.plan().roomById("living").orElseThrow();
         RoomPlan diningAfter = accepted.plan().roomById("dining").orElseThrow();
@@ -130,10 +130,37 @@ class RoomCommitterTest {
         assertTrue(diningAfter.cells().isConnected());
 
         CommitResult overBudget = RoomCommitter.tryCommit(base, incoming, null,
-                new RoomCommitter.Limits(16, 64, 4, 20, 1));
+                new RoomCommitter.Limits(20, 1));
         assertEquals(CommitFailure.CANDIDATE_TRIM_LIMIT, overBudget.failure(),
                 "loss above the victim budget is a geometry rejection, not a size gate");
         assertSame(base, overBudget.plan());
+    }
+
+    @Test
+    void victimLossAtExactlyTwentyFivePercentIsAccepted() {
+        RoomPlan old = room("old", RoomType.LIVING, 8, 4, new RectInt(0, 8, 0, 4));
+        FloorPlan base = floorWith(new RectInt(-2, 14, -2, 8), old);
+        RoomPlan incoming = room("new", RoomType.BEDROOM, 4, 4, new RectInt(7, 11, 0, 4));
+
+        CommitResult result = RoomCommitter.tryCommit(base, incoming, null,
+                new RoomCommitter.Limits(25, 1));
+
+        assertTrue(result.accepted(), result.failure() + ": " + result.detail());
+        assertEquals(24, result.plan().roomById("old").orElseThrow().area());
+    }
+
+    @Test
+    void victimLossAboveTwentyFivePercentIsRejected() {
+        RoomPlan old = room("old", RoomType.LIVING, 8, 4, new RectInt(0, 8, 0, 4));
+        FloorPlan base = floorWith(new RectInt(-2, 14, -2, 8), old);
+        RoomPlan incoming = room("new", RoomType.BEDROOM, 4, 4, new RectInt(6, 10, 0, 4));
+
+        CommitResult result = RoomCommitter.tryCommit(base, incoming, null,
+                new RoomCommitter.Limits(25, 1));
+
+        assertFalse(result.accepted());
+        assertEquals(CommitFailure.VICTIM_TRIM_LIMIT, result.failure());
+        assertSame(base, result.plan());
     }
 
     @Test
@@ -141,7 +168,7 @@ class RoomCommitterTest {
         RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(0, 5, 0, 5));
         FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
         RoomPlan pressed = room("bed", RoomType.BEDROOM, 4, 4, new RectInt(4, 11, 4, 11));
-        RoomCommitter.Limits limits = new RoomCommitter.Limits(16, 64, 4, 25, 1);
+        RoomCommitter.Limits limits = new RoomCommitter.Limits(25, 1);
 
         CommitResult oriented = RoomCommitter.tryCommit(base, pressed, null, limits);
         assertTrue(oriented.accepted(), () -> oriented.failure() + ": " + oriented.detail());
@@ -157,7 +184,7 @@ class RoomCommitterTest {
         RoomPlan incoming = room("storage", RoomType.STORAGE, 2, 2, new RectInt(3, 7, 0, 4));
 
         CommitResult result = RoomCommitter.tryCommit(base, incoming, null,
-                new RoomCommitter.Limits(4, 64, 2, 100, 1));
+                new RoomCommitter.Limits(100, 1));
 
         assertTrue(result.accepted(), result.failure() + ": " + result.detail());
         assertEquals(incoming.cells(), result.plan().roomById("storage").orElseThrow().cells(),
@@ -171,7 +198,7 @@ class RoomCommitterTest {
         FloorPlan base = floorWith(new RectInt(-5, 12, 0, 12), living);
         RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(5, 8, 5, 8));
         CommitResult first = RoomCommitter.tryCommit(base, storage, null,
-                new RoomCommitter.Limits(9, 24, 3, 100, 1));
+                new RoomCommitter.Limits(100, 1));
         assertTrue(first.accepted(), first.failure() + ": " + first.detail());
         RoomPlan currentLiving = first.plan().roomById("living").orElseThrow();
         assertTrue(currentLiving.area() < living.area());
@@ -180,7 +207,7 @@ class RoomCommitterTest {
         assertTrue(incoming.area() > currentLiving.area() && incoming.area() < living.area(),
                 "the fixture must distinguish current area from original area");
         CommitResult second = RoomCommitter.tryCommit(first.plan(), incoming, null,
-                new RoomCommitter.Limits(1, 100, 1, 100, 0));
+                new RoomCommitter.Limits(100, 0));
 
         assertTrue(second.accepted(), second.failure() + ": " + second.detail());
         assertEquals(currentLiving.cells(), second.plan().roomById("living").orElseThrow().cells(),
@@ -189,19 +216,16 @@ class RoomCommitterTest {
     }
 
     @Test
-    void biteThatWouldFallBelowTheVictimMinimumIsRejected() {
+    void biteMayReduceVictimBelowPresetMinimumWhenStillConnected() {
         RoomPlan living = room("living", RoomType.LIVING, 3, 3, new RectInt(1, 6, 1, 6));
         FloorPlan base = floorWith(new RectInt(0, 12, 0, 12), living);
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 4, 4, new RectInt(3, 7, 2, 6));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, bedroom, null, new RoomCommitter.Limits(16, 36, 4, 100, 1));
+                base, bedroom, null, new RoomCommitter.Limits(100, 1));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.VICTIM_BELOW_MIN, result.failure());
-        assertSame(base, result.plan());
-        assertFalse(result.blockingCells().isEmpty());
-        assertEquals(25, base.roomById("living").orElseThrow().area());
+        assertTrue(result.accepted(), result.detail());
+        assertTrue(result.plan().roomById("living").orElseThrow().cells().isConnected());
     }
 
     @Test
@@ -215,7 +239,7 @@ class RoomCommitterTest {
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 4, 2, new RectInt(5, 9, 4, 6));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, bedroom, null, new RoomCommitter.Limits(8, 36, 2, 100, 1));
+                base, bedroom, null, new RoomCommitter.Limits(100, 1));
 
         assertFalse(result.accepted());
         assertEquals(CommitFailure.VICTIM_DISCONNECTED, result.failure());
@@ -230,7 +254,7 @@ class RoomCommitterTest {
         RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(5, 8, 5, 8));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, storage, null, new RoomCommitter.Limits(9, 24, 3, 25, 1));
+                base, storage, null, new RoomCommitter.Limits(25, 1));
 
         assertFalse(result.accepted());
         assertEquals(CommitFailure.VICTIM_TRIM_LIMIT, result.failure());
@@ -260,7 +284,7 @@ class RoomCommitterTest {
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 3, 3, new RectInt(5, 8, 5, 8));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, bedroom, null, new RoomCommitter.Limits(9, 36, 3, 100, 1));
+                base, bedroom, null, new RoomCommitter.Limits(100, 1));
 
         assertFalse(result.accepted());
         assertEquals(CommitFailure.NO_SHARED_WALL, result.failure());
@@ -269,12 +293,14 @@ class RoomCommitterTest {
 
     @Test
     void biteCannotSeparatePreviouslyOpenRooms() {
-        var a = room("living", RoomType.LIVING, 2, 2, new RectInt(0, 6, 0, 6));
+        CellSet aCells = CellSet.of(new RectInt(0, 3, 0, 4), new RectInt(3, 4, 0, 1));
+        var a = roomCells("living", RoomType.LIVING, 2, 2, aCells);
+        CellSet bCells = CellSet.of(new RectInt(4, 8, 0, 4));
         var b = new RoomPlan("kitchen", new RoomSpec(RoomType.KITCHEN, 2, 2, true), true,
-                CellSet.of(new RectInt(6, 12, 0, 6)), EMPTY, Set.of());
+                bCells, EMPTY, Set.of());
         var floor = new FloorPlan(0, 64, CellSet.of(new RectInt(-3, 15, -3, 10)),
                 List.of(a.withOpenRoom(b.id()), b.withOpenRoom(a.id())), EMPTY);
-        var cut = room("bed", RoomType.BEDROOM, 2, 2, new RectInt(5, 7, 0, 6));
+        var cut = room("bed", RoomType.BEDROOM, 1, 1, new RectInt(4, 5, 0, 1));
         var result = RoomCommitter.tryCommit(floor, cut, null);
         assertEquals(CommitFailure.NO_SHARED_WALL, result.failure());
         assertTrue(result.detail().contains("open edge"), result.detail());
@@ -290,7 +316,7 @@ class RoomCommitterTest {
         RoomPlan bedroom = room("bed", RoomType.BEDROOM, 3, 3, new RectInt(5, 8, 1, 4));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, bedroom, null, new RoomCommitter.Limits(9, 36, 3, 100, 1));
+                base, bedroom, null, new RoomCommitter.Limits(100, 1));
 
         assertFalse(result.accepted());
         assertEquals(CommitFailure.NO_SHARED_WALL, result.failure());
@@ -311,7 +337,7 @@ class RoomCommitterTest {
     }
 
     @Test
-    void candidateWithAOneCellAppendageIsRejected() {
+    void candidateOneCellAppendageIsNotAProductionShapeGate() {
         FloorPlan base = emptyFloor(new RectInt(0, 12, 0, 12));
         CellSet cells = CellSet.of(new RectInt(2, 5, 2, 5), new RectInt(5, 6, 3, 4));
         RoomPlan living = roomCells("living", RoomType.LIVING, 2, 2, cells);
@@ -319,35 +345,31 @@ class RoomCommitterTest {
         CommitResult result = RoomCommitter.tryCommit(
                 base, living, new BoundaryEdge(2, 2, Side.WEST));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.THIN_APPENDAGE, result.failure());
-        assertTrue(result.blockingCells().contains(5, 3));
+        assertTrue(result.accepted(), result.detail());
     }
 
     @Test
-    void candidateAreaOutOfRangeIsRejected() {
+    void candidatePresetAreaLimitIsNotAProductionGate() {
         FloorPlan base = emptyFloor(new RectInt(0, 14, 0, 14));
         RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(2, 6, 2, 6));
 
         CommitResult result = RoomCommitter.tryCommit(
                 base, storage, new BoundaryEdge(2, 2, Side.WEST),
-                new RoomCommitter.Limits(9, 12, 3, 100, 0));
+                new RoomCommitter.Limits(100, 0));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.CANDIDATE_AREA_OUT_OF_RANGE, result.failure());
+        assertTrue(result.accepted(), result.detail());
     }
 
     @Test
-    void candidateBelowMinSideIsRejected() {
+    void candidatePresetMinSideIsNotAProductionGate() {
         FloorPlan base = emptyFloor(new RectInt(0, 14, 0, 14));
         RoomPlan storage = room("storage", RoomType.STORAGE, 3, 3, new RectInt(2, 4, 2, 6));
 
         CommitResult result = RoomCommitter.tryCommit(
                 base, storage, new BoundaryEdge(2, 2, Side.WEST),
-                new RoomCommitter.Limits(9, 24, 3, 100, 0));
+                new RoomCommitter.Limits(100, 0));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.TOO_SMALL, result.failure());
+        assertTrue(result.accepted(), result.detail());
     }
 
     @Test
@@ -376,7 +398,7 @@ class RoomCommitterTest {
     }
 
     @Test
-    void preexistingEnclosedVoidRejectsTheUnifiedCommit() {
+    void preexistingEnclosedVoidIsNotAProductionGate() {
         RoomPlan a = room("a", RoomType.STORAGE, 1, 1, new RectInt(3, 4, 3, 4));
         RoomPlan b = room("b", RoomType.STORAGE, 1, 1, new RectInt(5, 6, 3, 4));
         RoomPlan c = room("c", RoomType.STORAGE, 1, 1, new RectInt(3, 4, 5, 6));
@@ -384,11 +406,9 @@ class RoomCommitterTest {
         RoomPlan infill = room("infill", RoomType.STORAGE, 3, 3, new RectInt(0, 3, 0, 3));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, infill, null, new RoomCommitter.Limits(1, 18, 1, 100, 0));
+                base, infill, null, new RoomCommitter.Limits(100, 0));
 
-        assertFalse(result.accepted());
-        assertEquals(CommitFailure.ENCLOSED_VOID, result.failure());
-        assertTrue(result.blockingCells().contains(4, 4));
+        assertTrue(result.accepted(), result.detail());
     }
 
     @Test
@@ -399,7 +419,7 @@ class RoomCommitterTest {
         RoomPlan infill = room("infill", RoomType.STORAGE, 3, 3, new RectInt(0, 3, 0, 3));
 
         CommitResult result = RoomCommitter.tryCommit(
-                base, infill, null, new RoomCommitter.Limits(1, 18, 1, 100, 0));
+                base, infill, null, new RoomCommitter.Limits(100, 0));
 
         assertTrue(result.accepted());
         assertEquals(3, result.plan().rooms().size());

@@ -14,11 +14,14 @@ import java.util.Set;
 import java.util.TreeSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -32,7 +35,86 @@ public final class HousePlacer {
     private HousePlacer() {
     }
 
+    /** Minimal world view used by placement; production wraps a ServerLevel. */
+    public interface Host {
+        boolean isOutsideBuildHeight(int y);
+
+        void loadChunk(BlockPos pos);
+
+        BlockState getBlockState(BlockPos pos);
+
+        void setBlock(BlockPos pos, BlockState state);
+
+        BlockEntity getBlockEntity(BlockPos pos);
+
+        HolderLookup.Provider registryAccess();
+
+        void restoreBlockEntity(BlockPos pos, BlockState state, CompoundTag tag);
+
+        BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                BlockPos pos, BlockPos neighborPos);
+    }
+
+    private record LevelHost(ServerLevel level) implements Host {
+        @Override
+        public boolean isOutsideBuildHeight(int y) {
+            return level.isOutsideBuildHeight(y);
+        }
+
+        @Override
+        public void loadChunk(BlockPos pos) {
+            level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            return level.getBlockState(pos);
+        }
+
+        @Override
+        public void setBlock(BlockPos pos, BlockState state) {
+            level.setBlock(pos, state, 3);
+        }
+
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return level.getBlockEntity(pos);
+        }
+
+        @Override
+        public HolderLookup.Provider registryAccess() {
+            return level.registryAccess();
+        }
+
+        @Override
+        public void restoreBlockEntity(BlockPos pos, BlockState state, CompoundTag tag) {
+            BlockEntity restored = BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
+            if (restored == null) {
+                throw new IllegalStateException("无法还原方块实体: " + pos);
+            }
+            var chunk = level.getChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            chunk.removeBlockEntity(pos);
+            chunk.addAndRegisterBlockEntity(restored);
+        }
+
+        @Override
+        public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
+                BlockPos pos, BlockPos neighborPos) {
+            return state.updateShape(direction, neighborState, level, pos, neighborPos);
+        }
+    }
+
     public static PlacementResult place(ServerLevel level, List<WorldIntent> intents) {
+        return placeUsing(new LevelHost(level), intents);
+    }
+
+    /**
+     * Writes intents through {@code host}. A container intent with a loot table
+     * receives that table and its derived seed on the block entity right after
+     * the block write; a missing or non-randomizable entity aborts placement and
+     * rolls back rather than leaving a silently empty container.
+     */
+    public static PlacementResult placeUsing(Host host, List<WorldIntent> intents) {
         if (intents.isEmpty()) {
             return PlacementResult.ok(0);
         }
@@ -40,12 +122,12 @@ public final class HousePlacer {
         List<Resolved> resolved = new ArrayList<>(intents.size());
         try {
             for (WorldIntent intent : intents) {
-                if (level.isOutsideBuildHeight(intent.pos().y())) {
+                if (host.isOutsideBuildHeight(intent.pos().y())) {
                     return PlacementResult.failed(0, 0, 0,
                             "建筑超出世界高度，未写入世界: " + intent.pos());
                 }
                 resolved.add(new Resolved(toBlockPos(intent.pos()), toBlockState(intent.state()),
-                        intent.owner(), intent.onlyIfReplaceable()));
+                        intent.owner(), intent.onlyIfReplaceable(), intent.lootTable(), intent.lootSeed()));
             }
         } catch (RuntimeException e) {
             return PlacementResult.failed(0, 0, 0, "方块解析失败，未写入世界: " + e.getMessage());
@@ -53,8 +135,23 @@ public final class HousePlacer {
 
         Map<BlockPos, BlockState> snapshot = new HashMap<>();
         for (Resolved block : resolved) {
-            level.getChunk(block.pos().getX() >> 4, block.pos().getZ() >> 4);
-            snapshot.put(block.pos(), level.getBlockState(block.pos()));
+            host.loadChunk(block.pos());
+            snapshot.put(block.pos(), host.getBlockState(block.pos()));
+        }
+
+        // Resolve footing extensions before writes so the normal rollback covers every added block.
+        var feet=com.buildgen.worldgen.ColumnSupport.feet(intents);
+        if(!feet.isEmpty()){
+            var extensions=new ArrayList<com.buildgen.worldgen.ColumnSupport.Extension>();
+            for(var foot:feet.entrySet()){
+                var state=toBlockState(foot.getValue());
+                com.buildgen.worldgen.ColumnSupport.down(foot.getKey(),state,host::isOutsideBuildHeight,host::getBlockState,
+                        p->snapshot.containsKey(p) || host.getBlockEntity(p)!=null,extensions);
+            }
+            for(var e:extensions){
+                snapshot.put(e.pos(),host.getBlockState(e.pos()));
+                resolved.add(new Resolved(e.pos(),e.state(),"structure.foot",false,"",0L));
+            }
         }
 
         // A hanging lantern must see its roof support before receiving neighbour updates.
@@ -64,24 +161,47 @@ public final class HousePlacer {
                 || block.owner().startsWith("component.vertical_attachment.") && block.state().is(Blocks.LADDER)));
         int placed = 0;
         Set<BlockPos> placedPositions = new HashSet<>();
+        Map<BlockPos, CompoundTag> blockEntitiesBefore = new HashMap<>();
         try {
             for (Resolved block : resolved) {
                 if (block.onlyIfReplaceable()
-                        && !level.getBlockState(block.pos()).canBeReplaced()) {
+                        && !host.getBlockState(block.pos()).canBeReplaced()) {
                     continue;
                 }
-                level.setBlock(block.pos(), block.state(), 3);
+                BlockEntity existing = host.getBlockEntity(block.pos());
+                if (existing != null) {
+                    blockEntitiesBefore.putIfAbsent(block.pos(),
+                            existing.saveWithFullMetadata(host.registryAccess()));
+                }
+                host.setBlock(block.pos(), block.state());
+                if (!block.lootTable().isEmpty()) {
+                    ContainerLoot.apply(host.getBlockEntity(block.pos()), block.lootTable(),
+                            block.lootSeed());
+                }
                 placedPositions.add(block.pos());
                 placed++;
             }
-            refreshPlacedShapes(level, resolved, placedPositions);
+            refreshPlacedShapes(host, resolved, placedPositions);
+            if(host instanceof LevelHost live)for(var p:placedPositions){
+                var fluid=live.level().getFluidState(p);
+                if(!fluid.isEmpty())live.level().scheduleTick(p,fluid.getType(),fluid.getType().getTickDelay(live.level()));
+            }
         } catch (RuntimeException e) {
             int rolledBack = 0;
             int rollbackFailures = 0;
+            int restoredBlockEntities = 0;
             for (Map.Entry<BlockPos, BlockState> entry : snapshot.entrySet()) {
                 try {
-                    level.setBlock(entry.getKey(), entry.getValue(), 3);
+                    host.setBlock(entry.getKey(), entry.getValue());
                     rolledBack++;
+                } catch (RuntimeException rollbackError) {
+                    rollbackFailures++;
+                }
+            }
+            for (Map.Entry<BlockPos, CompoundTag> entry : blockEntitiesBefore.entrySet()) {
+                try {
+                    host.restoreBlockEntity(entry.getKey(), snapshot.get(entry.getKey()), entry.getValue());
+                    restoredBlockEntities++;
                 } catch (RuntimeException rollbackError) {
                     rollbackFailures++;
                 }
@@ -93,6 +213,13 @@ public final class HousePlacer {
                     .append("/")
                     .append(snapshot.size())
                     .append(" 个方块");
+            if (!blockEntitiesBefore.isEmpty()) {
+                message.append("；已恢复方块实体 ")
+                        .append(restoredBlockEntities)
+                        .append("/")
+                        .append(blockEntitiesBefore.size())
+                        .append(" 个");
+            }
             if (rollbackFailures > 0) {
                 message.append("；回滚失败 ").append(rollbackFailures).append(" 处，世界可能留有半成品");
             } else {
@@ -114,7 +241,7 @@ public final class HousePlacer {
      * only changed states are written back.
      */
     private static void refreshPlacedShapes(
-            ServerLevel level, List<Resolved> resolved, Set<BlockPos> placed) {
+            Host host, List<Resolved> resolved, Set<BlockPos> placed) {
         List<BlockPos> positions = new ArrayList<>();
         for (Resolved block : resolved) {
             if (placed.contains(block.pos())) {
@@ -127,18 +254,18 @@ public final class HousePlacer {
         for (int pass = 0; pass < 2; pass++) {
             boolean changed = false;
             for (BlockPos pos : positions) {
-                BlockState current = level.getBlockState(pos);
+                BlockState current = host.getBlockState(pos);
                 if (current.isAir()) {
                     continue;
                 }
                 BlockState refreshed = current;
                 for (Direction direction : Direction.values()) {
                     BlockPos neighbour = pos.relative(direction);
-                    refreshed = refreshed.updateShape(direction,
-                            level.getBlockState(neighbour), level, pos, neighbour);
+                    refreshed = host.updateShape(refreshed, direction,
+                            host.getBlockState(neighbour), pos, neighbour);
                 }
                 if (!refreshed.equals(current)) {
-                    level.setBlock(pos, refreshed, 3);
+                    host.setBlock(pos, refreshed);
                     changed = true;
                 }
             }
@@ -197,6 +324,7 @@ public final class HousePlacer {
     }
 
     private record Resolved(
-            BlockPos pos, BlockState state, String owner, boolean onlyIfReplaceable) {
+            BlockPos pos, BlockState state, String owner, boolean onlyIfReplaceable,
+            String lootTable, long lootSeed) {
     }
 }

@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.buildgen.geom.CellSet;
 import com.buildgen.geom.RectInt;
 import com.buildgen.plan.BlockSpec;
+import com.buildgen.plan.BuildingSite;
+import com.buildgen.plan.GridPos;
+import com.buildgen.plan.WorldIntent;
 import com.buildgen.world.HousePlacer;
 import java.io.IOException;
 import java.util.HashMap;
@@ -13,6 +16,7 @@ import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
 import com.buildgen.geom.CellSet.Cell;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ProtoChunk;
@@ -57,6 +61,61 @@ class RoadTerrainTest {
         assertThrows(IllegalArgumentException.class,()->VillageBlocks.roads(invalid,STONE,SUPPORT));
         var empty=new VillageSkeleton.Plan(List.of(),List.of(),List.of(),List.of(),0,0);
         assertThrows(IllegalArgumentException.class,()->compile(empty,invalid,0,null));
+    }
+
+    @Test void publicSlicesPreserveAuthoredWritesEvenWithoutPaving() {
+        int y=180;
+        var floor=new GridPos(-1,y-1,0);
+        var support=floor.offset(0,-1,0);
+        var clear=floor.offset(0,1,0);
+        var replaceable=new GridPos(0,y,0);
+        var protectedCell=replaceable.offset(0,0,1);
+        var masonry=BlockSpec.of("minecraft:polished_andesite");
+        var features=List.of(new WorldIntent(floor,masonry,"fixture.public",0,false),
+                new WorldIntent(support,BlockSpec.AIR,"fixture.public",0,false),
+                new WorldIntent(clear,BlockSpec.AIR,"fixture.public",0,false),
+                new WorldIntent(replaceable,masonry,"fixture.public",0,true),
+                new WorldIntent(protectedCell,masonry,"fixture.public",0,true));
+        var foundation=CellSet.of(new RectInt(-1,0,0,1));
+        var projection=CellSet.of(new RectInt(-1,1,0,2));
+        var site=new BuildingSite(null,features,foundation,projection,y,Direction.NORTH,foundation,foundation,foundation,List.of());
+        var noRoads=new RoadNetwork.Result(Map.of(),List.of());
+        var grade=VillageGradePlan.works(noRoads,List.of(),List.of(site),Map.of());
+        var layout=new PublicSpaces.Layout(Map.of(),site.blocks());
+        var blocks=VillageBlocks.works(grade,List.of(),noRoads,STONE,SUPPORT,layout);
+        var west=new CarvedTerrainFixture(3,d->d).generate(-1,0);
+        var east=new CarvedTerrainFixture(3,d->d).generate(0,0);
+        var masonryState=HousePlacer.toBlockState(masonry);
+        var supportState=HousePlacer.toBlockState(SUPPORT);
+        var sentinel=Blocks.OBSIDIAN.defaultBlockState();
+        var air=Blocks.AIR.defaultBlockState();
+        var floorPos=position(features.get(0));
+        var supportPos=position(features.get(1));
+        var clearPos=position(features.get(2));
+        var replacePos=position(features.get(3));
+        var protectedPos=position(features.get(4));
+        assertEquals(java.util.Set.of(west.getPos(),east.getPos()),blocks.chunks());
+        assertEquals(List.of(new VillageBlocks.Write(supportPos,air,false),new VillageBlocks.Write(supportPos,supportState,true)),
+                blocks.slice(west.getPos()).stream().filter(w->w.pos().equals(supportPos)).toList());
+        assertEquals(List.of(new VillageBlocks.Write(replacePos,masonryState,true),new VillageBlocks.Write(protectedPos,masonryState,true)),
+                blocks.slice(east.getPos()));
+        west.setBlockState(floorPos,air,false);
+        west.setBlockState(supportPos,sentinel,false);
+        west.setBlockState(clearPos,sentinel,false);
+        east.setBlockState(replacePos,air,false);
+        east.setBlockState(protectedPos,sentinel,false);
+        for (var chunk:List.of(east,west)) {
+            assertEquals(ChunkStatus.SURFACE,chunk.getPersistedStatus());
+            var slice=VillageBlocks.combine(chunk.getPos(),blocks);
+            assertEquals(blocks.slice(chunk.getPos()),slice.slice(chunk.getPos()));
+            assertTrue(slice.afterCarvers(chunk)>0);
+            assertEquals(0,slice.afterCarvers(chunk));
+        }
+        assertEquals(masonryState,west.getBlockState(floorPos));
+        assertEquals(supportState,west.getBlockState(supportPos));
+        assertTrue(west.getBlockState(clearPos).isAir());
+        assertEquals(masonryState,east.getBlockState(replacePos));
+        assertEquals(sentinel,east.getBlockState(protectedPos));
     }
 
     @Test void farmFrontageNeedsDryLandAndLevelAccess() {
@@ -161,6 +220,7 @@ class RoadTerrainTest {
         for (int z=box.z0()>>4;z<=(box.z1()-1)>>4;z++) for(int x=box.x0()>>4;x<=(box.x1()-1)>>4;x++)
             wanted.add(new ChunkPos(x,z));
         var chunks=new HashMap<ChunkPos,ProtoChunk>();
+        var beforePublic=new HashMap<BlockPos,BlockState>();
         int writes=0;
         for (var pos:wanted.stream().sorted(java.util.Comparator.comparingLong(ChunkPos::toLong).reversed()).toList()) {
             // 合成对照只改变路网下的参考地形，真实种子直接使用原版噪声。
@@ -173,6 +233,7 @@ class RoadTerrainTest {
             chunk.setPersistedStatus(ChunkStatus.CARVERS);
             Heightmap.primeHeightmaps(chunk,ChunkStatus.FINAL_HEIGHTMAPS);
             chunks.put(pos,chunk);
+            if (joint!=null) capturePublicInputs(joint,chunk,beforePublic);
             writes+=works.apply(chunk);
             assertEquals(0,works.apply(chunk));
         }
@@ -199,7 +260,7 @@ class RoadTerrainTest {
                 +(missing==0 ? "" : "  ·  缺 "+missing+" 处地块");
         if (joint==null) RoadTerrainView.render(name,label,chunks,network,materials);
         else {
-            verifyBuildings(name,plan,joint,chunks,network);
+            verifyBuildings(name,plan,joint,chunks,network,beforePublic);
             var planted=joint.plant(chunks);
             assertEquals(planted.fields(),joint.plant(chunks).fields());
             for (var farm:planted.fields()) for (var c:VillageWorks.columns(farm)) {
@@ -360,45 +421,26 @@ class RoadTerrainTest {
     }
 
     private static void verifyBuildings(String name,VillageSkeleton.Plan plan,VillageWorks joint,
-                                        Map<ChunkPos,ProtoChunk> chunks,RoadNetwork.Result roads) {
+                                        Map<ChunkPos,ProtoChunk> chunks,RoadNetwork.Result roads,Map<BlockPos,BlockState> beforePublic) {
         int buildings=0,required=0,thresholds=0;
         assertEquals(plan.plots().size(),plan.plots().stream().map(VillageSkeleton.Plot::site).distinct().count());
         for (var plot:plan.plots()) {
             var role=plot.request().role();
             if (role==VillageSkeleton.Role.CENTER || role==VillageSkeleton.Role.PUBLIC) {
                 assertTrue(joint.spaces().paving().keySet().stream().anyMatch(c->plot.bounds().contains(c.x(),c.z())),plot.request()::id);
-                var local=joint.spaces().features().stream().filter(b->plot.bounds().contains(b.pos().x(),b.pos().z())).toList();
-                var core=local.stream().filter(b->b.owner().equals("plaza.feature"))
-                        .map(b->HousePlacer.toBlockState(b.state())).toList();
-                assertFalse(core.isEmpty(),plot.request()::id);
-                switch (plot.request().id()) {
-                    case "meeting_point" -> assertTrue(core.stream().anyMatch(s->s.getBlock() instanceof net.minecraft.world.level.block.BellBlock));
-                    case "garden" -> assertTrue(core.stream().anyMatch(s->s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock));
-                    case "fountain" -> assertTrue(core.stream().anyMatch(s->s.getFluidState().isSource() && s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock));
-                }
-                var seats=local.stream().filter(b->b.owner().equals("component.garden_bench")).toList();
-                for (var seat:seats) {
-                    var state=HousePlacer.toBlockState(seat.state());
-                    if (!(state.getBlock() instanceof net.minecraft.world.level.block.StairBlock)) continue;
-                    var front=new BlockPos(seat.pos().x(),seat.pos().y(),seat.pos().z()).relative(
-                            state.getValue(net.minecraft.world.level.block.StairBlock.FACING).getOpposite());
-                    var chunk=chunks.get(new ChunkPos(front));
-                    assertTrue(chunk.getBlockState(front.below()).blocksMotion() && chunk.getBlockState(front).isAir()
-                            && chunk.getBlockState(front.above()).isAir(),seat::toString);
-                }
-                System.out.printf("PUBLIC %s %s core=%d seats=%d%n",name,plot.request().id(),core.size(),seats.size());
                 continue;
             }
             var site=plot.site();
             buildings++;
             for (var c:site.foundation()) assertEquals(site.groundY(),joint.grade().target(c.x(),c.z()),plot.request()::id);
-            for (var block:site.blocks()) if (!block.onlyIfReplaceable()) {
+            for (var block:site.blocks()) {
                 var q=block.pos();var p=new BlockPos(q.x(),q.y(),q.z());
                 var expected=HousePlacer.toBlockState(block.state());
                 if (expected.is(Blocks.COMPOSTER) && (block.owner().equals("component.storage_cabinet")
                         || block.owner().equals("component.kitchen_cabinet"))) expected=Blocks.OAK_PLANKS.defaultBlockState();
-                assertEquals(expected,chunks.get(new ChunkPos(p)).getBlockState(p),block::toString);
-                required++;
+                var actual=chunks.get(new ChunkPos(p)).getBlockState(p);
+                assertTemplateReadback(block,expected,actual);
+                if (!block.onlyIfReplaceable()) required++;
             }
             var exit=plot.exit();
             assertEquals(site.groundY(),exit.y());
@@ -411,24 +453,201 @@ class RoadTerrainTest {
                 thresholds++;
             }
         }
-        var overrides=new HashSet<BlockPos>();
-        var owners=new java.util.TreeSet<String>();
-        for (var intent:joint.spaces().features()) {
-            var p=new BlockPos(intent.pos().x(),intent.pos().y(),intent.pos().z());
-            assertTrue(overrides.add(p),p::toString);
-            assertFalse(roads.tiles().containsKey(new CellSet.Cell(p.getX(),p.getZ())));
-            assertEquals(HousePlacer.toBlockState(intent.state()),chunks.get(new ChunkPos(p)).getBlockState(p),p::toString);
-            owners.add(intent.owner());
+        verifyPublic(name,joint,chunks,beforePublic);
+        System.out.printf("JOINT %s actual=%d required=%d thresholds=%d paving=%d features=%d missing=%s materials=%s%n",name,buildings,required,thresholds,joint.spaces().paving().size(),joint.spaces().features().size(),plan.missing(),joint.materials());
+    }
+
+    static void capturePublicInputs(VillageWorks works,ProtoChunk chunk,Map<BlockPos,BlockState> before) {
+        for (var plot:works.plan().plots()) if (isPublic(plot)) for (var intent:plot.site().blocks()) {
+            var p=position(intent);
+            if (intent.onlyIfReplaceable() && chunk.getPos().equals(new ChunkPos(p))) before.put(p,chunk.getBlockState(p));
         }
-        int unified=0;
-        for (var c:joint.spaces().paving().keySet()) {
-            assertFalse(roads.tiles().containsKey(c));
-            var p=new BlockPos(c.x(),joint.grade().target(c.x(),c.z())-1,c.z());
-            if (overrides.contains(p)) continue;
-            assertEquals(HousePlacer.toBlockState(BlockSpec.of(joint.materials().full())),chunks.get(new ChunkPos(p)).getBlockState(p));
-            unified++;
+    }
+
+    static Map<VillageSkeleton.Plot,CellSet> verifyPublic(String name,VillageWorks works,Map<ChunkPos,ProtoChunk> chunks,
+                                                          Map<BlockPos,BlockState> before) {
+        var plots=works.plan().plots().stream().filter(RoadTerrainTest::isPublic).toList();
+        assertEquals(plots.stream().flatMap(plot->plot.site().blocks().stream()).toList(),works.spaces().features(),
+                "Published feature payload must be the complete authored sites");
+        var roads=works.farmSite().roads().tiles();
+        var paving=works.spaces().paving();
+        var pavingColumns=CellSet.builder();
+        for (var c:paving.keySet()) pavingColumns.add(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+        var allPaving=pavingColumns.build();
+        var writes=new HashMap<BlockPos,List<VillageBlocks.Write>>();
+        for (var pos:chunks.keySet()) for (var w:works.blocks().slice(pos))
+            writes.computeIfAbsent(w.pos(),p->new java.util.ArrayList<>()).add(w);
+        var features=new HashMap<BlockPos,BlockState>();
+        var reachable=new HashMap<VillageSkeleton.Plot,CellSet>();
+        int authoredFloors=0,addedFloors=0;
+        for (var plot:plots) {
+            var site=plot.site();
+            var id=plot.request().id();
+            int y=site.groundY(),air=0,solid=0,conditional=0;
+            var bells=new java.util.ArrayList<BlockPos>();
+            var core=new HashSet<BlockState>();
+            var floor=CellSet.builder();
+            for (var c:site.foundation()) {
+                var p=new BlockPos(c.x(),y-1,c.z());
+                assertEquals(y,works.grade().target(c.x(),c.z()),p::toString);
+                if (!stateAt(chunks,p).isAir()) assertTrue(stateAt(chunks,p.below()).blocksMotion(),p::toString);
+            }
+            for (var intent:site.blocks()) {
+                var p=position(intent);
+                var expected=HousePlacer.toBlockState(intent.state());
+                assertNull(features.put(p,expected),intent::toString);
+                if (expected.isAir()) air++; else solid++;
+                var c=new Cell(p.getX(),p.getZ());
+                if (!expected.isAir() && p.getY()>=y-1) assertFalse(roads.containsKey(c),intent::toString);
+                var local=writes.getOrDefault(p,List.of());
+                var authored=new VillageBlocks.Write(p,expected,intent.onlyIfReplaceable());
+                assertTrue(local.contains(authored),()->"Missing authored write: "+intent+" in "+local);
+                var actual=stateAt(chunks,p);
+                if (intent.onlyIfReplaceable()) {
+                    conditional++;
+                    var source=before.get(p);
+                    assertNotNull(source,intent::toString);
+                    if (!source.canBeReplaced()) expected=source;
+                }
+                if (authored.state().isAir() && local.size()>1) {
+                    assertEquals(2,local.size(),intent::toString);
+                    assertEquals(authored,local.getFirst(),intent::toString);
+                    var supplement=local.getLast();
+                    if (p.getY()==y-1) {
+                        assertEquals(y,paving.get(c),intent::toString);
+                        assertFalse(supplement.onlyIfReplaceable(),intent::toString);
+                        assertEquals(HousePlacer.toBlockState(BlockSpec.of(works.materials().full())),supplement.state(),intent::toString);
+                    } else {
+                        assertTrue(site.foundation().contains(c.x(),c.z()) || Integer.valueOf(y).equals(paving.get(c)),intent::toString);
+                        assertEquals(y-2,p.getY(),intent::toString);
+                        assertTrue(supplement.onlyIfReplaceable() && supplement.state().blocksMotion(),intent::toString);
+                    }
+                    if (!supplement.onlyIfReplaceable() || expected.canBeReplaced()) expected=supplement.state();
+                } else assertEquals(List.of(authored),local,intent::toString);
+                assertEquals(expected,actual,intent::toString);
+                if (actual.getBlock() instanceof BellBlock) bells.add(p);
+                if (!authored.state().isAir() && p.getY()==y-1) floor.add(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+                if (!authored.state().isAir() && !actual.isAir() && p.getY()>=y) core.add(actual);
+                if (intent.owner().equals("component.garden_bench") && actual.getBlock() instanceof StairBlock) {
+                    var front=p.relative(actual.getValue(StairBlock.FACING).getOpposite());
+                    assertTrue(clearStandingCell(chunks,front),intent::toString);
+                }
+            }
+            assertTrue(solid>0,id);
+            assertFalse(floor.build().isEmpty(),id);
+            assertFalse(core.isEmpty(),id);
+            switch (id) {
+                case "garden" -> assertTrue(core.stream().anyMatch(s->s.getBlock() instanceof LeavesBlock),id);
+                case "fountain" -> assertTrue(core.stream().anyMatch(s->s.getFluidState().isSource() && s.getBlock() instanceof LiquidBlock),id);
+            }
+
+            var localPaving=allPaving.intersection(CellSet.of(plot.bounds()));
+            assertFalse(localPaving.isEmpty(),id);
+            var terminal=plot.request().role()==VillageSkeleton.Role.CENTER ? plot.access() : plot.exit();
+            assertEquals(y,terminal.y(),id);
+            var levelRoad=CellSet.builder();
+            for (var c:CellSet.of(plot.bounds().expand(2),new RectInt(terminal.x(),terminal.x()+1,terminal.z(),terminal.z()+1))) {
+                var tile=roads.get(c);
+                if (tile!=null && tile.surface()==RoadProfile.Surface.FULL && tile.blockY()==y-1) {
+                    var p=new BlockPos(c.x(),y,c.z());
+                    assertEquals(HousePlacer.toBlockState(tile.spec(works.materials())),stateAt(chunks,p.below()),p::toString);
+                    assertTrue(clearStandingCell(chunks,p),p::toString);
+                    levelRoad.add(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+                }
+            }
+            var road=levelRoad.build();
+            assertTrue(road.contains(terminal.x(),terminal.z()),id+" misses same-height street landing "+terminal);
+            var clearEntry=CellSet.builder();
+            for (var c:site.opening().union(site.landing()).union(site.approach()))
+                if (clearStandingCell(chunks,new BlockPos(c.x(),y,c.z()))) clearEntry.add(new RectInt(c.x(),c.x()+1,c.z(),c.z()+1));
+            var entry=clearEntry.build();
+            var connected=localPaving.union(entry).union(road).floodFill4(terminal.x(),terminal.z());
+            assertFalse(connected.intersection(entry).intersection(site.opening()).isEmpty(),id+" sealed off from the street");
+            var connectedPaving=connected.intersection(localPaving);
+            assertFalse(connectedPaving.isEmpty(),id+" has no reachable paving from the street");
+            reachable.put(plot,connectedPaving);
+            if (id.equals("meeting_point")) {
+                assertEquals(1,bells.size(),id);
+                var bell=bells.getFirst();
+                assertTrue(bell.getY()>=y && bell.getY()<=y+2,()->"Bell outside standing reach at "+bell);
+                var bellState=stateAt(chunks,bell);
+                var facing=bellState.getValue(BellBlock.FACING);
+                var attachment=bellState.getValue(BellBlock.ATTACHMENT);
+                assertTrue(switch (attachment) {
+                    case FLOOR -> bellSupport(chunks,bell,Direction.DOWN);
+                    case CEILING -> bellSupport(chunks,bell,Direction.UP);
+                    case SINGLE_WALL -> bellSupport(chunks,bell,facing);
+                    case DOUBLE_WALL -> bellSupport(chunks,bell,facing) && bellSupport(chunks,bell,facing.getOpposite());
+                },()->"Bell missing "+attachment+" support at "+bell);
+                var strike=attachment==net.minecraft.world.level.block.state.properties.BellAttachType.DOUBLE_WALL
+                        ? facing.getClockWise() : facing;
+                for (var d:List.of(strike,strike.getOpposite())) {
+                    var standing=bell.atY(y).relative(d);
+                    assertTrue(connectedPaving.contains(standing.getX(),standing.getZ()),()->"Unreachable bell strike side "+standing);
+                    assertTrue(clearStandingCell(chunks,standing),standing::toString);
+                }
+            }
+            System.out.printf("PUBLIC_READBACK %s %s air=%d nonAir=%d conditional=%d paving=%d reachable=%d%n",
+                    name,id,air,solid,conditional,localPaving.size(),connectedPaving.size());
         }
-        assertTrue(unified>0);
-        System.out.printf("JOINT %s actual=%d required=%d thresholds=%d paving=%d features=%d missing=%s materials=%s owners=%s%n",name,buildings,required,thresholds,unified,overrides.size(),plan.missing(),joint.materials(),owners);
+        for (var e:paving.entrySet()) {
+            var c=e.getKey();
+            var y=e.getValue();
+            var p=new BlockPos(c.x(),y,c.z());
+            assertFalse(roads.containsKey(c),p::toString);
+            assertEquals(y,works.grade().target(c.x(),c.z()),p::toString);
+            assertTrue(clearStandingCell(chunks,p),p::toString);
+            var floor=features.get(p.below());
+            if (floor!=null && !floor.isAir()) authoredFloors++;
+            else {
+                assertEquals(HousePlacer.toBlockState(BlockSpec.of(works.materials().full())),stateAt(chunks,p.below()),p::toString);
+                addedFloors++;
+            }
+        }
+        if (!plots.isEmpty()) assertTrue(authoredFloors+addedFloors>0);
+        System.out.printf("PUBLIC_PAVING %s authored=%d supplemental=%d%n",name,authoredFloors,addedFloors);
+        return Map.copyOf(reachable);
+    }
+
+    private static boolean isPublic(VillageSkeleton.Plot plot) {
+        return plot.request().role()==VillageSkeleton.Role.CENTER || plot.request().role()==VillageSkeleton.Role.PUBLIC;
+    }
+
+    private static BlockPos position(WorldIntent b) { return new BlockPos(b.pos().x(),b.pos().y(),b.pos().z()); }
+
+    private static boolean bellSupport(Map<ChunkPos,ProtoChunk> chunks,BlockPos bell,Direction towardSupport) {
+        var base=bell.relative(towardSupport);
+        var chunk=chunkAt(chunks,base);
+        return chunk.getBlockState(base).isFaceSturdy(chunk,base,towardSupport.getOpposite(),SupportType.CENTER);
+    }
+
+    private static boolean clearStandingCell(Map<ChunkPos,ProtoChunk> chunks,BlockPos p) {
+        return stateAt(chunks,p.below()).blocksMotion() && stateAt(chunks,p).isAir() && stateAt(chunks,p.above()).isAir();
+    }
+
+    private static BlockState stateAt(Map<ChunkPos,ProtoChunk> chunks,BlockPos p) {
+        return chunkAt(chunks,p).getBlockState(p);
+    }
+
+    private static ProtoChunk chunkAt(Map<ChunkPos,ProtoChunk> chunks,BlockPos p) {
+        var chunk=chunks.get(new ChunkPos(p));
+        assertNotNull(chunk,()->"Missing written chunk for "+p);
+        return chunk;
+    }
+
+    /**
+     * Verifies the same replacement contract used by VillageBlocks.write instead of
+     * trusting only the propagated feature list. AIR is an actual template output;
+     * replaceable writes may preserve a non-replaceable source block.
+     */
+    private static void assertTemplateReadback(com.buildgen.plan.WorldIntent intent,
+                                               net.minecraft.world.level.block.state.BlockState expected,
+                                               net.minecraft.world.level.block.state.BlockState actual) {
+        if (!intent.onlyIfReplaceable()) {
+            assertEquals(expected,actual,intent::toString);
+            return;
+        }
+        assertTrue(actual.equals(expected) || !actual.canBeReplaced(),
+                () -> "replaceable template write lost its contract: expected="+expected+" actual="+actual+" intent="+intent);
     }
 }

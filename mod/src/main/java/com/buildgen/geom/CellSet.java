@@ -6,11 +6,13 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -31,6 +33,7 @@ public final class CellSet implements Iterable<CellSet.Cell> {
 
     private static final Comparator<Cell> CELL_ORDER =
             Comparator.comparingInt(Cell::z).thenComparingInt(Cell::x);
+    private static final CellSet EMPTY = new CellSet(new TreeSet<>(CELL_ORDER));
 
     private static final Comparator<BoundaryEdge> EDGE_ORDER =
             Comparator.comparingInt(BoundaryEdge::z)
@@ -39,10 +42,9 @@ public final class CellSet implements Iterable<CellSet.Cell> {
 
     private final NavigableSet<Cell> cells;
 
-    private CellSet(NavigableSet<Cell> cells) {
-        TreeSet<Cell> copy = new TreeSet<>(CELL_ORDER);
-        copy.addAll(cells);
-        this.cells = Collections.unmodifiableNavigableSet(copy);
+    // The mutable tree is owned exclusively by this instance after construction.
+    private CellSet(TreeSet<Cell> cells) {
+        this.cells = Collections.unmodifiableNavigableSet(cells);
     }
 
     /** Builds a set from zero or more rectangles; overlaps are deduplicated. */
@@ -52,7 +54,7 @@ public final class CellSet implements Iterable<CellSet.Cell> {
         for (RectInt rect : rects) {
             builder.add(rect);
         }
-        return builder.build();
+        return builder.cells.isEmpty() ? EMPTY : new CellSet(builder.cells);
     }
 
     public static Builder builder() {
@@ -66,12 +68,12 @@ public final class CellSet implements Iterable<CellSet.Cell> {
         for (Cell cell : cells) {
             sorted.add(Objects.requireNonNull(cell, "cell"));
         }
-        return new CellSet(sorted);
+        return sorted.isEmpty() ? EMPTY : new CellSet(sorted);
     }
 
     /** Mutable builder; {@link #build()} snapshots the current cells. */
     public static final class Builder {
-        private final NavigableSet<Cell> cells = new TreeSet<>(CELL_ORDER);
+        private final TreeSet<Cell> cells = new TreeSet<>(CELL_ORDER);
 
         private Builder() {
         }
@@ -86,8 +88,12 @@ public final class CellSet implements Iterable<CellSet.Cell> {
             return this;
         }
 
+        void addCell(int x, int z) {
+            cells.add(new Cell(x, z));
+        }
+
         public CellSet build() {
-            return new CellSet(cells);
+            return cells.isEmpty() ? EMPTY : new CellSet(new TreeSet<>(cells));
         }
     }
 
@@ -127,26 +133,32 @@ public final class CellSet implements Iterable<CellSet.Cell> {
 
     public CellSet union(CellSet other) {
         Objects.requireNonNull(other, "other");
-        TreeSet<Cell> merged = new TreeSet<>(CELL_ORDER);
-        merged.addAll(cells);
-        merged.addAll(other.cells);
-        return new CellSet(merged);
+        if (this == other || other.isEmpty()) return this;
+        if (isEmpty()) return other;
+        CellSet larger = size() >= other.size() ? this : other;
+        CellSet smaller = larger == this ? other : this;
+        TreeSet<Cell> merged = new TreeSet<>(larger.cells);
+        return merged.addAll(smaller.cells) ? new CellSet(merged) : larger;
     }
 
     public CellSet difference(CellSet other) {
         Objects.requireNonNull(other, "other");
-        TreeSet<Cell> remaining = new TreeSet<>(CELL_ORDER);
-        remaining.addAll(cells);
-        remaining.removeAll(other.cells);
-        return new CellSet(remaining);
+        if (isEmpty() || other.isEmpty()) return this;
+        if (this == other) return EMPTY;
+        TreeSet<Cell> remaining = new TreeSet<>(cells);
+        if (!remaining.removeAll(other.cells)) return this;
+        return remaining.isEmpty() ? EMPTY : new CellSet(remaining);
     }
 
     public CellSet intersection(CellSet other) {
         Objects.requireNonNull(other, "other");
-        TreeSet<Cell> common = new TreeSet<>(CELL_ORDER);
-        common.addAll(cells);
-        common.retainAll(other.cells);
-        return new CellSet(common);
+        if (this == other) return this;
+        if (isEmpty() || other.isEmpty()) return EMPTY;
+        CellSet smaller = size() <= other.size() ? this : other;
+        CellSet larger = smaller == this ? other : this;
+        TreeSet<Cell> common = new TreeSet<>(smaller.cells);
+        if (!common.retainAll(larger.cells)) return smaller;
+        return common.isEmpty() ? EMPTY : new CellSet(common);
     }
 
     /** Returns this set plus all 4-neighbour cells around it. */
@@ -243,20 +255,21 @@ public final class CellSet implements Iterable<CellSet.Cell> {
         if (!cells.contains(start)) {
             throw new IllegalArgumentException("start cell (" + x + ", " + z + ") is not in the set");
         }
-        NavigableSet<Cell> visited = new TreeSet<>(CELL_ORDER);
+        TreeSet<Cell> visited = new TreeSet<>(CELL_ORDER);
         Deque<Cell> queue = new ArrayDeque<>();
+        Side[] sides = Side.values();
         visited.add(start);
         queue.addLast(start);
         while (!queue.isEmpty()) {
             Cell current = queue.removeFirst();
-            for (Side side : Side.values()) {
-                Cell next = new Cell(current.x() + side.dx(), current.z() + side.dz());
+            for (Side side : sides) {
+                Cell next = neighbour(current, side);
                 if (cells.contains(next) && visited.add(next)) {
                     queue.addLast(next);
                 }
             }
         }
-        return new CellSet(visited);
+        return visited.size() == size() ? this : new CellSet(visited);
     }
 
     /**
@@ -267,18 +280,26 @@ public final class CellSet implements Iterable<CellSet.Cell> {
         if (cells.isEmpty()) {
             return List.of();
         }
-        NavigableSet<Cell> remaining = new TreeSet<>(CELL_ORDER);
-        remaining.addAll(cells);
+        if (size() == 1) return List.of(this);
+        Set<Cell> remaining = new HashSet<>(cells);
         List<CellSet> components = new ArrayList<>();
-        while (!remaining.isEmpty()) {
-            Cell start = remaining.first();
-            CellSet component = floodFill4(start.x(), start.z());
-            components.add(component);
-            remaining.removeAll(component.cells);
+        Side[] sides = Side.values();
+        // Only membership comes from the hash set; sorted cells choose each component's first cell.
+        for (Cell start : cells) {
+            if (!remaining.remove(start)) continue;
+            List<Cell> component = new ArrayList<>();
+            component.add(start);
+            for (int i = 0; i < component.size(); i++) {
+                Cell current = component.get(i);
+                for (Side side : sides) {
+                    Cell next = neighbour(current, side);
+                    if (remaining.remove(next)) component.add(next);
+                }
+            }
+            if (component.size() == size()) return List.of(this);
+            components.add(fromCells(component));
+            if (remaining.isEmpty()) break;
         }
-        components.sort(Comparator
-                .comparingInt((CellSet component) -> component.cells.first().z())
-                .thenComparingInt(component -> component.cells.first().x()));
         return List.copyOf(components);
     }
 

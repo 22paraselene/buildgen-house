@@ -1,5 +1,6 @@
 {
   "id": "default",
+  "extendDown": true,
   "center": true,
   "base": "WALLA",
   "tokens": {

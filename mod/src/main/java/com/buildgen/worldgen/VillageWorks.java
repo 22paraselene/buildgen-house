@@ -31,6 +31,7 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
         var palette=com.buildgen.style.MaterialResolver.resolve(style,tags,seed);
         var materials=RoadPalette.resolve(style,tags,seed,palette);
         var sites=new ArrayList<BuildingSite>();
+        var publicSites=new ArrayList<BuildingSite>();
         for (var plot:plan.plots()) {
             switch (plot.request().role()) {
                 case HOUSE, LANDMARK -> {
@@ -42,20 +43,24 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
                     requireLanding(network,plot.access());
                     sites.add(withoutDecorativeJobs(site));
                 }
-                case CENTER -> requireLanding(network,plot.access());
+                case CENTER -> {
+                    requireLanding(network,plot.access());
+                    publicSites.add(plot.site());
+                }
                 case PUBLIC -> {
                     requireLanding(network,plot.exit());
                     requireLanding(network,plot.access());
+                    publicSites.add(plot.site());
                 }
                 case JUNCTION -> throw new IllegalArgumentException("Junction is not a plot: "+plot.request().id());
             }
         }
         var spaces=PublicSpaces.plan(plan,network);
-        var grade=VillageGradePlan.works(network,sites,spaces.paving());
+        var grade=VillageGradePlan.works(network,sites,publicSites,spaces.paving());
         var blocks=VillageBlocks.works(grade,sites,network,materials,support,spaces);
         var existing=java.util.stream.Stream.concat(sites.stream().flatMap(s->s.blocks().stream()),spaces.features().stream())
                 .filter(b->b.state().id().equals("minecraft:composter")).limit(2).count();
-        return new VillageWorks(grade,blocks,spaces,materials,new FarmSite(FarmPlots.parcels(plan,network,grid),network,grid,seed,palette.fence(),2-(int)existing),plan,palette);
+        return new VillageWorks(grade,blocks,spaces,materials,new FarmSite(FarmPlots.candidates(plan,network,grid),network,grid,seed,palette.fence(),2-(int)existing),plan,palette);
     }
 
     // 柜子模板的篮子、灰桶在原版环境会回退成农民工作站。村庄内改为无职业的木质收纳块。
@@ -74,8 +79,13 @@ public record VillageWorks(VillageGradePlan grade, VillageBlocks blocks, PublicS
 
     /** 仅消费本批已生成的地表；不向世界索取邻块，不向密度场回写田块高度。 */
     public Planting plant(Map<ChunkPos,ProtoChunk> chunks) {
+        return plant(chunks,grade.compile());
+    }
+
+    Planting plant(Map<ChunkPos,ProtoChunk> chunks,Map<ChunkPos,TerrainGrade> grades) {
         var f=farmSite;
-        var plots=FarmPlots.plant(f.parcels(),f.roads(),f.grid(),f.seed(),c->surface(chunks,c));
+        var slope=OutdoorPlan.estimatedGround(f.grid(),grade,grades);
+        var plots=FarmPlots.plant(f.parcels(),f.roads(),f.grid(),f.seed(),c->surface(chunks,c),slope);
         var planted=limitJobs(plots,f.remainingJobs());
         var planting=VillageBlocks.planting(planted,f.fence(),f.seed());
         return new Planting(planting,planted);

@@ -17,22 +17,28 @@ record OutdoorPlan(VillageWorks works,List<FarmPlots.Field> fields,Roadside.Plan
     static OutdoorPlan prepare(VillageWorks works,Map<ChunkPos,TerrainGrade> grades) {
         var site=works.farmSite();
         var grid=site.grid();
-        var xs=grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::x).summaryStatistics();
-        var zs=grid.columns().values().stream().mapToInt(TerrainSurvey.Sample::z).summaryStatistics();
-        ToIntFunction<Cell> estimate=c->{
+        var slope=estimatedGround(grid,works.grade(),grades);
+        ToIntFunction<Cell> estimate=c->works.grade().target(c.x(),c.z())!=null ? Integer.MIN_VALUE : slope.applyAsInt(c);
+        var fields=VillageWorks.limitJobs(FarmPlots.plant(site.parcels(),site.roads(),grid,site.seed(),estimate,slope),site.remainingJobs());
+        var streets=Roadside.prepare(works,fields,estimate);
+        var keys=new HashSet<>(streets.chunks());
+        for (var f:fields) for (var c:f.heights().keySet()) keys.add(new ChunkPos(c.x()>>4,c.z()>>4));
+        return new OutdoorPlan(works,fields,streets,Set.copyOf(keys));
+    }
+
+    // 硬占位列参与相邻坡度比较，但不作为可耕地或田门。
+    static ToIntFunction<Cell> estimatedGround(PredictionGrid grid,VillageGradePlan works,Map<ChunkPos,TerrainGrade> grades) {
+        var bounds=FarmPlots.support(grid);
+        return c->{
             int x=c.x(),z=c.z();
-            if (x<xs.getMin() || x>xs.getMax() || z<zs.getMin() || z>zs.getMax() || works.grade().target(x,z)!=null)
-                return Integer.MIN_VALUE;
+            if (!bounds.contains(x,z)) return Integer.MIN_VALUE;
+            var target=works.target(x,z);
+            if (target!=null) return target;
             var h=grid.at(x,z);
             if (!grid.land(x,z,h)) return Integer.MIN_VALUE;
             var grade=grades.get(new ChunkPos(x>>4,z>>4));
             return grade==null?h.groundY():grade.estimate(x,z,h.groundY());
         };
-        var fields=VillageWorks.limitJobs(FarmPlots.plant(site.parcels(),site.roads(),grid,site.seed(),estimate),site.remainingJobs());
-        var streets=Roadside.prepare(works,fields,estimate);
-        var keys=new HashSet<>(streets.chunks());
-        for (var f:fields) for (var c:f.heights().keySet()) keys.add(new ChunkPos(c.x()>>4,c.z()>>4));
-        return new OutdoorPlan(works,fields,streets,Set.copyOf(keys));
     }
 
     Slice fit(ProtoChunk chunk) {
@@ -41,12 +47,15 @@ record OutdoorPlan(VillageWorks works,List<FarmPlots.Field> fields,Roadside.Plan
         var pos=chunk.getPos();
         if (!chunks.contains(pos)) return new Slice(works.blocks(),List.of(),List.of());
         var site=works.farmSite();
+        var road=chunk instanceof RoadSurfaceSlice.Holder holder ? holder.buildgen$roadSurface() : null;
         var local=LocalFarms.fit(fields,pos,c->{
             requireLocal(pos,c);
+            if(road!=null && road.occupies(c.x(),c.z())) return Integer.MIN_VALUE;
             return VillageWorks.soil(chunk,c,Heightmap.Types.WORLD_SURFACE_WG);
         });
         var fixtures=streets.fit(pos,c->{
             requireLocal(pos,c);
+            if(road!=null && road.occupies(c.x(),c.z()) && !site.roads().tiles().containsKey(c)) return Integer.MIN_VALUE;
             int top=chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG,c.x(),c.z());
             var p=new BlockPos(c.x(),top,c.z());
             var state=chunk.getBlockState(p);

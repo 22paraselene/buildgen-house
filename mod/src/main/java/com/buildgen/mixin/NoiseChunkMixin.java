@@ -1,6 +1,7 @@
 package com.buildgen.mixin;
 
 import com.buildgen.worldgen.TerrainGrade;
+import com.buildgen.worldgen.RoadSurfaceSlice;
 import com.buildgen.worldgen.VillageTrial;
 import com.buildgen.worldgen.PlainsVillages;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -23,6 +24,10 @@ abstract class NoiseChunkMixin {
             NoiseGeneratorSettings settings, Aquifer.FluidPicker picker, Blender blender, CallbackInfoReturnable<NoiseChunk> result) {
         if (VillageTrial.ENABLED) ((NoiseChunkMixin)(Object)result.getReturnValue()).buildgen$grade=VillageTrial.grade(random,chunk);
         if (PlainsVillages.ENABLED) ((NoiseChunkMixin)(Object)result.getReturnValue()).buildgen$grade=PlainsVillages.grade(chunk);
+        if (chunk instanceof RoadSurfaceSlice.Holder h && h.buildgen$roadSurface()!=null) {
+            var noise=(NoiseChunkMixin)(Object)result.getReturnValue();
+            noise.buildgen$grade=PlainsVillages.combinedGrade(chunk,noise.buildgen$grade,h.buildgen$roadSurface());
+        }
     }
 
     @ModifyArg(method="lambda$new$0",at=@At(value="INVOKE",target="Lnet/minecraft/world/level/levelgen/Aquifer;computeSubstance(Lnet/minecraft/world/level/levelgen/DensityFunction$FunctionContext;D)Lnet/minecraft/world/level/block/state/BlockState;"),index=1)

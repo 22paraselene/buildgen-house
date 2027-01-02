@@ -1,9 +1,14 @@
 package com.buildgen.plan;
 
+import com.buildgen.config.BuildingConfig;
 import com.buildgen.config.ComponentProfile;
 import com.buildgen.config.ComponentRule;
 import com.buildgen.geom.CellSet;
+import com.buildgen.geom.RectInt;
+import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
+import com.buildgen.style.MaterialSlot;
+import com.buildgen.style.StylePack;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,6 +28,7 @@ import net.minecraft.core.Direction;
 final class RoomInteriorSupport {
     /** Standing row offset above a storey floor: only these cells block walking. */
     static final int STANDING_OFFSET = 1;
+    private static final MaterialSlot BED_SLOT = MaterialSlot.of("BED");
 
     record StoreyView(
             int storey,
@@ -35,6 +41,94 @@ final class RoomInteriorSupport {
     }
 
     private RoomInteriorSupport() {
+    }
+
+    static Set<String> requiredGroundBeds(BuildingConfig config, StylePack style, RoomProgram program) {
+        var doorRule = ComponentRuleResolver.resolve(config, DoorComponent.ID, 1);
+        if (!doorRule.enabled() || doorRule.chance() != 100 || doorRule.count().min() == 0) return Set.of();
+        var rooms = new HashSet<String>();
+        for (RoomRequest request : program.required()) {
+            if (request.spec().publicSpace()) continue;
+            for (var template : style.furnitureTemplates().values()) {
+                if (!"room".equals(template.placement())) continue;
+                var rule = ComponentRuleResolver.resolve(config, template.id(),
+                        request.configRoomId(), request.copyIndex(), 1);
+                if (!rule.required() || rule.count().min() == 0) continue;
+                var variants = template.widths().stream()
+                        .filter(width -> rule.widthPriority().isEmpty() || rule.widthPriority().contains(width.width()))
+                        .toList();
+                if (!variants.isEmpty() && variants.stream().allMatch(
+                        width -> standingBedPair(template, width, ComponentProfile.Anchor.STOREY_1))) {
+                    rooms.add(request.configRoomId());
+                    break;
+                }
+            }
+        }
+        return rooms;
+    }
+
+    static boolean hasStandingBedPair(ComponentProfile template) {
+        return template.widths().stream().anyMatch(width ->
+                standingBedPair(template, width, ComponentProfile.Anchor.STOREY_1)
+                        || standingBedPair(template, width, ComponentProfile.Anchor.STOREY_2));
+    }
+
+    private static boolean standingBedPair(ComponentProfile template, ComponentProfile.WidthProfile width,
+            ComponentProfile.Anchor storey) {
+        var sections = ComponentProfileRenderer.furnitureRows(width, storey)
+                .getOrDefault(STANDING_OFFSET, List.of());
+        for (var section : sections) {
+            var grid = section.grid();
+            for (int row = 1; row < grid.size(); row++) {
+                String head = grid.get(row - 1), foot = grid.get(row);
+                for (int col = 0; col < Math.min(head.length(), foot.length()); col++) {
+                    if (template.actionAt(head.charAt(col)).slot() == BED_SLOT
+                            && template.actionAt(foot.charAt(col)).slot() == BED_SLOT) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Primary door walls are already fixed; extra leaves and furniture can only reduce this space. */
+    static boolean hasBedSpace(RoomPlan room, DoorPlan doors) {
+        return hasBedSpace(room,doors,doors.doorWallCells());
+    }
+
+    static boolean hasBedSpace(RoomPlan room, DoorPlan doors,CellSet doorColumns) {
+        var approaches = CellSet.builder();
+        for (Door door : doors.doors()) {
+            GridPos approach = room.id().equals(door.roomA()) ? door.parentCell()
+                    : room.id().equals(door.roomB()) ? door.childCell() : null;
+            if (approach != null && room.cells().contains(approach.x(), approach.z())) {
+                approaches.add(unit(approach.x(), approach.z()));
+            }
+        }
+        CellSet starts = approaches.build();
+        if (starts.isEmpty()) return true;
+        CellSet cells = room.cells();
+        for (var head : cells) {
+            if (RoomTemplatePlanner.nearDoor(doorColumns, head.x(), head.z())) continue;
+            for (Side axis : Side.values()) {
+                int x = head.x() + axis.dx(), z = head.z() + axis.dz();
+                if (!cells.contains(x, z) || RoomTemplatePlanner.nearDoor(doorColumns, x, z)) continue;
+                // The renderer still chooses the template/anchor. This only checks a bed pair and
+                // a room-side route to its foot or side, without predicting any furniture layout.
+                var open = cells.difference(CellSet.of(unit(head.x(), head.z()))).difference(CellSet.of(unit(x, z)));
+                var reachable = flood4(open, starts);
+                if (reachable.contains(CellSet.columnKey(x + axis.dx(), z + axis.dz()))) return true;
+                for (Side side : Side.values()) {
+                    if ((axis.dx() == 0) == (side.dx() == 0)) continue;
+                    if (reachable.contains(CellSet.columnKey(head.x() + side.dx(), head.z() + side.dz()))
+                            || reachable.contains(CellSet.columnKey(x + side.dx(), z + side.dz()))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static RectInt unit(int x, int z) {
+        return new RectInt(x, x + 1, z, z + 1);
     }
 
     /**
@@ -91,25 +185,27 @@ final class RoomInteriorSupport {
         return order;
     }
 
-    /**
-     * Standing-layer cells blocked before placing into {@code room}: takes the
-     * current standing occupancy and keeps room terminals walkable.
-     */
-    static Set<Long> blockedForRoom(
-            Set<Long> standingOccupied, RoomPlan room, CellSet roomTerminals) {
-        Set<Long> blocked = new HashSet<>(standingOccupied);
-        for (CellSet.Cell terminal : roomTerminals) {
-            if (room.cells().contains(terminal.x(), terminal.z())) {
-                blocked.remove(CellSet.columnKey(terminal.x(), terminal.z()));
+    static void addStandingBlockers(ComponentContext context, ComponentWorld world,
+            RoomPlan room, StoreyView view, Set<Long> blocked) {
+        int y = view.storeyFloor() + STANDING_OFFSET;
+        var terminals = view.terminals().get(room);
+        for (var cell : room.cells()) {
+            if (terminals.contains(cell.x(), cell.z())) continue;
+            var intent = world.get(context.toLocal(cell.x(), y, cell.z()));
+            if (intent != null && !"minecraft:air".equals(intent.state().id())) {
+                blocked.add(CellSet.columnKey(cell.x(), cell.z()));
             }
         }
-        return blocked;
     }
 
     /** Rolls a template rule chance for one room/storey; returns 0 when skipped. */
     static int maxCopiesIfTriggered(
             ComponentContext context, RoomPlan room, String templateId, int storey) {
-        ComponentRuleResolver.ResolvedRule rule = context.rule(room, templateId, storey);
+        return maxCopiesIfTriggered(context, room, templateId, storey, context.rule(room, templateId, storey));
+    }
+
+    static int maxCopiesIfTriggered(ComponentContext context, RoomPlan room, String templateId, int storey,
+            ComponentRuleResolver.ResolvedRule rule) {
         if (!rule.enabled() || rule.chance() <= 0 || rule.count().max() <= 0) {
             return 0;
         }

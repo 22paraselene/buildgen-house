@@ -140,7 +140,7 @@
         "components": {
           "chimney": {"enabled": true, "chance": 100, "count": 1},
           "living_cabinet": {"enabled": true, "chance": 100, "count": 1},
-          "sofa_set": {"enabled": true, "chance": 100, "count": 1},
+          "sofa_set": {"enabled": true, "chance": 100, "priority": "preferred", "count": 1},
           "ceiling_light": {"enabled": true, "chance": 100, "count": 1, "widthPriority": [5, 3]}
         }
       },
@@ -153,11 +153,6 @@
           "kitchen_cabinet": {"enabled": true, "chance": 100, "count": 1}
         }
       },
-      {
-        "id": "bathroom",
-        "type": "BATHROOM",
-        "dimensions": [{"width": 5, "depth": 4}]
-      },
       {"id": "bedroom", "preset": "bedroom_reference"}
     ],
     "optional": [
@@ -166,15 +161,18 @@
         "type": "STORAGE",
         "chance": 100,
         "maxCount": 1,
-        "dimensions": [{"width": 3, "depth": 3}]
+        "dimensions": [{"width": 3, "depth": 3}],
+        "components": {
+          "storage_chest": {"enabled": true, "chance": 100, "count": 1}
+        }
       },
       {
-        "id": "dining",
+          "id": "dining",
         "type": "DINING",
         "chance": 100,
         "maxCount": 1,
         "dimensions": [{"width": 5, "depth": 6, "weight": 55}, {"width": 5, "depth": 6, "weight": 45}],
-        "components": {"dining_table_set": {"enabled": true, "chance": 100, "count": 1}}
+        "components": {"dining_table_set": {"enabled": true, "chance": 100, "priority": "preferred", "count": 1}}
       },
       {
         "id": "study",
@@ -193,11 +191,6 @@
       }
     ],
     "upperRequired": [
-      {
-        "id": "bathroom",
-        "type": "BATHROOM",
-        "dimensions": [{"width": 5, "depth": 4}]
-      },
       {"id": "bedroom", "preset": "bedroom_reference"}
     ],
     "upperOptional": [
@@ -214,7 +207,10 @@
         "type": "STORAGE",
         "chance": 100,
         "maxCount": 1,
-        "dimensions": [{"width": 3, "depth": 3}]
+        "dimensions": [{"width": 3, "depth": 3}],
+        "components": {
+          "storage_chest": {"enabled": true, "chance": 100, "count": 1}
+        }
       },
       {"id": "bedroom_2", "preset": "bedroom_reference", "chance": 100, "maxCount": 1}
     ]

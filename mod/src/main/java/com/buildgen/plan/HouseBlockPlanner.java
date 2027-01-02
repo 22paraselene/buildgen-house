@@ -153,6 +153,18 @@ public final class HouseBlockPlanner {
 
     record PlannedBlocks(List<BlockIntent> intents, DoorVariantPlanner.Plan groundDoors) {}
 
+    /** The same doorway and footing rules must be used before placement and during rendering. */
+    record GroundFrame(CellSet posts,DoorVariantPlanner.Plan variants,DoorVariantPlanner.Catalog catalog) {}
+    static GroundFrame groundFrame(GroundFloorPlan ground,BuildingShell shell,DoorPlan doors,
+            BuildingConfig config,StyleProfile style,boolean upper){
+        var doorCells=doors.doorWallCells().union(doors.doorHeadCells());
+        var posts=plannedCornerPosts(ground.floor(),config,style).difference(ground.floor().floorCells()).difference(doorCells);
+        var catalog=doorCatalog(config,style);
+        var variants=DoorVariantPlanner.planGround(ground.floor(),shell,doors,ground.rootSeed(),
+                upper?plannedCornerPosts(ground.floor()).difference(doorCells):posts,catalog);
+        return new GroundFrame(upper?posts.difference(variants.extraLeafCells()):posts,variants,catalog);
+    }
+
     static List<BlockIntent> singleFloor(
             GroundFloorPlan ground, BuildingShell shell, DoorPlan doors, MaterialPalette palette,
             Orientation orientation, List<ComponentSetting> components, com.buildgen.config.BuildingConfig config,
@@ -175,12 +187,9 @@ public final class HouseBlockPlanner {
         int storey = ground.program().storeyHeight();
         StoreyLevels levels = StoreyLevels.singleStorey(floorY, storey);
         int roofY = levels.roofBaseY();
-        CellSet posts = plannedCornerPosts(ground.floor(), config, styleProfile)
-                .difference(ground.floor().floorCells())
-                .difference(doors.doorWallCells().union(doors.doorHeadCells()));
-        DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
-        DoorVariantPlanner.Plan doorVariants = DoorVariantPlanner.planGround(
-                ground.floor(), shell, doors, ground.rootSeed(), posts, doorCatalog);
+        var frame=groundFrame(ground,shell,doors,config,styleProfile,false);
+        CellSet posts=frame.posts();
+        DoorVariantPlanner.Plan doorVariants=frame.variants();
         List<DoorSite> doorSites = groundDoorSites(ground, doors, doorVariants);
         CellSet solid = CsgBuilding.of(ground.floor()).solidXZ();
         RoofPlan topRoof = RoofCatalog.generate(config.roof(), new RoofCatalog.RoofRequest(
@@ -302,7 +311,9 @@ public final class HouseBlockPlanner {
             GenerationRuntime runtime) {
         return multiFloors(ground, groundShell, groundDoors, upper, upperShell, flight,
                 palette, orientation, components, config, styleProfile,
-                List.of(upper), List.of(upperShell), List.of(flight), lightEmission, runtime).intents();
+                List.of(upper), List.of(upperShell), List.of(flight),
+                upperDoors(ground.rootSeed(), List.of(upper), List.of(upperShell), List.of(flight), config, styleProfile),
+                lightEmission, runtime).intents();
     }
 
     static PlannedBlocks multiFloors(
@@ -320,6 +331,7 @@ public final class HouseBlockPlanner {
             List<UpperFloorPlan> upperFloors,
             List<BuildingShell> upperShells,
             List<StairFlight> flights,
+            List<DoorSite> upperDoorSites,
             LightEmissionResolver lightEmission,
             GenerationRuntime runtime) {
         Objects.requireNonNull(components, "components");
@@ -356,23 +368,16 @@ public final class HouseBlockPlanner {
         List<BlockIntent> out = new ArrayList<>();
 
         CellSet baseDoorCells = groundDoors.doorWallCells().union(groundDoors.doorHeadCells());
-        DoorVariantPlanner.Catalog doorCatalog = doorCatalog(config, styleProfile);
-        DoorVariantPlanner.Plan groundDoorVariants = DoorVariantPlanner.planGround(
-                ground.floor(), groundShell, groundDoors, ground.rootSeed(),
-                plannedCornerPosts(ground.floor()).difference(baseDoorCells), doorCatalog);
+        var frame=groundFrame(ground,groundShell,groundDoors,config,styleProfile,true);
+        DoorVariantPlanner.Plan groundDoorVariants=frame.variants();
         LowerPlatformPlanner.PlatformPlan platform = LowerPlatformPlanner.plan(
                 ground, upper, upperShell, firstUpperY, firstUpperY + storey,
                 ground.rootSeed(), config.roof().stairAnnex() == null && upperFloors.size() == 1);
-        Set<Long> terraceDoorColumns = new HashSet<>();
-        for (RoofPlan.Column column : platform.doors().keySet()) {
-            terraceDoorColumns.add(key(column.x(), column.z()));
-        }
 
         CellSet groundDoorCells = baseDoorCells
                 .union(groundDoorVariants.extraLeafCells());
         // Geometric corners reserve foundation cells; only templates write ordinary posts.
-        CellSet groundPosts = plannedCornerPosts(ground.floor(), config, styleProfile)
-                .difference(ground.floor().floorCells()).difference(groundDoorCells);
+        CellSet groundPosts=frame.posts();
         CellSet stairPosts = CsgShellPlan.stairCornerPosts(ground, upper, flight);
 
         // The deck follows the exposed ground projection and every eave cell,
@@ -505,22 +510,14 @@ public final class HouseBlockPlanner {
         Map<String, RectInt> upperCubeOverrides = new HashMap<>();
         ground.stairs().stream().map(ground::stairRoomFor).forEach(stair -> upperCubeOverrides.put(
                 "upper_" + stair.id(), stair.projectionCube()));
+        var structureStyle = stylePack(styleProfile);
         for (int index = 0; index < upperFloors.size(); index++) {
             UpperFloorPlan floor = upperFloors.get(index);
             BuildingShell shell = upperShells.get(index);
             int layerRoofY = index + 1 < upperFloors.size()
                     ? upperFloors.get(index + 1).floorY() : roofY;
-            List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
-                    config, stylePack(styleProfile), palette, orientation,
-                    floor.rooms().rooms(), floor.level(), floor.floorY(), layerRoofY, floorY,
-                    config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed(),
-                    index == upperFloors.size() - 1 ? upperPlan : null));
-            CellSet upperStairOpen = floor.stairShaftOpeningCells().union(floor.centerColumn());
-            upperStructure.removeIf(intent -> intent.pos().y() + floorY == floor.floorY()
-                    && upperStairOpen.contains(intent.pos().right(),
-                            intent.pos().forward() - FORWARD_OFFSET));
-            CellSet previousFloorCells = index == 0
-                    ? ground.floor().floorCells() : upperFloors.get(index - 1).floorCells();
+            FloorPlan previousFloor = index == 0 ? ground.floor() : upperFloors.get(index - 1).rooms();
+            CellSet previousFloorCells = index == 0 ? previousFloor.floorCells() : upperFloors.get(index - 1).floorCells();
             CellSet upperOverlapColumns = upperFloorColumns(floor).difference(previousFloorCells);
             out.removeIf(intent -> intent.pos().y() + floorY == floor.floorY()
                     && upperOverlapColumns.contains(intent.pos().right(),
@@ -528,6 +525,29 @@ public final class HouseBlockPlanner {
                     && intent.priority() < ROOF_PRIORITY - 2
                     && (intent.owner().equals("wall")
                             || intent.owner().startsWith("corner.post")));
+            var wallBases = new HashSet<BlockSpec>();
+            for (RoomPlan room : previousFloor.rooms()) {
+                if (room.spec().type().isAnnex()) continue;
+                BlockSpec base = palette.find(RoomStructureRenderer.profile(config, structureStyle, room).base());
+                if (base != null && !base.equals(BlockSpec.AIR) && !base.properties().containsKey("type")
+                        && !base.properties().containsKey("half")) wallBases.add(base);
+            }
+            var lowerSeamMasonry = new HashMap<Long, BlockSpec>();
+            for (BlockIntent intent : out) {
+                if (intent.pos().y() + floorY == floor.floorY() && intent.priority() == WALL_PRIORITY
+                        && intent.owner().equals("wall") && wallBases.contains(intent.state())) {
+                    lowerSeamMasonry.put(key(intent.pos().right(), intent.pos().forward() - FORWARD_OFFSET), intent.state());
+                }
+            }
+            List<BlockIntent> upperStructure = new ArrayList<>(RoomStructureRenderer.renderFloor(
+                    config, structureStyle, palette, orientation,
+                    floor.rooms().rooms(), floor.level(), floor.floorY(), layerRoofY, floorY,
+                    config.rules().slabMode(), false, upperCubeOverrides, ground.rootSeed(),
+                    index == upperFloors.size() - 1 ? upperPlan : null, lowerSeamMasonry));
+            CellSet upperStairOpen = floor.stairShaftOpeningCells().union(floor.centerColumn());
+            upperStructure.removeIf(intent -> intent.pos().y() + floorY == floor.floorY()
+                    && upperStairOpen.contains(intent.pos().right(),
+                            intent.pos().forward() - FORWARD_OFFSET));
             out.addAll(upperStructure);
             extendStairPosts(out, stairPosts, floor.floorCells(), shell.wallCells(),
                     floor.floorY(), layerRoofY,
@@ -544,41 +564,10 @@ public final class HouseBlockPlanner {
         addRoofPlan(out, upperPlan, palette, orientation, "roof.upper", floorY,
                 runtime.stateMappings(), ROOF_PRIORITY, lowerPlan, componentContext);
         Map<LocalPos, AuthoredEave> eaves = authoredEaves(out, componentContext, "roof.upper");
-        // Terrace doors already exist. Upper room doors are selected after the chimney.
-        HouseComponents.applyAll(componentContext, components, out,
+        HouseComponents.applyAll(componentContext.withDoorSites(upperDoorSites), components, out,
                 HouseComponent.Phase.BEFORE_OPENINGS);
-        Set<Long> componentRing = ComponentWorld.componentRing(out, true, ground.floor().annexPlans());
         List<DoorSite> groundDoorSites = groundDoorSites(
                 ground, groundDoors, groundDoorVariants);
-        // Upper doors are chosen now so they can yield to a chimney; when no wall
-        // remains, the doors win and the chimney placement is dropped whole.
-        List<DoorSite> upperDoorSites = new ArrayList<>();
-        try {
-            for (int index = 0; index < upperFloors.size(); index++) {
-                upperDoorSites.addAll(addUpperDoors(upperFloors.get(index), upperShells.get(index),
-                        flights.get(index), ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog));
-            }
-        } catch (PlanValidationException noUpperDoor) {
-            boolean requiredChimney = out.stream()
-                    .anyMatch(intent -> intent.owner().startsWith("component.chimney"))
-                    && ground.floor().rooms().stream().anyMatch(room ->
-                            ComponentRuleResolver.resolve(config, "chimney", room.configRoomId(),
-                                    room.copyIndex(), 1).required());
-            if (requiredChimney) {
-                throw noUpperDoor;
-            }
-            // Only the chimney (the other BEFORE_OPENINGS component) may yield
-            // to upper doors; the stair room component must survive the retry.
-            if (!out.removeIf(intent -> intent.owner().startsWith("component.chimney"))) {
-                throw noUpperDoor;
-            }
-            componentRing = ComponentWorld.componentRing(out, true, ground.floor().annexPlans());
-            upperDoorSites.clear();
-            for (int index = 0; index < upperFloors.size(); index++) {
-                upperDoorSites.addAll(addUpperDoors(upperFloors.get(index), upperShells.get(index),
-                        flights.get(index), ground.rootSeed(), terraceDoorColumns, componentRing, doorCatalog));
-            }
-        }
         List<DoorSite> allDoorSites = new ArrayList<>(groundDoorSites);
         allDoorSites.addAll(upperDoorSites);
         HouseComponents.applyAll(componentContext.withDoorSites(allDoorSites), components, out,
@@ -1246,18 +1235,21 @@ public final class HouseBlockPlanner {
         return List.copyOf(sites);
     }
 
-    /**
-     * The upper storey has no DoorPlan; it needs the stair exit door plus one
-     * door for every private room so the upper floor is reachable. Every second
-     * leaf is reserved before windows run, so a later opening cannot take it.
-     */
+    static List<DoorSite> upperDoors(long seed, List<UpperFloorPlan> floors, List<BuildingShell> shells,
+            List<StairFlight> flights, BuildingConfig config, StyleProfile style) {
+        var catalog = doorCatalog(config, style);
+        List<DoorSite> sites = new ArrayList<>();
+        for (int i = 0; i < floors.size(); i++) {
+            sites.addAll(addUpperDoors(floors.get(i), shells.get(i), flights.get(i), seed, catalog));
+        }
+        return List.copyOf(sites);
+    }
+
     private static List<DoorSite> addUpperDoors(
             UpperFloorPlan upper,
             BuildingShell shell,
             StairFlight flight,
             long seed,
-            Set<Long> reservedColumns,
-            Set<Long> blockedColumns,
             DoorVariantPlanner.Catalog doorCatalog) {
         StableRandom random = new StableRandom(SeedResolver.derive(seed, "doors.variant.upper"));
         CellSet upperPosts = plannedCornerPosts(upper.rooms());
@@ -1269,9 +1261,9 @@ public final class HouseBlockPlanner {
         int stairWallX = edge.x() + edge.side().dx();
         int stairWallZ = edge.z() + edge.side().dz();
         // Every primary door column is fixed before any door widens: a second
-        // leaf must never land on the wall cell of another room's door. Terrace
-        // doors and the stair edge are reserved the same way.
-        Set<Long> reserved = new HashSet<>(reservedColumns);
+        // leaf must never land on the wall cell of another room's door.
+        Set<Long> reserved = keys(upper.rooms().protectedCells());
+        reserved.addAll(upperPostKeys);
         reserved.add(key(stairWallX, stairWallZ));
 
         Map<Long, Set<String>> owners = upperRoomOwners(upper);
@@ -1289,10 +1281,8 @@ public final class HouseBlockPlanner {
         }
         List<RoomPlan> rooms = new ArrayList<>(upper.rooms().rooms());
         rooms.sort(Comparator.comparing(RoomPlan::id));
-        // Component columns already written are openings the second leaf must
-        // not take; the primary sites were found with the same blocked set.
-        Set<Long> variantReserved = new HashSet<>(reserved);
-        variantReserved.addAll(blockedColumns);
+        List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
+        walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         Map<String, UpperDoorLocation> locations = new HashMap<>();
         List<DoorSite> sites = new ArrayList<>();
         for (RoomPlan room : rooms) {
@@ -1304,12 +1294,11 @@ public final class HouseBlockPlanner {
                 continue;
             }
             UpperDoorLocation location = findUpperDoor(
-                    shell, owners, publicIds, room.id(), true, blockedColumns);
+                    walls, shell, owners, publicIds, room.id(), true, reserved);
             if (location == null) {
                 // A corner contact still lets the player walk corridor -> door
                 // cell -> room, so accept it only after no straight wall exists.
-                location = findUpperDoor(shell, owners, publicIds, room.id(), false,
-                        blockedColumns);
+                location = findUpperDoor(walls, shell, owners, publicIds, room.id(), false, reserved);
             }
             if (location == null) {
                 throw new PlanValidationException("upper_doors",
@@ -1330,7 +1319,7 @@ public final class HouseBlockPlanner {
                     pos -> ownersAt(owners, pos.x(), pos.z()).contains(room.id()),
                     pos -> ownersAt(owners, pos.x(), pos.z()).stream()
                             .anyMatch(publicIds::contains),
-                    variantReserved, upperPostKeys, doorCatalog);
+                    reserved, upperPostKeys, doorCatalog);
             sites.add(DoorSite.upper(room, wall, location.facing(), layout));
         }
         return List.copyOf(sites);
@@ -1340,10 +1329,8 @@ public final class HouseBlockPlanner {
     }
 
     private static UpperDoorLocation findUpperDoor(
-            BuildingShell shell, Map<Long, Set<String>> owners, Set<String> publicIds,
+            List<GridPos> walls, BuildingShell shell, Map<Long, Set<String>> owners, Set<String> publicIds,
             String roomId, boolean straightOnly, Set<Long> blockedColumns) {
-        List<GridPos> walls = new ArrayList<>(shell.walls().keySet());
-        walls.sort(Comparator.comparingInt(GridPos::x).thenComparingInt(GridPos::z));
         for (GridPos pos : walls) {
             if (blockedColumns.contains(key(pos.x(), pos.z()))) {
                 continue;
@@ -1352,34 +1339,13 @@ public final class HouseBlockPlanner {
             if (info.shaftAdjacent() || !info.roomIds().contains(roomId)) {
                 continue;
             }
-            Side roomSide = null;
-            Side publicSide = null;
             for (Side side : Side.values()) {
                 Set<String> near = ownersAt(owners, pos.x() + side.dx(), pos.z() + side.dz());
-                Set<String> far = ownersAt(owners, pos.x() - side.dx(), pos.z() - side.dz());
-                if (roomSide == null && (near.contains(roomId) || far.contains(roomId))) {
-                    roomSide = side;
-                }
-                // The door must open into a public room other than the room
-                // itself: a public room's own wall must not count as its public
-                // side, or two rooms can claim the same wall cell as a door.
-                if (publicSide == null
-                        && (near.stream().anyMatch(id -> isOtherPublic(id, publicIds, roomId))
-                                || far.stream().anyMatch(
-                                        id -> isOtherPublic(id, publicIds, roomId)))) {
-                    publicSide = side;
+                if (near.stream().noneMatch(id -> isOtherPublic(id, publicIds, roomId))) continue;
+                if (!straightOnly || ownersAt(owners, pos.x() - side.dx(), pos.z() - side.dz()).contains(roomId)) {
+                    return new UpperDoorLocation(pos.x(), pos.z(), Orientation.directionOf(side));
                 }
             }
-            if (roomSide == null || publicSide == null) {
-                continue;
-            }
-            if (straightOnly && roomSide != publicSide.opposite()) {
-                continue;
-            }
-            // Exterior only means that another face touches outdoors. The door
-            // itself still opens into a public room, including at a corner wall.
-            // Face the door toward the corridor side; the hinge is cosmetic.
-            return new UpperDoorLocation(pos.x(), pos.z(), Orientation.directionOf(publicSide));
         }
         return null;
     }

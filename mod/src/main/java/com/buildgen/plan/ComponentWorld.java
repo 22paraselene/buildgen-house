@@ -85,8 +85,7 @@ final class ComponentWorld {
         });
     }
 
-    /** Door planning sees raw structural intents; windows see the merged world.
-     * Ground-only annex intents are excluded from upper-storey clearance. */
+    /** Ground-only annex intents are excluded from upper-storey window clearance. */
     static Set<Long> componentRing(Iterable<BlockIntent> intents, boolean upper) {
         return componentRing(intents, upper, List.of());
     }

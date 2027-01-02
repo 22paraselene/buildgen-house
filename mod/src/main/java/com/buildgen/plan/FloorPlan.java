@@ -24,8 +24,8 @@ import java.util.Set;
  * </ul>
  *
  * <p>The constructor enforces what a committed floor must satisfy: clear cells
- * are pairwise disjoint, every clear cell and every envelope cell is inside the
- * allowed footprint, and protected cells do not intersect any clear cell.
+ * are pairwise disjoint and inside the allowed footprint, and protected cells
+ * do not intersect any clear cell. The wall band may extend outside the footprint.
  * Protected cells may live in the wall band.</p>
  */
 public final class FloorPlan {
@@ -35,6 +35,9 @@ public final class FloorPlan {
     private final List<RoomPlan> rooms;
     private final List<AnnexPlan> annexes;
     private final CellSet protectedCells;
+    private volatile CellSet floorCells;
+    private volatile CellSet structuralCells;
+    private volatile CellSet wallCells;
 
     public FloorPlan(
             int level,
@@ -199,14 +202,6 @@ public final class FloorPlan {
         return false;
     }
 
-    private static CellSet unionEnvelopes(List<RoomPlan> rooms) {
-        CellSet result = CellSet.builder().build();
-        for (RoomPlan room : rooms) {
-            result = result.union(room.envelopeCells());
-        }
-        return result;
-    }
-
     public int level() {
         return level;
     }
@@ -236,6 +231,14 @@ public final class FloorPlan {
         return annexes;
     }
 
+    FloorPlan finishAnnex(AnnexPlan previous,AnnexPlan next){
+        if(!previous.rectangle().equals(next.rectangle()) || !previous.room().id().equals(next.room().id()))
+            throw new IllegalArgumentException("Annex moved after layout");
+        var updated=new ArrayList<>(annexes);
+        updated.set(updated.indexOf(previous),next);
+        return new FloorPlan(level,floorY,allowedFootprint,rooms,protectedCells,updated);
+    }
+
     /** Returns a new floor with one annex appended; this instance is unchanged. */
     FloorPlan addAnnex(AnnexPlan annex) {
         Objects.requireNonNull(annex, "annex");
@@ -254,21 +257,43 @@ public final class FloorPlan {
      * upper-floor coverage, roof bases and enclosed-void checks.
      */
     public CellSet structuralCells() {
-        return unionEnvelopes(rooms);
+        CellSet result = structuralCells;
+        if (result == null) {
+            // Four-neighbour dilation distributes over the union of clear cells.
+            result = floorCells().dilate4();
+            structuralCells = result;
+        }
+        return result;
     }
 
     /** Cells that receive a floor: the union of room clear cells. */
     public CellSet floorCells() {
-        CellSet result = CellSet.builder().build();
-        for (RoomPlan room : rooms) {
-            result = result.union(room.cells());
+        CellSet result = floorCells;
+        if (result == null) {
+            if (rooms.size() == 1) {
+                result = rooms.getFirst().cells();
+            } else {
+                CellSet.Builder builder = CellSet.builder();
+                for (RoomPlan room : rooms) {
+                    for (RectInt row : room.cells().rectangles()) {
+                        builder.add(row);
+                    }
+                }
+                result = builder.build();
+            }
+            floorCells = result;
         }
         return result;
     }
 
     /** Wall cells are exactly the structural complement of the floor cells. */
     public CellSet wallCells() {
-        return structuralCells().difference(floorCells());
+        CellSet result = wallCells;
+        if (result == null) {
+            result = structuralCells().difference(floorCells());
+            wallCells = result;
+        }
+        return result;
     }
 
     public Optional<RoomPlan> roomById(String id) {

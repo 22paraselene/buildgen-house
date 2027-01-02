@@ -1,5 +1,7 @@
 {
   "id": "support_posts",
+  "extendDown": true,
+  "extendDownTokens": "F",
   "tokens": {
     "$": "FENCE",
     "F": "FOUNDATION",

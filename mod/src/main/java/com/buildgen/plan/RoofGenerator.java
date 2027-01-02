@@ -121,6 +121,12 @@ public final class RoofGenerator {
         if (structural.isEmpty()) {
             return emptyPlan(wallTopY);
         }
+        return generateFromProjections(roomProjections(rooms,structural,extraRoomBounds), structural, atticHoles,
+                wallTopY, rootSeed, gableWindows, shape);
+    }
+
+    /** Room bounding boxes guide ridge grouping but cannot fill a carved exterior notch. */
+    private static List<RectInt> roomProjections(List<RoomPlan> rooms,CellSet structural,RectInt extraRoomBounds) {
         List<RectInt> baseRects = new ArrayList<>();
         for (RoomPlan room : rooms) {
             baseRects.add(room.projectionCube());
@@ -135,8 +141,7 @@ public final class RoofGenerator {
         }
         CellSet leftover = structural.difference(roomProjection.build());
         projections.addAll(decompose(leftover));
-        return generateFromProjections(projections, structural, atticHoles,
-                wallTopY, rootSeed, gableWindows, shape);
+        return projections;
     }
 
     /**
@@ -258,18 +263,21 @@ public final class RoofGenerator {
         int baseY = wallTopY + 2;
         Set<RectInt> unique = new HashSet<>();
         List<RectInt> candidates = new ArrayList<>();
-        CellSet.Builder expandedBuilder = CellSet.builder();
         for (RectInt rect : projections) {
             if (unique.add(rect)) {
-                expandedBuilder.add(rect);
                 candidates.add(rect);
             }
         }
-        CellSet expanded = expandedBuilder.build();
         candidates.sort(Comparator.comparingInt(RectInt::area).reversed()
                 .thenComparingInt(RectInt::x0).thenComparingInt(RectInt::z0));
-        List<RoofPlan.Piece> pieces = buildPieces(candidates, wallProjection, baseY, shape);
-        return assemble(expanded, pieces, atticHoles, wallTopY, rootSeed, gableWindows);
+        List<RoofPlan.Piece> pieces = buildPieces(candidates, wallProjection, baseY, shape).stream().map(piece -> {
+            var domain=piece.domain().intersection(wallProjection);
+            if(domain.size()==piece.domain().size())return piece;
+            return new RoofPlan.Piece(piece.rect(),piece.ridgeAxis(),piece.ridgeLine(),piece.halfSpan(),piece.baseY(),
+                    piece.pitch(),piece.role(),domain,piece.leanShape(),piece.contactEnd());
+        }).filter(piece->!piece.domain().isEmpty()).toList();
+        // Rectangles determine ridge axes only. Eaves grow from the actual final structural outline.
+        return assemble(wallProjection, pieces, atticHoles, wallTopY, rootSeed, gableWindows);
     }
 
     /** Sorted by descending area; retain each wing's span until contact classification. */

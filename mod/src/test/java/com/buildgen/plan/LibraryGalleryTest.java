@@ -38,6 +38,106 @@ class LibraryGalleryTest {
         verify(new GenerationRuntime(blocks, ConfigLoader.loadBundledStateMappings(), ConfigLoader.loadBundledColors()), true);
     }
 
+    @Test
+    void lowerWingWallDoesNotDisplaceEitherStairOrItsGalleryAccess() {
+        verifySeam(GenerationRuntime.defaults(), LightEmissionResolver.NONE);
+    }
+
+    @Test
+    void missingStairKindIsSkippedOnlyWhenItCannotProduceAnAllowedFloor() {
+        var style = StyleRegistry.find("plains").orElseThrow();
+        var oneKind = "{\"stair_spiral\":{\"template\":\"stair_room_spiral\",\"chance\":100}}";
+        var both = "{\"stair_spiral\":{\"template\":\"stair_room_spiral\",\"chance\":100},"
+                + "\"stair_straight\":{\"template\":\"stair_room\",\"chance\":100}}";
+        var fixed = stairFixture("[{\"floors\":2,\"weight\":100}]", oneKind);
+        var either = stairFixture("[{\"floors\":1,\"weight\":1},{\"floors\":2,\"weight\":99}]", oneKind);
+        long seed = java.util.stream.LongStream.range(0, 100)
+                .filter(s -> GroundFloorPlanner.chooseStairKind(s) == StairKind.STRAIGHT
+                        && RoomProgramPolicy.choose(s, either.toBlueprint(), either.rules().layout()).targetFloors() == 2)
+                .findFirst().orElseThrow();
+        var ctx = new GenerationContext(fixed.id(), fixed.category(), fixed.styleId(), seed,
+                new GridPos(0, 64, 0), Direction.NORTH, style);
+        var runtime = GenerationRuntime.defaults();
+        try (var metrics = RoomPlanningMetrics.open()) {
+            var house = HouseGenerator.assemble(ctx, LightEmissionResolver.NONE, runtime, fixed);
+            assertEquals(2, house.plan().floors());
+            assertEquals(StairKind.SPIRAL, house.ground().stair().orElseThrow().kind());
+            assertEquals(1, metrics.snapshot().attempts());
+        }
+        try (var metrics = RoomPlanningMetrics.open()) {
+            var house = HouseGenerator.assemble(ctx, LightEmissionResolver.NONE, runtime, either);
+            assertEquals(1, house.plan().floors());
+            assertTrue(house.ground().stair().isEmpty());
+            assertFalse(house.plan().notes().isEmpty());
+            assertEquals(1, metrics.snapshot().attempts());
+        }
+        try (var metrics = RoomPlanningMetrics.open()) {
+            var noStair = stairFixture("[{\"floors\":2,\"weight\":100}]", "{}");
+            var failure = assertThrows(PlanValidationException.class,
+                    () -> HouseGenerator.assemble(ctx, LightEmissionResolver.NONE, runtime, noStair));
+            assertEquals("floor_program", failure.stage());
+            assertTrue(metrics.snapshot().exceptions() > 0);
+        }
+        try (var metrics = RoomPlanningMetrics.open()) {
+            var twoKinds = stairFixture("[{\"floors\":2,\"weight\":100}]", both);
+            var house = HouseGenerator.assemble(ctx, LightEmissionResolver.NONE, runtime, twoKinds);
+            assertEquals(StairKind.STRAIGHT, house.ground().stair().orElseThrow().kind());
+            assertEquals(1, metrics.snapshot().attempts());
+        }
+    }
+
+    private static com.buildgen.config.BuildingConfig stairFixture(String floors, String specialRooms) {
+        return ConfigLoader.parseBuilding("""
+                {"id":"house","category":"residential","style":"plains","content":"house_content",
+                 "roof":{"kind":"default"},"floors":%s,"specialRooms":%s,
+                 "rooms":{"required":[{"id":"living","type":"LIVING","dimensions":[{"width":12,"depth":12}]}]},
+                 "components":{"stair_rooms":{"count":1}}}
+                """.formatted(floors, specialRooms));
+    }
+
+    static void verifySeam(GenerationRuntime runtime, LightEmissionResolver light) {
+        var config = BuildingBlueprintRegistry.configFor("library");
+        var style = StyleRegistry.find(config.styleId()).orElseThrow();
+        for (long seed : List.of(0L, 1L, 8L)) for (Direction facing : Direction.Plane.HORIZONTAL) {
+            var ctx = new GenerationContext(config.id(), config.category(), config.styleId(), seed,
+                    new GridPos(0, 64, 0), facing, style);
+            String sample = "seed=" + seed + " facing=" + facing;
+            try (var metrics = RoomPlanningMetrics.open()) {
+                var house = HouseGenerator.assemble(ctx, light, runtime);
+                assertEquals(2, house.plan().floors(), sample);
+                var requested = RoomProgramPolicy.choose(seed, config.toBlueprint(), config.rules().layout());
+                var requestedWings = requested.optional().stream().filter(room -> room.configRoomId().equals("study_wing")).toList();
+                var wings = house.ground().floor().rooms().stream().filter(room -> room.configRoomId().equals("study_wing")).toList();
+                assertFalse(requestedWings.isEmpty(), sample);
+                assertEquals(requestedWings.size(), wings.size(), sample);
+                for (var wing : wings) assertTrue(house.doors().reachableRoomIds().contains(wing.id()), sample);
+                assertEquals(1, metrics.snapshot().attempts(), sample);
+                assertEquals(0, metrics.snapshot().exceptions(), sample);
+
+                var blocks = BlockIntentCompiler.compile(house.plan(), ctx).stream()
+                        .collect(Collectors.toMap(WorldIntent::pos, b -> b));
+                assertEquals(2, house.ground().stairs().size(), sample);
+                var flights = house.ground().flights(house.flight().orElseThrow());
+                var upper = house.upper().orElseThrow();
+                int y = upper.floorY() - house.ground().floor().floorY();
+                var walkable = CellSet.builder();
+                for (var c : upper.floorCells()) if (!clear(at(blocks, ctx, c.x(), y, c.z()))
+                        && clear(at(blocks, ctx, c.x(), y + 1, c.z())) && clear(at(blocks, ctx, c.x(), y + 2, c.z()))) {
+                    walkable.add(new RectInt(c.x(), c.x() + 1, c.z(), c.z() + 1));
+                }
+                var walk = walkable.build();
+                var gallery = upper.rooms().roomById("upper_living").orElseThrow().cells().intersection(walk);
+                assertFalse(gallery.isEmpty(), sample);
+                for (int i = 0; i < flights.size(); i++) {
+                    var flight = flights.get(i);
+                    verifyStairGeometry(house.ground().stairs().get(i), flight, blocks, ctx);
+                    var reached = RoomInteriorSupport.flood4(walk, flight.exitLanding().union(flight.exitApproach()));
+                    for (var c : gallery) assertTrue(reached.contains(CellSet.columnKey(c.x(), c.z())), sample + " " + c);
+                }
+            }
+        }
+    }
+
     private static void verify(GenerationRuntime runtime, boolean modded) throws Exception {
         var config = BuildingBlueprintRegistry.configFor("library");
         var annexSides = new java.util.HashSet<com.buildgen.geom.Side>();

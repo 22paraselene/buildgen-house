@@ -9,6 +9,7 @@ import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.seed.SeedResolver;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,7 +35,7 @@ public final class UpperFloorPlanner {
     private static final String LIVING_ID = "upper_living";
     private static final String CORRIDOR_ID = "upper_corridor";
     private static final RoomSpec CORRIDOR_SPEC = new RoomSpec(RoomType.CORRIDOR, 1, 1);
-    /** Variants of bathroom plus bedroom that are grown with extras. */
+    /** Required layouts considered before adding optional rooms. */
     private static final int FITTED_VARIANTS = 4;
 
     private UpperFloorPlanner() {
@@ -108,7 +109,8 @@ public final class UpperFloorPlanner {
         }
         CellSet livingCells = groundLiving.cells()
                 .difference(corridorCells)
-                .difference(galleryVoid);
+                .difference(galleryVoid)
+                .difference(exitLanding);
         boolean templateGallery = !galleryVoid.isEmpty();
         if (!templateGallery) {
             // Legacy copied living rooms keep a wall buffer inside the old living
@@ -164,10 +166,17 @@ public final class UpperFloorPlanner {
         var skew = ground.skewSide() == null ? null
                 : new GroundFloorPlanner.SkewRule(ground.skewSide(), livingCells.bounds().orElseThrow());
         CellSet stairStructure = ShellBuilder.dilate(core);
+        int biteLoss = config.rules().layout().mode() == com.buildgen.config.LayoutConfig.Mode.ORGANIC ? 25 : 0;
         PlanningRules rules = new PlanningRules(skew,
-                cellsForbidden, stairStructure, publicIds, config.rules().layout().cornerAlignment());
+                cellsForbidden, publicIds, config.rules().layout().cornerAlignment(), biteLoss, Set.of());
         FloorPlan base = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, baseRooms,
                 cellsForbidden);
+
+        // Reserve explicitly copied ground rooms before any free upper-room
+        // candidate is searched. This makes copied outlines stable and turns a
+        // real collision or missing entrance into a visible planning failure.
+        base = reserveConfiguredCopies(base, ground, groundLiving, config, rules, upperY, site);
+        rules = rules.withFixedRooms(base);
 
         long roomSeed = new StableRandom(SeedResolver.derive(ground.rootSeed(), SUB_SEED))
                 .nextLong();
@@ -193,8 +202,10 @@ public final class UpperFloorPlanner {
                 bestCells = cells;
             }
         }
-        FloorPlan best = completeUpperPlan(chosen, ground, groundLiving, roomSeed, rules,
-                config.upperOptionalRooms(), corridorCells, shaft, ring, upperY, site);
+        FloorPlan best = addExtraRooms(chosen, ground.rootSeed(), roomSeed, rules,
+                config.upperOptionalRooms());
+        best = appendLegacyStairCopies(best, ground, groundLiving, rules, upperY, site,
+                corridorCells, shaft, ring);
         CellSet structural = best.structuralCells().union(stairStructure).union(galleryVoid);
         return new UpperFloorPlan(
                 UpperFloorPlan.LEVEL,
@@ -214,8 +225,13 @@ public final class UpperFloorPlanner {
     private record PlanningRules(
             GroundFloorPlanner.SkewRule skew,
             CellSet doorForbidden,
-            CellSet stairStructure,
-            Set<String> anchors, com.buildgen.config.LayoutConfig.CornerAlignment alignment) {
+            Set<String> anchors, com.buildgen.config.LayoutConfig.CornerAlignment alignment,
+            int biteLoss, Set<String> fixedRooms) {
+        PlanningRules withFixedRooms(FloorPlan base) {
+            Set<String> ids = new HashSet<>();
+            for (RoomPlan room : base.rooms()) ids.add(room.id());
+            return new PlanningRules(skew, doorForbidden, anchors, alignment, biteLoss, Set.copyOf(ids));
+        }
     }
 
     private static List<RoomRequest> upperRequests(List<BuildingConfig.RoomCount> rules, long seed) {
@@ -281,48 +297,81 @@ public final class UpperFloorPlanner {
         return plan;
     }
 
-    /** Optional rooms and fixed copies follow selection of the required-room layout. */
-    private static FloorPlan completeUpperPlan(
-            FloorPlan base,
-            GroundFloorPlan ground,
-            RoomPlan groundLiving,
-            long roomSeed,
-            PlanningRules rules,
-            List<BuildingConfig.OptionalRoom> extras,
-            CellSet corridorCells,
-            CellSet shaft,
-            CellSet ring,
-            int upperY,
-            CellSet site) {
-        FloorPlan best = addExtraRooms(base, ground.rootSeed(), roomSeed, rules, extras);
-        // A room type with copyToUpper joins the finished floor after private
-        // room planning, so it does not change the layout of existing seeds.
+    private static FloorPlan reserveConfiguredCopies(FloorPlan base, GroundFloorPlan ground,
+            RoomPlan groundLiving, BuildingConfig config, PlanningRules rules, int upperY, CellSet site) {
+        FloorPlan result = base;
         for (RoomPlan groundRoom : ground.floor().rooms()) {
+            // These vertical cores are built by the fixed upper-base path. Do
+            // not feed them through the configurable room-copy reservation a
+            // second time, or the stair footprint collides with its own shaft.
             if (groundRoom.id().equals(groundLiving.id())
-                    || !groundRoom.spec().type().copyToUpper()) {
-                continue;
-            }
-            CellSet copied = groundRoom.cells()
-                    .difference(corridorCells).difference(shaft).difference(ring);
+                    || groundRoom.spec().type().isCirculation()
+                    || groundRoom.spec().type() == RoomType.LIVING
+                    || !config.copyToUpper(groundRoom.configRoomId(), groundRoom.spec().type())) continue;
+            // Explicit copies are strict 1:1 projections. Any overlap with the
+            // fixed shaft/corridor or a prior upper room is a real conflict,
+            // not a reason to trim the requested outline.
+            CellSet copied = groundRoom.cells();
             if (copied.isEmpty() || !copied.isConnected()) {
-                continue;
+                throw fail("configured upper copy has no connected cells: " + groundRoom.configRoomId());
+            }
+            if (!result.floorCells().intersection(copied).isEmpty()
+                    || !result.protectedCells().intersection(copied).isEmpty()) {
+                throw fail("configured upper copy collides with reserved upper space: " + groundRoom.configRoomId());
             }
             String copiedId = "upper_" + groundRoom.id();
-            if (best.roomById(copiedId).isPresent()) {
-                continue;
+            RoomPlan copiedRoom = new RoomPlan(copiedId, groundRoom.spec(), groundRoom.required(),
+                    copied, copied, Set.of(), RoomPlan.cornerCellsOf(copied), Set.of(),
+                    RoomCeilingPlan.of(copied), groundRoom.configRoomId(), groundRoom.copyIndex(),
+                    groundRoom.roomStructure());
+            List<RoomPlan> rooms = append(result.rooms(), copiedRoom);
+            if (copiedRoom.spec().publicSpace()) {
+                boolean open = rooms.stream().filter(room -> room != copiedRoom)
+                        .anyMatch(room -> room.spec().publicSpace()
+                                && FloorPlan.sharesEdge(copied, room.cells()));
+                if (!open) throw fail("configured public upper copy has no open public edge: "
+                        + groundRoom.configRoomId());
+            } else {
+                FloorPlan candidate = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site,
+                        rooms, result.protectedCells());
+                if (!hasDoorWall(candidate, copiedId, rules.anchors(), rules.doorForbidden())) {
+                    throw fail("configured upper copy has no usable room door: " + groundRoom.configRoomId());
+                }
             }
-            List<RoomPlan> nextRooms = new ArrayList<>(best.rooms());
-            nextRooms.add(new RoomPlan(
-                    copiedId, groundRoom.spec(), groundRoom.required(),
-                    copied, CellSet.of(), Set.of(),
-                    RoomPlan.cornerCellsOf(copied), Set.of(),
-                    RoomCeilingPlan.of(copied),
-                    groundRoom.configRoomId(), groundRoom.copyIndex(),
-                    groundRoom.roomStructure()));
-            best = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, nextRooms,
-                    best.protectedCells().difference(copied));
+            result = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site, rooms,
+                    result.protectedCells());
         }
-        return best;
+        return result;
+    }
+
+    /** Restores the legacy post-layout copy path for stair/circulation rooms. */
+    private static FloorPlan appendLegacyStairCopies(FloorPlan base, GroundFloorPlan ground,
+            RoomPlan groundLiving, PlanningRules rules, int upperY, CellSet site,
+            CellSet corridorCells, CellSet shaft, CellSet ring) {
+        FloorPlan result = base;
+        for (RoomPlan groundRoom : ground.floor().rooms()) {
+            if (groundRoom.id().equals(groundLiving.id())
+                    || !groundRoom.spec().type().copyToUpper()
+                    || !groundRoom.spec().type().isCirculation()) continue;
+            CellSet copied = groundRoom.cells().difference(corridorCells).difference(shaft).difference(ring);
+            if (copied.isEmpty() || !copied.isConnected()) continue;
+            String copiedId = "upper_" + groundRoom.id();
+            if (result.roomById(copiedId).isPresent()) continue;
+            RoomPlan copy = new RoomPlan(copiedId, groundRoom.spec(), groundRoom.required(),
+                    copied, CellSet.of(), Set.of(), RoomPlan.cornerCellsOf(copied), Set.of(),
+                    RoomCeilingPlan.of(copied), groundRoom.configRoomId(), groundRoom.copyIndex(),
+                    groundRoom.roomStructure());
+            CellSet remainingProtected = result.protectedCells().difference(copied);
+            result = new FloorPlan(UpperFloorPlan.LEVEL, upperY, site,
+                    append(result.rooms(), copy), remainingProtected);
+        }
+        return result;
+    }
+
+    private static List<RoomPlan> append(List<RoomPlan> rooms, RoomPlan room) {
+        List<RoomPlan> result = new ArrayList<>(rooms);
+        result.add(room);
+        return result;
     }
 
     private static List<FloorPlan> privatePlans(FloorPlan floor, RoomRequest request,
@@ -348,10 +397,9 @@ public final class UpperFloorPlanner {
         java.util.Collections.rotate(candidates, -new StableRandom(seed).nextInt(candidates.size()));
 
         List<FloorPlan> plans = new ArrayList<>();
-        RoomAlignment alignment = new RoomAlignment(floor, rules.alignment());
-        var seen = new java.util.HashSet<RectInt>();
-        for (RectInt original : candidates) {
-            RectInt rect = alignment.snap(original, request.spec());
+        RoomAlignment alignment = rules.alignment().range() == 0 ? null : new RoomAlignment(floor, rules.alignment());
+        var seen = new HashSet<RectInt>();
+        for (RectInt rect : candidates) {
             if (!seen.add(rect)) continue;
             if (rules.skew() != null && rules.skew().crossedBy(rect)) continue;
             CellSet cells = CellSet.of(rect);
@@ -365,18 +413,47 @@ public final class UpperFloorPlanner {
             RoomPlan candidate = new RoomPlan(id, request.spec(), request.required(), cells, CellSet.of(),
                     Set.of(), request.configRoomId(), request.copyIndex());
             CommitResult result = RoomCommitter.tryCommit(floor, candidate, null,
-                    RoomCommitter.Limits.of(candidate.spec()), rules.stairStructure());
+                    new RoomCommitter.Limits(rules.biteLoss(), 1), rules.fixedRooms());
             if (!result.accepted()) {
                 continue;
             }
-            if (hasDoorWall(result.plan(), id, rules.anchors(), rules.doorForbidden())) {
-                plans.add(result.plan());
-                if (plans.size() >= limit) {
-                    return plans;
+            FloorPlan placed = result.plan();
+            if (!hasDoorWall(placed, id, rules.anchors(), rules.doorForbidden())
+                    || !preservesPrivateAccess(floor, placed, rules)) continue;
+            if (alignment != null) {
+                RectInt snapped = alignment.snap(rect, request.spec());
+                if (!snapped.equals(rect) && (rules.skew() == null || !rules.skew().crossedBy(snapped))) {
+                    FloorPlan expanded = RoomCommitter.expandIncoming(placed, candidate, snapped, rules.doorForbidden());
+                    if (expanded != placed && hasDoorWall(expanded, id, rules.anchors(), rules.doorForbidden())
+                            && preservesPrivateAccess(placed, expanded, rules)) {
+                        placed = expanded;
+                        RoomPlanningMetrics.incomingExpansion();
+                    }
+                }
+                FloorPlan expanded = alignment.expandExisting(placed, rect, id, rules.fixedRooms(), rules.doorForbidden());
+                if (expanded != placed && GroundFloorPlanner.oldExpansionRespectsSkew(placed, expanded, rules.skew())
+                        && hasDoorWall(expanded, id, rules.anchors(), rules.doorForbidden())
+                        && preservesPrivateAccess(placed, expanded, rules)) {
+                    placed = expanded;
+                    RoomPlanningMetrics.existingExpansion();
                 }
             }
+            plans.add(placed);
+            if (plans.size() >= limit) return plans;
         }
         return plans;
+    }
+
+    private static boolean preservesPrivateAccess(FloorPlan before, FloorPlan after, PlanningRules rules) {
+        for (int i = 0; i < before.rooms().size(); i++) {
+            RoomPlan old = before.rooms().get(i);
+            if (rules.anchors().contains(old.id()) || old.spec().publicSpace()
+                    || old.cells().equals(after.rooms().get(i).cells())) continue;
+            // A connected bite victim can still lose its last wall facing the public rooms.
+            if (!hasDoorWall(after, old.id(), rules.anchors(), rules.doorForbidden())
+                    && hasDoorWall(before, old.id(), rules.anchors(), rules.doorForbidden())) return false;
+        }
+        return true;
     }
 
     /**

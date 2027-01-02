@@ -3,9 +3,9 @@ package com.buildgen.plan;
 import java.util.Objects;
 
 /**
- * Minimum clear dimensions supplied by the caller or a future style profile.
+ * Initial clear dimensions supplied by the caller or a future style profile.
  * Width is measured along {@code x}, height along {@code z}; walls are not
- * part of these dimensions.
+ * part of these dimensions; commit acceptance does not enforce the initial size.
  */
 public record RoomSpec(RoomType type, int minWidth, int minHeight, boolean publicSpace) {
     public RoomSpec(RoomType type, int minWidth, int minHeight) {

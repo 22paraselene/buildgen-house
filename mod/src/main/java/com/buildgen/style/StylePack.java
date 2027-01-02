@@ -9,6 +9,7 @@ import com.buildgen.plan.DoorProfile;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One folder-backed style package: materials, component layer tables, room
@@ -20,6 +21,10 @@ public interface StylePack extends StyleProfile {
     int DEFAULT_MAX_COLORS = 3;
 
     MaterialConfig material();
+
+    default Set<String> biomes() { return material().biomes(); }
+
+    default Set<String> structureTags() { return Set.of(); }
 
     Map<String, ComponentProfile> components();
 
@@ -48,6 +53,16 @@ public interface StylePack extends StyleProfile {
 
     /** Algorithmic decoration profiles keyed by component id. */
     default Map<String, RoofFoliageProfile> decorations() {
+        return Map.of();
+    }
+
+    /**
+     * Loot table mapping for room furniture and cabinet templates: template id
+     * to a loot table resource location. Empty when the style declares no
+     * {@code loot} object, so those styles keep generating containers without
+     * loot.
+     */
+    default Map<String, String> lootTables() {
         return Map.of();
     }
 

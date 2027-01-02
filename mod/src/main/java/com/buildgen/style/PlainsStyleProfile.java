@@ -77,6 +77,11 @@ public final class PlainsStyleProfile implements StylePack {
     }
 
     @Override
+    public Map<String, String> lootTables() {
+        return PACK.lootTables();
+    }
+
+    @Override
     public java.util.List<String> colors() {
         return PACK.colors();
     }

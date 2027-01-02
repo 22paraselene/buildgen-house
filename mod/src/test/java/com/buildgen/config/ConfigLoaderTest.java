@@ -23,6 +23,7 @@ import com.buildgen.style.StylePack;
 import com.buildgen.style.VanillaMaterialTags;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,7 +109,7 @@ class ConfigLoaderTest {
             assertTrue(building.roomRules(roomId).get("ceiling_light").enabled(), roomId);
         }
         assertFalse(building.roomRules("kitchen").containsKey("ceiling_light"));
-        assertFalse(building.roomRules("bathroom").containsKey("ceiling_light"));
+        assertTrue(building.requiredRooms().stream().noneMatch(r -> r.type() == RoomType.BATHROOM));
         assertFalse(building.roomRules("dining").containsKey("ceiling_light"));
         assertFalse(building.roomRules("study").containsKey("ceiling_light"));
         assertTrue(building.components().containsKey("attic_ladder"));
@@ -148,10 +149,10 @@ class ConfigLoaderTest {
         BuildingBlueprint blueprint = building.toBlueprint();
         assertEquals(BuildingBlueprintRegistry.defaultBlueprint(), blueprint);
         assertEquals(
-                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BATHROOM, RoomType.BEDROOM),
+                List.of(RoomType.LIVING, RoomType.KITCHEN, RoomType.BEDROOM),
                 blueprint.requiredRooms().stream()
                         .map(BuildingBlueprint.RequiredRoomRule::type).toList());
-        assertEquals(List.of("living", "kitchen", "bathroom", "bedroom"),
+        assertEquals(List.of("living", "kitchen", "bedroom"),
                 blueprint.requiredRooms().stream()
                         .map(BuildingBlueprint.RequiredRoomRule::configRoomId).toList());
         assertEquals(RoomType.STORAGE, blueprint.optionalRooms().get(0).type());
@@ -163,7 +164,7 @@ class ConfigLoaderTest {
                 new com.buildgen.plan.RoomDimensions(12, 10)),
                 living.stream().map(RoomDimensionsConfig.Choice::target).toList());
         assertEquals(RoomStructureRef.DEFAULT, building.roomStructureFor("living"));
-        assertEquals(2, building.upperRequiredRooms().size());
+        assertEquals(List.of(RoomType.BEDROOM), building.upperRequiredRooms().stream().map(r -> r.type()).toList());
         assertEquals(3, building.upperOptionalRooms().size());
         assertEquals(2, building.rules().upperSupport().reach());
         assertTrue(building.rules().upperSupport().braces());
@@ -236,7 +237,7 @@ class ConfigLoaderTest {
         BuildingBlueprint blueprint = building.toBlueprint();
         for (long seed = 0; seed < 20; seed++) {
             RoomProgram program = RoomProgramPolicy.choose(seed, blueprint);
-            assertEquals(4, program.required().size(), "seed " + seed);
+            assertEquals(blueprint.requiredRooms().size(), program.required().size(), "seed " + seed);
             assertTrue(program.required().get(0).type() == RoomType.LIVING);
             assertTrue(program.optional().stream()
                     .anyMatch(request -> request.type() == RoomType.STORAGE));
@@ -1373,6 +1374,66 @@ class ConfigLoaderTest {
         }
         assertTrue(ComponentCatalog.supportsComponent("windows"));
         assertFalse(ComponentCatalog.supportsComponent("window_sill"));
+    }
+
+    @Test
+    void bundledPlainsLootMapsEachPurposeAndOtherStylesHaveNoMapping() {
+        StylePack plains = ConfigLoader.loadBundledStylePack("plains");
+        Map<String, String> expected = Map.ofEntries(
+                Map.entry("living_cabinet", "minecraft:chests/village/village_plains_house"),
+                Map.entry("wardrobe", "minecraft:chests/village/village_plains_house"),
+                Map.entry("dye_rack", "minecraft:chests/village/village_plains_house"),
+                Map.entry("produce_rack", "minecraft:chests/village/village_plains_house"),
+                Map.entry("metal_rack", "minecraft:chests/village/village_plains_house"),
+                Map.entry("seed_counter", "minecraft:chests/village/village_plains_house"),
+                Map.entry("partition_shelf", "minecraft:chests/village/village_plains_house"),
+                Map.entry("attic_storage", "minecraft:chests/village/village_plains_house"),
+                Map.entry("attic_crates", "minecraft:chests/village/village_plains_house"),
+                Map.entry("attic_bedroom", "minecraft:chests/village/village_plains_house"),
+                Map.entry("attic_workshop", "minecraft:chests/village/village_plains_house"),
+                Map.entry("storage_chest", "minecraft:chests/village/village_plains_house"),
+                Map.entry("kitchen_cabinet", "minecraft:chests/village/village_butcher"),
+                Map.entry("bookcase", "minecraft:chests/village/village_cartographer"),
+                Map.entry("storage_cabinet", "minecraft:chests/village/village_toolsmith"),
+                Map.entry("fish_counter", "minecraft:chests/village/village_fisher"));
+        assertEquals(expected, plains.lootTables());
+        for (String id : expected.keySet()) {
+            assertTrue(plains.furnitureTemplates().containsKey(id)
+                            || plains.cabinetTemplates().containsKey(id),
+                    "loot key must be a registered furniture or cabinet: " + id);
+        }
+        assertTrue(plains.furnitureTemplates().containsKey("storage_chest"));
+        assertTrue(ConfigLoader.loadBundledStylePack("test_second").lootTables().isEmpty());
+    }
+
+    @Test
+    void lootMappingRejectsMalformedValuesAndUnknownTemplateReferences() {
+        Set<String> furniture = Set.of("storage_chest", "wardrobe");
+        Set<String> cabinets = Set.of("storage_cabinet");
+        var accepted = ConfigLoader.parseLootTables(JsonParser.parseString(
+                "{\"loot\":{\"storage_chest\":\"minecraft:chests/village/village_plains_house\","
+                        + "\"storage_cabinet\":\"minecraft:chests/village/village_toolsmith\"}}")
+                .getAsJsonObject(), "test pack", furniture, cabinets);
+        assertEquals(Map.of("storage_chest", "minecraft:chests/village/village_plains_house",
+                "storage_cabinet", "minecraft:chests/village/village_toolsmith"), accepted);
+        assertTrue(ConfigLoader.parseLootTables(new JsonObject(), "test pack", furniture, cabinets)
+                .isEmpty(), "an absent loot object means no mapping");
+
+        for (String bad : List.of(
+                "{\"loot\":[]}",
+                "{\"loot\":\"minecraft:chests/village/village_plains_house\"}",
+                "{\"loot\":{\"storage_chest\":7}}",
+                "{\"loot\":{\"storage_chest\":\"\"}}",
+                "{\"loot\":{\"storage_chest\":\"   \"}}",
+                "{\"loot\":{\"storage_chest\":\"Minecraft:Chests/Village/BadCase\"}}",
+                "{\"loot\":{\"storage_chest\":\"minecraft:chests/village/with space\"}}",
+                "{\"loot\":{\"storage_chest_mirror\":\"minecraft:chests/village/village_plains_house\"}}",
+                "{\"loot\":{\"storage_cabinet_2\":\"minecraft:chests/village/village_toolsmith\"}}",
+                "{\"loot\":{\"missing_furniture\":\"minecraft:chests/village/village_plains_house\"}}")) {
+            assertThrows(ConfigException.class, () -> ConfigLoader.parseLootTables(
+                    JsonParser.parseString(bad).getAsJsonObject(), "test pack", furniture, cabinets),
+                    "invalid loot mapping must be rejected: " + bad);
+        }
     }
 
 

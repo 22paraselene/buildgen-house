@@ -195,7 +195,8 @@ public final class LowerPlatformPlanner {
         for (Map.Entry<GridPos, WallInfo> entry : shell.walls().entrySet()) {
             GridPos wall = entry.getKey();
             WallInfo info = entry.getValue();
-            if (!info.exterior() || info.roomIds().isEmpty()
+            // Shared walls can already carry a frozen room door even on an exterior corner.
+            if (!info.exterior() || info.shared() || info.roomIds().isEmpty()
                     || (stairRoomId != null && info.roomIds().contains(stairRoomId))) {
                 continue;
             }

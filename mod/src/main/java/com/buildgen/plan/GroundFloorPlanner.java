@@ -5,7 +5,6 @@ import com.buildgen.config.BayLayout;
 import com.buildgen.config.RoofConfig.RidgeAxis;
 import com.buildgen.geom.BoundaryEdge;
 import com.buildgen.geom.CellSet;
-import com.buildgen.geom.OutlineExtractor;
 import com.buildgen.geom.RectInt;
 import com.buildgen.geom.Side;
 import com.buildgen.plan.SpecialRoomHandler.StairPlacement;
@@ -21,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import net.minecraft.core.Direction;
 
 /**
@@ -28,7 +28,7 @@ import net.minecraft.core.Direction;
  * plan generator: a fixed entry room anchors the layout, the living room is the
  * first grown room, an optional stair room and a corridor extension follow, the
  * main rooms grow next, the bathroom is placed last among the required rooms,
- * and gap welding and final alignment polish the result.
+ * and door-access validation complete the result.
  *
  * <p>The reference works in metres with zero-thickness walls; this planner uses
  * integer block cells with a mandatory one-cell wall band. Every stage keeps
@@ -120,9 +120,6 @@ public final class GroundFloorPlanner {
             RoomType.LIVING, RoomType.KITCHEN, RoomType.DINING);
     private static final Set<RoomType> PRIVATE_TYPES = EnumSet.of(
             RoomType.BATHROOM, RoomType.BEDROOM, RoomType.STUDY, RoomType.STORAGE);
-    /** Rooms the align/weld passes may move; anchors and wet rooms stay intact. */
-    private static final Set<RoomType> ALIGN_TYPES = EnumSet.of(
-            RoomType.BEDROOM, RoomType.DINING, RoomType.STUDY, RoomType.STORAGE);
     private GroundFloorPlanner() {
     }
 
@@ -183,6 +180,13 @@ public final class GroundFloorPlanner {
     static GroundFloorPlan plan(long rootSeed, RoomProgram program, CellSet site, StairKind forcedStairOrNull,
             Integer forcedTreadCountOrNull, LayoutConfig layout, List<SpecialRoomPlan> specialRooms,
             BuildingBlueprint compositionBlueprint) {
+        return plan(rootSeed, program, site, forcedStairOrNull, forcedTreadCountOrNull,
+                layout, specialRooms, compositionBlueprint, Function.identity());
+    }
+
+    static <T> T plan(long rootSeed, RoomProgram program, CellSet site, StairKind forcedStairOrNull,
+            Integer forcedTreadCountOrNull, LayoutConfig layout, List<SpecialRoomPlan> specialRooms,
+            BuildingBlueprint compositionBlueprint, Function<GroundFloorPlan, T> finishCandidate) {
         Objects.requireNonNull(program, "program");
         Objects.requireNonNull(site, "site");
         Objects.requireNonNull(layout, "layout");
@@ -199,7 +203,8 @@ public final class GroundFloorPlanner {
         }
         RoomRequest living = firstRequired(program, RoomType.LIVING);
         if (layout.composed()) {
-            return compose(rootSeed, program, site, layout, Objects.requireNonNull(compositionBlueprint), living);
+            return finishCandidate.apply(
+                    compose(rootSeed, program, site, layout, Objects.requireNonNull(compositionBlueprint), living));
         }
         int width = Math.max(living.targetWidth(), straightRunSpan(forcedStairOrNull, specialRooms));
         RectInt root = new RectInt(0, width, 0, living.targetHeight());
@@ -208,14 +213,15 @@ public final class GroundFloorPlanner {
                 || !CellSet.of(root).difference(site).isEmpty()) {
             throw new PlanValidationException("site", "living-room root must be inside site");
         }
-        AttemptFailed lastFailure = null;
+        RuntimeException lastFailure = null;
         for (int attemptIndex = 0; attemptIndex < ATTEMPT_LIMIT; attemptIndex++) {
             long attemptSeed = SeedResolver.derive(rootSeed, "ground.attempt." + attemptIndex);
             try {
-                return planAttempt(
+                GroundFloorPlan candidate = planAttempt(
                         attemptSeed, attemptIndex, rootSeed, program, site,
                         forcedStairOrNull, living, root, layout, specialRooms);
-            } catch (AttemptFailed failure) {
+                return finishCandidate.apply(candidate);
+            } catch (AttemptFailed | DoorPlanner.MissingRequiredPrivateDoor failure) {
                 lastFailure = failure;
             }
         }
@@ -223,6 +229,16 @@ public final class GroundFloorPlanner {
                 "ground_floor",
                 "no legal layout after " + ATTEMPT_LIMIT + " attempts"
                         + (lastFailure == null ? "" : ": " + lastFailure.getMessage()));
+    }
+
+    static void requireBedSpace(GroundFloorPlan ground, DoorPlan doors, Set<String> needsBed) {
+        if (needsBed.isEmpty()) return;
+        for (RoomPlan room : ground.floor().rooms()) {
+            if (needsBed.contains(room.configRoomId()) && !RoomInteriorSupport.hasBedSpace(room, doors)) {
+                RoomPlanningMetrics.bedPrecheckRejection();
+                throw new AttemptFailed("room " + room.configRoomId() + " has no usable bed space at its door layout");
+            }
+        }
     }
 
     private static GroundFloorPlan planAttempt(
@@ -236,6 +252,7 @@ public final class GroundFloorPlanner {
             RectInt root,
             LayoutConfig layout,
             List<SpecialRoomPlan> specialRooms) {
+        RoomPlanningMetrics.groundAttempt();
         boolean relaxed = attemptIndex >= RELAX_FROM_ATTEMPT;
         boolean organic = layout.mode() == LayoutConfig.Mode.ORGANIC;
         Integer axis = layout.mode() == LayoutConfig.Mode.AXIAL ? root.x0() + root.x1() : null;
@@ -264,7 +281,7 @@ public final class GroundFloorPlanner {
                 livingRequest.configRoomId(),
                 livingRequest.copyIndex());
         CommitResult livingResult = RoomCommitter.tryCommit(
-                floor, living, entrance.anchor(), limits(livingRequest, 0, 0));
+                floor, living, entrance.anchor(), limits(0, 0));
         if (!livingResult.accepted()) {
             throw new AttemptFailed("living: " + livingResult.failure()
                     + ": " + livingResult.detail());
@@ -298,7 +315,7 @@ public final class GroundFloorPlanner {
             StairPlacement placement = stairPlans.isEmpty() ? null
                     : placeStairRoom(floor, program, site, attemptSeed, stairPlans, skew);
             if (placement != null) {
-                floor = placement.floor();
+                floor = reserveStairApproaches(placement.floor(), placement.reservation());
                 stair = Optional.of(placement.reservation());
                 effectiveFloors = program.targetFloors();
                 stairGuard = placement.stairCells();
@@ -312,7 +329,7 @@ public final class GroundFloorPlanner {
                     var next = SpecialRoomHandler.placeStair(floor, program, site, attemptSeed, copy,
                             skew == null ? null : skew.side(), occupied)
                             .orElseThrow(() -> new AttemptFailed("no free side for stair " + copy.roomId()));
-                    floor = next.floor();
+                    floor = reserveStairApproaches(next.floor(), next.reservation());
                     occupied.add(next.placementSide());
                     extraStairs.add(next.reservation());
                     stairGuard = stairGuard.union(next.stairCells());
@@ -326,21 +343,15 @@ public final class GroundFloorPlanner {
 
         CorridorExtension corridorExtension = organic
                 ? extendLivingWithCorridor(floor, attemptSeed, stairGuard, skew, layout)
-                : new CorridorExtension(floor, empty());
-        floor = corridorExtension.plan();
-        floor = placeDeclaredAttachments(floor, program, layout, stairGuard);
-        floor = placeMainRooms(floor, program, attemptSeed, stairGuard, skew, layout, axis,
-                corridorExtension.cells());
+                : new CorridorExtension(floor, empty(), null);
+        int originalCorridorSize = corridorExtension.cells().size();
+        corridorExtension = corridorExtension.withPlan(
+                placeDeclaredAttachments(corridorExtension.plan(), program, layout, stairGuard));
+        corridorExtension = placeMainRooms(corridorExtension, program, attemptSeed, stairGuard, skew, layout, axis);
         if (organic) {
-            floor = placeBathroom(floor, program, attemptSeed, stairGuard, skew, layout,
-                    corridorExtension.cells());
+            corridorExtension = placeBathroom(corridorExtension, program, attemptSeed, stairGuard, skew, layout);
         }
-        if (organic && passAllows(layout, attemptSeed, "finalAlign", 100)) {
-            floor = extendForDoor(floor, layout.finalAlign().maxPasses(), layout.finalAlign().step());
-        }
-        if (organic && passAllows(layout, attemptSeed, "weldGaps", 100)) {
-            floor = extendForDoor(floor, layout.weldGaps().maxPasses(), layout.weldGaps().step());
-        }
+        floor = corridorExtension.plan();
         validateSkew(floor, skew);
         BayPlan bays = BayPlan.of(floor, layout.bays(), program.storeyHeight());
         validateDoorGraph(floor, stair);
@@ -351,6 +362,7 @@ public final class GroundFloorPlanner {
         if (!entrance.landing().intersection(floor.structuralCells()).isEmpty()) {
             throw new AttemptFailed("entry landing overlaps a wall grown beside the porch");
         }
+        RoomPlanningMetrics.corridor(originalCorridorSize, corridorExtension.cells().size());
         return new GroundFloorPlan(
                 floor,
                 program,
@@ -397,7 +409,7 @@ public final class GroundFloorPlanner {
             CellSet reserve = layout.entry() == null ? CellSet.of(new RectInt(entrance.anchor().x(), entrance.anchor().x() + 1, 0, 1)) : empty();
             RoomPlan room = new RoomPlan("living", request.spec(), true, CellSet.of(root), reserve, Set.of(),
                     request.configRoomId(), request.copyIndex());
-            CommitResult result = RoomCommitter.tryCommit(emptyFloor, room, entrance.anchor(), limits(request, 0, 0));
+            CommitResult result = RoomCommitter.tryCommit(emptyFloor, room, entrance.anchor(), limits(0, 0));
             if (!result.accepted()) continue;
             FloorPlan floor = layout.entry() == null ? withProtected(result.plan(),
                     ShellBuilder.dilate(entrance.landing().union(entrance.wallCells())).difference(room.cells())) : result.plan();
@@ -796,7 +808,7 @@ public final class GroundFloorPlanner {
                 CellSet cells = CellSet.of(candidate);
                 if (!cells.dilate4().intersection(floor.protectedCells()).isEmpty()) return null;
                 RoomPlan child = roomForCandidate(floor, request, cells, false);
-                var commit = RoomCommitter.tryCommit(floor, child, null, limits(request, 0, 2));
+                var commit = RoomCommitter.tryCommit(floor, child, null, limits(0, 2));
                 return commit.accepted() && doorWalls(commit.plan(), host, child).size() >= 2 ? commit.plan() : null;
     }
 
@@ -866,7 +878,7 @@ public final class GroundFloorPlanner {
                 throw new PlanValidationException("ground_floor", label + " misses its host wall or overlaps stairs");
             }
             RoomPlan room = roomForCandidate(floor, request, cells, false);
-            CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits(request, 0, 1));
+            CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits(0, 1));
             if (!result.accepted()) {
                 throw new PlanValidationException("ground_floor", label + " at (" + x + ", " + z + "): "
                         + result.failure() + ": " + result.detail());
@@ -874,23 +886,6 @@ public final class GroundFloorPlanner {
             floor = result.plan();
         }
         return floor;
-    }
-
-    /**
-     * Optional layout passes keep the historical chance when the building does
-     * not name them; a pass listed at 0 disables the stage for that attempt.
-     */
-    private static boolean passAllows(
-            LayoutConfig layout, long attemptSeed, String name, int fallbackChance) {
-        int chance = layout.passChance(name, fallbackChance);
-        if (chance >= 100) {
-            return true;
-        }
-        if (chance <= 0) {
-            return false;
-        }
-        long seed = SeedResolver.derive(attemptSeed, "ground.pass." + name);
-        return Math.floorMod(seed, 100L) < chance;
     }
 
     /**
@@ -915,9 +910,9 @@ public final class GroundFloorPlanner {
         return sorted;
     }
 
-    private static FloorPlan placeMainRooms(
-            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
-            SkewRule skew, LayoutConfig layout, Integer axis, CellSet corridorCells) {
+    private static CorridorExtension placeMainRooms(
+            CorridorExtension state, RoomProgram program, long attemptSeed, CellSet stairGuard,
+            SkewRule skew, LayoutConfig layout, Integer axis) {
         boolean organic = layout.mode() == LayoutConfig.Mode.ORGANIC;
         List<RoomRequest> requiredMain = new ArrayList<>();
         RoomRequest living = firstRequired(program, RoomType.LIVING);
@@ -958,29 +953,27 @@ public final class GroundFloorPlanner {
                 request = first;
             }
             boolean bathroom = !organic && request.type() == RoomType.BATHROOM;
-            Set<String> hosts = bathroom ? publicHosts(floor) : Set.of("living");
+            Set<String> hosts = bathroom ? publicHosts(state.plan()) : Set.of("living");
             int minWalls = bathroom ? 1 : 2;
-            Optional<FloorPlan> placed = tryPlace(
-                    floor, request, limits(request, organic ? 25 : 0, minWalls),
+            Optional<CorridorExtension> placed = tryPlace(
+                    state, request, limits(organic ? 25 : 0, minWalls),
                     hosts, organic, PRIVATE_TYPES.contains(request.type()),
-                    stairGuard, skew, attemptSeed, "ground.room." + request.type(), layout, axis, partner,
-                    corridorCells);
+                    stairGuard, skew, attemptSeed, "ground.room." + request.type(), layout, axis, partner);
             if (placed.isEmpty() && !bathroom && !layout.insetSideRooms().contains(request.configRoomId())) {
                 placed = tryPlace(
-                        floor, request, limits(request, organic ? 25 : 0, minWalls),
+                        state, request, limits(organic ? 25 : 0, minWalls),
                         null, organic, PRIVATE_TYPES.contains(request.type()),
-                        stairGuard, skew, attemptSeed, "ground.room2." + request.type(), layout, axis, partner,
-                        corridorCells);
+                        stairGuard, skew, attemptSeed, "ground.room2." + request.type(), layout, axis, partner);
             }
             if (placed.isPresent()) {
-                floor = placed.get();
+                state = placed.get();
             } else if (request.required() || partner != null && partner.required()) {
                 throw new AttemptFailed("required " + request.type() + " could not be placed"
                         + (organic ? "" : ": " + request.configRoomId() + " copy " + request.copyIndex()
                                 + (partner == null ? "" : " and copy " + partner.copyIndex())));
             }
         }
-        return floor;
+        return state;
     }
 
     private static RoomRequest takePartner(List<RoomRequest> chosen, int index, RoomRequest request) {
@@ -1008,18 +1001,18 @@ public final class GroundFloorPlanner {
         }
     }
 
-    private static FloorPlan placeBathroom(
-            FloorPlan floor, RoomProgram program, long attemptSeed, CellSet stairGuard,
-            SkewRule skew, LayoutConfig layout, CellSet corridorCells) {
+    private static CorridorExtension placeBathroom(
+            CorridorExtension state, RoomProgram program, long attemptSeed, CellSet stairGuard,
+            SkewRule skew, LayoutConfig layout) {
         List<RoomRequest> requests = requiredOfType(program, RoomType.BATHROOM);
         if (requests.isEmpty()) {
-            return floor;
+            return state;
         }
         RoomRequest request = requests.get(0);
-        Optional<FloorPlan> placed = tryPlace(
-                floor, request, limits(request, 0, 1),
-                publicHosts(floor), layout.mode() == LayoutConfig.Mode.ORGANIC, true,
-                stairGuard, skew, attemptSeed, "ground.bathroom", layout, null, null, corridorCells);
+        Optional<CorridorExtension> placed = tryPlace(
+                state, request, limits(layout.mode() == LayoutConfig.Mode.ORGANIC ? 25 : 0, 1),
+                publicHosts(state.plan()), layout.mode() == LayoutConfig.Mode.ORGANIC, true,
+                stairGuard, skew, attemptSeed, "ground.bathroom", layout, null, null);
         if (placed.isEmpty()) {
             throw new AttemptFailed("required BATHROOM could not be placed");
         }
@@ -1048,11 +1041,11 @@ public final class GroundFloorPlanner {
         StableRandom random = new StableRandom(SeedResolver.derive(attemptSeed, "ground.corridor"));
         int corridorChance = layout.passChance("corridor", CORRIDOR_CHANCE_PERCENT);
         if (corridorChance == 0 || random.nextInt(100) >= corridorChance) {
-            return new CorridorExtension(floor, CellSet.builder().build());
+            return new CorridorExtension(floor, empty(), null);
         }
         Optional<RoomPlan> livingOptional = floor.roomById("living");
         if (livingOptional.isEmpty()) {
-            return new CorridorExtension(floor, CellSet.builder().build());
+            return new CorridorExtension(floor, empty(), null);
         }
         RoomPlan living = livingOptional.get();
         RectInt bounds = living.cells().bounds().orElseThrow();
@@ -1070,7 +1063,7 @@ public final class GroundFloorPlanner {
                 starts.add(start);
             }
             random.shuffle(starts);
-            for (int span = length; span >= 3; span--) {
+            for (int span = length; span >= CorridorAlignment.MIN_LENGTH; span--) {
                 for (int start : starts) {
                 int startZ = start;
                 int startX = start;
@@ -1137,24 +1130,24 @@ public final class GroundFloorPlanner {
                         .withReservedCells(living.reservedCells().union(corridorCells))
                         .withWholeShapeCorners();
                 FloorPlan extended = replace(floor, grown);
-                if (!layoutLegal(extended)) {
-                    continue;
-                }
-                return new CorridorExtension(extended, corridorCells);
+                return new CorridorExtension(extended, corridorCells, side);
                 }
             }
         }
-        return new CorridorExtension(floor, CellSet.builder().build());
+        return new CorridorExtension(floor, empty(), null);
     }
 
     /** The committed corridor extension; empty when this attempt grew no corridor. */
-    private record CorridorExtension(FloorPlan plan, CellSet cells) {
+    private record CorridorExtension(FloorPlan plan, CellSet cells, Side farEnd) {
+        CorridorExtension withPlan(FloorPlan next) {
+            return new CorridorExtension(next, cells, farEnd);
+        }
     }
 
     // ------------------------------------------------------- room placement
 
-    private static Optional<FloorPlan> tryPlace(
-            FloorPlan floor,
+    private static Optional<CorridorExtension> tryPlace(
+            CorridorExtension state,
             RoomRequest request,
             RoomCommitter.Limits limits,
             Set<String> hostIds,
@@ -1166,8 +1159,8 @@ public final class GroundFloorPlanner {
             String stage,
             LayoutConfig layout,
             Integer axis,
-            RoomRequest partner,
-            CellSet corridorCells) {
+            RoomRequest partner) {
+        FloorPlan floor = state.plan();
         boolean organic = layout.mode() == LayoutConfig.Mode.ORGANIC;
         StableRandom random = new StableRandom(SeedResolver.derive(attemptSeed, stage));
         List<Candidate> candidates = new ArrayList<>();
@@ -1197,7 +1190,7 @@ public final class GroundFloorPlanner {
         }
         candidates.sort(Comparator
                 .comparingInt((Candidate candidate) -> candidate.score()
-                        + corridorPriority(candidate.cells(), corridorCells))
+                        + corridorPriority(candidate.cells(), state.cells()))
                 .reversed()
                 .thenComparingInt(candidate -> candidate.rect().x0())
                 .thenComparingInt(candidate -> candidate.rect().z0())
@@ -1205,37 +1198,37 @@ public final class GroundFloorPlanner {
                 .thenComparingInt(candidate -> candidate.rect().height())
                 .thenComparing(Candidate::hostId));
         if (candidates.isEmpty()) return Optional.empty();
-        RoomAlignment alignment = axis == null
+        Set<String> declaredConfigs = new LinkedHashSet<>();
+        for (var attachment : layout.attached()) {
+            declaredConfigs.add(attachment.room());
+            declaredConfigs.add(attachment.host());
+        }
+        RoomAlignment alignment = axis == null && layout.cornerAlignment().range() > 0
+                        && !declaredConfigs.contains(request.configRoomId())
                 ? new RoomAlignment(floor, layout.cornerAlignment()) : null;
+        Set<String> fixedRooms = new LinkedHashSet<>();
+        Set<String> fixedBiteVictims = new LinkedHashSet<>();
+        if (alignment != null || !declaredConfigs.isEmpty()) {
+            for (RoomPlan existing : floor.rooms()) {
+                if (declaredConfigs.contains(existing.configRoomId())) {
+                    fixedBiteVictims.add(existing.id());
+                    fixedRooms.add(existing.id());
+                } else if (layout.insetSideRooms().contains(existing.configRoomId())) {
+                    fixedRooms.add(existing.id());
+                }
+            }
+        }
         int heads = layout.candidateScan().headChoices();
         int head = candidates.size() < 2 ? 0 : random.nextInt(Math.min(heads, candidates.size()));
         Set<RectInt> seen = new LinkedHashSet<>();
         int limit = Math.min(candidates.size(), CANDIDATE_BUDGET);
         for (int index = 0; index < limit; index++) {
+            RoomPlanningMetrics.candidate();
             Candidate candidate = candidates.get((head + index) % candidates.size());
-            RectInt rect = alignment == null ? candidate.rect() : alignment.snap(candidate.rect(), request.spec());
-            if (inset && !insetSideOfLiving(floor, rect)) continue;
-            CellSet cells = candidate.cells();
-            if (!rect.equals(candidate.rect())) {
-                CellSet adjusted = CellSet.of(rect);
-                CellSet envelope = adjusted.dilate4();
-                // Keep the intended host contact: snapping cannot turn a shared open
-                // edge into a partition, or create a new bite into another room.
-                if (skewViolates(skew, rect) || !envelope.intersection(stairGuard).isEmpty()
-                        || !envelope.intersection(floor.protectedCells()).isEmpty()
-                        || !envelope.difference(floor.allowedFootprint()).isEmpty()
-                        || !organic && !keepsAttachment(floor, candidate, rect)
-                        || !adjusted.difference(cells).intersection(floor.floorCells()).isEmpty()
-                        || request.spec().publicSpace() && !cells.ring4().intersection(floor.floorCells()).isEmpty()
-                                && adjusted.ring4().intersection(floor.floorCells()).isEmpty()) {
-                    rect = candidate.rect();
-                } else {
-                    cells = adjusted;
-                }
-            }
+            RectInt rect = candidate.rect();
             if (!seen.add(rect)) continue;
-            RoomPlan room = roomForCandidate(floor, request, cells, organic);
-            CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits);
+            RoomPlan room = roomForCandidate(floor, request, candidate.cells(), organic);
+            CommitResult result = RoomCommitter.tryCommit(floor, room, null, limits, fixedBiteVictims);
             if (!result.accepted()) {
                 continue;
             }
@@ -1244,8 +1237,7 @@ public final class GroundFloorPlanner {
                 RectInt mirrored = new RectInt(axis - rect.x1(), axis - rect.x0(), rect.z0(), rect.z1());
                 CellSet mirrorCells = CellSet.of(mirrored);
                 CellSet envelope = mirrorCells.dilate4();
-                if (mirrored.width() < partner.spec().minWidth()
-                        || mirrored.height() < partner.spec().minHeight()
+                if (mirrored.width() <= 0 || mirrored.height() <= 0
                         || !envelope.difference(floor.allowedFootprint()).isEmpty()
                         || !envelope.intersection(floor.protectedCells()).isEmpty()
                         || !envelope.intersection(stairGuard).isEmpty()) {
@@ -1253,7 +1245,7 @@ public final class GroundFloorPlanner {
                 }
                 RoomPlan mirror = roomForCandidate(placed, partner, mirrorCells, false);
                 CommitResult other = RoomCommitter.tryCommit(placed, mirror, null,
-                        limits(partner, 0, limits.minSharedWalls()));
+                        limits(0, limits.minSharedWalls()));
                 if (!other.accepted() || !hasRequiredAccess(other.plan(), mirror.id(), requirePublicWall)) {
                     continue;
                 }
@@ -1262,9 +1254,47 @@ public final class GroundFloorPlanner {
             if (!hasRequiredAccess(placed, room.id(), requirePublicWall) || !livingFrontWallIsUsable(placed)) {
                 continue;
             }
-            return Optional.of(placed);
+            if (alignment != null) {
+                RectInt snapped = alignment.snap(rect, room.spec());
+                if (!rect.equals(snapped) && !skewViolates(skew, snapped)
+                        && (!inset || insetSideOfLiving(floor, snapped))
+                        && (organic || keepsAttachment(floor, candidate, snapped))) {
+                    FloorPlan shifted = RoomCommitter.expandIncoming(placed, room, snapped, stairGuard);
+                    if (shifted != placed && hasRequiredAccess(shifted, room.id(), requirePublicWall)
+                            && livingFrontWallIsUsable(shifted)) {
+                        placed = shifted;
+                        RoomPlanningMetrics.incomingExpansion();
+                    }
+                }
+                FloorPlan shifted = alignment.expandExisting(placed, rect, room.id(), fixedRooms, stairGuard);
+                if (shifted != placed && oldExpansionRespectsSkew(placed, shifted, skew)
+                        && hasRequiredAccess(shifted, room.id(), requirePublicWall)
+                        && livingFrontWallIsUsable(shifted)) {
+                    placed = shifted;
+                    RoomPlanningMetrics.existingExpansion();
+                }
+            }
+            if (state.farEnd() != null) {
+                var resized = CorridorAlignment.align(placed, state.cells(), state.farEnd(),
+                        room.id(), stairGuard, layout.cornerAlignment());
+                if (resized.floor() != placed && hasRequiredAccess(resized.floor(), room.id(), requirePublicWall)
+                        && livingFrontWallIsUsable(resized.floor())) {
+                    return Optional.of(new CorridorExtension(resized.floor(), resized.cells(), state.farEnd()));
+                }
+            }
+            return Optional.of(state.withPlan(placed));
         }
         return Optional.empty();
+    }
+
+    static boolean oldExpansionRespectsSkew(FloorPlan before, FloorPlan after, SkewRule skew) {
+        if (skew == null) return true;
+        for (int i = 0; i < before.rooms().size(); i++) {
+            RoomPlan a = before.rooms().get(i);
+            RoomPlan b = after.rooms().get(i);
+            if (a != b && !a.id().equals("living") && skewViolates(skew, b.bounds().orElseThrow())) return false;
+        }
+        return true;
     }
 
     private static boolean keepsAttachment(FloorPlan floor, Candidate candidate, RectInt snapped) {
@@ -1720,6 +1750,18 @@ public final class GroundFloorPlanner {
         return null;
     }
 
+    private static FloorPlan reserveStairApproaches(FloorPlan floor, StairReservation stair) {
+        RoomPlan host = floor.roomById(stair.hostRoomId()).orElseThrow();
+        CellSet.Builder approaches = CellSet.builder();
+        for (BoundaryEdge edge : List.of(stair.entryDoorEdge(), stair.upperDoorEdge())) {
+            int x = edge.x() + edge.side().dx();
+            int z = edge.z() + edge.side().dz();
+            approaches.add(new RectInt(x, x + 1, z, z + 1));
+        }
+        // A bite can retain the declared open edge while removing the actual stair approach.
+        return floor.replaceRoom(host.withReservedCells(host.reservedCells().union(approaches.build())));
+    }
+
 
     private static boolean outerSide(RectInt bounds, int x, int z, Side side) {
         return switch (side) {
@@ -1742,86 +1784,6 @@ public final class GroundFloorPlanner {
         return new StableRandom(seed).nextInt(2) == 0
                 ? StairKind.STRAIGHT
                 : StairKind.SPIRAL;
-    }
-
-    // ------------------------------------------------------- align
-
-    /**
-     * Adjust one face of a free-standing room only when this gains a door contact.
-     */
-    private static FloorPlan extendForDoor(FloorPlan floor, int maxPasses, int step) {
-        for (int pass = 0; pass < maxPasses; pass++) {
-            boolean changed = false;
-            for (RoomPlan room : floor.rooms()) {
-                if (!ALIGN_TYPES.contains(room.spec().type())
-                        || !isRectangular(room.cells())) {
-                    continue;
-                }
-                RectInt bounds = room.cells().bounds().orElseThrow();
-                for (Side side : Side.values()) {
-                    RectInt movedRect = expand(bounds, side, step);
-                    CellSet movedCells = CellSet.of(movedRect);
-                    if (!canShift(floor, room, movedCells)) {
-                        continue;
-                    }
-                    FloorPlan next = replace(floor, room.withCells(movedCells));
-                    if (!layoutLegal(next) || !gainsDoorWall(floor, next, room.id())) {
-                        continue;
-                    }
-                    floor = next;
-                    changed = true;
-                    break;
-                }
-                if (changed) {
-                    break;
-                }
-            }
-            if (!changed) {
-                break;
-            }
-        }
-        return floor;
-    }
-
-    private static boolean canShift(FloorPlan floor, RoomPlan room, CellSet newCells) {
-        if (!newCells.difference(floor.allowedFootprint()).isEmpty()) {
-            return false;
-        }
-        if (!newCells.intersection(floor.protectedCells()).isEmpty()) {
-            return false;
-        }
-        if (!newCells.dilate4().difference(floor.allowedFootprint()).isEmpty()) {
-            return false;
-        }
-        for (RoomPlan other : floor.rooms()) {
-            if (other.id().equals(room.id())) {
-                continue;
-            }
-            if (!newCells.intersection(other.cells()).isEmpty()) {
-                return false;
-            }
-            if (!newCells.ring4().intersection(other.cells()).isEmpty()) {
-                return false;
-            }
-        }
-        return newCells.isConnected();
-    }
-
-    private static boolean gainsDoorWall(FloorPlan before, FloorPlan after, String roomId) {
-        RoomPlan room = after.roomById(roomId).orElseThrow();
-        for (RoomPlan other : after.rooms()) {
-            if (other.id().equals(roomId)) {
-                continue;
-            }
-            if (!doorWalls(after, room, other).isEmpty()) {
-                RoomPlan old = before.roomById(roomId).orElseThrow();
-                RoomPlan oldOther = before.roomById(other.id()).orElseThrow();
-                if (doorWalls(before, old, oldOther).isEmpty()) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     // ------------------------------------------------------- door geometry
@@ -1914,7 +1876,7 @@ public final class GroundFloorPlanner {
         }
     }
 
-    private static List<CellSet.Cell> doorWalls(FloorPlan floor, RoomPlan a, RoomPlan b) {
+    static List<CellSet.Cell> doorWalls(FloorPlan floor, RoomPlan a, RoomPlan b) {
         List<CellSet.Cell> result = new ArrayList<>();
         CellSet walls = floor.wallCells();
         for (CellSet.Cell cell : a.cells()) {
@@ -2020,13 +1982,8 @@ public final class GroundFloorPlanner {
 
     // ------------------------------------------------------------- helpers
 
-    private static RoomCommitter.Limits limits(
-            RoomRequest request, int victimPercent, int minSharedWalls) {
-        RoomSpec spec = request.spec();
-        int minArea = spec.minWidth() * spec.minHeight();
-        int minSide = Math.min(spec.minWidth(), spec.minHeight());
-        return new RoomCommitter.Limits(
-                minArea, Integer.MAX_VALUE, minSide, victimPercent, minSharedWalls);
+    private static RoomCommitter.Limits limits(int victimPercent, int minSharedWalls) {
+        return new RoomCommitter.Limits(victimPercent, minSharedWalls);
     }
 
     /**
@@ -2048,11 +2005,6 @@ public final class GroundFloorPlanner {
         return 0;
     }
 
-    private static boolean isRectangular(CellSet cells) {
-        RectInt bounds = cells.bounds().orElseThrow();
-        return cells.size() == bounds.width() * bounds.height();
-    }
-
     private static boolean touchesNoOtherRoom(
             FloorPlan floor, String roomId, CellSet cells, CellSet envelope, CellSet extra) {
         for (RoomPlan room : floor.rooms()) {
@@ -2070,62 +2022,8 @@ public final class GroundFloorPlanner {
         return true;
     }
 
-    private static boolean layoutLegal(FloorPlan floor) {
-        for (RoomPlan room : floor.rooms()) {
-            if (room.cells().isEmpty() || !room.cells().isConnected()) {
-                return false;
-            }
-            if (!room.cells().dilate4().difference(floor.allowedFootprint()).isEmpty()) {
-                return false;
-            }
-        }
-        for (int i = 0; i < floor.rooms().size(); i++) {
-            for (int j = i + 1; j < floor.rooms().size(); j++) {
-                RoomPlan a = floor.rooms().get(i);
-                RoomPlan b = floor.rooms().get(j);
-                if (a.openRoomIds().contains(b.id()) || b.openRoomIds().contains(a.id())) {
-                    continue;
-                }
-                if (!a.cells().ring4().intersection(b.cells()).isEmpty()
-                        || !b.cells().ring4().intersection(a.cells()).isEmpty()) {
-                    return false;
-                }
-            }
-        }
-        RectInt search = floor.allowedFootprint().bounds().orElseThrow().expand(1);
-        return OutlineExtractor.enclosedVoids(floor.structuralCells(), search).isEmpty();
-    }
-
-    private static FloorPlan rebuild(FloorPlan floor, Map<String, RoomPlan> replacements) {
-        List<RoomPlan> rooms = new ArrayList<>(floor.rooms().size());
-        for (RoomPlan room : floor.rooms()) {
-            rooms.add(replacements.getOrDefault(room.id(), room));
-        }
-        return new FloorPlan(
-                floor.level(), floor.floorY(), floor.allowedFootprint(),
-                rooms, floor.protectedCells());
-    }
-
     private static FloorPlan replace(FloorPlan floor, RoomPlan room) {
         return floor.replaceRoom(room);
-    }
-
-    private static CellSet thinCells(CellSet cells) {
-        CellSet.Builder thin = CellSet.builder();
-        boolean any = false;
-        for (CellSet.Cell cell : cells) {
-            int neighbours = 0;
-            for (Side side : Side.values()) {
-                if (cells.contains(cell.x() + side.dx(), cell.z() + side.dz())) {
-                    neighbours++;
-                }
-            }
-            if (neighbours < 2) {
-                thin.add(new RectInt(cell.x(), cell.x() + 1, cell.z(), cell.z() + 1));
-                any = true;
-            }
-        }
-        return any ? thin.build() : empty();
     }
 
     private static FloorPlan withProtected(FloorPlan floor, CellSet extra) {
@@ -2225,7 +2123,7 @@ public final class GroundFloorPlanner {
         return skew.crossedBy(rect);
     }
 
-    /** Final gate: carving, aligning and welding may move rooms after placement. */
+    /** Final gate for the configured entrance skew. */
     private static void validateSkew(FloorPlan floor, SkewRule skew) {
         if (skew == null) {
             return;

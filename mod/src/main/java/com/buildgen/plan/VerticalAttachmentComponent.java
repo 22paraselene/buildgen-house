@@ -46,7 +46,7 @@ final class VerticalAttachmentComponent extends ProfiledHouseComponent {
             };
             String owner = "component." + ID + "." + site.kind().name().toLowerCase(java.util.Locale.ROOT) + "." + number++;
             RectInt body = site.frame();
-            RectInt r = body.expand(1);
+            RectInt r = site.crownBounds();
             int x = body.x0() + 1, z = body.z0() + 1;
             Direction inward = Orientation.directionOf(site.outside()).getOpposite();
             if (site.kind() == TowerPlan.Kind.WALL) inward = inward.getOpposite();

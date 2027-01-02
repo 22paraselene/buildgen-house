@@ -11,14 +11,18 @@ import org.junit.jupiter.api.Test;
 class DensityHeightSamplerTest {
     @Test void oldNetworksRetainTheirOriginalSampler(){
         var saved=new net.minecraft.nbt.CompoundTag();
-        assertTrue(RegionRoads.usesRoadEstimator(null));
-        assertFalse(RegionRoads.usesRoadEstimator(saved));
+        assertEquals(2,RegionRoads.roadSamplerVersion(null));
+        assertEquals(0,RegionRoads.roadSamplerVersion(saved));
         saved.putInt("trunkVersion",1);
-        assertFalse(RegionRoads.usesRoadEstimator(saved));
+        assertEquals(0,RegionRoads.roadSamplerVersion(saved));
         saved.putInt("roadSampler",1);
-        assertTrue(RegionRoads.usesRoadEstimator(saved));
+        assertEquals(1,RegionRoads.roadSamplerVersion(saved));
         saved.putInt("roadSampler",2);
-        assertThrows(IllegalArgumentException.class,()->RegionRoads.usesRoadEstimator(saved));
+        assertEquals(2,RegionRoads.roadSamplerVersion(saved));
+        saved.putInt("roadSampler",3);
+        assertThrows(IllegalArgumentException.class,()->RegionRoads.roadSamplerVersion(saved));
+        saved.putInt("roadSampler",2);saved.remove("trunkVersion");
+        assertThrows(IllegalArgumentException.class,()->RegionRoads.roadSamplerVersion(saved));
     }
 
     @Test void roadProjectionFindsUpperBandAndPreservesWater(){

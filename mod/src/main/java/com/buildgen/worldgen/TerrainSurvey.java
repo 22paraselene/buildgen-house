@@ -127,11 +127,16 @@ public final class TerrainSurvey {
             source = Source.BASE_HEIGHT_WG;
         }
         boolean valid = validColumn(heights, surface, floor);
-        Optional<Holder<Biome>> biome = surface > heights.getMinBuildHeight() && surface <= heights.getMaxBuildHeight()
-                ? Optional.of(generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x),
-                        QuartPos.fromBlock(surface - 1), QuartPos.fromBlock(z), state.sampler()))
-                : Optional.empty();
+        Optional<Holder<Biome>> biome = biomeAt(generator,state,heights,x,surface-1,z);
         return new Sample(x, z, surface, floor, biome, source, valid);
+    }
+
+    /** Both direct prediction and cache refresh supply the top block Y, not the first free Y. */
+    static Optional<Holder<Biome>> biomeAt(ChunkGenerator generator,RandomState state,LevelHeightAccessor heights,
+                                           int x,int blockY,int z){
+        if(heights.isOutsideBuildHeight(blockY))return Optional.empty();
+        return Optional.of(generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x),
+                QuartPos.fromBlock(blockY),QuartPos.fromBlock(z),state.sampler()));
     }
 
     /**

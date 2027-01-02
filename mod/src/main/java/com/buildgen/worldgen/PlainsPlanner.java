@@ -54,8 +54,10 @@ final class PlainsPlanner {
              java.util.concurrent.Executor details,long architectureSeed,boolean numbered,List<VillageSkeleton.Request> program,List<RectInt> exclusions) {
         var source = generator.getBiomeSource();
         long seed = VillageOrders.villageSeed(worldSeed,anchor);
-        BiFunction<Integer, Integer, TerrainSurvey.Sample> predict =
-                (x, z) -> TerrainSurvey.predict(generator, state, height, x, z);
+        var shared=numbered?PlainsVillages.terrainCache(state):null;
+        BiFunction<Integer, Integer, TerrainSurvey.Sample> predict = shared!=null
+                ? (x,z) -> shared.exact(x,z)
+                : (x, z) -> TerrainSurvey.predict(generator, state, height, x, z);
         return survey(anchor, allowed, (x, y, z) -> source.getNoiseBiome(QuartPos.fromBlock(x),
                         QuartPos.fromBlock(y), QuartPos.fromBlock(z), state.sampler()), predict)
                 .flatMap(survey -> {

@@ -88,6 +88,10 @@ public final class PlainsVillages {
         var network=NETWORKS.get(state);
         return network==null?List.of():network.reserve(anchor);
     }
+    static TerrainSampleCache terrainCache(RandomState state){
+        var network=NETWORKS.get(state);
+        return network==null?null:network.terrainCache();
+    }
     private record World(long seed,NoiseBasedChunkGenerator generator,TrialStructure structure,DistrictIndex index,
                          TrialPlacement spread,RandomSpreadStructurePlacement vanilla,Predicate<ChunkPos> inBounds,
                          java.util.concurrent.ExecutorService details) {}

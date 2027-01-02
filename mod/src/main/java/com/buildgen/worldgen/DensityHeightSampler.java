@@ -43,8 +43,15 @@ final class DensityHeightSampler {
     private final DensityFunction surface;
     private final NoiseSettings settings;
     private final int minY, top, seaLevel, cellWidth, cellHeight;
+    private static final int WINDOW_CELLS=4;
+    private final boolean localWindow;
 
     DensityHeightSampler(NoiseBasedChunkGenerator generator, RandomState state, LevelHeightAccessor heights) {
+        this(generator,state,heights,true);
+    }
+
+    DensityHeightSampler(NoiseBasedChunkGenerator generator, RandomState state, LevelHeightAccessor heights,boolean localWindow) {
+        this.localWindow=localWindow;
         var value = generator.generatorSettings().value();
         settings = value.noiseSettings().clampToHeightAccessor(heights);
         preliminary = state.router().initialDensityWithoutJaggedness();
@@ -65,8 +72,11 @@ final class DensityHeightSampler {
         if(hint<minY)return minY;
         double base=at(x,hint,z);
         if(!(base>0))return minY;
-        double above=Double.NaN;
-        for(int y=top;y>=hint;y-=cellHeight){
+        // A positive window ceiling cannot bracket the surface. Return the invalid sentinel for same-column fallback.
+        int limit=localWindow?Math.min(top,hint+WINDOW_CELLS*cellHeight):top;
+        double above=localWindow&&limit<top?at(x,limit,z):Double.NaN;
+        if(above>0)return minY;
+        for(int y=localWindow?limit-cellHeight:top;y>=hint;y-=cellHeight){
             double value=y==hint?base:at(x,y,z);
             if(value>0){
                 if(!Double.isFinite(above))return minY;

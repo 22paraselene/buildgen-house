@@ -42,6 +42,7 @@ final class RegionRoads implements AutoCloseable {
     private final Set<ChunkPos> linked=new HashSet<>(),settled=new HashSet<>();
     private final Map<ChunkPos,RoadNotices.Target> located=new LinkedHashMap<>();
     private boolean legacy;
+    private boolean estimatedRoads;
     private final RoadNotices notices;
     private final BiFunction<Integer,Integer,TerrainSurvey.Sample> predict;
     private final RoadProfile.Materials materials;
@@ -89,12 +90,15 @@ final class RegionRoads implements AutoCloseable {
         var gen=(NoiseBasedChunkGenerator)level.getChunkSource().getGenerator();
         RandomState random=level.getChunkSource().randomState();
         var heights=LevelHeightAccessor.create(level.getMinBuildHeight(),level.getHeight());
+        var sampler=new DensityHeightSampler(gen,random,heights);
+        boolean standard=gen.generatorSettings().is(net.minecraft.world.level.levelgen.NoiseGeneratorSettings.OVERWORLD);
         var cache=new LinkedHashMap<Long,TerrainSurvey.Sample>(256,.75f,true){
             protected boolean removeEldestEntry(Map.Entry<Long,TerrainSurvey.Sample> entry){return size()>InterRoadPlanner.MAX_SEARCH_COLUMNS;}
         };
         predict=(x,z)->{
             if(Thread.currentThread().isInterrupted())throw new CancellationException();
-            synchronized(cache){return cache.computeIfAbsent(ChunkPos.asLong(x,z),ignored->TerrainSurvey.predict(gen,random,heights,x,z));}
+            synchronized(cache){return cache.computeIfAbsent(ChunkPos.asLong(x,z),ignored->estimatedRoads && standard
+                    ?TerrainSurvey.roadPrediction(gen,random,heights,sampler,x,z):TerrainSurvey.predict(gen,random,heights,x,z));}
         };
     }
     RoadPublication snapshot(){return snapshot;}
@@ -186,6 +190,7 @@ final class RegionRoads implements AutoCloseable {
         accepted.addAll(routes);savedEdges.add(record);snapshot=merged;dirty=true;return true;
     }
     void start(CompoundTag old){
+        estimatedRoads=usesRoadEstimator(old);
         if(old!=null){
             legacy=!old.contains("trunkVersion");
             if(!legacy&&old.getInt("trunkVersion")!=1)throw new IllegalArgumentException("Unsupported trunk data");
@@ -263,9 +268,17 @@ final class RegionRoads implements AutoCloseable {
                     CompletableFuture.supplyAsync(()->discovery.independent(pos),executor);
         }catch(RuntimeException failure){LOG.error("Road discovery failed at {}",active,failure);if(active!=null)finish(false,true);}
     }
+    static boolean usesRoadEstimator(CompoundTag saved){
+        if(saved==null)return true;
+        if(!saved.contains("roadSampler"))return false;
+        if(!saved.contains("roadSampler",Tag.TAG_INT)||saved.getInt("roadSampler")!=1||!saved.contains("trunkVersion"))
+            throw new IllegalArgumentException("Unsupported road sampler");
+        return true;
+    }
     synchronized CompoundTag savedSnapshot(){
         var tag=new CompoundTag();tag.put("edges",savedEdges.copy());
         if(!legacy)tag.putInt("trunkVersion",1);
+        if(estimatedRoads)tag.putInt("roadSampler",1);
         tag.putLongArray("started",boundChunks());
         return tag;
     }

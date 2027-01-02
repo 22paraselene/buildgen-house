@@ -18,7 +18,10 @@ import net.minecraft.world.level.levelgen.RandomState;
 
 /** 一次调查覆盖所有候选窗口及其边缘；完成后只保留样本，不持有生成器或世界。 */
 public final class TerrainSurvey {
-    public enum Source { BASE_HEIGHT_WG, NOISE_COLUMN, AFTER_CARVERS, INTERPOLATED, UNSUPPORTED }
+    /**
+     * NOISE_COLUMN_ESTIMATE 用于严格护栏实验；ROAD_ESTIMATE 只用于道路网格，不作为村庄地基实测高度。
+     */
+    public enum Source { BASE_HEIGHT_WG, NOISE_COLUMN, AFTER_CARVERS, INTERPOLATED, UNSUPPORTED, NOISE_COLUMN_ESTIMATE, ROAD_ESTIMATE }
 
     /** 仅编码装饰前快照。由外层划分世界、维度和版本，群系随注册表上下文恢复。 */
     public static final Codec<Sample> SNAPSHOT_CODEC = Codec.lazyInitialized(() -> RecordCodecBuilder.<Sample>create(b -> b.group(
@@ -38,6 +41,16 @@ public final class TerrainSurvey {
             return valid && surfaceY == floorY;
         }
     }
+
+    /** 实验入口的内部结果：sample 总是可用；fallback 为 NONE 时高度是近似估计，否则已回退到精确入口。 */
+    record Experimental(Sample sample, DensityHeightSampler.Fallback fallback) {
+        boolean estimated() {
+            return fallback == DensityHeightSampler.Fallback.NONE;
+        }
+    }
+
+    /** 近似估计相对真实高度允许的绝对误差目标（格）；只用于群系稳定性和测试，不是二分区间。 */
+    static final int ESTIMATE_TOLERANCE = 3;
 
     private final int minChunkX, minChunkZ, width, depth;
     private final Sample[] samples;
@@ -119,6 +132,58 @@ public final class TerrainSurvey {
                         QuartPos.fromBlock(surface - 1), QuartPos.fromBlock(z), state.sampler()))
                 : Optional.empty();
         return new Sample(x, z, surface, floor, biome, source, valid);
+    }
+
+    /**
+     * 严格护栏对照，不参与道路采样器的版本选择。仅对原版噪声生成器尝试垂直密度代理；
+     * 低于海平面的低地（含水）、悬崖/浮动密度块、代理顶面未获确认、群系在估计误差带内不稳定或任何不支持情形都回退精确入口。
+     * 高海拔水体未由代理识别，仍属未验证边界，因此不接入正式道路预测。
+     */
+    public static Sample predictExperimental(ChunkGenerator generator, RandomState state, LevelHeightAccessor heights,
+                                             int x, int z) {
+        return experimental(generator, state, heights, x, z).sample();
+    }
+
+    static Experimental experimental(ChunkGenerator generator, RandomState state, LevelHeightAccessor heights,
+                                     int x, int z) {
+        if (generator.getClass() != NoiseBasedChunkGenerator.class) {
+            return new Experimental(predict(generator, state, heights, x, z),
+                    DensityHeightSampler.Fallback.UNSUPPORTED_GENERATOR);
+        }
+        var noise = (NoiseBasedChunkGenerator) generator;
+        var estimate = new DensityHeightSampler(noise, state, heights).estimate(x, z);
+        int floor = estimate.floorY();
+        if (!estimate.estimated()) return new Experimental(predict(generator, state, heights, x, z), estimate.fallback());
+        if (!validColumn(heights, floor, floor)) {
+            return new Experimental(predict(generator, state, heights, x, z), DensityHeightSampler.Fallback.INVALID_COLUMN);
+        }
+        // 精确入口在 surface-1 取群系；估计允许 ±误差目标时可能落入相邻的垂直 Quart，全部一致才沿用该群系。
+        int quartX = QuartPos.fromBlock(x), quartZ = QuartPos.fromBlock(z);
+        int from = QuartPos.fromBlock(floor - 1 - ESTIMATE_TOLERANCE);
+        int to = QuartPos.fromBlock(floor - 1 + ESTIMATE_TOLERANCE);
+        Holder<Biome> biome = noise.getBiomeSource().getNoiseBiome(quartX, from, quartZ, state.sampler());
+        for (int quartY = from + 1; quartY <= to; quartY++) {
+            Holder<Biome> candidate = noise.getBiomeSource().getNoiseBiome(quartX, quartY, quartZ, state.sampler());
+            if (!candidate.equals(biome)) {
+                return new Experimental(predict(generator, state, heights, x, z),
+                        DensityHeightSampler.Fallback.BIOME_UNSTABLE);
+            }
+        }
+        var sample = new Sample(x, z, floor, floor, Optional.of(biome), Source.NOISE_COLUMN_ESTIMATE, true);
+        return new Experimental(sample, DensityHeightSampler.Fallback.NONE);
+    }
+
+    static Sample roadPrediction(NoiseBasedChunkGenerator generator,RandomState state,LevelHeightAccessor heights,
+                                 DensityHeightSampler sampler,int x,int z){
+        int floor=sampler.roadFloor(x,z);
+        if(!validColumn(heights,floor,floor)||floor>=heights.getMaxBuildHeight())return predict(generator,state,heights,x,z);
+        int qx=QuartPos.fromBlock(x),qz=QuartPos.fromBlock(z);
+        int from=QuartPos.fromBlock(floor-1-ESTIMATE_TOLERANCE),to=QuartPos.fromBlock(floor-1+ESTIMATE_TOLERANCE);
+        var source=generator.getBiomeSource();
+        var biome=source.getNoiseBiome(qx,from,qz,state.sampler());
+        for(int q=from+1;q<=to;q++)if(!biome.equals(source.getNoiseBiome(qx,q,qz,state.sampler())))
+            return predict(generator,state,heights,x,z);
+        return new Sample(x,z,floor,floor,Optional.of(biome),Source.ROAD_ESTIMATE,true);
     }
 
     static int firstFree(NoiseColumn column, Heightmap.Types type, int min, int top) {

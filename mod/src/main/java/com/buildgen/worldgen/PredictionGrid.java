@@ -346,7 +346,8 @@ public final class PredictionGrid {
     private static Sample checkedPrediction(BiFunction<Integer, Integer, Sample> predict, int x, int z) {
         var s = predict.apply(x, z);
         if (s.x() != x || s.z() != z || (s.source() != TerrainSurvey.Source.BASE_HEIGHT_WG
-                && s.source() != TerrainSurvey.Source.NOISE_COLUMN && s.source() != TerrainSurvey.Source.UNSUPPORTED)) {
+                && s.source() != TerrainSurvey.Source.NOISE_COLUMN && s.source() != TerrainSurvey.Source.ROAD_ESTIMATE
+                && s.source() != TerrainSurvey.Source.UNSUPPORTED)) {
             throw new IllegalArgumentException("Expected an independent prediction at " + x + "," + z);
         }
         return s;
